@@ -3311,14 +3311,14 @@ examples = ['''{"name": "points"}''']
 
 [[commands]]
 name = "piece.save"
-effect = "change"
+effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
 # A file write excludes each other use of the workspace files.
 # The command publishes its files in its own drain turn, with no job.
 claims = { workspace_files = "exclusive" }
-brief = "Extracts an inline piece from the active blueprint into a versioned workspace piece."
+brief = "Extracts an inline piece into the workspace."
 summary = """\
     Extracts an inline piece of the open blueprint into the workspace as pieces/<name>/<version>/ and pins the \
     programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is \
@@ -3344,18 +3344,19 @@ examples = ['''{"name": "points", "as": "glow_points"}''']
 
 [[commands]]
 name = "piece.update"
-effect = "change"
+effect = "edit"
 mutates = true
 destructive = false
 frame_thread = false
 # A file write excludes each other use of the workspace files.
 # The command publishes its files in its own drain turn, with no job.
 claims = { workspace_files = "exclusive" }
-brief = "Writes a new checked version of a workspace piece and optionally updates blueprint pins."
+brief = "Writes a new version of a workspace piece."
 summary = """\
     Writes a new version of a workspace piece after it passes the checks: the version must be above every saved \
     one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to \
-    the new version in one undo step."""
+    the new version in one undo step. A call without base_version changes no open instrument and needs no review: \
+    write each draft that way, and move the pin once."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"base_version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Move open blueprint pins from this workspace version and inherit its matching samples. Omit to write the piece alone."}, "piece": {"$use": "piece", "description": "The piece, with its manifest and files."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "messages"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']

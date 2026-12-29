@@ -646,7 +646,6 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `sdk/js/client/` | `socket.ts`, `stream.ts`, `replay.ts`, `audio.ts` | WebSocket connections, subscriptions, replay and audio option |
 | `sdk/js/controls/` | `run.ts` | Run bar and control requests |
 | `web/src/audio/` | `player.ts` | Browser audio playback |
-| `web/src/mock/` | `mock.ts`, `static.ts`, `tensor.ts` | Deterministic mock streams for tests |
 | `web/src/page/` | `index.html`, `main.ts`, `viewer.ts`, `caliper-view.d.ts` | Standalone browser page shell |
 | `sdk/js/protocol/` | `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `scenes.ts`, `programs.ts`, `timelines.ts`, `param-text.ts` | TypeScript wire protocol (version 3.2) codec and UTF-8 text parameters |
 | `sdk/js/colors/` | `palette.gen.ts`, `colormaps.gen.ts`, `colormap.ts` | Shared color tables and colormap lookup |
@@ -673,7 +672,7 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `heatmap-2d` | The Canvas 2D heatmap and image renderer: a colormapped ImageData at the snapshot's size, drawn with nearest sampling through the plot transform. | `sdk/js/views/heatmap-2d.ts` |  |
 | `histogram` | The histogram live view: bin counts over \[lo, hi\] drawn as bars, with pan and zoom, hover of a bin's range and count, a log scale for counts and a range selection. | `sdk/js/views/histogram.ts` |  |
 | `info` | The line a view's header shows about it: the element's own views make it from their snapshots, and the element makes the same line for a view the WebAssembly views draw from the facts their module reports (wasm.ts). | `sdk/js/views/info.ts` |  |
-| `interact` | Pointer gestures shared by every live view: hover, drag (pan or orbit), shift-drag (selection), wheel (zoom), click (pick) and double-click (reset). | `sdk/js/views/interact.ts` | Positions are CSS pixels relative to the element. A press follows the rule of the app's camera press (src/runtime/live/camera\_drag.h): the drag moves the view from the first pointer move, with no dead zone, and a release within CLICK\_TOLERANCE of the press point, all through the press, is a click at the press point, which first puts back what the press's motion changed (Gestures.press). A selection (shift-drag) starts past CLICK\_SLOP, as the selections of the app's live views do. |
+| `interact` | Pointer gestures shared by every live view: hover, drag (pan or orbit), shift-drag (selection), wheel (zoom), click (pick) and double-click (reset). | `sdk/js/views/interact.ts` | Positions are CSS pixels relative to the element. A press follows the rule of the app's camera press (src/runtime/live/camera\_drag.h): the drag moves the view from the first pointer move, with no dead zone, and a release within CLICK\_TOLERANCE of the press point, all through the press, is a click at the press point, which first puts back what the press's motion changed (Gestures.press). A wheel zoom during the press stays. A selection (shift-drag) starts past CLICK\_SLOP, as the selections of the app's live views do. |
 | `picker` | The data view picker in a view's header, built from what the view offers: a source menu when there are several sources, and one control per dimension that chooses an index, "all" (the dimension is kept) or a reduction over it. | `sdk/js/views/picker.ts` | A source with no more dimensions than the view's kind must keep has nothing to choose but "all", so it gets no dimension controls, and a view with one such source gets no picker. |
 | `plot` | A 2-D plot frame: the visible data window, the plot area inside the canvas, the transforms between them, pan and zoom, and the axes with their ticks. | `sdk/js/views/plot.ts` | All positions are CSS pixels relative to the view's body. |
 | `points` | The points live view: an (N, 2) or (N, 3) float32 cloud coloured by class label (the fixed 16-colour palette) or by value (a colormap), with pan and zoom in 2-D, an orbit camera in 3-D, hover of the nearest point and a lasso or rectangle selection, drawn with Canvas 2D. | `sdk/js/views/points.ts` | In 3-D, as the native points view: a box around the data with ticks and a floor grid (box3d.ts), depth cues on the points (nearer points larger, points behind the camera's target dimmer, the hue kept; selected points at full strength), and a rotate toggle in the header, off until pressed, that turns the view slowly until any drag. |
@@ -692,16 +691,6 @@ The command `python3 tools/package/build_wasm.py` installs `caliper-views-loader
 |---|---|---|---|
 | `player` | Browser WebAudio playback engine for Caliper Web (M33 Audio Playback). | `web/src/audio/player.ts` | Off by default: activates only when the page URL carries ?audio=1 or &amp;audio=1 AND the host session advertises audio === true (or standalone WebSocket stream mode negotiated audio). Creates no AudioContext and issues no /v0/audio requests until enabled playback or clip readiness. |
 <!-- END generated module_map web/src/audio -->
-
-**`web/src/mock/`**
-
-<!-- BEGIN generated module_map web/src/mock -->
-| Component | Purpose | Files | Contract |
-|---|---|---|---|
-| `mock` | A producer simulated in the page: it implements StreamClient and makes the data a small training run would stream (a decaying noisy loss, a drifting weight matrix, attention maps with layers and heads to pick from, an embedding whose clusters separate, a histogram of weights and an input image). | `web/src/mock/mock.ts` | It answers subscriptions, data view requests and events like a real producer, without a socket, so the views can be built and tested alone. |
-| `static` | A StreamClient that tests drive by hand: they declare views, push snapshots and series deltas with known data, and read back what the viewer sent. | `web/src/mock/static.ts` |  |
-| `tensor` | Data views applied in the page, for the mock producer only. | `web/src/mock/tensor.ts` | A real producer computes them on its device (sdk/python/caliper/\_wire.py resolve\_data\_view and payload\_layout); the viewer itself never does. |
-<!-- END generated module_map web/src/mock -->
 
 ## Test Locations
 

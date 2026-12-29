@@ -22,8 +22,10 @@
 #include <fstream>
 #include <iterator>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -53,6 +55,13 @@ struct Runner {
         o.allow_control = allow_control;
         o.max_retained_bytes = max_retained_bytes;
         o.max_queued_bytes = max_queued_bytes;
+        // A client answers and reads only while its case polls it, and some cases stop that on purpose.
+        // Thus the hub ends no connection after a time, which would depend on the speed of the computer.
+        o.handshake_timeout_ms = o.ping_interval_ms = o.write_timeout_ms = std::numeric_limits<int>::max();
+        o.log = [this](const std::string& line) {
+            std::lock_guard<std::mutex> g(mu);
+            if (line.find(" closed: ") != std::string::npos) ends.push_back(line);
+        };
         hub = std::make_unique<Hub>(std::move(o));
         std::string err;
         REQUIRE_MESSAGE(hub->listen(&err), err);
@@ -62,7 +71,17 @@ struct Runner {
         hub->stop();
         thread.join();
     }
+    // The line that the hub logged for the end of its connection `n`, counted from 0: the role, the close
+    // code, and the reason if the hub ended it after a time. Empty while no more than `n` ended.
+    std::string end_line(size_t n) const {
+        std::lock_guard<std::mutex> g(mu);
+        return n < ends.size() ? ends[n] : std::string();
+    }
     std::string url() const { return "ws://127.0.0.1:" + std::to_string(hub->port()) + "/v3/stream?token=" + kToken32; }
+
+private:
+    mutable std::mutex mu;
+    std::vector<std::string> ends;
 };
 
 struct In {
@@ -76,7 +95,7 @@ public:
     virtual ~Client() = default;
     bool connect(const std::string& url) {
         std::string err;
-        return client_.connect(url, &err);
+        return client_.connect(url, &err, {}, {}, -1);   // no time limit for the opening
     }
     void send(const wire::Message& m) {
         std::vector<uint8_t> b;
@@ -94,11 +113,10 @@ public:
                 in.buf = std::make_shared<Bytes>(std::move(e.data));
                 const wire::DecodeResult r = wire::decode(in.buf->data(), in.buf->size(), &in.m);
                 if (!r.ok()) continue;
-                if (auto* pi = std::get_if<wire::Ping>(&in.m)) send(wire::Pong{pi->nonce});
                 inbox.push_back(in);
                 on(inbox.back());
             } else if (e.type == T::Closed) {
-                closed = true;
+                ended = "code=" + std::to_string(e.code) + " " + e.reason;
             }
         }
     }
@@ -129,7 +147,7 @@ public:
     }
     std::deque<In> inbox;
     bool open = false;
-    bool closed = false;
+    std::string ended;   // the code and the reason of the end of the connection, empty while it is open
 
 protected:
     virtual void on_open() {}
@@ -260,11 +278,25 @@ protected:
 };
 
 struct World32 {
+    explicit World32(const Runner& r) : hub(r) {}
+    const Runner& hub;
     std::vector<Client*> peers;
-    // Polls every client until done() holds. A wait that does not end gets the long test notice.
+    size_t ends = 0;   // the connections that the case itself lets end
+    // Polls every client until done() holds. False when another connection ended, because the state that
+    // the case waits for can then never come. The message names that connection. A wait that does not
+    // end gets the long test notice.
     bool until(const std::function<bool()>& done) {
         for (;;) {
-            for (Client* p : peers) p->poll();
+            std::string end;
+            for (Client* p : peers) {
+                p->poll();
+                if (!p->ended.empty()) end = "a client: " + p->ended;
+            }
+            if (const std::string line = hub.end_line(ends); !line.empty()) end = "the hub: " + line;
+            if (!end.empty()) {
+                MESSAGE("A connection that the case needs ended. From ", end);
+                return false;
+            }
             if (done()) return true;
             std::this_thread::yield();
         }
@@ -280,12 +312,10 @@ void sync(World32& w, Client& c) {
     const uint32_t n = ++nonce;
     c.send(wire::Ping{n});
     REQUIRE(w.until([&] {
-        if (c.closed) return true;
         for (auto* x : c.all<wire::Pong>())
             if (x->nonce == n) return true;
         return false;
     }));
-    REQUIRE_FALSE(c.closed);
 }
 
 std::unique_ptr<Client> scene_viewer(World32& w, const Runner& h, std::vector<std::string> caps) {
@@ -334,7 +364,7 @@ std::vector<float> floats(const wire::Section& s) {
 
 TEST_CASE("net/hub 3.2: scene messages reach the subscription's viewers; a late viewer gets the hub's state") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -399,7 +429,7 @@ TEST_CASE("net/hub 3.2: scene messages reach the subscription's viewers; a late 
 
 TEST_CASE("net/hub 3.2: a viewer without scenes sees no scene and cannot subscribe to one") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -425,7 +455,7 @@ TEST_CASE("net/hub 3.2: a viewer without scenes sees no scene and cannot subscri
 // it did not receive replaced by a newer one.
 TEST_CASE("net/hub 3.2: a slow viewer's batches coalesce per entity part, the newest last") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -481,7 +511,7 @@ TEST_CASE("net/hub 3.2: a slow viewer's batches coalesce per entity part, the ne
 TEST_CASE("net/hub 3.2: a watched scene's state stays within the hub's budget; a late viewer gets a fresh state") {
     const size_t budget = size_t(64) << 10;
     Runner h(budget);
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -513,7 +543,7 @@ TEST_CASE("net/hub 3.2: a watched scene's state stays within the hub's budget; a
 // forget the scene's state rather than keep every batch; a late viewer gets the producer's state.
 TEST_CASE("net/hub 3.2: past CALIPER_NET_MAX_BATCHES batches the hub forgets a scene's state") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -579,15 +609,12 @@ void stall_resources(World32& w, const Runner& h, size_t viewers, const std::fun
         REQUIRE(s.resources_in * viewers <= s.resources_out + s.resources_superseded + viewers);
     }
 }
-// Reads `slow` again until `done` holds for its scene log of `sub`.
-// False when the hub closed `slow` first.
-bool resume(Client& slow, uint32_t sub, const std::function<bool(const std::vector<std::string>&)>& done) {
-    for (;;) {
-        slow.poll();
-        if (done(slow.scene_log(sub))) return true;
-        if (slow.closed) return false;
-        std::this_thread::yield();
-    }
+// Reads `slow` again, and no other client, until `done` holds for its scene log of `sub`.
+bool resume(const Runner& h, Client& slow, uint32_t sub,
+            const std::function<bool(const std::vector<std::string>&)>& done) {
+    World32 w(h);
+    w.peers.push_back(&slow);
+    return w.until([&] { return done(slow.scene_log(sub)); });
 }
 size_t clears_in(const std::vector<std::string>& log, size_t from) {
     size_t n = 0;
@@ -596,12 +623,35 @@ size_t clears_in(const std::vector<std::string>& log, size_t from) {
 }
 }  // namespace
 
+// The connection of the viewer ends before the hub has the batch that the case waits for. The hub then
+// sends that batch to nobody, thus the wait ends and does not hold the suite.
+TEST_CASE("net/hub 3.2: a wait for a scene message ends when the connection of its viewer ended before it") {
+    Runner h;
+    World32 w(h);
+    auto p = std::make_unique<SceneProducer>();
+    REQUIRE(p->connect(h.url()));
+    w.peers.push_back(p.get());
+    REQUIRE(w.until([&] { return p->welcomed; }));
+    auto v = scene_viewer(w, h, {CALIPER_NET_CAP_SCENES});
+    subscribe(*v, 4, "world");
+    REQUIRE(w.until([&] { return v->scene_log(4).size() == 2 && h.hub->stats().scenes_out == 2; }));
+    w.peers.erase(std::find(w.peers.begin(), w.peers.end(), v.get()));
+    v.reset();
+    w.ends = 1;
+    REQUIRE(w.until([&] { return h.hub->stats().viewers == 0; }));
+    p->points("big", {0, 0, 0});
+    sync(w, *p);   // the hub handled the batch
+    w.ends = 0;
+    CHECK_FALSE(w.until([&] { return h.hub->stats().scenes_out > 2; }));
+    CHECK(h.end_line(0).find("role=viewer") != std::string::npos);
+}
+
 // The hub's in-order queue of a viewer that stopped reading stays bounded: past 2 ×
 // CALIPER_NET_MAX_BATCHES messages, the hub's own state (a reset and every batch it keeps, which
 // hold the effect of every message so far) replaces what waits.
 TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer clears gets the hub's state") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -615,7 +665,9 @@ TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer clears 
     for (int i = 0; i < n; ++i) p->clear("c/" + std::to_string(i));
     REQUIRE(w.until([&] { return h.hub->stats().scenes_in == in + (uint64_t)n; }));
     const std::string last = "clear c/" + std::to_string(n - 1);
-    REQUIRE(resume(*slow, 4, [&](const std::vector<std::string>& log) { return !log.empty() && log.back() == last; }));
+    REQUIRE(resume(h, *slow, 4, [&](const std::vector<std::string>& log) {
+        return !log.empty() && log.back() == last;
+    }));
     const std::vector<std::string> log = slow->scene_log(4);
     CHECK(clears_in(log, before) < 2 * CALIPER_NET_MAX_BATCHES);
     CHECK(std::find(log.begin() + (long)before, log.end(), "reset") != log.end());
@@ -624,7 +676,7 @@ TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer clears 
 // A reset opens a new state of the scene and drops what a viewer has queued before it.
 TEST_CASE("net/hub 3.2: a reset drops what a viewer that stopped reading has queued before it") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -642,7 +694,7 @@ TEST_CASE("net/hub 3.2: a reset drops what a viewer that stopped reading has que
     // The fast viewer can receive the hub's cached state before the producer's new state.
     // Poll the producer until all three replay messages reach the hub. resume() polls only slow.
     REQUIRE(w.until([&] { return p->scene_subscribes == 2 && h.hub->stats().scenes_in == in + 100 + 3; }));
-    REQUIRE(resume(*slow, 4, [&](const std::vector<std::string>& log) {
+    REQUIRE(resume(h, *slow, 4, [&](const std::vector<std::string>& log) {
         return log.size() >= before + 4 && log.back() == "big:points" && log[log.size() - 3] == "reset";
     }));
     const std::vector<std::string> log = slow->scene_log(4);
@@ -653,7 +705,7 @@ TEST_CASE("net/hub 3.2: a reset drops what a viewer that stopped reading has que
 
 TEST_CASE("net/hub 3.2: a cached scene does not acknowledge the producer's new state") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -677,7 +729,7 @@ TEST_CASE("net/hub 3.2: a cached scene does not acknowledge the producer's new s
 
     // The callback queues the replay after Client::poll() returns its transport events.
     // Stop at that callback, before the next poll can flush those messages.
-    World32 producer;
+    World32 producer(h);
     producer.peers.push_back(p.get());
     REQUIRE(producer.until([&] { return p->scene_subscribes == 2; }));
     CHECK((p->scene_subscribes == 2 && fast->scene_log(6).size() >= 3));
@@ -685,7 +737,7 @@ TEST_CASE("net/hub 3.2: a cached scene does not acknowledge the producer's new s
 
     w.peers.push_back(p.get());
     REQUIRE(w.until([&] { return p->scene_subscribes == 2 && h.hub->stats().scenes_in == in + 3; }));
-    REQUIRE(resume(*slow, 4, [&](const std::vector<std::string>& log) { return log.size() >= before + 3; }));
+    REQUIRE(resume(h, *slow, 4, [&](const std::vector<std::string>& log) { return log.size() >= before + 3; }));
     const std::vector<std::string> log = slow->scene_log(4);
     CHECK(std::vector<std::string>(log.begin() + (long)before, log.end()) ==
           std::vector<std::string>{"reset", ":lines", "big:points"});
@@ -696,7 +748,7 @@ TEST_CASE("net/hub 3.2: a cached scene does not acknowledge the producer's new s
 // producer for its state, which opens with a reset.
 TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer writes new entities gets a new state") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -715,7 +767,7 @@ TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer writes 
         auto r = std::find(log.begin() + (long)before, log.end(), "reset");
         return r == log.end() ? -1 : (long)(log.end() - r) - 1;
     };
-    REQUIRE(resume(*slow, 4, [&](const std::vector<std::string>& log) { return after_reset(log) >= n + 2; }));
+    REQUIRE(resume(h, *slow, 4, [&](const std::vector<std::string>& log) { return after_reset(log) >= n + 2; }));
     // Without the cap the viewer got one batch per entity part and no reset.
     const std::vector<std::string> log = slow->scene_log(4);
     CHECK(std::count(log.begin() + (long)before, log.end(), "reset") == 1);
@@ -726,7 +778,7 @@ TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer writes 
 // CALIPER_NET_MAX_BATCHES entities the hub's own state, which holds every transform, replaces them.
 TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer moves many entities gets the hub's state") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -755,7 +807,7 @@ TEST_CASE("net/hub 3.2: a viewer that stopped reading while the producer moves m
         p->send(t);
     }
     REQUIRE(w.until([&] { return h.hub->stats().scenes_in == in + 3; }));
-    REQUIRE(resume(*slow, 4, [&](const std::vector<std::string>& log) {
+    REQUIRE(resume(h, *slow, 4, [&](const std::vector<std::string>& log) {
         size_t paths = 0;
         for (size_t i = start; i < slow->inbox.size(); ++i)
             if (auto* t = std::get_if<wire::SceneTransforms>(&slow->inbox[i].m)) paths += t->paths.size();
@@ -805,7 +857,7 @@ float translation_x(const wire::SceneTransforms& t, size_t k) {
 
 TEST_CASE("net/hub 3.2: class tables, entity transforms, cameras and split updates are kept, merged and forwarded") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -1028,7 +1080,7 @@ const std::vector<std::string> kProgramCaps = {CALIPER_NET_CAP_PROGRAMS};
 
 TEST_CASE("net/hub 3.2: PROGRAM and PROGRAM_STATE are forwarded with the viewers' own request ids") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, kProgramCaps);
     auto a = scene_viewer(w, h, kProgramCaps);
     auto b = scene_viewer(w, h, {});
@@ -1075,7 +1127,7 @@ TEST_CASE("net/hub 3.2: PROGRAM and PROGRAM_STATE are forwarded with the viewers
 
 TEST_CASE("net/hub 3.2: the refusal of a PROGRAM reaches its viewer with the viewer's own request id") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, kProgramCaps);
     auto a = scene_viewer(w, h, kProgramCaps);
     auto b = scene_viewer(w, h, kProgramCaps);
@@ -1095,7 +1147,7 @@ TEST_CASE("net/hub 3.2: the refusal of a PROGRAM reaches its viewer with the vie
 
 TEST_CASE("net/hub 3.2: a viewer without programs gets ERROR unsupported for PROGRAM") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, kProgramCaps);
     auto v = scene_viewer(w, h, {});
     v->send(program_remove(5));
@@ -1109,7 +1161,7 @@ TEST_CASE("net/hub 3.2: a viewer without programs gets ERROR unsupported for PRO
 
 TEST_CASE("net/hub 3.2: a producer without programs gives the viewer ERROR unsupported") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, {});
     auto v = scene_viewer(w, h, kProgramCaps);
     v->send(program_remove(6));
@@ -1158,7 +1210,7 @@ const std::vector<std::string> kWatched = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET
 
 TEST_CASE("net/hub 3.2: an open viewer learns that the programs of a session started or ended") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     const std::vector<std::string> unwatched = {CALIPER_NET_CAP_CONTROLS};
     auto p = cap_producer(w, h, unwatched);
     auto v = scene_viewer(w, h, kWatched);
@@ -1196,7 +1248,9 @@ TEST_CASE("net/hub 3.2: an open viewer learns that the programs of a session sta
     CHECK(v->all<wire::Sessions>().size() == lists);
     CHECK(p->all<wire::Error>().empty());
 
-    // The same script connects again, and a watch is on in the new HELLO.
+    // The same script connects again, and a watch is on in the new HELLO. The hub ends its earlier connection.
+    w.peers.erase(std::find(w.peers.begin(), w.peers.end(), p.get()));
+    w.ends = 1;
     auto again = cap_producer(w, h, kWatched);
     sync(w, *again);
     sync(w, *v);
@@ -1205,7 +1259,7 @@ TEST_CASE("net/hub 3.2: an open viewer learns that the programs of a session sta
 
 TEST_CASE("net/hub 3.2: a producer states no more than the programs of its own session") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, {CALIPER_NET_CAP_CONTROLS});
     auto v = scene_viewer(w, h, kWatched);   // attached to the only session
     SceneProducer other;
@@ -1255,7 +1309,7 @@ TEST_CASE("net/hub 3.2: a producer states no more than the programs of its own s
 
 TEST_CASE("net/hub 3.2: a hub without allow_control answers PROGRAM forbidden") {
     Runner h;   // allow_control is off
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, kProgramCaps);
     auto v = scene_viewer(w, h, kProgramCaps);
     v->send(program_remove(8));
@@ -1267,7 +1321,7 @@ TEST_CASE("net/hub 3.2: a hub without allow_control answers PROGRAM forbidden") 
 
 TEST_CASE("net/hub 3.2: CONTROLS loses the key interventions for a viewer that did not announce it") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS});
     const std::vector<std::string> with = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS};
     auto a = scene_viewer(w, h, with);
@@ -1290,7 +1344,7 @@ TEST_CASE("net/hub 3.2: CONTROLS loses the key interventions for a viewer that d
 
 TEST_CASE("net/hub 3.2: CONTROLS keeps the key control for each viewer that announced session_control") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     const std::vector<std::string> all = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
                                           CALIPER_NET_CAP_TEXT_PARAMS, CALIPER_NET_CAP_FINISHED_RUNS,
                                           CALIPER_NET_CAP_SESSION_CONTROL};
@@ -1318,7 +1372,7 @@ TEST_CASE("net/hub 3.2: CONTROLS keeps the key control for each viewer that anno
 
 TEST_CASE("net/hub 3.2: CONTROL intervene to a producer without interventions gets CONTROL_REPLY unsupported") {
     Runner h(size_t(1) << 30, true);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, {CALIPER_NET_CAP_CONTROLS});
     auto v = scene_viewer(w, h, {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS});
     wire::Control c = std::get<wire::Control>(golden32("control_intervene_clear_all"));
@@ -1339,7 +1393,7 @@ TEST_CASE("net/hub 3.2: CONTROL intervene to a producer without interventions ge
 // update whose version did not come.
 TEST_CASE("net/hub 3.2: a scene program's RESOURCE travels with the update in the piece form that names it") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -1428,7 +1482,7 @@ TEST_CASE("net/hub 3.2: a scene program's RESOURCE travels with the update in th
 TEST_CASE("net/hub 3.2: scene bundles larger than the send queue drain in order for live and late viewers") {
     constexpr std::uint32_t parts = 8, part_bytes = 4096, stride = 32;
     Runner h(size_t(1) << 20, false, 16 * 1024);
-    World32 w;
+    World32 w(h);
     auto p = std::make_unique<SceneProducer>();
     REQUIRE(p->connect(h.url()));
     w.peers.push_back(p.get());
@@ -1505,7 +1559,7 @@ TEST_CASE("net/hub 3.2: scene bundles larger than the send queue drain in order 
 TEST_CASE("net/hub 3.2: slow viewer backpressures PROGRAM_STATE, draw halves, and RESOURCE without 1008") {
     const std::vector<std::string> caps = {CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_RESOURCES};
     Runner h(size_t(4) << 20, true, 32 * 1024);
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, caps);
     auto slow = scene_viewer(w, h, caps);
 
@@ -1555,20 +1609,18 @@ TEST_CASE("net/hub 3.2: slow viewer backpressures PROGRAM_STATE, draw halves, an
     // Resume reading on `slow`: it gets the latest PROGRAM_STATE, draw half, and resource step 9999.
     w.peers.push_back(slow.get());
     REQUIRE(w.until([&] {
-        if (slow->closed) return true;
         const auto* ps = slow->last<wire::ProgramState>();
         const auto* res = slow->last<wire::Resource>();
         return ps && ps->step && *ps->step == last_step && res && res->step == 9999 &&
                slow->all<wire::Program>().size() >= 2;
     }));
-    REQUIRE_FALSE(slow->closed);
     CHECK(h.hub->stats().overflow_closes == 0);
     CHECK(h.hub->stats().backpressured > 0);
 }
 
 TEST_CASE("net/hub 3.2: compact CONTROLS forwards without points while late joiners keep the cached points table") {
     Runner h;
-    World32 w;
+    World32 w(h);
     auto p = cap_producer(w, h, {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS});
     const std::vector<std::string> with = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS};
     auto a = scene_viewer(w, h, with);
@@ -1751,7 +1803,7 @@ std::unique_ptr<IvHeatProducer> iv_heat_producer(World32& w, const Runner& h, st
 
 TEST_CASE("net/hub 3.2: compact CONTROLS after a held off-frame sends empty points instead of stale compact") {
     Runner h;
-    World32 w;
+    World32 w(h);
     const std::vector<std::string> caps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS};
     auto p = iv_heat_producer(w, h, caps);
     // Connect v before obs so v's ConnId is smaller and hub delivers to v before obs in each broadcast.
@@ -1819,7 +1871,7 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
     const std::vector<std::string> caps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS,
                                            CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_RESOURCES};
     Runner h(size_t(4) << 20, true, 32 * 1024);
-    World32 w;
+    World32 w(h);
     auto p = iv_heat_producer(w, h, caps);
     // Connect v before obs so v's ConnId is smaller and hub updates v before obs on every broadcast.
     // Give v a 512-byte read budget so that one poll() writes the ATTACH and reads little. That read
@@ -1830,7 +1882,6 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
     REQUIRE(v->connect(h.url()));
     auto drain_v = [&] {
         for (int i = 0; i < 64; ++i) v->poll();
-        REQUIRE_FALSE(v->closed);
     };
     REQUIRE(w.until([&] {
         drain_v();
@@ -1899,12 +1950,10 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
         compact.interventions.erase("points");
         p->send(compact);
         REQUIRE(w.until([&] {
-            if (obs->closed) return true;
             const auto* c = obs->last<wire::Controls>();
             const Json* st = c ? c->run.find("step") : nullptr;
             return st && st->as_double() == (double)step && h.hub->stats().controls_out > co_before;
         }));
-        REQUIRE_FALSE(obs->closed);
         REQUIRE(h.hub->stats().viewers == 2);
         if (h.hub->stats().controls_out == co_before + 1) pending_queued = true;
     }
@@ -1919,8 +1968,7 @@ TEST_CASE("net/hub 3.2: same-session re-attach sends no stale CONTROLS after its
     reattach.session = p->session_id;
     v->send(reattach);
     v->poll();   // flush ATTACH to the hub while reading at most 512 bytes
-    REQUIRE(w.until([&] { return h.hub->stats().controls_held == 1 || h.hub->stats().viewers < 2; }));
-    REQUIRE(h.hub->stats().viewers == 2);
+    REQUIRE(w.until([&] { return h.hub->stats().controls_held == 1; }));
     // The read in v's poll can let the socket take the hub's send queue before the hub handles the
     // ATTACH, and thread scheduling decides this order. The hub can then send the pending CONTROLS
     // before the re-attach. Thus the checks below look only at the CONTROLS after the re-attach
