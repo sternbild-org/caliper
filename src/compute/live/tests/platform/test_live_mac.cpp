@@ -66,3 +66,33 @@ std::vector<std::string> version_2_records(int32_t pid, const std::string& token
 std::optional<int> extra_command(int, char**) { return std::nullopt; }
 
 }  // namespace live_test
+
+TEST_CASE("live/posix: stream discovery removes only a temporary record in the form of its writer") {
+    const live_test::Session test;
+    const std::filesystem::path folder = streams_dir(test.root);
+    REQUIRE(std::filesystem::create_directories(folder));
+    // The ID of a process that has ended and has no parent that waits for it.
+    const pid_t child = fork();
+    REQUIRE(child >= 0);
+    if (child == 0) _exit(0);
+    int status = 0;
+    REQUIRE(waitpid(child, &status, 0) == child);
+    REQUIRE_FALSE(pid_alive(child));
+
+    const std::string ended = std::to_string(child), record = ended + ".json.tmp." + ended;
+    const std::string own = std::to_string(getpid());
+    const std::vector<std::string> kept = {
+        record + ".notes", record + "0notes", "notes-" + record, "notes.json.tmp." + ended, "0" + record,
+        ended + ".json.tmp.0" + ended, ended + ".json.tmp.", own + ".json.tmp." + ended,
+        own + ".json.tmp." + own,   // the writer of this record runs
+    };
+    for (const auto& name : kept) std::ofstream(folder / name) << "text";
+    std::ofstream(folder / record) << "text";
+
+    std::vector<SessionEntry> entries;
+    std::string error;
+    REQUIRE_MESSAGE(list_streams(test.root, &entries, &error), error);
+    CHECK(entries.empty());
+    CHECK_FALSE(std::filesystem::exists(folder / record));
+    for (const auto& name : kept) CHECK_MESSAGE(std::filesystem::exists(folder / name), name);
+}

@@ -142,6 +142,7 @@ The pages use these terms with one meaning each:
 
 A client opens a connection with a WebSocket upgrade (RFC 6455) of `GET /v3/stream?token=<session token>`. The token is a query parameter because a browser cannot set headers on a WebSocket. Before the upgrade, the server makes these checks in this order:
 
+<!-- by hand: No declaration lists the checks of an upgrade with their order and answers. -->
 | Check | Rule | Answer when it fails |
 |---|---|---|
 | Path | The path is exactly `/v3/stream` | HTTP 404 |
@@ -169,6 +170,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
+<!-- by hand: No declaration maps each server to the roles that it accepts. -->
 | Server | Accepts | Refuses |
 |---|---|---|
 | `caliper.serve()` | Viewers | Producers, with close code 4002 |
@@ -427,6 +429,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 | `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
+| `refusals.json` | Messages that the codecs of Caliper Py and Caliper JS refuse in the same words, with the code and the text of each refusal |
 
 The folder has one frame per message type, a few more for sections and options, and a set of frames to reject. The 3.0 frames keep minor 0, as a 3.0 sender wrote them, so an implementation that knows only 3.0 keeps passing. An implementation that encodes a decoded frame again to compare bytes uses the minor version of the frame. It reads `v3_1/` after it implements 3.1. A 3.0 decoder finds those frames well formed, with the new types unknown to it. The [worked example](wire-frames.md#worked-example) decodes one of these frames by hand.
 

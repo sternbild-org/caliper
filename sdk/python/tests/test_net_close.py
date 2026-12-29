@@ -87,6 +87,28 @@ def test_shutdown_with_frames_queued(server, mode, end_request):
 
 
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
+@pytest.mark.parametrize("end_request", ["abort", "second-stop"])
+def test_a_stop_after_the_event_loop_closed_has_no_work(server, monkeypatch, end_request):
+    """The event loop closes before the server is marked closed. The network thread makes the
+    second request between the two, thus the order is certain."""
+    complete_end = server._complete_end
+    request = Future()
+
+    def request_first():
+        try:
+            assert server._loop.is_closed() and not server.closed
+            request.set_result(server.abort() if end_request == "abort" else caliper._terminate(signal.SIGTERM, None))
+        except BaseException as exc:
+            request.set_exception(exc)
+        complete_end()
+
+    monkeypatch.setattr(server, "_complete_end", request_first)
+    server.close()
+    request.result()
+    assert server.closed and server.stats()["last_close"] is None
+
+
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
 def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, monkeypatch):
     """test_net_ws_posix.cpp has the case of the native sender."""
     monkeypatch.setattr(_net, "WS_WRITE_TIMEOUT_MS", 50)
