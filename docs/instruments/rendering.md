@@ -55,7 +55,9 @@ Caliper JS compiles the native view layer to WebAssembly, and `src/runtime/rende
 - **Points:** The points view draws through `points@1` on the graphics layer, identical to native Metal. Because browsers cannot import host memory in place, the backend copies each payload buffer, counts its bytes, and reports `points-cpu-staged` ([Points View](../development/graphics-and-pieces.md#points-view)).
 - **Lifetimes:** The layer destroys a released texture after its final submit completes. It also holds the texture view until frame end so ImGui drops temporary bind groups first. Module self-checks use asynchronous layer readbacks.
 
-`WebGpuBackend` implements the full `caliper_gfx::Backend` contract on `webgpu.h`. It keeps power-of-two buffers in a spare pool with at most 16 buffers and a byte budget that depends on the device buffer limit, explicit bind group layouts, and render and compute pipelines. It also supports a per-submit uniform arena, 32-bit indexed draws, depth, all three blend modes, and the `RG32Uint` pick target. It respects default and compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors in `device_errors()`. The browser renderer refuses device tensors, imported GPU memory, and embed canvases (`web/wasm/README.md`). Caliper App screens also render through ImGui with no direct calls to a graphics backend.
+`WebGpuBackend` implements the full `caliper_gfx::Backend` contract on `webgpu.h`. It keeps power-of-two buffers in a spare pool of at most 16 buffers. The byte budget of the pool depends on the device buffer limit. The backend also keeps explicit bind group layouts and render and compute pipelines. It supports a per-submit uniform arena, 32-bit indexed draws, depth, all three blend modes, and the `RG32Uint` pick target. It respects default and compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors in `device_errors()`.
+
+The browser renderer refuses device tensors, imported GPU memory, and embed canvases (`web/wasm/README.md`). Caliper App screens also render through ImGui with no direct calls to a graphics backend.
 
 ## Pixel-Space Contract
 
@@ -75,7 +77,7 @@ Every rung produces output byte-identical to the CPU reference. When Direct refu
 
 The Linux renderer pairs with the CUDA device that has the same UUID as its Vulkan device. It has one device path for each source of values, and `HostRenderer::last_device_path()` reports it.
 
-- **CUDA tensor** (`direct-cmap` for `f32`, `direct-blit` for `u8` with 1 to 4 channels): A CUDA kernel on the stream of the producer reads the tensor in place and writes an image that Vulkan shares.
+- **CUDA tensor** (`direct-cmap` for `f32`, `direct-blit` for `u8` with 1 to 4 channels). A CUDA kernel on the stream of the producer reads the tensor in place. It writes an image that Vulkan shares.
 - **Imported allocation** (`compute-imported` for `f32`, `blit-imported` for `u8` with 4 channels): A Vulkan program reads the allocation at a byte offset and writes the texture.
 - **CPU tensor:** The bridge converts the tensor on the CPU and uploads `RGBA8` bytes.
 
