@@ -20,18 +20,20 @@ sequenceDiagram
     S->>F: remove file at close
 ```
 
-Local attachment uses shared memory on macOS Metal, while in-process windows and notebook widgets provide self-contained views inside the script or Jupyter interface.
+Local attachment uses shared memory on macOS (Metal) and Linux (Vulkan, CUDA, or CPU). In-process windows on macOS and notebook widgets provide views inside the script or Jupyter interface.
 
 ## Session List
 
 A local producer writes a JSON file and makes a socket in the `live/` directory of the Caliper data folder ([Folders and Environment](../reference/folders-and-environment.md)). The data folder defaults to the app-data folder and follows `$CALIPER_DATA_DIR` when set. Session tokens take the form `clp-41222-9f03ab`.
 
+<!-- recipe -->
 ```sh
 ls ~/Library/Application\ Support/Caliper/live/
 ```
 
 A viewer finds a session only in the data folder of the script, also by its token. If a script sets `CALIPER_DATA_DIR`, pass `--data-dir` to Caliper Viewer (`caliper-viewer`) or set it for Caliper App. Inside Python, `caliper.session()` returns the open session object, and another process can list active sessions and prune stale ones:
 
+<!-- fragment: Run this loop while at least one local producer is active in the data folder. -->
 ```python
 from caliper import live
 
@@ -50,20 +52,23 @@ The Sessions section lists both shared-memory sessions and local `caliper.serve(
 
 To attach automatically at app launch, set `CALIPER_AUTOATTACH=<pid>`:
 
+<!-- recipe -->
 ```sh
 CALIPER_AUTOATTACH=41222 CALIPER_WINDOW_SIZE=1440x900 caliper
 ```
 
 ## Standalone Caliper Viewer
 
-The Caliper Viewer binary (`caliper-viewer`) ships inside the package, and `caliper.live.viewer_executable()` returns its path (`$CALIPER_VIEWER` overrides it). Without flags, `caliper-viewer` opens a session picker window. With `--session <token>`, it attaches at once and exits with status 2 if no session matches:
+On macOS, the Caliper Viewer binary (`caliper-viewer`) ships inside the package, and `caliper.live.viewer_executable()` returns its path (`$CALIPER_VIEWER` overrides it). Linux packages omit `caliper-viewer`, thus `viewer_executable()` raises `FileNotFoundError` unless `CALIPER_VIEWER` or an explicit path names a binary. Without flags, `caliper-viewer` opens a session picker window. With `--session <token>`, it attaches at once and exits with status 2 if no session matches:
 
+<!-- recipe -->
 ```sh
 caliper-viewer --session clp-41222-9f03ab
 ```
 
 To launch `caliper-viewer` directly from Python in its own process group, call `caliper.session(auto_launch=True)`. `Ctrl-C` then does not close it:
 
+<!-- fragment: Import Caliper Py on macOS or set CALIPER_VIEWER before you run this snippet. -->
 ```python
 sess = caliper.session(auto_launch=True)
 sess.wait_attached(15.0)
@@ -73,6 +78,7 @@ sess.wait_attached(15.0)
 
 Call `caliper.window()` before training to open a Metal window inside the Python process. Because macOS sends window events only to the main thread, run training on a worker thread with `caliper.run()`. Call `caliper.spin()` afterward to hold the window open:
 
+<!-- fragment: Import Caliper Py and supply train, model, optimizer, and train_loader on macOS. -->
 ```python
 caliper.window(1280, 800, title="caliper: mnist")
 result = caliper.run(train, model, optimizer, train_loader)
@@ -85,6 +91,7 @@ A process can open at most one in-process window. See [MNIST](../examples/mnist.
 
 Inside JupyterLab or VS Code notebooks (with the `caliper[notebook]` extra from [Installation](../introduction/installation.md)), `caliper.widget()` and `caliper.controls()` embed live views directly in cell outputs. Each widget connects straight to the loopback WebSocket of `caliper.serve()` and continues updating while a training cell runs:
 
+<!-- fragment: Import Caliper Py in a Jupyter notebook cell with the notebook extra installed. -->
 ```python
 from ipywidgets import HBox, VBox
 
@@ -98,6 +105,7 @@ If no server runs yet, `caliper.widget()` or `caliper.controls()` starts `calipe
 
 Read interactive selections or request a different data view from Python using widget traits:
 
+<!-- fragment: Reuse emb_w and filters_w from the notebook widget cell above. -->
 ```python
 print(emb_w.selection)
 filters_w.data_view = {"index": {"filter": 3}}
@@ -119,7 +127,7 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 | `attach failed` in the Event Log | Another viewer holds the session, the session closed, or the renderer has no device | Detach the active viewer or select another session |
 | `caliper-viewer` exits with status 2 | The data folder has no such session, another viewer holds it, or the connection failed | Check the session token, `--data-dir` or `CALIPER_DATA_DIR`, and the reported error |
 | Session missing from list | Script and viewer use different `CALIPER_DATA_DIR` values | Start the viewer with the same data directory |
-| `Attach` button disabled | Row state is `viewed by <pid>` or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
+| `Attach` button disabled | Row state is `viewed`, `viewed by <pid>`, or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
 | `widget.selection` stays empty during training | Jupyter syncs widget traits only between cells | Wait for cell completion or read `ItemSpace.selection` |
 
 Shared-memory attachment works on macOS with Metal and on Linux with Vulkan and CUDA ([Live Sessions](live-streaming.md#limits)). It runs on the local machine for the same user, with one viewer per session. Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host. For a page with an HTTP or HTTPS `Origin`, the server requires `localhost`, `127.0.0.1` or `[::1]`.
