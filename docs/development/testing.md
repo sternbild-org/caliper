@@ -458,6 +458,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_side_chat_app` | Native release |
 | `caliper_side_chat_gpu` | Native release |
 | `caliper_stores_tests` | Native release |
+| `caliper_stroke_evidence_live_pen_linux_acceptance` | Local real model (Linux) |
 | `caliper_system_tests` | Build / linux, Build / sender, Native release |
 | `caliper_tensor_bridge_tests` | Native release |
 | `caliper_test_data_guard` | Native release |
