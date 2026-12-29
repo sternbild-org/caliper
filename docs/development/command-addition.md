@@ -8,7 +8,7 @@ The command table in `registry/commands.toml` has one `[[commands]]` row per reg
 
 The argument and result schemas use JSON Schema draft 2020-12. Put shared definitions in `[defs]`. For example, `{"$ref": "#/$defs/id"}` selects the `id` definition. A reference and the keywords beside it apply together. You can add `description`, `title` or `default`, or tighten a numeric bound in the definition.
 
-In `[patches]`, give each merge patch a name and the name of its source object. For example, `panel_bind_patch = "bind"` supplies the definition at `#/$defs/panel_bind_patch`. The generator substitutes values from versions, defaults and limits before it reads JSON. Each document includes the definitions it needs in `$defs`. The command layer receives the expanded schemas.
+In `[patches]`, give each merge patch a name and the name of its source object. For example, `panel_bind_patch = "bind"` supplies the definition at `#/$defs/panel_bind_patch`. The generator substitutes values from versions, defaults and limits before it reads JSON. Each document includes the definitions it needs in `$defs`. The command layer receives the expanded schemas. The tables for panel kinds, controls, the cursor and score expansions also use the expanded schemas.
 
 Follow these steps to add a minimal read or session command:
 
@@ -17,7 +17,7 @@ Follow these steps to add a minimal read or session command:
 3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
 5. Update any affected flag checks in `src/core/commands/tests/test_command_table.cpp` and permission checks in `src/core/commands/tests/test_permissions.cpp`.
-6. Run `python3 tools/registry/registry.py --check` to verify the generated outputs.
+6. Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Run `python3 tools/registry/registry.py --check` to verify the generated outputs. The check uses the draft 2020-12 meta-schema for each argument, result and definition. It also rejects keywords outside the subset of the command layer.
 7. With the documentation dependencies, run `python3 -m unittest tests.commands.tools.test_registry_command_schemas` to check the documents and examples.
 
 ## Transport and Agent Exposure

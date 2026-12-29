@@ -442,7 +442,7 @@ Codes under `interpret.*` originate from `sdk/python/caliper/interp/_service.py`
 
 | Code | Source | Summary |
 |---|---|---|
-| `interpret.bad_request` | `sdk/python/caliper/interp/_service.py` | The interpretability service rejects an unknown or malformed RPC request. |
+| `interpret.bad_request` | `sdk/python/caliper/interp/_service.py` | The interpretability service rejects an unknown or malformed RPC request, or a node outside the trace graph. |
 | `interpret.baseline_required` | `sdk/python/caliper/interp/_service.py` | A patch sweep request runs without a prior baseline run. |
 | `interpret.busy` | `sdk/python/caliper/interp/_service.py` | Too many interpretability requests or a trace already wait on the run connection. |
 | `interpret.closed` | `sdk/python/caliper/interp/_service.py` | The interpretability service already closed and accepts no more requests. |
@@ -452,7 +452,7 @@ Codes under `interpret.*` originate from `sdk/python/caliper/interp/_service.py`
 | `interpret.missing_model` | `sdk/python/caliper/interp/_service.py` | The hosted run attaches no model or tokenizer to the interpretability service. |
 | `interpret.missing_trace` | `sdk/python/caliper/interp/_service.py` | No completed attribution trace is available for the requested lookup. |
 | `interpret.missing_tracer` | `sdk/python/caliper/interp/_service.py` | The hosted run attaches no attribution tracer to the interpretability service. |
-| `interpret.not_feature` | `sdk/python/caliper/interp/_service.py` | The selected trace graph node is not a feature node. |
+| `interpret.not_feature` | `sdk/python/caliper/interp/_graph.py` | The selected trace graph node is not a feature node. |
 | `interpret.refused` | `sdk/python/caliper/interp/_service.py` | The attached run or hub refuses the interpretability request or closes before it answers. |
 | `interpret.resource_mismatch` | `sdk/python/caliper/interp/_service.py` | The interpretability service binds to a different resource registry than expected. |
 | `interpret.result_limit` | `sdk/python/caliper/interp/_service.py` | The interpretability reply exceeds the maximum result size limit. |

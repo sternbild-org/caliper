@@ -164,9 +164,11 @@ def _references(text: str, data: dict[str, Any], where: str) -> str:
             return json.dumps(data["defaults"][entry])
         if registry == "limits":
             limit = data["_limits"]["limit"].get(entry)
+            # The command text needs a fixed value that the product still uses.
             if not limit or limit["status"] != "active" or "value" not in limit:
                 _fail(where, f"requires an active fixed limit for limits.{entry}")
             number = limit["value"]
+            # JSON readers distinguish integer literals from floats. Omit the fraction only for whole values.
             return str(int(number)) if isinstance(number, float) and number.is_integer() else str(number)
         if registry != "versions":
             _fail(where, f"refers to the registry {registry}, and only defaults, versions and limits can supply a value")
@@ -301,6 +303,15 @@ def _expand(node: Any, where: str, definitions: dict[str, Any], used: dict[str, 
 def check_schema(node: Any, where: str, definitions: dict[str, Any] | None = None, *,
                  document: bool = False, arguments: bool = False) -> dict[str, Any]:
     """Return a checked schema for the command layer or a self-contained JSON Schema document."""
+    if document:
+        # The package build expands schemas without the documentation dependencies.
+        from jsonschema import Draft202012Validator, SchemaError
+
+        try:
+            Draft202012Validator.check_schema(node)
+        except SchemaError as error:
+            _fail(where, f"{error.json_path}: {error.message}")
+
     used: dict[str, Any] = {}
     expanded = _expand(node, where, definitions or {}, used)
     if arguments and node_types(expanded) != ["object"]:
@@ -308,6 +319,12 @@ def check_schema(node: Any, where: str, definitions: dict[str, Any] | None = Non
     if document:
         return {"$schema": DRAFT, **node, "$defs": used}
     return expanded
+
+
+def check_documents(data: dict[str, Any]) -> None:
+    """Check every schema, even when no generated file uses a definition."""
+    fragment_schemas(data, documents=True)
+    build(data, documents=True)
 
 
 def node_types(node: dict[str, Any]) -> list[str]:

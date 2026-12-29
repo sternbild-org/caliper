@@ -2272,10 +2272,11 @@ copies = [
 # --- interpret.* ---
 
 [entries."interpret.bad_request"]
-summary = "The interpretability service rejects an unknown or malformed RPC request."
+summary = "The interpretability service rejects an unknown or malformed RPC request, or a node outside the trace graph."
 source = "sdk/python/caliper/interp/_service.py"
 status = "active"
 copies = [
+    { file = "sdk/python/caliper/interp/_graph.py", pattern = '\bINTERPRET_BAD_REQUEST\b' },
     { file = "sdk/python/caliper/interp/_service.py", pattern = '\bINTERPRET_BAD_REQUEST\b' },
 ]
 
@@ -2354,10 +2355,10 @@ copies = [
 
 [entries."interpret.not_feature"]
 summary = "The selected trace graph node is not a feature node."
-source = "sdk/python/caliper/interp/_service.py"
+source = "sdk/python/caliper/interp/_graph.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/interp/_service.py", pattern = '\bINTERPRET_NOT_FEATURE\b' },
+    { file = "sdk/python/caliper/interp/_graph.py", pattern = '\bINTERPRET_NOT_FEATURE\b' },
 ]
 
 [entries."interpret.refused"]

@@ -78,7 +78,7 @@ caliper_producer_status shader_of(ProducerDevice&, caliper_wgsl_module* mod, con
 
 extern "C" {
 caliper_producer_status caliper_producer_create(void* device, caliper_producer** out, caliper_producer_error* error) {
-    if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The out pointer is NULL.");
+    if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, kNoOutPointer);
     *out = nullptr;
     CALIPER_PRODUCER_POOL {
         auto rt = std::make_unique<caliper_producer>();
@@ -169,10 +169,8 @@ caliper_producer_status caliper_producer_import(caliper_producer* rt, const cali
 
 caliper_producer_status caliper_producer_prepare(void* device, const char* wgsl, size_t wgsl_size, const char* entry,
                                                  caliper_producer_error* error) {
-    if (!wgsl) return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "The program has no WGSL source.");
-    if (wgsl_size > kSourceBytes)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
-                    "The source is " + std::to_string(wgsl_size) + " bytes, above the limit of 65536.");
+    if (!wgsl) return source_missing(error);
+    if (wgsl_size > kSourceBytes) return source_too_large(wgsl_size, error);
 #if !defined(CALIPER_PRODUCER_HAVE_WGSL)
     (void)device;
     (void)entry;

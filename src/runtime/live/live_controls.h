@@ -145,6 +145,8 @@ public:
     // "save: saved at step 14", "selection units: 4 items"), oldest first; a
     // host may log them. Cleared by the call.
     std::vector<std::string> take_log();
+    // What a host logs in place of a line whose text it must not show.
+    static constexpr const char* kPrivateLine = "control update (private)";
 
     struct Counts {
         uint64_t sent = 0;        // CONTROLs handed to the source

@@ -18,6 +18,17 @@ class InterfacesReader(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+    def test_events_follow_the_named_enum_without_field_comments(self):
+        self.source("sdk/c/include/caliper/embed.h", """
+typedef enum Other { CALIPER_EVENT_OLD } Other;
+typedef enum CaliperEventType {
+    /** CALIPER_EVENT_OLD */
+    CALIPER_EVENT_FOCUS = 7, CALIPER_EVENT_RESIZE = 5
+} CaliperEventType;
+""")
+        self.assertEqual(interfaces.read("events", self.root).rows,
+                         [("CALIPER_EVENT_FOCUS",), ("CALIPER_EVENT_RESIZE",)])
+
     def test_service_tables_follow_the_ids_and_types_of_the_available_headers(self):
         for version in ("1", "1_2", "1_10"):
             self.source(f"sdk/instrument/include/caliper/services/sample_v{version}.h", f"""
