@@ -349,6 +349,7 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
             return piece_command(checks, {inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
     }
+    update_moved_pins = false;
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(checks, ctx, open_copy(), workspace);
 
@@ -361,7 +362,8 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
     if (!e.error) e.error = write_piece_edit(workspace, e);
     if (e.error) return CommandOutput::fail(e.error);
     auto out = CommandOutput::ok(std::move(e.result));
-    if (doc && e.after != doc->blueprint) out.undo = change_blueprint(std::move(e.after), false);
+    update_moved_pins = doc && e.after != doc->blueprint;
+    if (update_moved_pins) out.undo = change_blueprint(std::move(e.after), false);
     return out;
 }
 
@@ -948,7 +950,9 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
                 if (app) app(e);
                 return;
             }
-            note_journal_event(*ring, e, self->open_instrument_id());
+            // A version that no program pins changes the workspace alone.
+            if (e.event != event_verb::kDo || e.name != "piece.update" || self->update_moved_pins)
+                note_journal_event(*ring, e, self->open_instrument_id());
             // The drain owns the program host and the journal, including job replies.
             self->reset_instruments();
             if (app) app(e);

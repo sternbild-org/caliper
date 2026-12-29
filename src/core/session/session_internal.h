@@ -423,6 +423,8 @@ struct Session::Impl {
     std::array<std::atomic<bool>, 6> review_on{};  // by CommandOrigin
     std::deque<Reviewed> reviewed;
     std::pair<std::string, ApprovalContent> last_review;
+    // Whether the newest piece.update moved a pin of the open blueprint. The journal's hook reads it.
+    bool update_moved_pins = false;
     // Agent permissions (permissions.h), under perm_mutex: the saved modes
     // and rules, the chat's agent id, the rules of this session by principal,
     // and the note of the invocation the policy decided last, which the

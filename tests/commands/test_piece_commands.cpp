@@ -691,6 +691,28 @@ TEST_CASE("pieces: the agent modes decide on a move of a pin as they decide on a
     CHECK(journal.events.back().allowed_by == "accept_edits");
 }
 
+TEST_CASE("pieces: a piece command that changes the open blueprint gives a blueprint event") {
+    auto s = piece_session("piece_events");
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    ok(*s, "program.create", {{"id", "inline"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    const auto commands = [&](std::uint64_t after) {
+        std::vector<std::string> out;
+        for (const Event& e : s->events().read(after, EventFilter{{EventKind::blueprint}, {}}, EventRing::kCapacity).events)
+            out.push_back(event_json(e).at("command").get<std::string>());
+        return out;
+    };
+    const std::uint64_t cursor = s->events().read(0, {}, EventRing::kCapacity).cursor;
+    json next = uv_field();
+    next["description"] = "Second version";
+    ok(*s, "piece.update", {{"piece", next}});                      // no program pins the new version
+    ok(*s, "piece.update", {{"piece", next}, {"base_version", 2}});   // and none pins version 2
+    CHECK(commands(cursor).empty());
+    ok(*s, "piece.update", {{"piece", next}, {"base_version", 1}});
+    ok(*s, "piece.save", {{"name", "inline_field"}});
+    CHECK(commands(cursor) == std::vector<std::string>{"piece.update", "piece.save"});
+}
+
 TEST_CASE("pieces: a blueprint that pins a missing or changed piece opens, and its program is refused") {
     std::string ws;
     auto s = piece_session("piece_refused", &ws);
