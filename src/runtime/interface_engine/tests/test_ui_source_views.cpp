@@ -1,3 +1,4 @@
+// Checks source view data paths, picks and resource guards.
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_codes.gen.h"

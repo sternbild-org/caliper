@@ -688,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
             link = "" if private else f", or open {server.url}"
             print(
                 f"stream {server.session} (pid {os.getpid()}): in Caliper, press F4 "
-                f"(Attach to process) and open this script's row{link}",
+                f"(Attach Session) and open this script's row{link}",
                 flush=True,
             )
             if not wait_for_app(args.wait):

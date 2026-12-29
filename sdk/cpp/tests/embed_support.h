@@ -1,3 +1,4 @@
+// Provides image and scratch data helpers for the Caliper C++ embed tests.
 #pragma once
 #include <doctest/doctest.h>
 

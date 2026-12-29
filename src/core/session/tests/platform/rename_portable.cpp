@@ -1,3 +1,4 @@
+// Recreates an incomplete instrument rename for session recovery tests.
 #include "core/session/tests/session_files.h"
 #include "core/session/tests/helpers.h"
 using namespace caliper_builder;

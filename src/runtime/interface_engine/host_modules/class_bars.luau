@@ -1,4 +1,5 @@
 --!strict
+-- Draws class score bars and reports the class under the pointer.
 local DEFAULTS: ClassBarsDefaults = table.freeze({
     max_bars = 10,
     empty_text = "Waiting for scores",

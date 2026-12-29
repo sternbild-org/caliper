@@ -1,3 +1,4 @@
+// Publishes session frames for an offscreen capture until all command jobs finish.
 #pragma once
 
 #include <core/session/session.h>

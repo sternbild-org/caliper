@@ -1,3 +1,4 @@
+// Checks free text parameters for exact UTF-8 values and invalid input.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decode, encode, encodeFrame } from '../protocol/codec.js';

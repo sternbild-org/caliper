@@ -1,3 +1,4 @@
+// These tests check how the live catalog reports samples without step stamps.
 // The frame thread publishes borrowed series data. Check the catalog note and the steps that each source keeps.
 #include <doctest/doctest.h>
 

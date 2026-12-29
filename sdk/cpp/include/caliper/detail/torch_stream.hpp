@@ -1,3 +1,4 @@
+// Copies LibTorch tensor data into shared slots on the current stream.
 #pragma once
 #include <caliper/detail/local_stream.hpp>
 

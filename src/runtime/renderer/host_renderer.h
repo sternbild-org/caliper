@@ -1,3 +1,4 @@
+// Defines how a renderer draws frames in a window or on a canvas.
 #pragma once
 #include "protocol/env_gen.h"
 #include <caliper/tensor.h>
