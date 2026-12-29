@@ -17,6 +17,80 @@ Caliper Py calls `__dlpack_device__()` to read the device type and index without
 
 A local session can use a shared buffer or write a slot on the caller's stream. A stream needs access to the shared pages. The publisher waits for the completion event before it publishes the slot. The network route does not use the slot. It queues its own copy into pinned host memory.
 
+## DLPack Exchange in Caliper Py
+
+Use `torch.from_dlpack(array, copy=False)` to give Caliper Py a PyTorch tensor on the same device. The call shares the storage or raises an error. After the writer finishes, both arrays show the same values. The consumer keeps the storage alive when you release the source.
+
+<!-- by hand: Device and array library support depends on the external DLPack implementations and the native device adapter. -->
+| Device | Libraries | Shared Storage |
+|---|---|---|
+| CPU | PyTorch | Local session slots |
+| Metal | PyTorch on MPS and MLX | Program inputs and outputs, local session slots |
+| CUDA on Linux | PyTorch and CuPy | Program inputs and outputs, local session slots with [host page tables](#linux-cuda-session) |
+
+For the reverse direction, pass a PyTorch tensor to `mx.from_dlpack(tensor, copy=False)` on Metal or `cp.from_dlpack(tensor, copy=False)` on CUDA. Use the device and element types that both libraries support.
+
+### Program Inputs and Snapshots
+
+A [GPU program](../agents/gpu-programs.md) reads a contiguous device tensor in place. For example, a program can read a parameter of a model that you give to `caliper.watch`. The native importer accepts `float32`, `float16`, `bfloat16`, `int32`, `int64`, `uint32`, `uint16` and `uint8`. The program must also support the input type.
+
+A slice can start inside an allocation. On Apple M5 Max the byte offset must be a multiple of 256. On [Linux CUDA](../agents/gpu-programs.md#linux-cuda-inputs) the address must be a multiple of 4.
+
+A transpose can give a tensor noncontiguous strides. The program refuses that layout with `program.import_refused`. Pass the original contiguous tensor, or call `tensor.contiguous()` yourself if you want a copy. The adapter never makes this copy. The program reads the input without a write. Give the adapter a PyTorch tensor because an export-only object such as `ReadOnlyTensorWrapper` refuses the layout check.
+
+The [view calls](view-calls.md) accept a transpose. They take snapshots. For example, `show` copies values to a slot and `histogram` can calculate counts there. The slot shares storage with its PyTorch tensor. It holds a separate value from the source. Use the PyTorch alias for a device snapshot. For example, a direct MLX argument to `show` selects the CPU path.
+
+The local transport returns dense `float32` or `uint8` tensors from `SessionTransport.alloc`. The segment retains the bytes after the session closes. During the session, the publisher can reuse a slot after the reader releases its claim. Keep a copy if you need an independent snapshot.
+
+### Queue Order
+
+Complete a write before a different queue reads the storage. On Metal, evaluate lazy MLX expressions with `mx.eval` and wait with `mx.synchronize()`. For a PyTorch writer, use `torch.mps.synchronize()`.
+
+On CUDA, a DLPack consumer can pass its stream to the producer. For an explicit wait, synchronize the stream of the writer before the handoff. A raw capsule carries no queue order.
+
+Caliper Py waits for a Metal event or synchronizes CUDA before a program reads the input. The program finishes before Caliper Py exports its result. The local publisher waits for the snapshot writer before it publishes the slot. Finish reads in the other library before you change shared values again.
+
+### PyTorch
+
+<!-- fragment: Supply a script with an active Caliper Py session. -->
+```python
+import caliper
+import torch
+
+values = torch.arange(6, dtype=torch.float32).reshape(2, 3)
+tensor = torch.from_dlpack(values, copy=False)
+caliper.show(tensor, name="weights")
+```
+
+### MLX
+
+<!-- fragment: Supply an active Caliper Py session on a Mac with MLX. -->
+```python
+import caliper
+import mlx.core as mx
+import torch
+
+values = mx.arange(6, dtype=mx.float32).reshape(2, 3)
+mx.eval(values)
+mx.synchronize()
+tensor = torch.from_dlpack(values, copy=False)
+caliper.show(tensor, name="features")
+```
+
+### CuPy
+
+<!-- fragment: Supply an active Caliper Py session on Linux with CuPy and CUDA. -->
+```python
+import caliper
+import cupy as cp
+import torch
+
+values = cp.arange(6, dtype=cp.float32).reshape(2, 3)
+cp.cuda.get_current_stream().synchronize()
+tensor = torch.from_dlpack(values, copy=False)
+caliper.show(tensor, name="scores")
+```
+
 ## Terms
 
 Caliper App reports zero-copy only when a zero-copy path drew that frame ([Design Decisions](../introduction/architecture.md#design-decisions)). Two phrases carry strict, distinct meanings:
@@ -35,7 +109,7 @@ An Instrument never calls a graphics backend directly. It fills a C `CaliperTens
 Apple Silicon uses unified memory, where CPU and GPU share one physical RAM pool. A PyTorch MPS tensor already backs its storage with an `MTLBuffer` that Metal can sample directly. No separate VRAM exists to copy out of, so handoff is a validated pointer cast:
 
 1. Training kernels write into the tensor storage buffer.
-2. The adapter verifies that the tensor is contiguous and has `storage_offset() == 0`. Because the base contract carries no offset field, the adapter rejects unaligned views.
+2. The adapter for the C `CaliperTensor` descriptor checks that the tensor is contiguous and has `storage_offset() == 0`. This descriptor has no offset field.
 3. The bridge casts the handle to `id<MTLBuffer>` with zero bytes moved.
 4. A GPU pass reads the buffer in place and writes the `MTLTexture`. A compute kernel maps `float32` through a colormap, and another one expands `uint8` with 1 to 3 channels. A blit copies `uint8` with 4 channels.
 5. The frame thread draws that texture with `ImGui::Image` in the same frame.
