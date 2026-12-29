@@ -69,12 +69,16 @@ struct ViewRecord {
     uint32_t audio_sample_rate = 0;
 };
 
-inline bool rate_limited(const ViewRecord& view, std::optional<double> rate_hz, uint64_t now, const StepState& step) {
-    const double rate = rate_hz.value_or(view.rate_hz);
-    if (view.seq == 0 || !(rate > 0.0)) return false;
-    if (step.holds_next && view.last_emit_step != step.step) return false;
-    const uint64_t elapsed = now - std::min(now, view.last_emit_ns);
+inline bool within_interval(double rate, uint64_t last_ns, int64_t last_step, uint64_t now, const StepState& step) {
+    if (!(rate > 0.0)) return false;
+    if (step.holds_next && last_step != step.step) return false;
+    const uint64_t elapsed = now - std::min(now, last_ns);
     return static_cast<double>(elapsed) < std::floor(1e9 / rate);
+}
+
+inline bool rate_limited(const ViewRecord& view, std::optional<double> rate_hz, uint64_t now, const StepState& step) {
+    return view.seq != 0 &&
+           within_interval(rate_hz.value_or(view.rate_hz), view.last_emit_ns, view.last_emit_step, now, step);
 }
 
 struct GroupRecord {
@@ -315,8 +319,10 @@ private:
     // Publish the group snapshots that waited for a slot write. Return whether
     // one still waits.
     bool retry_deferred_snapshots();
+    // `check` throws for each wrong argument that it finds without a read of a tensor. It runs before the rate, and
+    // `builder` runs after it. A call that `builder` refuses does not use the interval.
     bool emit_scene_batch(const std::string& scene_name, const std::string& path, const std::string& part,
-                          bool is_static, std::optional<double> rate_hz,
+                          bool is_static, std::optional<double> rate_hz, const std::function<void(int dims)>& check,
                           const std::function<SceneBatch(int dims, const std::string& prog_id, uint64_t seq,
                                                          uint64_t stamp_ns, uint64_t step)>& builder);
 

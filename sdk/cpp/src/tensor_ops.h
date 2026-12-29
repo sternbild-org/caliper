@@ -80,8 +80,13 @@ caliper_net::Json payload_axis(const std::string& dim, int64_t start, int64_t st
 // Snapshot builders (matching sdk/python/caliper/_convert.py).
 PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
                               std::optional<double> vmax, bool raw);
-PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
-                                    uint32_t* out_source_channels = nullptr);
+struct ImageForm {
+    int64_t height = 0, width = 0, channels = 0;
+    int channel_axis = -1;  // -1 for a gray image
+};
+// Reads the form of an image from its shape. Throws std::invalid_argument when the shape is no image.
+ImageForm image_form(const TensorView& tv, bool allow_gray);
+PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw);
 PreparedSnapshot prepare_points(const TensorView& xyz_cpu, const TensorView* aux_cpu,
                                 std::optional<int> classes, int32_t colormap, std::optional<double> vmin,
                                 std::optional<double> vmax, bool pad_z_to_3);

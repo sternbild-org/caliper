@@ -1,5 +1,5 @@
 // The viewer checks the parts of a scene, the items that the default budget keeps, and the removal of a subtree.
-// A call refuses a batch above the maximum sizes.
+// A call refuses a batch above the maximum sizes, and it checks its arguments before the rate of the entity.
 #include <caliper/caliper.hpp>
 #include "protocol/net/wire.h"
 #include "sending_support.h"
@@ -10,10 +10,13 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 TEST_CASE("a scene call refuses a batch above a maximum and names the count and the maximum") {
@@ -114,6 +117,167 @@ TEST_CASE("a scene call refuses a batch above a maximum and names the count and 
     CHECK(answer([&](auto path) { return scene.points(path, rows(most_points)); }) == "accepted");
     CHECK(lines(CALIPER_NET_LINES_STRIPS, most_points, whole_at_most, {1}) == "accepted");
     CHECK(answer([&](auto path) { return scene.boxes(path, rows(most_items), rows(most_items)); }) == "accepted");
+}
+
+namespace {
+
+// A correct call and a wrong call of one method, for an entity path.
+struct SceneCalls {
+    const char* what;
+    std::function<bool(const std::string&)> right, wrong;
+};
+
+caliper::TensorView zero_array(std::vector<int64_t> shape) {
+    static const std::vector<float> zeros(48);
+    return caliper::TensorView::from_vector(zeros, std::move(shape));
+}
+
+// Each second batch of an entity part is above the rate of this scene.
+caliper::Scene slow_scene(Run& session) {
+    caliper::SceneOptions options;
+    options.rate_hz = std::numeric_limits<double>::min();
+    return session.scene("slow", options);
+}
+
+std::vector<SceneCalls> scene_calls(caliper::Scene scene) {
+    using Shape = std::vector<int64_t>;
+    const auto points = [=](caliper::TensorView positions, Shape values, const char* cmap) {
+        return [=](const std::string& path) mutable {
+            caliper::ScenePointsOptions options;
+            options.values = zero_array(values);
+            options.cmap = cmap;
+            return scene.points(path, positions, options);
+        };
+    };
+    const auto lines = [=](const char* mode, int64_t vertices) {
+        return [=](const std::string& path) mutable {
+            caliper::SceneLinesOptions options;
+            options.mode = mode;
+            return scene.lines(path, zero_array({vertices, 3}), options);
+        };
+    };
+    const auto arrows = [=](bool colors) {
+        return [=](const std::string& path) mutable {
+            caliper::SceneArrowsOptions options;
+            options.values = zero_array({4});
+            if (colors) options.colors = zero_array({4, 3});
+            return scene.arrows(path, zero_array({4, 3}), zero_array({4, 3}), options);
+        };
+    };
+    const auto boxes = [=](Shape rotations) {
+        return [=](const std::string& path) mutable {
+            caliper::SceneBoxesOptions options;
+            options.rotations = zero_array(rotations);
+            return scene.boxes(path, zero_array({4, 3}), zero_array({4, 3}), options);
+        };
+    };
+    const auto mesh = [=](Shape texture) {
+        return [=](const std::string& path) mutable {
+            caliper::SceneMeshOptions options;
+            options.uvs = zero_array({3, 2});
+            options.texture = zero_array(texture);
+            return scene.mesh(path, zero_array({3, 3}), options);
+        };
+    };
+    const auto image = [=](Shape shape) {
+        return [=](const std::string& path) mutable { return scene.image(path, zero_array(shape)); };
+    };
+    const auto depth = [=](const char* cmap) {
+        return [=](const std::string& path) mutable {
+            caliper::SceneDepthOptions options;
+            options.cmap = cmap;
+            return scene.depth(path, zero_array({2, 2}), options);
+        };
+    };
+    const auto segmentation = [=](Shape shape) {
+        return [=](const std::string& path) mutable { return scene.segmentation(path, zero_array(shape)); };
+    };
+    const auto cloud = zero_array({4, 3});
+    auto no_data = cloud, strides = cloud;
+    no_data.data = nullptr;
+    strides.strides = {3};
+    return {
+        {"positions of a wrong shape", points(cloud, {4}, "viridis"), points(zero_array({4, 2}), {4}, "viridis")},
+        {"positions without data", points(cloud, {4}, "viridis"), points(no_data, {4}, "viridis")},
+        {"positions with wrong strides", points(cloud, {4}, "viridis"), points(strides, {4}, "viridis")},
+        {"a wrong count of values", points(cloud, {4}, "viridis"), points(cloud, {3}, "viridis")},
+        {"an unknown colormap", points(cloud, {4}, "viridis"), points(cloud, {4}, "no such map")},
+        {"an odd count of vertices", lines(CALIPER_NET_LINES_SEGMENTS, 4), lines(CALIPER_NET_LINES_SEGMENTS, 3)},
+        {"edges without indices", lines(CALIPER_NET_LINES_SEGMENTS, 4), lines(CALIPER_NET_LINES_EDGES, 4)},
+        {"strips without lengths", lines(CALIPER_NET_LINES_SEGMENTS, 4), lines(CALIPER_NET_LINES_STRIPS, 4)},
+        {"arrows with colors and values", arrows(false), arrows(true)},
+        {"rotations of a wrong shape", boxes({4, 4}), boxes({4, 3})},
+        {"a texture of a wrong shape", mesh({2, 2, 3}), mesh({2, 2, 2})},
+        {"an image of a wrong shape", image({2, 2, 3}), image({2, 2, 2})},
+        {"a depth image with an unknown colormap", depth("viridis"), depth("no such map")},
+        {"a segmentation of a wrong shape", segmentation({2, 2}), segmentation({2, 2, 3})},
+    };
+}
+
+}  // namespace
+
+TEST_CASE("a refused scene call does not use the interval of its entity") {
+    Run session;
+    auto scene = slow_scene(session);
+    int entities = 0;
+    for (const SceneCalls& calls : scene_calls(scene)) {
+        CAPTURE(calls.what);
+        const std::string path = "entity" + std::to_string(++entities);
+        CHECK_THROWS_AS(calls.wrong(path), std::invalid_argument);
+        CHECK(calls.right(path));
+        CHECK_FALSE(calls.right(path));
+    }
+}
+
+TEST_CASE("a wrong scene call throws within the interval of its entity") {
+    Run session;
+    auto scene = slow_scene(session);
+    int entities = 0;
+    for (const SceneCalls& calls : scene_calls(scene)) {
+        CAPTURE(calls.what);
+        const std::string path = "entity" + std::to_string(++entities);
+        CHECK(calls.right(path));
+        CHECK_THROWS_AS(calls.wrong(path), std::invalid_argument);
+    }
+}
+
+TEST_CASE("a scene call that the rate drops reads no tensor") {
+    Run session;
+    auto scene = slow_scene(session);
+    int reads = 0;
+    const auto on_device = [&](caliper::TensorView host, std::function<void()> before = {}) {
+        caliper::TensorView device = host;
+        device.data = nullptr;
+        device.device = caliper::Device::cuda();
+        device.to_cpu = [&reads, host, before] {
+            if (before) before();
+            ++reads;
+            return host;
+        };
+        return device;
+    };
+    const auto cloud = zero_array({4, 3});
+    CHECK(scene.points("cloud", on_device(cloud)));
+    CHECK(reads == 1);
+    CHECK_FALSE(scene.points("cloud", on_device(cloud)));
+    CHECK(reads == 1);
+
+    // The sum of the strip lengths is known only after the read. A refusal there leaves the interval free too.
+    const auto strips = [&](const std::vector<int32_t>& lengths) {
+        caliper::SceneLinesOptions options;
+        options.mode = CALIPER_NET_LINES_STRIPS;
+        options.strip_lengths = on_device(caliper::TensorView::from_vector(lengths));
+        return scene.lines("path", cloud, options);
+    };
+    const std::vector<int32_t> right = {2, 2}, wrong = {2, 1};
+    CHECK_THROWS_AS(strips(wrong), std::invalid_argument);
+    CHECK(strips(right));
+    CHECK(reads == 3);
+    CHECK_FALSE(strips(wrong));
+    CHECK(reads == 3);
+
+    // Another call logs the entity while this call reads its tensor.
+    CHECK_FALSE(scene.points("shared", on_device(cloud, [&] { CHECK(scene.points("shared", cloud)); })));
 }
 
 TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {

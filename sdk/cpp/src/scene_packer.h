@@ -6,6 +6,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "tensor_ops.h"
 
 #include <array>
 #include <cstdint>
@@ -168,6 +169,18 @@ struct SceneRecord {
     // Puts the state of the scene in the queue of a new subscription.
     void offer_state(SceneSub& to, uint64_t stamp_ns) const;
 };
+
+// The checks of the arguments of each scene call. They read no value of a tensor, thus a call runs them before its
+// rate. Each packing helper runs them again on the CPU arrays that it reads. They throw std::invalid_argument.
+void check_boxes(int dims, const TensorView& centers, const TensorView& half_sizes, const SceneBoxesOptions& opts);
+void check_points(int dims, const TensorView& positions, const ScenePointsOptions& opts);
+int64_t check_lines(int dims, const TensorView& positions, const SceneLinesOptions& opts);  // gives the color rows
+void check_arrows(int dims, const TensorView& origins, const TensorView& vectors, const SceneArrowsOptions& opts);
+void check_mesh(int dims, const TensorView& positions, const SceneMeshOptions& opts);
+ImageForm check_image(const TensorView& pixels);
+void check_depth(const TensorView& pixels, const SceneDepthOptions& opts);
+void check_segmentation(const TensorView& pixels);
+void check_camera(const SceneCameraOptions& opts);
 
 // Packing helpers for each scene primitive (CPU TensorViews expected).
 SceneBatch build_boxes_batch(const std::string& scene, const std::string& path, int dims,

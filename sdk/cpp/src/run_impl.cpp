@@ -2750,11 +2750,18 @@ bool SessionImpl::scene_watched(const std::string& name) const {
 
 bool SessionImpl::emit_scene_batch(
     const std::string& scene_name, const std::string& path, const std::string& part, bool is_static,
-    std::optional<double> rate_hz,
+    std::optional<double> rate_hz, const std::function<void(int dims)>& check,
     const std::function<SceneBatch(int dims, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns,
                                    uint64_t step)>& builder) {
     const uint64_t now = mono_ns();
     const StepState step = controls_->step_state();
+    const EntityPart key{path, part};
+    const auto limited = [&](const ViewRecord& vr) {
+        if (is_static || part == CALIPER_NET_PART_CAMERA) return false;
+        const auto last = vr.scene_last_emit.find(key);
+        return last != vr.scene_last_emit.end() &&
+               within_interval(rate_hz.value_or(vr.scene->rate_hz), last->second.ns, last->second.step, now, step);
+    };
     int dims = 3;
     std::string prog_id;
     uint64_t seq = 0;
@@ -2764,17 +2771,9 @@ bool SessionImpl::emit_scene_batch(
         auto it = views_.find(scene_name);
         if (it == views_.end() || !it->second.scene) return false;
         ViewRecord& vr = it->second;
-        const EntityPart key{path, part};
-        if (!is_static && part != CALIPER_NET_PART_CAMERA) {
-            const double r = rate_hz.value_or(vr.scene->rate_hz);
-            const auto last = vr.scene_last_emit.find(key);
-            if (r > 0.0 && last != vr.scene_last_emit.end() &&
-                !(step.holds_next && last->second.step != step.step)) {
-                const uint64_t interval_ns = static_cast<uint64_t>(1e9 / r);
-                if (now - last->second.ns < interval_ns) return false;
-            }
-        }
         dims = vr.scene->dims_at(path);
+        check(dims);
+        if (limited(vr)) return false;
         auto pit = vr.scene_prog_ids.find(key);
         if (pit == vr.scene_prog_ids.end()) {
             prog_id = "scene." + std::to_string(next_scene_prog_++);
@@ -2783,7 +2782,6 @@ bool SessionImpl::emit_scene_batch(
             prog_id = pit->second;
         }
         seq = vr.scene->next_seq();
-        vr.scene_last_emit[key] = {now, step.step};
     }
 
     const int64_t step_val = std::max<int64_t>(0, step.step);
@@ -2795,6 +2793,9 @@ bool SessionImpl::emit_scene_batch(
     std::lock_guard<std::mutex> lk(mu_);
     auto it = views_.find(scene_name);
     if (it == views_.end() || !it->second.scene) return false;
+    // Another call can log the part while this call prepares its batch.
+    if (limited(it->second)) return false;
+    it->second.scene_last_emit[key] = {now, step.step};
     SceneRecord& sr = *it->second.scene;
 
     if (part == CALIPER_NET_PART_CAMERA) {
@@ -2810,111 +2811,119 @@ bool SessionImpl::emit_scene_batch(
 
 bool SessionImpl::scene_boxes(const std::string& name, const std::string& path, const TensorView& centers,
                               const TensorView& half_sizes, const SceneBoxesOptions& opts) {
-    auto mtl = mtl_contents_fn();
-    TensorView c_cpu = ensure_cpu(centers, mtl);
-    TensorView h_cpu = ensure_cpu(half_sizes, mtl);
-    SceneBoxesOptions cpu_opts = opts;
-    if (opts.rotations) cpu_opts.rotations = ensure_cpu(*opts.rotations, mtl);
-    if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
-    if (opts.class_ids) cpu_opts.class_ids = ensure_cpu(*opts.class_ids, mtl);
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_BOXES, opts.is_static, opts.rate_hz,
+        [&](int dims) { check_boxes(dims, centers, half_sizes, opts); },
         [&](int dims, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            auto mtl = mtl_contents_fn();
+            TensorView c_cpu = ensure_cpu(centers, mtl);
+            TensorView h_cpu = ensure_cpu(half_sizes, mtl);
+            SceneBoxesOptions cpu_opts = opts;
+            if (opts.rotations) cpu_opts.rotations = ensure_cpu(*opts.rotations, mtl);
+            if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
+            if (opts.class_ids) cpu_opts.class_ids = ensure_cpu(*opts.class_ids, mtl);
             return build_boxes_batch(name, path, dims, prog_id, seq, stamp_ns, step, c_cpu, h_cpu, cpu_opts);
         });
 }
 
 bool SessionImpl::scene_points(const std::string& name, const std::string& path, const TensorView& positions,
                                const ScenePointsOptions& opts) {
-    auto mtl = mtl_contents_fn();
-    TensorView p_cpu = ensure_cpu(positions, mtl);
-    ScenePointsOptions cpu_opts = opts;
-    if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
-    if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
-    if (opts.class_ids) cpu_opts.class_ids = ensure_cpu(*opts.class_ids, mtl);
-    if (opts.radii) cpu_opts.radii = ensure_cpu(*opts.radii, mtl);
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_POINTS, opts.is_static, opts.rate_hz,
+        [&](int dims) { check_points(dims, positions, opts); },
         [&](int dims, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            auto mtl = mtl_contents_fn();
+            TensorView p_cpu = ensure_cpu(positions, mtl);
+            ScenePointsOptions cpu_opts = opts;
+            if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
+            if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
+            if (opts.class_ids) cpu_opts.class_ids = ensure_cpu(*opts.class_ids, mtl);
+            if (opts.radii) cpu_opts.radii = ensure_cpu(*opts.radii, mtl);
             return build_points_batch(name, path, dims, prog_id, seq, stamp_ns, step, p_cpu, cpu_opts);
         });
 }
 
 bool SessionImpl::scene_lines(const std::string& name, const std::string& path, const TensorView& positions,
                               const SceneLinesOptions& opts) {
-    auto mtl = mtl_contents_fn();
-    TensorView p_cpu = ensure_cpu(positions, mtl);
-    SceneLinesOptions cpu_opts = opts;
-    if (opts.strip_lengths) cpu_opts.strip_lengths = ensure_cpu(*opts.strip_lengths, mtl);
-    if (opts.indices) cpu_opts.indices = ensure_cpu(*opts.indices, mtl);
-    if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
-    if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_LINES, opts.is_static, opts.rate_hz,
+        [&](int dims) { check_lines(dims, positions, opts); },
         [&](int dims, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            auto mtl = mtl_contents_fn();
+            TensorView p_cpu = ensure_cpu(positions, mtl);
+            SceneLinesOptions cpu_opts = opts;
+            if (opts.strip_lengths) cpu_opts.strip_lengths = ensure_cpu(*opts.strip_lengths, mtl);
+            if (opts.indices) cpu_opts.indices = ensure_cpu(*opts.indices, mtl);
+            if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
+            if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
             return build_lines_batch(name, path, dims, prog_id, seq, stamp_ns, step, p_cpu, cpu_opts);
         });
 }
 
 bool SessionImpl::scene_arrows(const std::string& name, const std::string& path, const TensorView& origins,
                                const TensorView& vectors, const SceneArrowsOptions& opts) {
-    auto mtl = mtl_contents_fn();
-    TensorView o_cpu = ensure_cpu(origins, mtl);
-    TensorView v_cpu = ensure_cpu(vectors, mtl);
-    SceneArrowsOptions cpu_opts = opts;
-    if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
-    if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_ARROWS, opts.is_static, opts.rate_hz,
+        [&](int dims) { check_arrows(dims, origins, vectors, opts); },
         [&](int dims, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            auto mtl = mtl_contents_fn();
+            TensorView o_cpu = ensure_cpu(origins, mtl);
+            TensorView v_cpu = ensure_cpu(vectors, mtl);
+            SceneArrowsOptions cpu_opts = opts;
+            if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
+            if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
             return build_arrows_batch(name, path, dims, prog_id, seq, stamp_ns, step, o_cpu, v_cpu, cpu_opts);
         });
 }
 
 bool SessionImpl::scene_mesh(const std::string& name, const std::string& path, const TensorView& positions,
                              const SceneMeshOptions& opts) {
-    auto mtl = mtl_contents_fn();
-    TensorView p_cpu = ensure_cpu(positions, mtl);
-    SceneMeshOptions cpu_opts = opts;
-    if (opts.indices) cpu_opts.indices = ensure_cpu(*opts.indices, mtl);
-    if (opts.normals) cpu_opts.normals = ensure_cpu(*opts.normals, mtl);
-    if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
-    if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
-    if (opts.uvs) cpu_opts.uvs = ensure_cpu(*opts.uvs, mtl);
-    if (opts.texture) cpu_opts.texture = ensure_cpu(*opts.texture, mtl);
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_MESH, opts.is_static, opts.rate_hz,
+        [&](int dims) { check_mesh(dims, positions, opts); },
         [&](int dims, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            auto mtl = mtl_contents_fn();
+            TensorView p_cpu = ensure_cpu(positions, mtl);
+            SceneMeshOptions cpu_opts = opts;
+            if (opts.indices) cpu_opts.indices = ensure_cpu(*opts.indices, mtl);
+            if (opts.normals) cpu_opts.normals = ensure_cpu(*opts.normals, mtl);
+            if (opts.colors) cpu_opts.colors = ensure_cpu(*opts.colors, mtl);
+            if (opts.values) cpu_opts.values = ensure_cpu(*opts.values, mtl);
+            if (opts.uvs) cpu_opts.uvs = ensure_cpu(*opts.uvs, mtl);
+            if (opts.texture) cpu_opts.texture = ensure_cpu(*opts.texture, mtl);
             return build_mesh_batch(name, path, dims, prog_id, seq, stamp_ns, step, p_cpu, cpu_opts);
         });
 }
 
 bool SessionImpl::scene_image(const std::string& name, const std::string& path, const TensorView& pixels,
                               const SceneImageOptions& opts) {
-    TensorView px_cpu = ensure_cpu(pixels, mtl_contents_fn());
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_IMAGE, opts.is_static, opts.rate_hz,
+        [&](int) { check_image(pixels); },
         [&](int, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            TensorView px_cpu = ensure_cpu(pixels, mtl_contents_fn());
             return build_image_batch(name, path, prog_id, seq, stamp_ns, step, px_cpu, opts);
         });
 }
 
 bool SessionImpl::scene_depth(const std::string& name, const std::string& path, const TensorView& pixels,
                               const SceneDepthOptions& opts) {
-    TensorView px_cpu = ensure_cpu(pixels, mtl_contents_fn());
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_IMAGE, opts.is_static, opts.rate_hz,
+        [&](int) { check_depth(pixels, opts); },
         [&](int, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            TensorView px_cpu = ensure_cpu(pixels, mtl_contents_fn());
             return build_depth_batch(name, path, prog_id, seq, stamp_ns, step, px_cpu, opts);
         });
 }
 
 bool SessionImpl::scene_segmentation(const std::string& name, const std::string& path, const TensorView& pixels,
                                      const SceneSegmentationOptions& opts) {
-    TensorView px_cpu = ensure_cpu(pixels, mtl_contents_fn());
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_IMAGE, opts.is_static, opts.rate_hz,
+        [&](int) { check_segmentation(pixels); },
         [&](int, const std::string& prog_id, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
+            TensorView px_cpu = ensure_cpu(pixels, mtl_contents_fn());
             return build_segmentation_batch(name, path, prog_id, seq, stamp_ns, step, px_cpu, opts);
         });
 }
@@ -2922,6 +2931,7 @@ bool SessionImpl::scene_segmentation(const std::string& name, const std::string&
 bool SessionImpl::scene_camera(const std::string& name, const std::string& path, const SceneCameraOptions& opts) {
     return emit_scene_batch(
         name, path, CALIPER_NET_PART_CAMERA, opts.is_static, std::nullopt,
+        [&](int) { check_camera(opts); },
         [&](int, const std::string&, uint64_t seq, uint64_t stamp_ns, uint64_t step) {
             return build_camera_batch(name, path, seq, stamp_ns, step, opts);
         });

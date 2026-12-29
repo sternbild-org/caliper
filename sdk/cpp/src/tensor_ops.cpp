@@ -871,43 +871,35 @@ std::optional<std::vector<int64_t>> dim_sizes_for_kind(int64_t kind, const std::
     return shape;
 }
 
-PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw,
-                                    uint32_t* out_source_channels) {
-    if (cpu.empty()) throw std::invalid_argument("image: empty tensor");
-    if (cpu.shape.size() == 2) {
-        if (!allow_gray) throw std::invalid_argument("image: expected (H, W, 3|4) or (3|4, H, W) color image");
-        const int64_t h = cpu.shape[0];
-        const int64_t w = cpu.shape[1];
-        if (h <= 0 || w <= 0) throw std::invalid_argument("image: dimensions must be positive");
-        std::vector<uint8_t> g = copy_to_u8(cpu, true);
-        PreparedSnapshot s;
-        s.kind = CALIPER_NET_KIND_IMAGE;
-        s.dtype = CALIPER_NET_DTYPE_U8;
-        s.shape = {h, w, 4};
-        s.flags = raw ? CALIPER_NET_SNAP_RAW : 0;
-        s.data.resize(static_cast<size_t>(h * w * 4));
-        for (size_t i = 0; i < g.size(); ++i) {
-            s.data[i * 4 + 0] = g[i];
-            s.data[i * 4 + 1] = g[i];
-            s.data[i * 4 + 2] = g[i];
-            s.data[i * 4 + 3] = 255;
-        }
-        if (out_source_channels) *out_source_channels = 1;
-        return s;
-    }
-    if (cpu.shape.size() == 3) {
-        const int ch = image_channel_axis(cpu.shape, cpu.dtype == DType::U8);
-        if (ch == 2) {
-            if (out_source_channels) *out_source_channels = static_cast<uint32_t>(cpu.shape[2]);
-            return make_image_rgba_from_hwc(cpu, raw);
-        }
-        if (ch == 0) {
-            if (out_source_channels) *out_source_channels = static_cast<uint32_t>(cpu.shape[0]);
-            return make_image_rgba_from_chw(cpu, raw);
-        }
-    }
+ImageForm image_form(const TensorView& tv, bool allow_gray) {
+    const auto& shape = tv.shape;
+    if (tv.empty()) throw std::invalid_argument("image: empty tensor");
+    if (shape.size() == 2 && allow_gray) return {shape[0], shape[1], 1, -1};
+    const int axis = shape.size() == 3 ? image_channel_axis(shape, tv.dtype == DType::U8) : -1;
+    if (axis == 2) return {shape[0], shape[1], shape[2], axis};
+    if (axis == 0) return {shape[1], shape[2], shape[0], axis};
     throw std::invalid_argument(allow_gray ? "image: expected (H, W), (H, W, 3|4), or (3|4, H, W)"
                                            : "image: expected (H, W, 3|4) or (3|4, H, W)");
+}
+
+PreparedSnapshot prepare_image_rgba(const TensorView& cpu, bool allow_gray, bool raw) {
+    const ImageForm form = image_form(cpu, allow_gray);
+    if (form.channel_axis == 2) return make_image_rgba_from_hwc(cpu, raw);
+    if (form.channel_axis == 0) return make_image_rgba_from_chw(cpu, raw);
+    std::vector<uint8_t> g = copy_to_u8(cpu, true);
+    PreparedSnapshot s;
+    s.kind = CALIPER_NET_KIND_IMAGE;
+    s.dtype = CALIPER_NET_DTYPE_U8;
+    s.shape = {form.height, form.width, 4};
+    s.flags = raw ? CALIPER_NET_SNAP_RAW : 0;
+    s.data.resize(g.size() * 4);
+    for (size_t i = 0; i < g.size(); ++i) {
+        s.data[i * 4 + 0] = g[i];
+        s.data[i * 4 + 1] = g[i];
+        s.data[i * 4 + 2] = g[i];
+        s.data[i * 4 + 3] = 255;
+    }
+    return s;
 }
 
 PreparedSnapshot prepare_show(const TensorView& cpu, int32_t colormap, std::optional<double> vmin,
