@@ -44,6 +44,16 @@ UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never UV_FIND_LINKS="$PWD/mnist-wheels" \
   sh install.sh --demos mnist
 ```
 
+If you interrupt the first installation, repeat the offline command. If uv reports that the `venv` folder already exists, move the incomplete environment to a backup folder. Use these commands only for a new installation at the default prefix.
+
+```sh
+runtime="$HOME/.local/share/caliper"
+backup=$(mktemp -d "$runtime/unfinished.XXXXXXXX") &&
+  mv "$runtime/venv" "$backup/venv"
+```
+
+After the move succeeds, repeat the offline command from the extracted release folder.
+
 For an offline run, set the data folder in the terminal that starts Caliper. Use the folder that contains `MNIST/raw`.
 
 ```sh
