@@ -43,12 +43,13 @@ The script can supply details for an item space from a static table or a functio
 
 The limits below apply to each `details` object.
 
-<!-- by hand: Comments on the detail limits in sdk/c/include/caliper/live_net.h name the quantities. -->
-| Quantity | Maximum |
-|---|---|
-| Items in a selection's details | 32 |
-| Fields in a selection's details | 16 |
-| Bytes of a string in the details | 256 |
+<!-- BEGIN checked messages detail-limits -->
+| Constant | Quantity | Maximum |
+|---|---|---|
+| `CALIPER_NET_MAX_DETAIL_ITEMS` | Items in a selection's details | 32 |
+| `CALIPER_NET_MAX_DETAIL_FIELDS` | Fields in a selection's details | 16 |
+| `CALIPER_NET_DETAIL_TEXT_MAX` | Bytes of a string in the details | 256 |
+<!-- END checked messages detail-limits -->
 
 The function runs neither on the training thread nor on the network thread, and it has 2 seconds (`CALIPER_NET_DETAILS_TIMEOUT_MS`). A producer may send a selection at once and send it again with its details. When the details fail or time out, the selection goes without them and `details_error` says why. In Caliper JS, the view that sent a nonempty selection shows the details table if it receives details and has both `link` and `details`. It never sends code or names of fields to compute.
 
@@ -56,14 +57,15 @@ The function runs neither on the training thread nor on the network thread, and 
 
 SELECTION has no section. The [message types](wire-protocol.md#message-types) table gives its type id, and the header follows the [frame layout](wire-frames.md#frame-layout). Keys marked optional may be absent.
 
-<!-- by hand: No schema declares the SELECTION keys, their types and when each is required. -->
+<!-- BEGIN checked messages keys Selection -->
 | Key | Type | Meaning |
 |---|---|---|
 | `space` | string | The [item space](#item-spaces), 1 to 63 bytes |
 | `items` | array of integers | The selected item ids, ascending and without repeats, at most 32,768. Empty when nothing is selected |
-| `truncated` | boolean, optional | True when the selection was cut to its first 32,768 items. Default false |
 | `view` | string, optional | The name of the view in which a viewer made the selection, at most 63 bytes. Absent when the script set it. |
+| `truncated` | boolean, optional | True when the selection was cut to its first 32,768 items. Default false |
 | `details` | object, optional | The fields of the script for the first selected items, as [Item Details](#item-details) describes |
 | `details_error` | string, optional | Why `details` is missing although the script provides details for the space, at most 1,024 bytes |
+<!-- END checked messages keys Selection -->
 
 After the CONTROLS of an attachment, or after its VIEWS for a viewer without `controls`, the producer sends one SELECTION for each item space whose selection is not empty. It sends SELECTION to every viewer whenever the selection or the details of a space change.

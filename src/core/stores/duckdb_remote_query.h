@@ -1,3 +1,4 @@
+// Runs DuckDB queries and drains their results under a cancellation handler.
 #pragma once
 
 #include "core/stores/remote_query.h"

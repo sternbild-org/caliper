@@ -191,7 +191,7 @@ def test_app_mode_names_the_link_only_without_a_link_file(tmp_path, monkeypatch,
     # No app attaches and the wait is zero, so the example prints how to attach and ends with 3.
     assert mnist.main(["--mode", "app", "--wait", "0", "--device", "cpu"]) == 3
     out, err = capsys.readouterr()
-    assert "open this script's row" in out
+    assert "press F4 (Attach Session) and open this script's row" in out
     assert ("token=" in out) is not bool(private)
     assert "token=" not in err
     assert link.exists() is bool(private)

@@ -1,3 +1,4 @@
+// Tests recovery when an instrument rename leaves the original folder in place.
 #include "core/session/tests/session_files.h"
 #include "core/session/tests/helpers.h"
 #include <sys/stat.h>

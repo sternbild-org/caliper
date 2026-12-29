@@ -1282,6 +1282,14 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
     endif()
 endif()
 
+# The hub driver trains two models and attaches the native viewer to each session.
+# The viewer uses Metal even in headless mode.
+if(TARGET caliper-viewer AND _acceptance_python)
+    add_test(NAME caliper_hub_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/hub/e2e.py" --build "$<TARGET_FILE_DIR:caliper>")
+    set_tests_properties(caliper_hub_acceptance PROPERTIES LABELS "hub;acceptance" TIMEOUT 0 RESOURCE_LOCK gpu)
+endif()
+
 # The release job runs CTest before it builds the Python extensions. This
 # preflight needs neither the extensions nor the device fixtures in conftest.
 if(APPLE AND _acceptance_python)
@@ -1544,6 +1552,8 @@ if(UNIX)
 endif()
 
 add_executable(caliper_pages_tests
+    ../src/app/pages/tests/test_demo_feature_guidance.cpp
+    ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp)
