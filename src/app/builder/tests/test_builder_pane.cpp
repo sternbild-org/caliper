@@ -366,7 +366,7 @@ TEST_CASE("builder pane: an undo of an import shows its outcome at the end of it
 
 // Metrics in Sources, grouped by run: a real MetricsStore with more metrics
 // than one catalog.list returns, through the app's MetricsCatalog.
-TEST_CASE("builder pane: metrics grouped by run, newest first, the last few until Show all, the filter across runs") {
+TEST_CASE("builder pane: metrics grouped by run, newest first, with a filter across runs") {
     Rig r = rig("pane-metric-runs");
     MetricsStore store;
     REQUIRE(store.open(":memory:"));
@@ -416,14 +416,11 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
             if (it.kind == PaneListItem::Kind::run) ids.push_back(it.run);
         return ids;
     };
-    // The newest five runs, closed, then Show all with every run counted.
-    const std::vector<std::int64_t> newest = {(std::int64_t)runs[1099], (std::int64_t)runs[1098], (std::int64_t)runs[1097],
-                                              (std::int64_t)runs[1096], (std::int64_t)runs[1095]};
-    CHECK(run_ids() == newest);
+    // Every run starts closed, with the newest first.
+    const auto all = run_ids();
+    REQUIRE(all.size() == runs.size());
+    for (size_t i = 0; i < runs.size(); ++i) CHECK(all[i] == (std::int64_t)runs[runs.size() - 1 - i]);
     for (const auto& it : p.list_items()) CHECK_FALSE((it.source && it.source->group == PaneSource::Group::metric));
-    REQUIRE((p.list_items().back().kind == PaneListItem::Kind::more));
-    CHECK(p.list_items().back().name == "Show all");
-    CHECK(p.list_items().back().metrics == 1100);
     // The tables and tensors are listed as before. The pieces of the built-in
     // library are listed too, and the count leaves them out, so that it does
     // not depend on what the library holds.
@@ -445,19 +442,7 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     CHECK((at + 1)->nested);
     CHECK((at + 1)->source->key == "metric:" + std::to_string(runs[1098]) + "/loss");
 
-    // Show all lists every run, newest first, and Show fewer goes back.
-    p.set_show_all_runs(true);
-    const auto all = run_ids();
-    CHECK(all.size() == 1100);
-    CHECK(all.front() == (std::int64_t)runs[1099]);
-    CHECK(all.back() == (std::int64_t)runs[0]);
-    CHECK(std::is_sorted(all.rbegin(), all.rend()));
-    CHECK(p.list_items().back().name == "Show fewer");
-    p.set_show_all_runs(false);
-    CHECK(run_ids().size() == 5);
-
-    // The filter searches every run: an old run by its name, open with all
-    // its metrics; a tag in every run; and no Show all while it filters.
+    // A filter opens each matching run and lists the metrics that match.
     p.set_filter("baseline");
     CHECK(run_ids() == std::vector<std::int64_t>{(std::int64_t)runs[6]});
     REQUIRE(p.visible_sources().size() == 2);
@@ -469,9 +454,8 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     CHECK(p.visible_sources().size() == 2);
     p.set_filter("loss");
     CHECK(run_ids().size() == 1100);
-    CHECK((p.list_items().back().kind != PaneListItem::Kind::more));
     p.set_filter("");
-    CHECK(run_ids().size() == 5);
+    CHECK(run_ids() == all);
 
     // A metric selected inside its run is added as a panel like any row.
     p.select("metric:" + std::to_string(runs[1098]) + "/loss");
