@@ -48,7 +48,7 @@ tests = ["caliper_shader_tests", "caliper_wgsl_metal", "caliper_wgsl_devices", "
 
 [[difference]]
 behavior = "GPU buffer exchange"
-mac = "Pass a Metal buffer to the producer."
-linux = "Import CUDA memory into Vulkan through a file descriptor."
-reason = "Metal exposes an MTLBuffer object. The Vulkan external memory interface accepts an opaque file descriptor on Linux."
+mac = "Share a Metal buffer within the process."
+linux = "Share a buffer between CUDA and Vulkan through a file descriptor."
+reason = "Metal exposes an MTLBuffer object. Vulkan uses opaque file descriptors for memory imports and exports on Linux."
 tests = ["caliper_gfx_vulkan_tests"]
