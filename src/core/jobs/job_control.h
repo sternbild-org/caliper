@@ -1,4 +1,5 @@
 #pragma once
+// JobControl coordinates cancellation and commit for a command job.
 // A command worker checks cancellation between operations. A running
 // library call can install an interrupt while its resource is alive.
 // The mutex orders cancellation, release of the interrupt and commit.

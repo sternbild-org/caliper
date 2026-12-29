@@ -59,6 +59,7 @@ def count_tables(lines, spans, parser):
 
 
 def read_table(key: str, root: Path) -> Table:
+    # The marker names a Python module and one table in that module.
     reader, _, name = key.partition(" ")
     if not reader.isidentifier() or not name.strip():
         raise ValueError("no owner: expected a reader and a block name")
@@ -69,6 +70,7 @@ def read_table(key: str, root: Path) -> Table:
     if not callable(getattr(module, "read", None)):
         raise ValueError(f"no owner: {reader} has no read function")
     table = module.read(name, root)
+    # The check needs a source for diagnostics and one unambiguous position for each column.
     if not table.sources or not table.columns or len(set(table.columns)) != len(table.columns):
         raise ValueError("a reader must supply sources and distinct column names")
     if set(table.code).difference(table.columns):
@@ -136,8 +138,8 @@ def process_page(root: Path, path: str, text: str, parser: TableProcessor | None
                  *, write=False, base=False, issues: list[str] | None = None):
     """Return table counts and the generated blocks that match their sources.
 
-    The retired word scan runs before CI installs Markdown. It needs only the
-    exact comparison, without table counts or the parser for checked columns.
+    The retired word comparison and report need only exact matches for
+    generated blocks. They omit table counts and checks of individual columns.
     """
     lines = dict(outside_fences(text))
     spans = list(blocks(lines, {"generated", "checked"}))
@@ -186,6 +188,7 @@ def main(argv=None):
     mode = args.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
+    # A direct call from tools/docs must still resolve declarations from the checkout root.
     args.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args.add_argument("--base", help="commit for the count (default: merge base with origin/main)")
     options = args.parse_args(argv)

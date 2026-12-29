@@ -5,6 +5,7 @@
 #include "core/runner/probe_history_series.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 
 #include <algorithm>
 #include <cmath>

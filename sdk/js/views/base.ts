@@ -4,6 +4,13 @@
 
 import type { SeriesMsg, SnapshotMsg } from '../protocol/messages.js';
 
+export const NO_2D_CONTEXT = 'no 2d context';
+export const FOLLOW_TITLE = 'Follow the newest values';
+export const LOG_COUNTS_TITLE = 'Log scale for counts';
+export const LOG_Y_TITLE = 'Log scale for y';
+export const ROTATE_TITLE = 'Turn the view slowly; any drag stops it';
+export const PLAY_LABEL = 'Play';
+
 export interface ViewHost {
   /** The view's name, for labels. */
   readonly name: string;

@@ -3,7 +3,7 @@
 // range selection.
 
 import type { SnapshotMsg } from '../protocol/messages.js';
-import { toggle, type LiveView, type ViewHost } from './base.js';
+import { NO_2D_CONTEXT, LOG_COUNTS_TITLE, toggle, type LiveView, type ViewHost } from './base.js';
 import { histogramInfo } from './info.js';
 import { attachGestures } from './interact.js';
 import { drawAxes, fitCanvas, Plot2D } from './plot.js';
@@ -30,11 +30,11 @@ export class HistogramView implements LiveView {
     this.canvas.className = 'data';
     const ctx = this.canvas.getContext('2d', { alpha: false });
     const octx = host.overlay.getContext('2d');
-    if (!ctx || !octx) throw new Error('no 2d context');
+    if (!ctx || !octx) throw new Error(NO_2D_CONTEXT);
     this.ctx = ctx;
     this.octx = octx;
     host.body.prepend(this.canvas);
-    toggle(host, 'log', 'Log scale for counts', false, (on) => {
+    toggle(host, 'log', LOG_COUNTS_TITLE, false, (on) => {
       this.plot.logY = on;
       this.auto = true;
       host.request('data');

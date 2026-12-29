@@ -95,12 +95,16 @@ float catalog_half_to_float(std::uint16_t h) {
     return f;
 }
 
-std::vector<std::int64_t> default_slice_count(const std::vector<std::int64_t>& shape) {
+std::vector<std::int64_t> default_slice_count(const std::vector<std::int64_t>& shape,
+                                              const std::vector<std::int64_t>& start) {
     static constexpr std::int64_t kPerRank[] = {1, 64, 64, 16, 8, 5, 4, 3, 2};
     const std::size_t rank = shape.size();
     const std::int64_t per_axis = rank < sizeof kPerRank / sizeof kPerRank[0] ? kPerRank[rank] : 1;
     std::vector<std::int64_t> count(rank);
-    for (std::size_t i = 0; i < rank; ++i) count[i] = shape[i] < per_axis ? shape[i] : per_axis;
+    for (std::size_t i = 0; i < rank; ++i) {
+        const std::int64_t left = start.empty() ? shape[i] : shape[i] - start[i];
+        count[i] = left < per_axis ? left : per_axis;
+    }
     return count;
 }
 
@@ -152,7 +156,7 @@ TensorSampleResult sample_tensor(CatalogDtype dtype, const std::vector<std::int6
     }
     const std::size_t rank = shape.size();
     std::vector<std::int64_t> start = start_in.empty() ? std::vector<std::int64_t>(rank, 0) : start_in;
-    std::vector<std::int64_t> count = count_in.empty() ? default_slice_count(shape) : count_in;
+    std::vector<std::int64_t> count = count_in.empty() ? default_slice_count(shape, start) : count_in;
 
     const auto* bytes = static_cast<const unsigned char*>(data);
 

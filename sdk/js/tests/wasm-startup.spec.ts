@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { LOADER_FILE } from '../wasm.js';
 import { second } from './pages.js';
-import { startProducer } from './producer.js';
+import { startProducer } from '../../../tests/support/browser/producer.js';
 
 test('Canvas 2D After WebGPU Startup Fails', async ({ browser }) => {
   const producer = await startProducer();
   try {
-    const client = await second(browser, producer.url, ['loss']);
+    const client = await second(browser, producer, ['loss']);
     try {
       const { page } = client;
       const loss = '[view="loss"]';
