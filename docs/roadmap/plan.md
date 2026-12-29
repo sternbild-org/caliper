@@ -522,7 +522,7 @@ The test of the Save prompt gives an answer and reads the action with no window.
 | Recent Project List | `landing_recent_model` (done) | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
 | Demo List | `landing_demo_model` (done) | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
 | Installed Instrument List | `landing_instrument_model` (done) | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
-| Session Selection and Attach | `landing_session_model` | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
+| Session Selection and Attach | `landing_session_model` (done) | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
 | Project Form and Folder Request | `landing_project_form` (done) | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
 | Landing Controls | `landing_controls` (done) | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
 | Projects View | `landing_projects_view` (done) | Width of the project buttons from the previous draw | Frame | Owner First |

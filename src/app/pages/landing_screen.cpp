@@ -415,14 +415,10 @@ void LandingScreen::draw(const Context& ctx) {
     if (navigation_.open_sessions()) {
         if (ctx.sessions) ctx.sessions->refresh(/*force=*/true);
     }
-    if (!pending_attach_.empty()) {
-        const std::string session = std::move(pending_attach_);
-        pending_attach_.clear();
+    if (const std::string session = sessions_.take_session(); !session.empty()) {
         if (ctx.attach) ctx.attach(session);
     }
-    if (!pending_attach_url_.empty()) {
-        const std::string link = std::move(pending_attach_url_);
-        pending_attach_url_.clear();
+    if (const std::string link = sessions_.take_link(); !link.empty()) {
         if (ctx.attach_url) ctx.attach_url(link);
     }
     if (navigation_.take_live_request()) {
@@ -862,9 +858,7 @@ bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
 }
 
 void LandingScreen::set_attaching(const std::string& link, std::function<void()> cancel) {
-    attaching_ = link.empty() ? std::string() : "Attaching to " + link.substr(0, link.find('?'));
-    cancel_attach_ = std::move(cancel);
-    if (attaching_.empty()) attach_from_row_ = false;
+    sessions_.set_attaching(link, std::move(cancel));
 }
 
 void LandingScreen::draw_sessions(const Context& ctx) {
@@ -887,7 +881,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
 
     // The selection follows the token, so a relist that reorders or drops rows
     // keeps it; with none, the first row that can attach takes it.
-    int sel = list.find(session_selected_);
+    int sel = list.find(sessions_.selected());
     if (sel < 0 && !rows.empty()) {
         sel = 0;
         for (size_t i = 0; i < rows.size(); ++i) {
@@ -901,17 +895,14 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     // The section's keys, claimed like the other lists' so ImGui's nav cursor
     // does not also act on them. While a field has the keys, they are its own.
     bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
-    if (!any_popup_open() && !stream_link_active_ && !editor_.active()) {
+    if (!any_popup_open() && !sessions_.input_active() && !editor_.active()) {
         const ImGuiID owner = ImGui::GetID("##session_keys");
         for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
             ImGui::SetKeyOwner(k, owner);
         int step = navigation_.step();
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) step += 1;
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) step -= 1;
-        if (step != 0 && !rows.empty()) {
-            sel = std::clamp(sel + step, 0, (int)rows.size() - 1);
-            scroll_to_session_ = true;
-        }
+        sel = sessions_.step(sel, step, (int)rows.size());
         attach = ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     }
@@ -951,7 +942,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
                 sel = i;
                 row_opened = true;
             }
-            if (selected && scroll_to_session_) {
+            if (selected && sessions_.scroll_requested()) {
                 const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
                 const ImVec2 clip_max = ImGui::GetWindowDrawList()->GetClipRectMax();
                 if (ImGui::GetItemRectMin().y < clip_min.y ||
@@ -984,8 +975,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
                           : list.error().c_str());
         sternbild::end_table();
     }
-    scroll_to_session_ = false;
-    session_selected_ = sel >= 0 ? rows[(size_t)sel].session : std::string();
+    sessions_.select(rows, sel);
 
     // Footer: Attach, disabled with the reason beside it when the selected
     // row cannot attach.
@@ -994,8 +984,8 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     const bool cur_attached = cur && attached(*cur);
     const bool can = cur && (cur_attached || caliper_live::can_attach(*cur));
     const float button_y = ImGui::GetCursorPosY();
-    const bool cancel_row = cancel_attach_ && attach_from_row_;
-    const bool cancel_link = cancel_attach_ && !attach_from_row_;
+    const bool cancel_row = sessions_.cancel_row();
+    const bool cancel_link = sessions_.cancel_link();
     ImGui::BeginDisabled(!can && !cancel_row);
     const char* action = cancel_row ? "session:cancel" : "session:attach";
     const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
@@ -1030,24 +1020,22 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     if (ctx.attach_url) {
         ImGui::SetCursorPosY(button_y + kPlate + metric::gap);
         ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x - 120.0f));
+        std::string text = sessions_.input();
         const bool entered = caliper_ui::ControlPress::item("session:link", "##stream_link", [&](const char* id) {
             return ImGui::InputTextWithHint(id, "or a stream link: http://127.0.0.1:<port>/?token=...",
-                                            stream_link_.data(), stream_link_.capacity() + 1,
+                                            text.data(), text.capacity() + 1,
                                             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                            grow_string, &stream_link_);
+                                            grow_string, &text);
         });
-        stream_link_active_ = ImGui::IsItemActive();
+        sessions_.edit(std::move(text), ImGui::IsItemActive());
         ImGui::SameLine(0.0f, metric::gap);
-        ImGui::BeginDisabled(stream_link_.empty() && !cancel_link);
+        ImGui::BeginDisabled(sessions_.input().empty() && !cancel_link);
         const bool clicked = caliper_ui::pressed(cancel_link ? "session:cancel" : "session:attach-link",
                                                  sternbild::word_button(cancel_link ? "Cancel" : "Attach link"));
         ImGui::EndDisabled();
         if (entered || clicked) {
             if (cancel_link) cancel = true;
-            else if (!stream_link_.empty()) {
-                attach_from_row_ = false;
-                pending_attach_url_ = stream_link_;
-            }
+            else sessions_.request_link();
         }
     }
 
@@ -1055,15 +1043,9 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     // link does; the token in it is never shown. The attached session's row
     // shows its page.
     if (cancel) {
-        auto stop = std::move(cancel_attach_);
-        set_attaching({});
-        stop();
+        sessions_.cancel();
     } else if ((attach || row_opened) && can) {
-        if (cur_attached) navigation_.request_live();
-        else if (!cur->stream_url.empty() && ctx.attach_url) {
-            attach_from_row_ = true;
-            pending_attach_url_ = cur->stream_url;
-        } else if (cur->stream_url.empty()) pending_attach_ = cur->session;
+        sessions_.request_row(*cur, cur_attached, static_cast<bool>(ctx.attach_url), navigation_);
     }
 }
 
@@ -1096,6 +1078,7 @@ void LandingScreen::draw_event_log(float room) {
     // actions (JetBrains keeps its Event Log in the status bar with or without
     // news).
     std::string text = "Event Log";
+    const auto& attaching_ = sessions_.status();
     if (!attaching_.empty()) {
         status_event_ = text = attaching_;
     } else if (newest) {

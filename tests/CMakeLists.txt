@@ -1490,6 +1490,7 @@ add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_landing_recent_model.cpp
     ../src/app/pages/tests/test_landing_demo_model.cpp
     ../src/app/pages/tests/test_landing_instrument_model.cpp
+    ../src/app/pages/tests/test_landing_session_model.cpp
     ../src/app/pages/tests/test_landing_project_form.cpp
     ../src/app/pages/tests/test_landing_controls.cpp
     ../src/app/pages/tests/test_landing_projects_view.cpp

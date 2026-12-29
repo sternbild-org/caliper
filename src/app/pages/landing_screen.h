@@ -43,6 +43,7 @@
 #include "app/pages/landing_project_form.h"
 #include "app/pages/landing_projects_view.h"
 #include "app/pages/landing_recent_model.h"
+#include "app/pages/landing_session_model.h"
 #include "app/pages/recent_workspaces.h"
 #include "protocol/caliper_versions.gen.h"
 
@@ -310,16 +311,7 @@ private:
     LandingEventLog log_;
 
     LandingObservations observations_;
-    // Sessions: the selection is the session token, so a relist keeps it.
-    std::string session_selected_;
-    std::string pending_attach_;     // Enter / double-click: attach after the frame
-    std::string stream_link_;        // the stream link typed or pasted under the list
-    bool stream_link_active_ = false;   // the link field had the keys last frame
-    bool attach_from_row_ = false;
-    std::string attaching_;
-    std::function<void()> cancel_attach_;
-    std::string pending_attach_url_; // Attach link: attach after the frame
-    bool scroll_to_session_ = false;
+    LandingSessionModel sessions_;
     LandingProjectForm form_;
     int last_frame_ = -1;            // ImGui frame of the previous draw()
     LandingProjectsView projects_view_;
