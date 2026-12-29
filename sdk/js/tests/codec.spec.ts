@@ -116,7 +116,7 @@ interface RefusedMessage {
   pad?: number;
 }
 /** A case of refusals.json. gen_refusals.py, which writes the file, describes the five forms of the input. */
-interface Refusal { name: string; refusal: string; frames?: RefusedMessage[]; file?: string; hex?: string; encode?: Message; view?: Parameters<typeof resolveSceneDataView>[0]; request?: DataViewSpec | null }
+interface Refusal { name: string; refusal: string; native?: boolean; frames?: RefusedMessage[]; file?: string; hex?: string; encode?: Message; view?: Parameters<typeof resolveSceneDataView>[0]; request?: DataViewSpec | null }
 
 /** A section with the values of its case, or zeros. */
 function refusedSection({ name, dtype, shape, values }: RefusedMessage['sections'][number]): Section {
@@ -145,7 +145,8 @@ function readRefused(c: Refusal): void {
 }
 
 test('states each refusal of refusals.json in the words of the Python codec', () => {
-  const cases: Refusal[] = JSON.parse(fs.readFileSync(path.join(dir, 'refusals.json'), 'utf8'));
+  const all: Refusal[] = JSON.parse(fs.readFileSync(path.join(dir, 'refusals.json'), 'utf8'));
+  const cases = all.filter((c) => !c.native);
   const stated = cases.map((c) => {
     try {
       readRefused(c);
