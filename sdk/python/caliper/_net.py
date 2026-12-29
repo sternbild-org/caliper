@@ -479,7 +479,7 @@ class Sub:
     snapshots_sent: int = 0
     series: Any = None                       # SeriesState for a series subscription
     next: int = 0                            # series: the next absolute index to send
-    reply: Any = None                        # the VIEW_REPLY to send once the subscription is open
+    reply: Any = None                        # the message that confirms the subscription once it is open
 
 
 class _Wake:

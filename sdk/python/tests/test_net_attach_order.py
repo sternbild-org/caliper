@@ -7,7 +7,7 @@ break, on both senders:
   (docs/reference/wire-protocol.md, Session Choice) finds the producer attached: a view call
   made from then on registers its view, which the next VIEWS lists. The native sender confirms
   the attachment on its native thread, and its pump thread records it later.
-* Subscription. A viewer that has VIEW_REPLY has an open subscription
+* Subscription. A viewer that has the reply has an open subscription
   (docs/reference/data-view-messages.md, `subscribe`): the next call of the script reaches it. The
   native sender sends the reply on its native thread, and its pump thread opens the subscription.
 * Pump wake. A registration that lands after a pass of the pump and before the pump goes idle
@@ -211,7 +211,7 @@ def test_views_of_the_attachment_find_the_producer_attached(sender, monkeypatch)
 def test_a_call_after_view_reply_finds_the_subscription_open(monkeypatch, request_kind):
     """The pump thread of the native sender is held at the start of a join, after it sent a PONG.
     The PONG shows the viewer which frames left before the join. The script makes its call when the
-    viewer has VIEW_REPLY, and the call must reach the viewer. The Python sender needs no case: the
+    viewer has the reply, and the call must reach the viewer. The Python sender needs no case: the
     thread of its join also sends its frames."""
     s = serve(monkeypatch, "native")
     name = "reply_order"
@@ -253,7 +253,7 @@ def test_a_call_after_view_reply_finds_the_subscription_open(monkeypatch, reques
                     release.set()
                     first = await v.next(w.ViewReply)
                 assert first.error is None
-                assert call(), "the call after VIEW_REPLY found no subscription"
+                assert call(), "the call after the reply found no subscription"
             finally:
                 release.set()
             if request_kind == "scene":
