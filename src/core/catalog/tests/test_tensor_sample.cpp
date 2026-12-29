@@ -108,6 +108,47 @@ TEST_CASE("the help of catalog.sample gives the default box of a tensor") {
     }
 }
 
+TEST_CASE("a slice box without a count ends at the end of the tensor") {
+    using Sizes = std::vector<std::int64_t>;
+    const auto sample = [](const Sizes& shape, const Sizes& start, const Sizes& count) {
+        std::size_t elements = 1;
+        for (const std::int64_t size : shape) elements *= static_cast<std::size_t>(size);
+        const auto b = bytes_of(std::vector<float>(elements));
+        return cb::sample_tensor(CatalogDtype::f32, shape, b.data(), b.size(), start, count);
+    };
+    struct Box {
+        Sizes shape, start, count, start_out, shape_out;
+        std::size_t values;
+    };
+    const Box boxes[] = {
+        {{4, 6}, {3, 4}, {}, {3, 4}, {1, 2}, 2},
+        {{4, 6}, {0, 5}, {}, {0, 5}, {4, 1}, 4},
+        {{4, 6}, {}, {}, {0, 0}, {4, 6}, 24},
+        {{4, 6}, {}, {2, 3}, {0, 0}, {2, 3}, 6},
+        {{4, 6}, {3, 4}, {1, 2}, {3, 4}, {1, 2}, 2},
+        {{100}, {90}, {}, {90}, {10}, 10},
+        {{100}, {10}, {}, {10}, {64}, 64},
+        {{0, 6}, {}, {}, {0, 0}, {0, 6}, 0},
+        {{0, 6}, {0, 4}, {}, {0, 4}, {0, 2}, 0},
+    };
+    for (const Box& box : boxes) {
+        const auto r = sample(box.shape, box.start, box.count);
+        CAPTURE(box.shape);
+        CAPTURE(box.start);
+        REQUIRE(r.error.ok());
+        CHECK(r.slice.start == box.start_out);
+        CHECK(r.slice.shape == box.shape_out);
+        CHECK(r.slice.values.size() == box.values);
+    }
+    // A start at or after the end of an axis is refused, with a count and without one.
+    for (const Sizes& start : {Sizes{4, 0}, Sizes{0, 6}, Sizes{9, 9}})
+        for (const Sizes& count : {Sizes{}, Sizes{1, 1}}) {
+            CAPTURE(start);
+            CHECK(sample({4, 6}, start, count).error.code == "catalog.bad_request");
+        }
+    CHECK(sample({0, 6}, {1, 0}, {}).error.code == "catalog.bad_request");
+}
+
 TEST_CASE("f16 values are decoded exactly") {
     CHECK(cb::catalog_half_to_float(0x3C00) == 1.0f);
     CHECK(cb::catalog_half_to_float(0xC000) == -2.0f);

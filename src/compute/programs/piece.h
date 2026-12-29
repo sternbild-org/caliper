@@ -82,6 +82,14 @@ inline constexpr std::size_t kStringBytes = 64;
 inline constexpr std::size_t kLabels = 512;                      // labels drawn in one frame, as place_labels
 }  // namespace piece_limits
 
+// What the sandbox and the composer say of a declaration out of these limits.
+// The producer runtime checks its own descriptors and says the same.
+inline constexpr const char* kTensorOutputNoAxis = "A tensor output needs at least 1 axis.";
+inline constexpr const char* kTensorOutputEmptyAxis = "Each axis of a tensor output is at least 1.";
+inline std::string buffer_count_outside(const std::string& id, std::uint64_t most) {
+    return "The buffer " + id + " has a count outside 1 to " + std::to_string(most) + ".";
+}
+
 // The element types of a tensor input. Its `dtype` names one of them, or several joined by "|", such as
 // "f32|u8", and the bound tensor chooses among them. A 32-bit type alone binds an array of that type; a
 // narrow type (u8, u16) or several types bind the tensor's bytes as array<u32>, which the derive half reads

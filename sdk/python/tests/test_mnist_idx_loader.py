@@ -1,3 +1,4 @@
+"""Compares the MNIST reader with torchvision and checks validation of IDX files."""
 from __future__ import annotations
 
 import os

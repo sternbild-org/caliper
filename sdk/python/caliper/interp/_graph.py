@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from .. import _device
+from .._codes_gen import INTERPRET_BAD_REQUEST, INTERPRET_NOT_FEATURE
+from .._interpret_protocol import Refused
 from .._trace_defaults_gen import (
     TRACE_BATCH_SIZE,
     TRACE_DESIRED_LOGIT_PROB,
@@ -63,6 +65,17 @@ def resolve_pruning_thresholds(
     eff_node = TRACE_NODE_THRESHOLD if node_threshold is None else _validated_threshold(node_threshold, "node_threshold")
     eff_edge = TRACE_EDGE_THRESHOLD if edge_threshold is None else _validated_threshold(edge_threshold, "edge_threshold")
     return eff_node, eff_edge
+
+
+def feature_node(nodes: list[dict], row: int) -> dict:
+    """Return the record of the feature node at ``row`` of a graph, or refuse a row without one."""
+    if not 0 <= row < len(nodes):
+        raise Refused(INTERPRET_BAD_REQUEST,
+                      f"The trace has no node {row}, because its {len(nodes)} nodes start at 0.")
+    record = nodes[row]
+    if record["kind"] != "feature":
+        raise Refused(INTERPRET_NOT_FEATURE, "The selected node is not a feature.")
+    return record
 
 
 @dataclass

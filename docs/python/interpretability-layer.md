@@ -56,17 +56,18 @@ For each of up to 16 ranked windows, the service selects valid tokens at indices
 
 `Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default settings keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.8`, and `edge_threshold=0.98`. After each four batches of features, the tracer ranks the remaining features again (`update_interval=4`). The pruning defaults and the interval come from the attribution trace command in `registry/commands.toml`, and callers pass explicit values for another graph. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
 
-`Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group. The table lists the inputs of `attribution_graph@1`.
+`Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group. The table lists the inputs of `attribution_graph@1`. The tensor `live:trace.counts` supplies the input `graph_counts`. Each other tensor has the name of its input.
 
-<!-- by hand: The dtype_names dictionary is local to _check_tensor_inputs() in sdk/python/caliper/_programs_pieces.py. -->
-| Source | Type | Contents |
-|---|---|---|
-| `live:trace.counts` | `int32` | Node count, edge count, token count, layer count |
-| `live:trace.node_i` | `int32` | Node kind (`0` token, `1` feature, `2` error, `3` logit), layer, position, feature or token ID |
-| `live:trace.node_f` | `float32` | Activation, influence, top-logit effect, reserved |
-| `live:trace.edge_i` | `int32` | Source row, target row |
-| `live:trace.edge_f` | `float32` | Edge weight, normalized weight |
-| `live:trace.label_text` | `uint32` | Packed UTF-8 prompt and node labels |
+<!-- BEGIN checked registry inputs attribution_graph@1 -->
+| Input | Type | Rank | Title and Dimensions | Contents |
+|---|---|---|---|---|
+| `graph_counts` | `i32` | 1 | Trace Counts (4) | Node count, edge count, token count, layer count |
+| `node_i` | `i32` | 2 | Node Integers | Node kind (`0` token, `1` feature, `2` error, `3` logit), layer, position, feature or token ID |
+| `node_f` | `f32` | 2 | Node Values | Activation, influence, top-logit effect, reserved |
+| `edge_i` | `i32` | 2 | Edge Indices | Source row, target row |
+| `edge_f` | `f32` | 2 | Edge Values | Edge weight, normalized weight |
+| `label_text` | `u32` | 2 | Packed UTF-8 Labels | Packed UTF-8 prompt and node labels |
+<!-- END checked registry inputs attribution_graph@1 -->
 
 The graph allocates space for `N` nodes and `E` edges. The `counts` tensor has shape `(4,)`. Both `node_i` and `node_f` have shape `(N, 4)`. Both `edge_i` and `edge_f` have shape `(E, 2)`. The `label_text` tensor has shape `(32 + N, 16)`.
 

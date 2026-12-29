@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <ostream>
 #include <regex>
@@ -474,6 +475,25 @@ TEST_CASE("the Linux producer retains each CUDA tensor output across another pas
     second = {};
     REQUIRE_MESSAGE(fixture.storage->collect(&error), error);
     CHECK(fixture.storage->live_allocations() == 0);
+}
+
+TEST_CASE("another thread runs the next pass, removes the program and frees its pages") {
+    CALIPER_NEEDS_CUDA_DEVICE();
+    Fixture fixture;
+    auto input = fixture.allocate({1, 2, 3, 4});
+    const uint32_t program = compile_tensor(fixture, fixture.import(input, {4}));
+    fixture.run(program);
+    std::async(std::launch::async, [&] {
+        input->write({5, 6, 7, 8});
+        fixture.run(program, 2);
+        CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>{11, 13, 15, 17});
+        CHECK(fixture.storage->live_allocations() > 0);
+        fixture.destroy_runtime();
+        std::string error;
+        CHECK_MESSAGE(fixture.storage->collect(&error), error);
+        CHECK(fixture.storage->live_allocations() == 0);
+        CHECK(fixture.storage->pending_bytes() == 0);
+    }).get();
 }
 
 TEST_CASE("the Linux derive passes preserve state and order and reset clears and counters") {

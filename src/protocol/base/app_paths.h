@@ -27,7 +27,8 @@
 //   - CALIPER_HIDDEN is 1, or any CALIPER_TEST_* variable is set and not
 //     empty: the input driver, the tests' hooks, and CALIPER_TEST_RUN=1, which
 //     ctest sets for every entry (CaliperOfflineTests.cmake).
-// A data folder given explicitly, even the OS folder itself, is used as given.
+// Such a run is also refused a data folder that it was given inside the OS
+// folder. Any other run uses the folder that it was given.
 // A visible app, `caliper shot` (which keeps its stores in a temporary folder
 // unless CALIPER_DATA_DIR is set) and an embedder's core are not guarded runs
 // by themselves.

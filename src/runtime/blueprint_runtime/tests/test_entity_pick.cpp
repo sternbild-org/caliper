@@ -1,3 +1,4 @@
+// Checks that scene picks preserve source rows and steps after path transforms.
 #include "runtime/blueprint_runtime/blueprint_entities.h"
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
 

@@ -1,3 +1,4 @@
+// Checks how text controls preserve drafts and submit values in the browser.
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';

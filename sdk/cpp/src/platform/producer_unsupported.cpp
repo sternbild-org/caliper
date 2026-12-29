@@ -1,3 +1,4 @@
+// Reports that the GPU producer runtime is unavailable on this platform.
 #include "platform/producer.h"
 
 namespace caliper::detail {
