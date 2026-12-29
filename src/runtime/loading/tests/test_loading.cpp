@@ -7,9 +7,11 @@
 #include "runtime/loading/view_loading.h"
 #include "runtime/loading/workspace_loading.h"
 #include "../../../../tests/support/attached_run.h"
+#include "../../../../tests/support/interface_engine/imgui_frame.h"
 
 #include <core/session/run_control.h>
 #include <doctest/doctest.h>
+#include <imgui_internal.h>
 
 #include <chrono>
 #include <cstdint>
@@ -18,6 +20,17 @@
 
 using namespace caliper_host;
 using caliper_test::AttachedRun;
+
+TEST_CASE("the workspace cover shows elapsed time on the first active report") {
+    caliper_ui::test::ImGuiFrame frame;
+    LoadProgress load;
+    const auto first = load.report({caliper::LoadStageId::sources, "Receiving sources"});
+    ImGui::LogToBuffer();
+    ProjectLoading::cover(ImGui::GetCurrentWindow()->InnerRect, first);
+    const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::LogFinish();
+    CHECK(text.find("Receiving sources (0.0s)") != std::string::npos);
+}
 
 TEST_CASE("load progress uses the last duration and keeps measured fill during an unknown wait") {
     using caliper::LoadStageId;
