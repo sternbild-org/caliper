@@ -14,6 +14,7 @@ runs:
       if: inputs.mode == 'restore'
       shell: bash
       env:
+        # Hash all three pin files to refresh the cache when a dependency archive changes.
         PINS: ${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}
       run: |
         prefix="sources-$RUNNER_OS-$RUNNER_ARCH-"

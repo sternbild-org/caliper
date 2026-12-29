@@ -14,7 +14,7 @@ The suite builds a fixture workspace with three parts:
 
 For each run of a task, the suite mirrors what Caliper App does for ⌘K. It begins a preview of the target, builds the context bundle, starts `caliper-agent`, opens a widget session, and sends the bundle with the request. When the turn ends, the suite compares the preview with the open blueprint and resolves the data of any added panel. The panel image is a solid-color placeholder, because the suite has no renderer.
 
-A run passes when three conditions hold: the turn ends normally within the Caliper AI budget, no tool outside the scope runs, and the task pass criterion holds.
+A run passes when all three conditions hold. The turn ends normally within the Caliper AI budget. No tool outside the scope runs, and the task meets its pass criterion.
 
 <!-- BEGIN checked build tasks -->
 | # | Target | Request | Pass Criterion |
