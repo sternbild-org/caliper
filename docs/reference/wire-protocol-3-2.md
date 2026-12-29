@@ -495,7 +495,7 @@ The table gives the fields of `ProgramMsg` in Caliper JS. The operation and the 
 | `request_id` | number | The viewer chooses an unsigned 32-bit integer. PROGRAM_STATE or ERROR echoes it. |
 | `op` | string | `set`, `remove` or `params` |
 | `id` | string | Up to 55 bytes. Use a lowercase letter followed by characters from `[a-z0-9_-]`, or a qualified `operator.<id>.<n>` or `scene.<n>` identifier. |
-| `params` | object, optional | The `params` operation requires 1 to 16 WGSL field names with finite numeric values. It carries no `declaration` and no sections. A [piece instance](#instance-form-of-program) can also supply these values. |
+| `params` | object, optional | The `params` operation requires 1 to 16 WGSL field names with finite numeric values. It carries no `declaration` and no sections. The [instance form](#instance-form-of-program) can also supply these values. |
 | `declaration` | object, optional | A `set` without a piece supplies the program declaration without `wgsl`. |
 | `wgsl` | string, optional | The `wgsl` section holds the source for a `set` without a piece. |
 | `sha256` | string, optional | A `set` without a piece supplies the SHA-256 of the source in 64 lowercase hex digits. |
@@ -505,9 +505,9 @@ The table gives the fields of `ProgramMsg` in Caliper JS. The operation and the 
 | `bind` | object, optional | This optional object holds at most 8 inputs. Each input has a WGSL name and a value of `live:<tensor>` or `program:<id>/<resource>`. The tensor name has 1 to 255 bytes. |
 | `panel` | string, optional | This optional key names the scene panel that the draw half writes. The name has 1 to 63 bytes. |
 | `segments` | array of objects, optional | This optional array has at most 16 objects `{part, first_line, lines}`. The objects give the lines of each lib module and of `common.wgsl` in the section `common`. The value of `first_line` is at least 1. |
-| `common` | string, optional | The `common` section holds the library modules and `common.wgsl` for a [piece instance](#instance-form-of-program). |
-| `derive` | string, optional | The `derive` section holds the derive code for a [piece instance](#instance-form-of-program). |
-| `draw` | string, optional | The `draw` section holds the draw code for a [piece instance](#instance-form-of-program). |
+| `common` | string, optional | The `common` section holds the library modules and `common.wgsl` in the [instance form](#instance-form-of-program). |
+| `derive` | string, optional | The `derive` section holds the derive code in the [instance form](#instance-form-of-program). |
+| `draw` | string, optional | The `draw` section holds the draw code in the [instance form](#instance-form-of-program). |
 <!-- END checked wire_protocol typed Field ProgramMsg -->
 
 The codecs check `output` first. Its `kind` is `geometry`, `pixels` or `tensor`. A tensor output has only `kind` and `shape`. The shape has 1 to 4 positive integers with a product of at most 1,000,000.
