@@ -1130,27 +1130,44 @@ linux_package_paths() {
   fi
 }
 
-# Inspect only the package locations in this shared prefix. Do not follow
-# links inside the asset, example or help trees.
+linux_dir_in_prefix() (
+  cd -P -- "$1" || exit 1
+  case "$PWD" in
+    "$PREFIX"|"$PREFIX"/*) return 0 ;;
+    *) return 1 ;;
+  esac
+)
+
+# Each group starts in one folder. find does not follow links below it.
+# An upgrade leaves files outside the prefix for an explicit uninstall.
 linux_inventory() (
-  cd -- "$PREFIX"
-  set --
-  for item in bin/caliper bin/caliper-mcp bin/caliper-instrument-host bin/*.so bin/*.so.* \
-      bin/assets bin/instruments bin/web share/caliper/bin share/caliper/examples share/caliper/docs \
-      share/caliper/demos.json share/caliper/install.sh share/caliper/requirements.lock \
-      share/caliper/uv.lock share/caliper/wheels; do
+  candidates=$1
+  shift
+  output="$TMP_DIR/files"
+  if [ "$UNINSTALL" -eq 0 ] && ! linux_dir_in_prefix "$PREFIX/${1%/*}"; then
+    output="$TMP_DIR/kept"
+  fi
+  for item do
+    shift
     if [ -e "$item" ] || [ -L "$item" ]; then set -- "$@" "$item"; fi
   done
   if [ "$#" -gt 0 ]; then
-    find "$@" \( -type f -o -type l \) -print0
+    find "$@" \( -type f -o -type l \) -print0 > "$TMP_DIR/live"
+    sort -zu "$TMP_DIR/live" > "$TMP_DIR/current"
+    comm -z -12 "$TMP_DIR/current" "$candidates" >> "$output"
   fi
 )
 
 remove_linux_files() (
-  linux_inventory > "$TMP_DIR/live"
-  sort -zu "$TMP_DIR/live" > "$TMP_DIR/current"
-  comm -z -12 "$TMP_DIR/current" "$1" > "$TMP_DIR/files"
   cd -- "$PREFIX"
+  : > "$TMP_DIR/files"
+  : > "$TMP_DIR/kept"
+  # Keep the groups in byte order for the merge into the record.
+  linux_inventory "$1" bin/caliper bin/caliper-mcp bin/caliper-instrument-host bin/*.so bin/*.so.* \
+    bin/assets bin/instruments bin/web
+  linux_inventory "$1" share/caliper/bin share/caliper/examples share/caliper/docs \
+    share/caliper/demos.json share/caliper/install.sh share/caliper/requirements.lock \
+    share/caliper/uv.lock share/caliper/wheels
   xargs -0r rm -- < "$TMP_DIR/files"
   # Prune only empty parents of removed files, from the leaves up.
   xargs -0r dirname -z -- < "$TMP_DIR/files" | sort -zru | xargs -0r rmdir -p -- 2>/dev/null || true
@@ -1271,22 +1288,26 @@ install_linux_files() (
   if [ -d share/caliper/docs ]; then set -- "$@" share/caliper/docs; fi
   find bin "$@" "share/caliper/wheels/${wheel##*/}" \( -type f -o -type l \) -print0 > "$TMP_DIR/source"
   sort -zu "$TMP_DIR/source" > "$TMP_DIR/new"
+  # Only packages without a record need the old wheel search.
+  legacy=0
+  if [ ! -f "$RECEIPT" ] && linux_dir_in_prefix "$RUNTIME_DIR/wheels"; then legacy=1; fi
   # A partial copy can leave files from both releases.
   write_linux_record "$TMP_DIR/previous" "$TMP_DIR/new"
 
   cp -a --remove-destination -- "$@" "$RUNTIME_DIR/"
   installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
   cp --remove-destination -- "$wheel" "$installed_wheel"
-  # Older packages have no record of the wheel that they installed.
-  for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
-    [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
-  done
+  if [ "$legacy" -eq 1 ]; then
+    for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
+      [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
+    done
+  fi
   cp -a --remove-destination -- bin/. "$PREFIX/bin/"
 
   comm -z -23 "$TMP_DIR/previous" "$TMP_DIR/new" > "$TMP_DIR/obsolete"
   if [ -s "$TMP_DIR/obsolete" ]; then
     remove_linux_files "$TMP_DIR/obsolete"
-    write_linux_record "$TMP_DIR/new"
+    write_linux_record "$TMP_DIR/new" "$TMP_DIR/kept"
   fi
   configure_linux_path
 )

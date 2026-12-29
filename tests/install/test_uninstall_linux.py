@@ -92,6 +92,33 @@ class LinuxUninstallTest(unittest.TestCase):
         record = receipt.read_bytes().split(b"\n", 1)[1]
         self.assertEqual(record, b"".join(name.encode() + b"\0" for name in sorted(package)))
 
+    def test_upgrade_keeps_a_recorded_file_outside_the_prefix(self):
+        old = self.put(self.entry.parent / "bin/libold.so")
+        commands = self.home / "commands"
+        commands.mkdir()
+        self.prefix.mkdir()
+        (self.prefix / "bin").symlink_to(commands)
+        self.invoke("--no-modify-path")
+        old.unlink()
+        external = commands / old.name
+        external.write_text("keep")
+
+        self.invoke("--no-modify-path")
+        self.assertTrue(external.is_file())
+        self.assertEqual(external.read_text(), "keep")
+        record = (self.runtime / ".install-files").read_bytes().split(b"\n", 1)[1]
+        self.assertIn(b"bin/libold.so", record.split(b"\0"))
+
+    def test_upgrade_replaces_only_the_recorded_wheel(self):
+        self.invoke("--no-modify-path")
+        other = self.put(self.runtime / "wheels/caliper-other.whl")
+        old = self.entry.parent / "share/caliper/wheels/caliper-1.whl"
+        old.rename(old.with_name("caliper-2.whl"))
+
+        self.invoke("--no-modify-path")
+        self.assertEqual(_files(self.runtime / "wheels"), {"caliper-2.whl", other.name})
+        self.assertEqual(other.read_text(), "original")
+
     def test_uninstall_after_interrupted_upgrade_removes_both_releases(self):
         release = self.entry.parent
         old = self.put(release / "bin/instruments/old.so")
