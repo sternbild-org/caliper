@@ -59,9 +59,9 @@ void NetSeriesInbox::push(SeriesDelta delta, uint64_t stamp) {
             tail.replace_from = std::min(*tail.replace_from, *delta.replace_from);
         }
         auto& tail = pending.back();
-        if (tail.steps.size() >= kSeriesRing) {
-            tail.steps.erase(tail.steps.begin(), tail.steps.end() - kSeriesRing);
-            tail.values.erase(tail.values.begin(), tail.values.end() - kSeriesRing);
+        if (tail.steps.size() >= CALIPER_NET_SERIES_RETAIN_MIN) {
+            tail.steps.erase(tail.steps.begin(), tail.steps.end() - CALIPER_NET_SERIES_RETAIN_MIN);
+            tail.values.erase(tail.values.begin(), tail.values.end() - CALIPER_NET_SERIES_RETAIN_MIN);
             tail.replace_from = 0;  // All earlier samples left the window, even after a rewind.
         }
         return;
@@ -107,7 +107,7 @@ bool NetSeriesInbox::apply(const NetDevice& device, const std::deque<SeriesDelta
             has_series_steps = false;
         }
         if (by_step) {
-            series_replace_tail(values, step_ring.data(), M, ring_total, *d.replace_from,
+            series_replace_tail(values, step_ring.data(), CALIPER_NET_SERIES_RETAIN_MIN, ring_total, *d.replace_from,
                                 d.values.data(), d.steps.data(), d.values.size());
             has_series_steps = true;
             copied += d.values.size() * sizeof(float);
@@ -138,6 +138,14 @@ bool NetSeriesInbox::apply(const NetDevice& device, const std::deque<SeriesDelta
     out->stats = nullptr;
     out->stats_count = 0;
     out->series_total = ring_total;
+    out->series_axis = {};
+    if (by_step && ring_total) {
+        // The published buffer includes the prefix already held by this source.
+        int64_t cut = step_ring.front();
+        for (const auto& d : deltas)
+            if (d.replace_from) cut = std::min(cut, *d.replace_from);
+        out->series_axis = {step_ring.data(), cut};
+    }
     out->points_dims = 0;
     out->label_count = 0;
     out->slot = 0;

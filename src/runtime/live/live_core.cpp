@@ -274,8 +274,10 @@ uint32_t apply_flags(uint32_t snap) {
 bool apply_typed(CaliperCore* core, View& v, const Snapshot& s) {
     const auto data = s.tensor();
     const auto aux = s.auxiliary();
-    CaliperLiveSnapshot ls{};
-    ls.struct_size = sizeof ls;
+    CaliperLiveSeriesSnapshot update{};
+    auto& ls = update.base;
+    ls.struct_size = s.series_axis.steps ? sizeof update : sizeof ls;
+    update.axis = s.series_axis;
     ls.name = v.name.c_str();
     ls.kind = (int32_t)s.kind;
     ls.data = &data;

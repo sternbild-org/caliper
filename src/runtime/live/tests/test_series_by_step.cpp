@@ -45,3 +45,32 @@ TEST_CASE("a slow frame keeps the earliest cut of several complete updates") {
     CHECK(deltas.front().steps == std::vector<int64_t>{3, 7});
     CHECK(deltas.front().values == std::vector<float>{1, 4});
 }
+
+TEST_CASE("a series publishes only the last part of a complete wire update") {
+    using namespace caliper_live;
+    using namespace caliper_net::wire;
+    SeriesParts parts;
+    Series message;
+    int64_t step = 9;
+    float value = 3;
+    message.start = 2;
+    message.total = 4;
+    message.replace_from = 7;
+    message.values = Section::make("values", CALIPER_NET_DTYPE_F32, {1}, &value, sizeof value);
+    message.steps = Section::make("steps", CALIPER_NET_DTYPE_I64, {1}, &step, sizeof step);
+    CHECK_FALSE(parts.receive(message));
+    step = 17;
+    value = 4;
+    ++message.start;
+    auto update = parts.receive(message);
+    REQUIRE(update);
+    CHECK(update->replace_from == 7);
+    CHECK(update->steps == std::vector<int64_t>{9, 17});
+    CHECK(update->values == std::vector<float>{3, 4});
+    message.steps.reset();
+    message.replace_from.reset();
+    message.stamp = Section::make("stamp", CALIPER_NET_DTYPE_I64, {1}, &step, sizeof step);
+    const auto index = NetSeriesInbox::decode(message, true);
+    CHECK_FALSE(index.replace_from);
+    CHECK(index.steps == std::vector<int64_t>{17});
+}

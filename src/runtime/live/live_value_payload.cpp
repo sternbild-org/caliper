@@ -4,6 +4,8 @@
 #include "runtime/live/live_value_payload.h"
 
 #include "caliper/live_views.h"
+#include "caliper/live_net.h"
+#include "runtime/live/live_series_ring.h"
 #include "compute/device/device_adapter.h"
 #include "runtime/live/live_snapshot_check.h"   // kind_name
 
@@ -43,7 +45,7 @@ size_t ValuePayload::nearest(double x) const {
     return i;
 }
 
-bool ValuePayload::apply_series(const CaliperLiveSnapshot& s, std::string* why, const Axis* axis) {
+bool ValuePayload::apply_series(const CaliperLiveSnapshot& s, std::string* why) {
     const CaliperTensor& d = *s.data;
     const uint64_t M = (uint64_t)d.shape[0];
     const uint8_t* base = cpu_view(d, s.data_offset, M * 4u, s.kind, why);
@@ -52,14 +54,31 @@ bool ValuePayload::apply_series(const CaliperLiveSnapshot& s, std::string* why, 
     const uint64_t total = s.series_total;
     const uint64_t count = std::min(total, M);
     const uint64_t first = total - count;
-    if (axis && (axis->steps.size() != count || axis->steps.empty() || axis->steps.front() < 0 ||
-                 std::adjacent_find(axis->steps.begin(), axis->steps.end(), std::greater_equal<int64_t>()) !=
-                     axis->steps.end())) {
-        *why = "A series needs one increasing step per sample.";
-        return false;
+    if (s.struct_size >= sizeof(CaliperLiveSeriesSnapshot)) {
+        const auto& axis = reinterpret_cast<const CaliperLiveSeriesSnapshot&>(s).axis;
+        if (!axis.steps || !total || count != total || axis.replace_from < 0 ||
+            axis.steps[0] < axis.replace_from ||
+            std::adjacent_find(axis.steps, axis.steps + count, std::greater_equal<int64_t>()) != axis.steps + count) {
+            *why = "A series needs one increasing step per sample.";
+            return false;
+        }
+        // A shared segment supplies only the suffix since the last take. Keep the older prefix
+        // even when a replacement comes from a new writer with a smaller sequence number.
+        if (!coordinates) coordinates.emplace();
+        auto& steps = coordinates->steps;
+        uint64_t size = steps.size();
+        const auto capacity = std::min<uint64_t>(size + count, CALIPER_NET_SERIES_RETAIN_MIN);
+        values.resize(capacity);
+        steps.resize(capacity);
+        caliper_live::series_replace_tail(values.data(), steps.data(), capacity, size,
+                                          axis.replace_from, ring, axis.steps, count);
+        steps.resize(size);
+        values.resize(size);
+        coordinates->from = axis.replace_from;
+        this->first = 0;
+        return true;
     }
-    if (axis) coordinates = *axis;
-    else coordinates.reset();
+    coordinates.reset();
     values.resize((size_t)count);
     for (uint64_t j = 0; j < count; ++j) values[(size_t)j] = ring[(first + j) % M];
     this->first = first;

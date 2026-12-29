@@ -382,6 +382,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
     t.count_update(s.seq);
     t.stamp_ns = s.stamp_ns;
     t.step = (s.flags & CALIPER_LIVE_APPLY_HAS_STEP) ? s.step : INT64_MIN;
+    if (t.numeric.axis()) t.step = t.numeric.axis()->steps.back();
     const uint64_t now = now_ns();
     t.latency_ms = (s.stamp_ns && now > s.stamp_ns) ? (double)(now - s.stamp_ns) * 1e-6 : 0.0;
     t.latency_relative = (s.flags & CALIPER_LIVE_APPLY_STAMP_RELATIVE) != 0;

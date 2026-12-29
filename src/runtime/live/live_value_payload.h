@@ -19,7 +19,7 @@ public:
         int64_t from;
         std::vector<int64_t> steps;
     };
-    bool apply_series(const CaliperLiveSnapshot& s, std::string* why, const Axis* axis = nullptr);
+    bool apply_series(const CaliperLiveSnapshot& s, std::string* why);
     const std::optional<Axis>& axis() const { return coordinates; }
     int64_t step(size_t i) const { return coordinates ? coordinates->steps[i] : int64_t(first + i); }
     size_t nearest(double x) const;  // requires a nonempty series

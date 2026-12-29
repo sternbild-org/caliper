@@ -6,6 +6,7 @@
 #include "protocol/net/wire.h"
 #include "runtime/live/live_net_buffer.h"
 #include "runtime/live/live_net_source.h"
+#include "runtime/live/live_series_parts.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,18 +16,11 @@
 
 namespace caliper_live {
 
-struct SeriesDelta {
-    uint64_t start = 0;
-    std::vector<float> values;
-    std::vector<int64_t> steps;   // empty when unstamped, else values.size() entries
-    // Only a complete step update supplies the first step to replace. Stamps alone are incidental.
-    std::optional<int64_t> replace_from = std::nullopt;
-};
-
 // The network thread queues deltas under the source lock. The frame thread
 // detaches them under that lock and owns both rings after the handoff.
 class NetSeriesInbox {
 public:
+    SeriesParts parts;  // Network thread only.
     static SeriesDelta decode(const caliper_net::wire::Series& s, bool timelines_listed);
     void push(SeriesDelta delta, uint64_t stamp);
     void drain(std::deque<SeriesDelta>& deltas, uint64_t& stamp);

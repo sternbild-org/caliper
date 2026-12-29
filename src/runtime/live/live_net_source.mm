@@ -784,7 +784,8 @@ private:
                         h.role = CALIPER_NET_ROLE_VIEWER;
                         h.capabilities = {CALIPER_NET_CAP_SESSION_ENDS, CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
                                           CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS, CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
-                                          CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
+                                          CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_SERIES_STEPS,
+                                          CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
                                           CALIPER_NET_CAP_SESSION_CONTROL,
                                           CALIPER_NET_CAP_FINISHED_RUNS};
                         if (start_ == StreamStart::WindowWithHistory) {
@@ -1608,6 +1609,7 @@ private:
     }
 
     void subscribe(const std::shared_ptr<NetView>& view) {
+        view->series.parts.reset();
         view->sub = next_sub_++;
         view->subscribed = true;
         view->broken = false;
@@ -1755,7 +1757,15 @@ private:
             unsupported(v.name, "section encoding " + std::to_string(s.values.encoding));
             return;
         }
-        SeriesDelta delta = NetSeriesInbox::decode(s, receiver_.timelines_listed());
+        SeriesDelta delta;
+        if (s.steps) {
+            auto complete = v.series.parts.receive(s);
+            if (!complete) return;
+            delta = std::move(*complete);
+        } else {
+            v.series.parts.reset();
+            delta = NetSeriesInbox::decode(s, receiver_.timelines_listed());
+        }
         if (retention_ && !delta.steps.empty() && receiver_.is_probe(v.name)) {
             std::lock_guard<std::mutex> lock(retention_->mutex);
             if (retention_->series)
