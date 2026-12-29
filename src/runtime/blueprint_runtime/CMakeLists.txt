@@ -21,6 +21,7 @@ endif()
 add_library(caliper_blueprint_runtime STATIC
     ${CALIPER_PAGE_SOURCES}
     evaluation_poll.cpp
+    pending_piece_commands.cpp
     stroke_evidence.cpp
     blueprint_session_source.cpp
     blueprint_source_diagnosis.cpp

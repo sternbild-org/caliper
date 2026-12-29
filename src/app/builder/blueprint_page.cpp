@@ -23,6 +23,7 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/blueprint_scene_shot.h"
 #include "runtime/blueprint_runtime/instrument_draw.h"
+#include "runtime/blueprint_runtime/pending_piece_commands.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/scene/camera_defaults.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
@@ -43,7 +44,6 @@
 
 #include <core/commands/command.h>
 #include <core/session/context_bundle.h>
-#include <core/session/evaluation_scope.h>
 #include <core/session/session.h>
 
 #include <imgui.h>
@@ -159,49 +159,7 @@ struct BlueprintPage::Impl {
     std::unique_ptr<BlueprintRuntime> runtime;
     cb::Session* bound = nullptr;
 
-    // A command that a piece sent, until the queue completes its result: the frame thread looks at
-    // each one once a frame without waiting, and the runtime shows a refusal in the panel's notice.
-    struct PieceCommand {
-        std::string panel, name;
-        std::uint64_t generation = 0;
-        std::shared_future<cb::CommandResult> result;
-        bool combined = false;
-        std::string evaluation_lane;
-        cb::CommandInvocation poll;
-        stroke::Receipt receipt;
-    };
-    std::vector<PieceCommand> piece_commands;
-    void note_piece_commands(cb::Session& session, bool linked = false) {
-        for (auto it = piece_commands.begin(); it != piece_commands.end();) {
-            if (bool(it->receipt) != linked) {
-                ++it;
-                continue;
-            }
-            const auto state = stroke::Controller::command_state(*runtime, it->poll, it->receipt, it->generation);
-            // A retired display cannot receive a notice. Its original
-            // request still needs the terminal poll on this attachment.
-            if (state == stroke::CommandState::retired && (!it->combined || !frame || !frame->page ||
-                frame->page->run_attachment != it->poll.evaluation_attachment ||
-                frame->page->run != it->poll.evaluation_run)) {
-                it = piece_commands.erase(it);
-                continue;
-            }
-            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-                ++it;
-                continue;
-            }
-            const auto& result = it->result.get();
-            if (!it->evaluation_lane.empty() && stroke::advance_evaluation(it->poll, it->receipt, result)) {
-                it->result = session.queue().submit(it->poll);
-                ++it;
-                continue;
-            }
-            // The combined watch owns its notice. The terminal poll still updates its receipt.
-            if (state == stroke::CommandState::current && !it->combined)
-                session.note_page_command(it->panel, it->name, result.error);
-            it = piece_commands.erase(it);
-        }
-    }
+    PendingPieceCommands piece_commands;
 
     // A command that a control of the page sent, until the queue completes its result.
     struct ControlCommand {
@@ -733,8 +691,7 @@ struct BlueprintPage::Impl {
             runtime->clear_blueprint();
             has_blueprint = false;
         }
-        piece_commands.erase(std::remove_if(piece_commands.begin(), piece_commands.end(),
-            [](const auto& command) { return command.combined; }), piece_commands.end());
+        piece_commands.session_changed();
         control_commands.clear();   // The controls of the next session did not send them.
         bound = s;
         if (s && from_file) {
@@ -1107,7 +1064,7 @@ struct BlueprintPage::Impl {
             window.content = [&](const ImRect& area, const ViewLoading& loading) {
                 launch_overlay_area = area;
                 ImGui::BeginDisabled(recovering);
-                if (ses && !from_file) note_piece_commands(*ses, true);
+                if (ses && !from_file) piece_commands.before_draw(*ses, *runtime, page);
                 note_control_commands(from_file ? nullptr : ses);
                 if (widget) widget->frame(look, focused, /*keys=*/false);
                 if (building()) {
@@ -1140,84 +1097,7 @@ struct BlueprintPage::Impl {
                 runtime->flush_ui_state_writes();
                 send_control_commands(*ses);
                 if (!from_file) {
-                    for (auto& uc : runtime->take_ui_commands()) {
-                        cb::CommandInvocation inv;
-                        inv.name = std::move(uc.command.name);
-                        inv.args = std::move(uc.command.args);
-                        inv.buffers = std::move(uc.command.buffers);
-                        inv.origin = cb::CommandOrigin::agent;
-                        inv.client = "piece";
-                        inv.source_panel = uc.panel_id;
-                        PieceCommand pending;
-                        pending.receipt = std::move(uc.receipt);
-                        pending.panel = uc.panel_id;
-                        pending.name = inv.name;
-                        pending.generation = runtime->blueprint_generation();
-                        if (const auto& bp = runtime->blueprint();
-                            bp && !bp->evaluation_owner.empty() && !uc.command.evaluation_id.empty()) {
-                            inv.evaluation_owner = bp->evaluation_owner;
-                            inv.evaluation_id = std::move(uc.command.evaluation_id);
-                            inv.parent_evaluation = std::move(uc.command.parent_evaluation);
-                            inv.evaluation_run = std::move(uc.command.evaluation_run);
-                            if (page) inv.evaluation_attachment = page->run_attachment;
-                            const auto key = inv.args.find("key");
-                            const auto reply = inv.args.find("reply");
-                            const std::string_view logical = key != inv.args.end() && key->is_string()
-                                ? std::string_view(key->get_ref<const std::string&>()) : std::string_view{};
-                            pending.evaluation_lane = cb::evaluation_lane(inv.evaluation_owner, logical,
-                                                                         reply != inv.args.end() && *reply == "scores");
-                            pending.poll.name = inv.name;
-                            pending.poll.origin = inv.origin;
-                            pending.poll.client = inv.client;
-                            pending.poll.source_panel = inv.source_panel;
-                            pending.poll.evaluation_owner = inv.evaluation_owner;
-                            pending.poll.evaluation_run = inv.evaluation_run;
-                            pending.poll.evaluation_attachment = inv.evaluation_attachment;
-                            // A linked flight keeps its own terminal writer until it drains or retires.
-                            piece_commands.erase(std::remove_if(piece_commands.begin(), piece_commands.end(),
-                                [&](const PieceCommand& old) {
-                                    return !old.receipt && old.evaluation_lane == pending.evaluation_lane;
-                                }),
-                                piece_commands.end());
-                        }
-                        auto* pen = runtime->stroke_controller();
-                        pending.combined = pending.receipt && pen && pen->bindings.combined;
-                        std::shared_ptr<cb::EvaluationWatch> watch;
-                        if (pending.combined) {
-                            pending.poll.evaluation_id = inv.evaluation_id;
-                            if (stroke::Controller::command_state(*runtime, pending.poll, pending.receipt,
-                                    pending.generation) != stroke::CommandState::current) continue;
-                            auto* sources = &ses->data_sources();
-                            auto route = cb::evaluation_route(sources, pending.evaluation_lane);
-                            if (route.supported && route.available) {
-                                watch = cb::watch_evaluation(sources, inv);
-                                if (!watch) {
-                                    // A lost slot or refusal can clear before this recheck.
-                                    // Never block on a replacement that is already usable.
-                                    const auto current = cb::evaluation_route(sources, pending.evaluation_lane);
-                                    if (!current.available) route = current;
-                                }
-                            }
-                            if (!watch) {
-                                pen->deferred(route);
-                                continue;
-                            }
-                        }
-                        pending.result = ses->queue().submit(std::move(inv));
-                        if (watch) {
-                            // CommandQueue returns immediate refusal before enqueue.
-                            // A later refusal to poll must leave this same watch intact.
-                            if (pending.result.wait_for(std::chrono::seconds(0)) == std::future_status::ready &&
-                                pending.result.get().error.code == caliper_codes::kCommandQueueFull) {
-                                watch->retire();
-                                pen->deferred(std::nullopt);
-                                continue;
-                            }
-                            pen->admitted(std::move(watch));
-                        }
-                        piece_commands.push_back(std::move(pending));
-                    }
-                    note_piece_commands(*ses);
+                    piece_commands.after_draw(*ses, *runtime, page);
                     if (const auto* pen = runtime->stroke_controller(); pen && pen->bindings.combined && snapshot && snapshot->page && !drew_draft) {
                         const auto& panel = pen->bindings.pad;
                         const auto saved = snapshot->page->notices.find(panel);

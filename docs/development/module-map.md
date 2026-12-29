@@ -252,6 +252,11 @@ It keeps no state between calls. Each caller owns its canvas and result.
 In `src/app/builder/`, `builder_port.h` defines how the pane reads the document and submits commands.
 `session_builder_port.cpp` reads the session frame and passes edits to the queue.
 
+`blueprint_page.cpp` calls `PendingPieceCommands` in `src/runtime/blueprint_runtime/` on the frame thread.
+Before the draw, the runtime checks the receipts for the pen.
+After the draw, it submits piece commands to the session queue and checks the other results.
+`evaluation_poll.cpp` keeps the request ID until the final reply.
+
 `builder_sources.cpp` builds the palette from the blueprint, catalog and piece list. It keeps the filter and the expanded rows.
 
 `builder_plan.cpp` checks a gesture on a copy of the blueprint before the pane submits its commands.
