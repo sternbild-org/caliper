@@ -11,7 +11,7 @@ import pytest
 import torch
 from _platform import has_embed_module
 from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_RUN_LINK_FILE, CALIPER_TEST_RUN
-from cuda_hold import cuda_hold  # noqa: F401  Pytest supplies this fixture to the CUDA snapshot and scene tests.
+from cuda_hold import cuda_capture, cuda_hold, held_question  # noqa: F401  Pytest supplies these fixtures to the CUDA tests.
 from mps_hold import mps_hold  # noqa: F401  Pytest supplies this session fixture to the MPS data view and window tests.
 
 

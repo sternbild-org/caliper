@@ -21,6 +21,8 @@
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"
 
+struct ImVec2;
+
 // v1.2 built-in tensor views (embed.h "v1.2 — built-in tensor views"). One
 // record per named view; CaliperCore keeps them in a vector so draw order is
 // creation order. Every GPU resource here (the bridge texture, the MTLBuffer
@@ -28,6 +30,16 @@
 // recreate, or by caliper_core_shutdown BEFORE the renderer is unbound.
 namespace caliper_live { struct SlotImage; }
 namespace caliper_embed_views {
+// The frame thread tiles tensor windows and typed panels in one work area.
+class TileCursor {
+public:
+    ImVec2 next(const CaliperCore& core, float width, float height);
+
+private:
+    static constexpr float kGap = 8.0f;
+    float x_ = kGap, y_ = kGap, row_height_ = 0.0f;
+};
+
 struct TensorView {
     // The image owns the slot during hover and each UI submission.
     std::shared_ptr<caliper_live::SlotImage> slot;
@@ -60,7 +72,7 @@ struct TensorView {
     float            pos_x = 0.0f, pos_y = 0.0f, size_x = 0.0f, size_y = 0.0f;
 
     // The typed live view of the same name draws the image itself (its pan
-    // and zoom, src/runtime/live/live_views_draw.cpp); the window stays ours.
+    // and zoom, src/runtime/live/live_images.cpp); the window stays ours.
     bool             drawn_by_live = false;
 };
 }  // namespace caliper_embed_views
@@ -70,7 +82,7 @@ struct TensorView {
 // by caliper_live_shutdown (called from caliper_core_shutdown).
 struct CaliperLiveState;
 // Opaque per-core state of the typed live views (caliper/live_views.h,
-// src/runtime/live/live_views.cpp): points/series/histogram views and the typed
+// src/runtime/live/live_panel_store.cpp): points/series/histogram views and the typed
 // bookkeeping over the v1.2 heatmap/image views. Created lazily by
 // caliper_core_live_apply, destroyed by caliper_live_views_shutdown.
 struct CaliperLiveViewsState;
@@ -114,7 +126,7 @@ struct CaliperCore {
     // v1.2 views, in creation (= draw) order, plus the windowed-layout tiling
     // cursor (logical points) for first placement.
     std::vector<caliper_embed_views::TensorView> views;
-    float tile_x = 8.0f, tile_y = 8.0f, tile_row_h = 0.0f;
+    caliper_embed_views::TileCursor tiles;
 
     // Live-streaming attach state (src/runtime/live); null when not attached.
     CaliperLiveState* live = nullptr;
@@ -192,20 +204,22 @@ uint64_t caliper_live_view_key(CaliperCore* core, const char* name);
 // it too. Frame-thread only.
 namespace caliper_live_views { struct LiveEvent; }
 void caliper_live_set_event_tap(CaliperCore* core, std::function<void(const caliper_live_views::LiveEvent&)> tap);
-// Typed-views hooks (src/runtime/live/live_views.cpp): draw the points/series/
+// Typed-views hooks (src/runtime/live/live_panel_store.cpp): draw the points/series/
 // histogram windows after the v1.2 views; release their GPU resources before
 // the v1.2 views are destroyed.
 void caliper_live_views_frame(CaliperCore* core);
 void caliper_live_views_shutdown(CaliperCore* core);
 
-// View-window grid and diagnostics hooks (defined in src/runtime/live/live_views.cpp),
-// declared here so embed_core.cpp and embed_views.cpp do not include live headers.
+// The embed and live windows use the same grid on the frame thread.
+// A window without a cell keeps its host placement. ImGui keeps the
+// placement of a window after a manual move, resize or dock.
 namespace caliper_live_views {
 bool views_debug(const CaliperCore* core);
 void layout_views(CaliperCore* core);
+// Call before and after ImGui::Begin. A false result leaves placement to the host.
 bool window_before(CaliperCore* core, const std::string& name);
 void window_after(CaliperCore* core, const std::string& name);
-int  window_flags();
+int window_flags();
 }  // namespace caliper_live_views
 
 // ---- Hosted core (host-internal; the Caliper app's live page) ---------------

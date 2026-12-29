@@ -1,3 +1,4 @@
+// Evaluates and retains animation channels for a UI piece.
 #pragma once
 
 #include "runtime/interface_engine/ui_limits.h"

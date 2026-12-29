@@ -11,6 +11,7 @@
 // built, the point is one the script listed (when it listed any), and the
 // step range is not empty or past. The script checks again.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include <core/session/evaluation_scope.h>
 
 #include <core/session/intervene_commands.h>
@@ -246,19 +247,24 @@ json opt_json(const std::optional<std::int64_t>& v) { return v ? json(*v) : json
 json point_json(const InterventionPoint& p) {
     json shape = json();
     if (p.shape) shape = *p.shape;
-    json out{{"point", p.point}, {"kind", p.kind},       {"module", p.module},
-             {"head", opt_json(p.head)}, {"type", p.type}, {"shape", std::move(shape)}};
-    if (p.probe) out["probe"] = *p.probe;
-    if (p.layer) out["layer"] = *p.layer;
-    if (p.pattern) out["pattern"] = *p.pattern ? json(**p.pattern) : json();
+    json out{{cmd::InterventionPoint::kPoint, p.point},   {cmd::InterventionPoint::kKind, p.kind},
+             {cmd::InterventionPoint::kModule, p.module}, {cmd::InterventionPoint::kHead, opt_json(p.head)},
+             {cmd::InterventionPoint::kType, p.type},     {cmd::InterventionPoint::kShape, std::move(shape)}};
+    if (p.probe) out[cmd::InterventionPoint::kProbe] = *p.probe;
+    if (p.layer) out[cmd::InterventionPoint::kLayer] = *p.layer;
+    if (p.pattern) out[cmd::InterventionPoint::kPattern] = *p.pattern ? json(**p.pattern) : json();
     return out;
 }
 
 json intervention_json(const Intervention& i) {
     json result = i.specification.is_object() ? i.specification : json::object();
-    result.update(json{{"point", i.point}, {"op", i.op}, {"from_step", opt_json(i.from_step)},
-                       {"until_step", opt_json(i.until_step)}, {"since_step", opt_json(i.since_step)}, {"state", i.state}});
-    if (result.contains("kind")) result["kind"] = i.op;
+    result.update(json{{cmd::Intervention::kPoint, i.point},
+                       {cmd::Intervention::kOp, i.op},
+                       {cmd::Intervention::kFromStep, opt_json(i.from_step)},
+                       {cmd::Intervention::kUntilStep, opt_json(i.until_step)},
+                       {cmd::Intervention::kSinceStep, opt_json(i.since_step)},
+                       {cmd::Intervention::kState, i.state}});
+    if (result.contains(cmd::Intervention::kKind)) result[cmd::Intervention::kKind] = i.op;
     return result;
 }
 
@@ -293,7 +299,7 @@ Error check_point(const std::vector<InterventionPoint>& points, const std::strin
 CommandOutput points(const json& args, RunControl& control) {
     const RunState state = control.state();
     if (Error e = check(state, control, false)) return CommandOutput::fail(std::move(e));
-    const std::string match = str_arg(args, "match");
+    const std::string match = str_arg(args, cmd::IntervenePointsArgs::kMatch);
     json out = json::array();
     for (const auto& p : control.intervention_points())
         if (match.empty() || glob_match(match, p.point)) out.push_back(point_json(p));

@@ -11,6 +11,8 @@ public:
     virtual ~VulkanTextureSink() = default;
     // Keep the image and its descriptor until the UI submission retires.
     virtual uint64_t sample(VkImageView view, VkImageLayout layout, std::shared_ptr<void> image) = 0;
+    // Frees a descriptor that no frame uses any more, with its hold on the image. 0 names none.
+    virtual void release(uint64_t descriptor) = 0;
 };
 
 std::unique_ptr<Backend> make_vulkan_graphics(std::shared_ptr<VulkanDevice> device,

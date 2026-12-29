@@ -595,6 +595,7 @@ class Publisher:
             self._wake.wait()
             if self._stop:
                 break
+            _device.permit_captures()
             with self.lock:
                 self._stream[:] = [work for work in self._stream if not work.query()]
                 left = len(self._stream)

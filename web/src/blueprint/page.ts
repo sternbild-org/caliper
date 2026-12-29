@@ -2,7 +2,7 @@
 import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
 import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
-  INSTRUMENT_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
+  EVENTS_OTHER_SESSION, INSTRUMENT_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
 import type { CommandEvent, Commands } from '../../../sdk/js/commands.gen.js';
 import { PRODUCTS } from '../../../sdk/js/names.gen.js';
 import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
@@ -240,6 +240,10 @@ export class BlueprintPage {
         }
         const page = await read.json();
         if (!page.ok) {
+          if (query.cursor !== undefined && page.error?.code === EVENTS_OTHER_SESSION) {
+            query = { job, snapshot: true };
+            continue;
+          }
           this.showCommandError(page.error?.code ?? 'error');
           return;
         }
@@ -260,7 +264,7 @@ export class BlueprintPage {
           this.showCommandError(end?.code ?? 'error');
           return;
         }
-        query = { job, cursor: wait.cursor, follow: true };
+        query = { job, session: wait.session, cursor: wait.cursor, follow: true };
       }
     } catch {
       if (!this.reads.signal.aborted) this.showOffline();

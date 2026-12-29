@@ -245,6 +245,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 
 ## Troubleshooting and Security
 
+<!-- by hand: No declaration maps the symptoms to their causes and remedies. -->
 | Symptom | Cause | Remedy |
 |---|---|---|
 | The Event Log says refused, nothing listens | No server binds that port | Verify the port in the printed link |

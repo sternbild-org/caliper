@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 
 from tools.docs.readers import schemas
 
+ROOT = Path(__file__).parents[3]
+
 
 class SchemaTables(unittest.TestCase):
     def setUp(self):
@@ -18,6 +20,12 @@ class SchemaTables(unittest.TestCase):
         source = self.root / path
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_the_annotation_row_names_no_panel_kind_that_the_validator_refuses(self):
+        rows = {row[0]: row[2].split(", ") for row in schemas.read("panel-arrays", ROOT).rows}
+        self.assertIn("series", rows["annotation"])
+        self.assertNotIn("table", rows["annotation"])
+        self.assertNotIn("text", rows["annotation"])
 
     def test_preset_address_changes_reach_both_tables(self):
         preset = dict(id="test", name="Test", local=False, base_url="https://example.org",

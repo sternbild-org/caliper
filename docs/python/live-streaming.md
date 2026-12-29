@@ -94,6 +94,7 @@ A busy local slot can cause a skipped snapshot. Synchronous offscreen capture wa
 
 Caliper Py drives six display surfaces from one set of calls. Every surface shares the same view kinds, names, and snapshot semantics.
 
+<!-- by hand: The window, offscreen and widget functions in Caliper Py and the app, viewer and browser clients determine the routes and processes. Best Fit recommends a use for each mode. -->
 | Display Mode | Route | Process Model | Best Fit |
 |---|---|---|---|
 | Caliper App (**Attach Session**) | Local session or WebSocket stream | Separate desktop process | Full Instruments, panels, and run control |

@@ -73,7 +73,8 @@ TEST_CASE("cli: a session verb takes its answer from the stated end of the job")
     // Each wait gives the arguments that the verb must send, and the events or the lost count of the answer.
     struct Wait { json args; json events; int lost = 0; };
     const json snapshot = {{"job", 7}, {"snapshot", true}};
-    const json follow = {{"job", 7}, {"cursor", 12}, {"follow", true}};
+    const std::string session = "0123456789abcdef0123456789abcdef";
+    const json follow = {{"job", 7}, {"cursor", 12}, {"session", session}, {"follow", true}};
     std::vector<Wait> waits;
     std::vector<json> asked;
     FakeHttpServer app;
@@ -83,7 +84,8 @@ TEST_CASE("cli: a session verb takes its answer from the stated end of the job")
             asked.push_back(json::parse(request.body));
             if (asked.size() > waits.size()) return;  // No answer: the count below reports the extra read.
             const auto& wait = waits[asked.size() - 1];
-            result = {{"events", wait.events}, {"cursor", 12}, {"lost", wait.lost}, {"more", false}};
+            result = {{"events", wait.events}, {"cursor", 12}, {"session", session},
+                      {"lost", wait.lost}, {"more", false}};
         }
         connection.write(caliper_builder::mcp::test::http_response(200, "application/json",
             json{{"id", "api-1"}, {"ok", true}, {"result", result}}.dump()));

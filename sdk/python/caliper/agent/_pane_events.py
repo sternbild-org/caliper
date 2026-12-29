@@ -22,6 +22,7 @@ from .keyguard import scrub
 from .tools import ToolSpec
 
 MAX_PANE_TEXT = 4096
+CANCELLED = "Cancelled."      # the result of a tool call that the person cancelled
 
 
 class AcpSink:

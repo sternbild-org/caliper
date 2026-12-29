@@ -1,9 +1,9 @@
 // A native package links one window renderer. Explicit requests for another
 // backend fail before the embedder creates the canvas.
-#include "runtime/embed/core_lifecycle.h"
-#include "runtime/renderer/platform/backend.h"
+#include "runtime/renderer/renderer_factory.h"
 
 #include "protocol/env_gen.h"
+#include "runtime/renderer/platform/backend.h"
 
 #include <cstdlib>
 #include <cstring>

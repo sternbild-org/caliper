@@ -18,8 +18,11 @@ Request `{"snapshot":true,"kinds":["job","app","approval"]}` when you connect.
 The reply contains each job in the tray, the current app state and every pending approval.
 The ring reads the records from their owners and copies the cursor under one lock.
 Thus a change during transfer has a later sequence number.
-Pass that cursor with the same kinds and `"follow":true` to wait for changes.
-If `lost` is positive or the workspace changes, request a new snapshot.
+
+Each workspace session numbers its events from 1.
+To follow changes, send the `session` and `cursor` from the last reply with the same kinds and `"follow":true`.
+If a cursor lacks the current session ID, the command returns `events.other_session` with the current ID in `error.session`.
+After this refusal or a positive `lost` count, request a new snapshot without `session` or `cursor`.
 
 A command that needs review returns `command.needs_approval` and `error.approval` at once.
 The registry owns the request and publishes an `approval` event with that ID and `state` set to `requested`.
@@ -36,7 +39,8 @@ The event omits the output because it can contain a large document.
 
 A [command with a `job_result` schema](mcp-commands.md) returns `{"job":id}` in its `result`.
 After approval, `approval.result` supplies this same response.
-Read the job snapshot and follow from its cursor because the job can finish before the response arrives.
+Read the job snapshot first because the job can finish before the response arrives.
+Pass the `session` and `cursor` from that snapshot with `"follow":true` to follow the job.
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
@@ -113,6 +117,7 @@ The workspace name excludes the local path because every command client can read
 
 The side that opens a connection is its **client**. The side that accepts it is its **server**. A connection has one of three kinds:
 
+<!-- by hand: The role constants in sdk/c/include/caliper/live_net.h name the participants. The connection paths in live_net_source.mm, caliper.serve and hub.cpp determine which side opens each connection. -->
 | Connection | Client | Server |
 |---|---|---|
 | Viewer to producer | A viewer | `caliper.serve()` |
@@ -137,6 +142,7 @@ The pages use these terms with one meaning each:
 
 A client opens a connection with a WebSocket upgrade (RFC 6455) of `GET /v3/stream?token=<session token>`. The token is a query parameter because a browser cannot set headers on a WebSocket. Before the upgrade, the server makes these checks in this order:
 
+<!-- by hand: No declaration lists the checks of an upgrade with their order and answers. -->
 | Check | Rule | Answer when it fails |
 |---|---|---|
 | Path | The path is exactly `/v3/stream` | HTTP 404 |
@@ -164,6 +170,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
+<!-- by hand: No declaration maps each server to the roles that it accepts. -->
 | Server | Accepts | Refuses |
 |---|---|---|
 | `caliper.serve()` | Viewers | Producers, with close code 4002 |
@@ -211,7 +218,7 @@ When a peer sends [BYE](connection-messages.md#bye), it closes the WebSocket nex
 
 Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 
-<!-- by hand: Comments on CaliperNetMessageType in sdk/c/include/caliper/live_net.h give the message directions. -->
+<!-- BEGIN checked messages types -->
 | Id | Name | Direction | Sections | Answer |
 |---|---|---|---|---|
 | `0x0001` | `hello` | client to server | none | `welcome` |
@@ -234,6 +241,7 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0051` | `control` | viewer to producer or hub, hub to producer | none | `control_reply` |
 | `0x0052` | `control_reply` | producer to viewer or hub, hub to viewer | none | |
 | `0x0060` | `selection` | producer to viewer or hub, hub to viewer | none | |
+<!-- END checked messages types -->
 
 The types from `0x0050` are additions of 3.1. A sender sends CONTROLS, CONTROL and CONTROL_REPLY only to a peer that announced the capability `controls`. It sends SELECTION only to a peer that announced `selection` ([Versioning](#versioning)). Type 0 is never sent. A known message sent in the wrong direction, or before HELLO and WELCOME, is a protocol error (4000). A receiver ignores a message of an unknown type.
 
@@ -369,6 +377,7 @@ It also adds the error codes `forbidden`, `unknown_control`, `bad_value`, `timeo
 
 Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer and a 3.1 peer work together in both directions without the additions:
 
+<!-- by hand: The Versioning rules for HELLO and WELCOME determine these examples. The capability names come from sdk/c/include/caliper/live_net.h. -->
 | Viewer | Server | What happens |
 |---|---|---|
 | 3.0 | `caliper.serve()` of 3.1 | The viewer announces neither capability, so it receives no CONTROLS or SELECTION and no `items` in VIEWS |
@@ -421,6 +430,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 | `section_encoding/<name>.bin` | One SERIES frame with the optional section key `encoding` absent, `null` and 0. Each decoder gives the same section for the three |
 | `invalid/<name>.bin` | A frame every decoder rejects |
 | `invalid/expect.json` | For each invalid frame, the reason and the close code |
+| `refusals.json` | Messages that the codecs of Caliper Py and Caliper JS refuse in the same words, with the code and the text of each refusal |
 
 The folder has one frame per message type, a few more for sections and options, and a set of frames to reject. The 3.0 frames keep minor 0, as a 3.0 sender wrote them, so an implementation that knows only 3.0 keeps passing. An implementation that encodes a decoded frame again to compare bytes uses the minor version of the frame. It reads `v3_1/` after it implements 3.1. A 3.0 decoder finds those frames well formed, with the new types unknown to it. The [worked example](wire-frames.md#worked-example) decodes one of these frames by hand.
 
@@ -450,6 +460,7 @@ Caliper JS checks the same BYE and close pairs as the native viewer. A protocol 
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
+<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws_connection.cpp and live_net_source.mm determine the reason and response for each event. -->
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |
