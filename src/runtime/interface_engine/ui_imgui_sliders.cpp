@@ -83,7 +83,7 @@ bool slider_will_open_temp_input(ImGuiID track_id, ImVec2 track_min, ImVec2 trac
 // Keep SliderScalar's layout, navigation and text input. Paint its grab
 // separately so that replay can move exactly these vertices, below the text.
 template <class Value>
-bool live_track(UiSliderFrame& frame, ImGuiID id, const char* label, Value& current, Value lo, Value hi,
+bool live_track(UiSliderFrame& frame, ImGuiID id, const char* label, Value shown, Value& current, Value lo, Value hi,
                 const char* format, ImGuiSliderFlags flags, bool& released) {
     constexpr bool integer = std::is_same_v<Value, int>;
     constexpr auto type = integer ? ImGuiDataType_S32 : ImGuiDataType_Double;
@@ -99,12 +99,13 @@ bool live_track(UiSliderFrame& frame, ImGuiID id, const char* label, Value& curr
     const auto& style = ImGui::GetStyle();
     const ImRect rect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     UiSliderTrack track{id, rect, window->ClipRect, (window->RootWindow->Flags & ImGuiWindowFlags_Popup) != 0,
-                        integer, double(current), double(lo), double(hi), format, flags,
+                        integer, double(shown), double(current), double(lo), double(hi), format, flags,
                         style.GrabMinSize, style.LogSliderDeadzone, {window->ID, list->VtxBuffer.Size}, 0};
     const ImVec2 offset(-frame.origin.x, -frame.origin.y);
     track.rect.Translate(offset);
     track.clip.Translate(offset);
-    auto grab = track.grab(track.value);
+    double position = track.shown;
+    auto grab = track.grab(position);
     track.grab_x = grab.Min.x;
     grab.Translate(frame.origin);
     if (grab.GetWidth() > 0) {
@@ -113,7 +114,7 @@ bool live_track(UiSliderFrame& frame, ImGuiID id, const char* label, Value& curr
     }
     track.handle.end = list->VtxBuffer.Size;
     if (*format) {
-        const auto text = format_value(format, current);
+        const auto text = format_value(format, shown);
         ImGui::RenderTextClipped(rect.Min, rect.Max, text.c_str(), nullptr, nullptr, {0.5f, 0.5f});
     }
     frame.tracks.push_back(std::move(track));
@@ -126,7 +127,8 @@ bool live_track(UiSliderFrame& frame, ImGuiID id, const char* label, Value& curr
     }
     released = std::exchange(request.released_after_edit, false);
     if (!std::exchange(request.changed, false)) return changed;
-    current = static_cast<Value>(std::clamp(request.value, double(lo), double(hi)));
+    request.value = std::clamp(request.value, double(lo), double(hi));
+    current = static_cast<Value>(request.value);
     return true;
 }
 
@@ -153,8 +155,7 @@ std::pair<Value, bool> draw_value(ImGuiUiBackend& ui, ImGuiFieldRow& fields, UiS
         return draw_slider(edits, track, current, [&] {
             const bool enabled = !(ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled);
             if (edits && edits->live && enabled && !editing_text) {
-                number = current;
-                return live_track(*edits->live, track, id, current, lo, hi, format, flags, released);
+                return live_track(*edits->live, track, id, value, current, lo, hi, format, flags, released);
             }
             constexpr auto type = integer ? ImGuiDataType_S32 : ImGuiDataType_Double;
             const bool changed = ImGui::SliderScalar(id, type, &current, &lo, &hi, format, flags);

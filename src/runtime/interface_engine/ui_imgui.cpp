@@ -4657,7 +4657,7 @@ UiPanelDrawOutput UiPanelHost::draw(
                 impl_->pending_mask_captures.clear();
                 impl_->scene_provider->set_key_spaces(nullptr);
             }
-            impl_->context->slider_edits.present(impl_->input.sliders, out, filter.dropped_effects);
+            impl_->context->slider_edits.present(impl_->input.sliders, out.cursor_writes);
             impl_->clear_pending_upload();
             impl_->shown_step = out.source_gate.step;
             impl_->shown_revision = impl_->pending_revision;
@@ -4716,7 +4716,8 @@ UiPanelDrawOutput UiPanelHost::draw(
         }
         frame.begin(impl_->frame_host(), parent, viewport, body_clip, look, size, stock_plot_selection,
                     ImRect(content_min, content_max), host_child->ID);
-        if (browser) impl_->context->slider_edits.live = impl_->input.sliders.dispatch(content_min);
+        if (browser)
+            impl_->context->slider_edits.live = impl_->input.sliders.dispatch(content_min, frame.script_input().cursor.step);
     }
     const auto* active_input = &frame.script_input();
     auto unwind_attempt = [&](bool keep_popup_dismissal = false) {
@@ -5005,7 +5006,6 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     bool commit_masks = true;
-    bool dropped_effects = false;
     if (resuming) {
         const auto filter = filter_published_outputs(
             dispatch_snapshot, current_snapshot, res.state_reads, res.param_reads, res.key_space_reads,
@@ -5022,8 +5022,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             if (!commit_masks) impl_->scene_provider->skip_key_mask_merge({""});
             impl_->scene_provider->skip_key_mask_merge(filter.skipped_mask_spaces);
         }
-        dropped_effects = filter.dropped_effects;
-        if (dropped_effects) {
+        if (filter.dropped_effects) {
             res.hover_pick.reset();
             res.hover_writes.clear();
         }
@@ -5037,7 +5036,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     impl_->shown_scene_sources = scene_snapshot;
     out.shown_step = impl_->shown_step;
     impl_->holding_last_good_frame = false;
-    impl_->context->slider_edits.present(impl_->input.sliders, res, dropped_effects);
+    impl_->context->slider_edits.present(impl_->input.sliders, res.cursor_writes);
     present(candidate, publish_input);
     if (cacheable)
         impl_->last_good_frame = std::move(candidate);

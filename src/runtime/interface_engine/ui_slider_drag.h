@@ -20,7 +20,7 @@ struct UiSliderTrack {
     ImGuiID id;
     ImRect rect, clip;
     bool popup, integer;
-    double value, lo, hi;
+    double shown, value, lo, hi;
     std::string format;
     ImGuiSliderFlags flags;
     float grab_min_size, log_deadzone;
@@ -41,6 +41,7 @@ struct UiSliderRequest {
 
 struct UiSliderFrame {
     ImVec2 origin;
+    std::int64_t step;
     UiSliderRequest request;
     std::vector<UiSliderTrack> tracks;
 };
@@ -51,8 +52,8 @@ public:
     void move(ImVec2 pointer);
     void release();
     bool pending() const { return request_.id != 0; }
-    UiSliderFrame dispatch(ImVec2 origin);
-    void publish(UiSliderFrame&& frame, bool accepted);
+    UiSliderFrame dispatch(ImVec2 origin, std::int64_t step);
+    void publish(UiSliderFrame&& frame);
     void discard(const UiSliderFrame& frame);
     UiSliderMotion motion() const;
 
@@ -66,7 +67,6 @@ private:
     UiSliderRequest request_;
     std::uint64_t sequence_ = 0;
     UiSliderRequest preview_;
-    UiSliderMotion accepted_;
 };
 
 } // namespace caliper_ui

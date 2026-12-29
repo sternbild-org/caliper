@@ -493,7 +493,7 @@ void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport
     images_.begin_frame();
     bindings_.clear();
     input_.begin(*parent.imgui, piece);
-    context.slider_edits.live = input_.sliders.dispatch(min);
+    context.slider_edits.live = input_.sliders.dispatch(min, job.input.cursor.step);
     dismissal_ = input_.dismissal();
     job.service.prepare(piece, images_.source_texture_bank(), provider_ ? provider_->key_mask_readback_bytes() : 0);
     piece.IO.DisplaySize = viewport.Size;
@@ -740,7 +740,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
     if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
-    worker_->context->slider_edits.present(input_.sliders, candidate_.output, filter.dropped_effects);
+    worker_->context->slider_edits.present(input_.sliders, candidate_.output.cursor_writes);
     if (scan_.active()) candidate_.scan.emplace(std::move(scan_));
     shown_ = std::move(candidate_);
     candidate_ = {};

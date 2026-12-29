@@ -96,27 +96,19 @@ void UiSliderDrag::release() {
     edited_ = false;
 }
 
-UiSliderFrame UiSliderDrag::dispatch(ImVec2 origin) {
-    return {origin, std::exchange(request_, {}), {}};
+UiSliderFrame UiSliderDrag::dispatch(ImVec2 origin, std::int64_t step) {
+    return {origin, step, std::exchange(request_, {}), {}};
 }
 
 void UiSliderDrag::discard(const UiSliderFrame& frame) {
     if (preview_.sequence == frame.request.sequence) preview_ = {};
 }
 
-void UiSliderDrag::publish(UiSliderFrame&& frame, bool accepted) {
+void UiSliderDrag::publish(UiSliderFrame&& frame) {
     tracks_ = std::move(frame.tracks);
-    accepted_ = {};
-    // A draw already in flight has an older request. Its data can replace
-    // the picture, but only a reply to this edit can settle its handle.
-    if (preview_.id && preview_.sequence == frame.request.sequence) {
-        if (accepted) {
-            accepted_ = motion();
-            for (auto& track : tracks_)
-                if (track.id == preview_.id) track.value = preview_.value;
-        }
-        preview_ = {};
-    }
+    // A draw already in flight can replace the picture. Only a reply to
+    // this edit can settle its handle.
+    discard(frame);
     const auto missing = [&](ImGuiID id) {
         return id && std::none_of(tracks_.begin(), tracks_.end(), [id](const auto& t) { return t.id == id; });
     };
@@ -127,16 +119,15 @@ void UiSliderDrag::publish(UiSliderFrame&& frame, bool accepted) {
 }
 
 UiSliderMotion UiSliderDrag::motion() const {
-    if (preview_.id) {
-        for (const auto& track : tracks_) {
-            if (track.id != preview_.id) continue;
-            auto span = track.handle;
-            double value = preview_.value;
-            span.dx = track.grab(value).Min.x - track.grab_x;
-            return span;
-        }
+    for (const auto& track : tracks_) {
+        if (preview_.id && track.id != preview_.id) continue;
+        double value = preview_.id ? preview_.value : track.value;
+        if (value == track.shown || track.handle.first == track.handle.end) continue;
+        auto span = track.handle;
+        span.dx = track.grab(value).Min.x - track.grab_x;
+        return span;
     }
-    return accepted_;
+    return {};
 }
 
 } // namespace caliper_ui
