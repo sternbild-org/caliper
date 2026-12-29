@@ -25,6 +25,10 @@ try {
   writeFileSync(join(project, 'consumer.mts'), `
     import { CaliperControls, CaliperView, connect, parseRecording, ReplaySource } from '@caliper/view';
     import type { Message, ParsedRecording, StreamClient } from '@caliper/view';
+    import { connect as open, hasAudioQueryFlag } from '@caliper/view/client';
+    import { colormapLut } from '@caliper/view/colors';
+    import { decode, type Commands } from '@caliper/view/protocol';
+    import { emit, StaticSource } from '@caliper/view/testing';
     console.log(import.meta.resolve('@caliper/view'));
   `);
   execFileSync(join(root, 'node_modules/.bin/tsc'), [

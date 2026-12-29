@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const common = { absWorkingDir: here, bundle: true, format: 'esm', target: 'es2022' };
 const dist = path.join(here, '../../build/js/dist');
-const { name } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
+const { name, exports: entries } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
 const banner = { js: `/* ${name}, Apache License 2.0 */` };
 await esbuild.build({
   ...common,
@@ -31,7 +31,7 @@ execFileSync(process.execPath, [tsc, '-p', 'tsconfig.package.json'], { cwd: here
 const element = path.join(here, 'element.ts');
 await esbuild.build({
   ...common,
-  entryPoints: ['index.ts'],
+  entryPoints: ['entry/index.ts'],
   inject: ['./node-dom.mjs'],
   outfile: 'dist/index.js',
   // Only the package has its own asset folder. Its adapter delegates to the
@@ -44,4 +44,11 @@ await esbuild.build({
       });
     },
   }],
+});
+
+// The other entry points need neither the DOM bindings nor the asset adapter.
+await esbuild.build({
+  ...common,
+  entryPoints: Object.keys(entries).filter(key => key !== '.').map(key => `entry/${key.slice(2)}.ts`),
+  outdir: 'dist',
 });
