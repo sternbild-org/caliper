@@ -21,8 +21,10 @@ The layout is flat. One folder holds any number of library instruments, and ther
 The app scans these folders at startup, in this order:
 
 1. The development folders: the `caliper dev` folder and those given with `--instruments <dir>`, then those in `CALIPER_INSTRUMENT_PATH`.
-2. The user instruments folder, `instruments/` under the app-data root.
-3. `instruments/` next to the `caliper` executable.
+2. The `instruments/` folder of the open workspace, when a workspace is open.
+3. The user instruments folder, `instruments/` under the app-data root, or `CALIPER_USER_INSTRUMENTS_DIR`.
+4. The shipped folder: `Contents/PlugIns` inside `Caliper.app` on macOS, or `instruments/` next to the `caliper` executable.
+5. Installed external demo instrument folders, in builder builds.
 
 The app also finds blueprint-based instruments one folder down, as [Blueprint Search Order](#blueprint-search-order) says.
 
@@ -58,7 +60,7 @@ The next keys describe the build, LibTorch compatibility and stored data.
 
 The string `[instrument].kind` defaults to `"library"`. The only other valid value is `"blueprint"` for an [instrument written as a blueprint](#blueprint-based-instruments).
 
-The build writes both keys in `[build]`. The hash covers the ImGui version and the commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog. It also covers `imconfig.h` and the UI stack definitions.
+The build writes both keys in `[build]`. The hash covers the ImGui version and the commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog. It also covers `imconfig.h`, `caliper_imgui_config.h`, `caliper_imgui_draw.cpp`, and the UI stack definitions.
 
 Notes:
 
@@ -138,9 +140,9 @@ An update of the app can remove an instrument from a demo. When you open the dem
 
 Caliper never shows a partial instrument. It first renames the folder to `instruments/.staging/caliper-removing-<id>`, which the instrument scan does not read, and checks it again. A folder that changed in that time moves back. Only then does Caliper delete the files that still have their listed digest. If the app stops in the middle, the next start of the app or the next publish of the demo resolves the folder in staging: a folder that matches its listed digests is deleted, and any other folder moves back to `instruments/<id>` as your own instrument. The list keeps the entries of the instrument until the delete has finished.
 
-If you changed, added or removed a file in the folder before the update, the folder stays in place as your own instrument. Activity shows each folder that Caliper deleted and each folder that stayed. A workspace without the bundled file list deletes no folder.
+If you changed, added or removed a file in the folder before the update, the folder stays in place as your own instrument. When a demo opens, the Event Log shows each folder that Caliper deleted and each folder that stayed. At startup, resolution of a staged removal logs to standard error only. A workspace without the bundled file list deletes no folder.
 
-Caliper records each deleted instrument as a member of the list named `.caliper-removed/<id>`, with the SHA-256 digest of the ID as its value. Older builds read this member as a file entry and ignore it. When a saved session restarts, an open blueprint of such an instrument that has no unsaved edits does not return, and its undo and redo steps are removed. If you delete an instrument folder yourself, the open blueprint stays as an unsaved document that you can save again. Caliper removes the member when the folder exists again or when the demo has the instrument again.
+Caliper records each deleted instrument as a member of the list named `.caliper-removed/<id>`, with the SHA-256 digest of the ID as its value. Older builds read this member as a file entry and ignore it. When a saved session restarts, a clean open blueprint of a renamed bundled original reopens on its successor without previews or edit history. Otherwise, a clean blueprint of a deleted bundled original does not return, and Caliper removes its undo and redo steps. If you delete an instrument folder yourself, the open blueprint stays as an unsaved document that you can save again. Caliper removes the member when the folder exists again or when the demo has the instrument again.
 
 ### Blueprint Search Order
 
