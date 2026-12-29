@@ -88,6 +88,35 @@ struct Outgoing {
     Json body;                 // Event: detail; ViewRequest: the data view
 };
 
+// Controls and programs share one sequence. Zero signals a failed request.
+class NetOutbox {
+public:
+    uint32_t next_request_id() {
+        const uint32_t id = next_control_id_++;
+        return id == 0 ? next_control_id_++ : id;
+    }
+
+    bool push(Outgoing&& request) {
+        std::lock_guard<std::mutex> g(out_mu_);
+        if (outbox_.size() >= kMaxOutgoing) return false;
+        outbox_.push_back(std::move(request));
+        return true;
+    }
+
+    std::deque<Outgoing> take() {
+        std::deque<Outgoing> out;
+        std::lock_guard<std::mutex> g(out_mu_);
+        out.swap(outbox_);
+        return out;
+    }
+
+private:
+    static constexpr size_t kMaxOutgoing = 1024;   // queued for the network thread
+    std::mutex out_mu_;
+    std::deque<Outgoing> outbox_ CALIPER_GUARDED_BY(out_mu_);
+    std::atomic<uint32_t> next_control_id_{1};
+};
+
 bool single_evaluation(const std::string& name) {
     return name.rfind("eval.own1.", 0) == 0;
 }
@@ -326,8 +355,7 @@ public:
             o.watch = watch;
         }
         o.kind = Outgoing::Kind::Control;
-        o.control.request_id = next_control_id_++;
-        if (o.control.request_id == 0) o.control.request_id = next_control_id_++;
+        o.control.request_id = outbox_.next_request_id();
         o.control.op = op;
         if (op == CALIPER_NET_OP_SET || op == CALIPER_NET_OP_RUN) o.control.name = name;
         if (op == CALIPER_NET_OP_SET) o.control.value = value;
@@ -409,8 +437,7 @@ public:
         if (!programs_ready(nullptr)) return 0;
         Outgoing o;
         o.kind = Outgoing::Kind::Program;
-        msg.request_id = next_control_id_++;
-        if (msg.request_id == 0) msg.request_id = next_control_id_++;
+        msg.request_id = outbox_.next_request_id();
         const uint32_t id = msg.request_id;
         o.program = std::move(msg);
         return enqueue(std::move(o)) ? id : 0;
@@ -586,15 +613,10 @@ public:
 
 private:
     // ---- 3.1 helpers -----------------------------------------------------------------------------
-    static constexpr size_t kMaxOutgoing = 1024;   // queued for the network thread
     static constexpr size_t kMaxReplies = 256;     // CONTROL_REPLYs the frame thread has not read
 
     bool enqueue(Outgoing o) {
-        {
-            std::lock_guard<std::mutex> g(out_mu_);
-            if (outbox_.size() >= kMaxOutgoing) return false;
-            outbox_.push_back(std::move(o));
-        }
+        if (!outbox_.push(std::move(o))) return false;
         client_->wake();
         return true;
     }
@@ -1267,11 +1289,7 @@ private:
     // What the frame thread queued, sent in order. Without an attached session
     // a CONTROL is answered here, as the server would, so no request waits.
     void drain_outbox() {
-        std::deque<Outgoing> out;
-        {
-            std::lock_guard<std::mutex> g(out_mu_);
-            out.swap(outbox_);
-        }
+        auto out = outbox_.take();
         const bool ready = welcomed_ && !session_id_.empty() && client_->state() == Client::State::Open;
         if (ready && resume_evaluations_) {
             std::lock_guard<std::mutex> g(mu_);
@@ -1861,9 +1879,7 @@ private:
     std::deque<ControlReply> replies_ CALIPER_GUARDED_BY(mu_);
     NetSelectionState selection_state_ CALIPER_GUARDED_BY(mu_);
     // The frame thread's requests for the network thread.
-    std::mutex out_mu_;
-    std::deque<Outgoing> outbox_ CALIPER_GUARDED_BY(out_mu_);
-    std::atomic<uint32_t> next_control_id_{1};
+    NetOutbox outbox_;
 
     // Frame thread only.
     NetPublication::Frame frame_;
