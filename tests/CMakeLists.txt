@@ -470,7 +470,8 @@ if(APPLE)
     target_link_libraries(caliper_python_native_tests PRIVATE
         caliper_test_support caliper_test_run_marker caliper::sdk glfw imgui)
     add_test(NAME caliper_python_native_tests COMMAND caliper_python_native_tests)
-    caliper_headless_test(caliper_python_native_tests)
+    # Only the Mac builds this binding, thus no Linux job has the entry.
+    caliper_headless_test(caliper_python_native_tests KEEP_MAC)
 
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)
@@ -1505,8 +1506,10 @@ foreach(target IN ITEMS caliper_demo_workspace_tests caliper_pages_tests)
         TIMEOUT 0
         RESOURCE_LOCK gpu
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
-    caliper_headless_test(${target})
 endforeach()
+caliper_headless_test(caliper_demo_workspace_tests)
+# One case lists stream files in the form that only the Mac writes.
+caliper_headless_test(caliper_pages_tests KEEP_MAC)
 # The page cases belong to one module. The demo commands also exercise the shell.
 set_property(TEST caliper_pages_tests APPEND PROPERTY LABELS module)
 
