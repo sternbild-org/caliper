@@ -2,6 +2,8 @@
 
 The Python codec (sdk/python/caliper/_wire.py and the modules that it loads)
 declares each text. Caliper JS reads the same cases and gives the same texts.
+The native reader gives the same codes, and the same texts for all cases except
+those that tests/commands/test_net_wire_32.cpp lists.
 
   refusals.json    a list of cases, each with a ``name``, the refused input and
                    the ``refusal``: the code of the refusal and its text. The

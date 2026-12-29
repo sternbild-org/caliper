@@ -11,6 +11,8 @@
 // `resources` and keeps the newest of each for a late viewer.
 #include "wire_frames.h"
 
+#include <set>
+
 namespace {
 
 Json read_json(const fs::path& p) {
@@ -1187,6 +1189,112 @@ TEST_CASE("net/wire 3.2: every invalid golden frame is refused as expect.json sa
     // Every frame file in invalid/ has its entry in expect.json.
     for (const auto& file : fs::directory_iterator(v32_dir() / "invalid"))
         if (file.path().extension() == ".bin") CHECK(expect.find(file.path().filename().string()) != nullptr);
+}
+
+// The refusal of a frame, or of the split message that it completes, as "code: text". Empty: it is accepted.
+std::string refusal_of(const std::vector<uint8_t>& bytes, SplitUpdates* updates, SplitResources* resources) {
+    Message m;
+    const DecodeResult r = decode_bytes(bytes, &m);
+    if (r.status == DecodeResult::Status::BadFrame) return r.reason + ": " + r.message;
+    if (r.status == DecodeResult::Status::BadMessage) return r.error_code + ": " + r.message;
+    std::string err;
+    WholeUpdate update;
+    WholeResource resource;
+    if (const auto* u = std::get_if<SceneUpdate>(&m)) {
+        if (!u->split.is_null() && updates->add(*u, &update, &err) == SplitUpdates::Result::Refused) return "bad_request: " + err;
+    } else if (const auto* part = std::get_if<Resource>(&m)) {
+        if (resources->add(*part, &resource, &err) == SplitResources::Result::Refused) return "bad_request: " + err;
+    }
+    return "";
+}
+
+// The refusal of the messages of a case, each built as gen_refusals.py describes it.
+std::string refusal_of_messages(const Json& frames) {
+    SplitUpdates updates;
+    SplitResources resources;
+    for (const Json& f : frames.items()) {
+        Json meta = *f.find("meta");
+        if (f.has("pad")) meta.set("pad", std::string(ju(f, "pad"), 'x'));
+        std::deque<std::vector<uint8_t>> arrays;   // the sections point into them
+        std::vector<Section> sections;
+        for (const Json& given : f.find("sections")->items()) {
+            Section s;
+            s.name = given.find("name")->as_string();
+            REQUIRE(given.find("dtype")->get_i64(&s.dtype));
+            for (const Json& d : given.find("shape")->items()) {
+                s.shape.push_back(0);
+                REQUIRE(d.get_i64(&s.shape.back()));
+            }
+            const size_t size = caliper_net_dtype_size((int32_t)s.dtype);
+            std::vector<uint8_t>& bytes = arrays.emplace_back((size_t)s.count() * size);
+            if (const Json* values = given.find("values"))
+                for (size_t k = 0; k < values->size(); ++k) {
+                    int64_t whole = 0;
+                    REQUIRE(values->at(k).get_i64(&whole));
+                    const float real = (float)whole;
+                    std::memcpy(&bytes[k * size], s.dtype == CALIPER_NET_DTYPE_F32 ? (const void*)&real : &whole, size);
+                }
+            s.data = bytes.data();
+            s.size = bytes.size();
+            sections.push_back(s);
+        }
+        std::vector<uint8_t> frame;
+        FrameError err;
+        if (!encode_frame((uint16_t)ju(f, "type"), meta, sections, &frame, &err)) return err.reason + ": " + err.message;
+        const std::string refusal = refusal_of(frame, &updates, &resources);
+        if (!refusal.empty()) return refusal;
+    }
+    return "";
+}
+
+std::string refusal_of_case(const Json& c) {
+    SplitUpdates updates;
+    SplitResources resources;
+    if (const Json* frames = c.find("frames")) return refusal_of_messages(*frames);
+    if (const Json* file = c.find("file"))
+        return refusal_of(read_bytes(v32_dir().parent_path() / "invalid" / file->as_string()), &updates, &resources);
+    if (const Json* hex = c.find("hex")) {
+        std::vector<uint8_t> bytes;
+        for (size_t k = 0; k + 1 < hex->as_string().size(); k += 2)
+            bytes.push_back((uint8_t)std::stoi(hex->as_string().substr(k, 2), nullptr, 16));
+        return refusal_of(bytes, &updates, &resources);
+    }
+    Json out;
+    std::string err;
+    REQUIRE(c.has("view"));
+    return resolve_scene_data_view(*c.find("view"), *c.find("request"), &out, &err) ? "" : "bad_data_view: " + err;
+}
+
+TEST_CASE("net/wire: each refusal of refusals.json has the code and the words of the Python codec") {
+    // The cases that this reader states in other words. Their codes are equal.
+    const std::set<std::string> other_words = {
+        "the frame meta_too_deep", "bars with labels", "positions of the wrong type",
+        "segments with a color for each strip", "a color image of the depth piece", "split update", "split pieces",
+        "split piece", "split first", "split rows", "a split that names another array", "a piece that comes twice",
+        "a piece of an array without rows", "a piece of an unknown type", "a piece past the rows",
+        "offsets that end early", "a line that is not UTF-8", "a seek with a number for its timeline",
+        "a seek to a number", "a step of zero", "play speed", "play pace", "play loop", "program params",
+        "program builtin", "a tensor program of no shape", "a tensor program with a width",
+        "a params change without values", "piece params", "resource split version", "resource split parts",
+        "resource split part", "resource split first",
+    };
+    const Json cases = read_json(v32_dir().parent_path() / "refusals.json");
+    REQUIRE_FALSE(cases.items().empty());
+    size_t others = 0;
+    for (const Json& c : cases.items()) {
+        if (c.has("encode")) continue;   // an encoder of Caliper Py and Caliper JS refuses the fields
+        const std::string name = c.find("name")->as_string(), want = c.find("refusal")->as_string();
+        CAPTURE(name);
+        const std::string got = refusal_of_case(c);
+        if (other_words.count(name)) {
+            ++others;
+            CHECK(got != want);   // equal words: remove the name from the list
+            CHECK(got.substr(0, got.find(':')) == want.substr(0, want.find(':')));
+        } else {
+            CHECK(got == want);
+        }
+    }
+    CHECK(others == other_words.size());
 }
 
 TEST_CASE("net/wire 3.2: every truncation of a scene_update frame is refused") {
