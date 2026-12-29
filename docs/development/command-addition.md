@@ -6,9 +6,9 @@ Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent e
 
 The command table in `registry/commands.toml` has one `[[commands]]` row per registered command. The comment at the top of the file explains each key of a row.
 
-The argument and result schemas use JSON Schema draft 2020-12. Put shared definitions in `[defs]`. For example, `{"$ref": "#/$defs/id"}` selects the `id` definition. A reference and the keywords beside it apply together. You can add `description`, `title` or `default`, or tighten a numeric bound in the definition.
+The meta-schema in `tools/registry/command_schema.json` declares the keywords and forms that the command layer accepts after expansion. Use an explicit type for each constraint in a registry declaration. Use one type per alternative. Use at least two alternatives for a choice. An enum needs at least one value because an empty enum permits no value. See [Command Schema Conformance](testing.md#command-schema-conformance) for the official tests.
 
-The meta-schema in `tools/registry/command_schema.json` declares the keywords and forms that the command layer accepts after expansion. The registry also requires a type for each constraint and one type per alternative. Use at least two alternatives for a choice. An enum needs at least one value because an empty enum permits no value.
+The argument and result schemas use JSON Schema draft 2020-12. Put shared definitions in `[defs]`. For example, `{"$ref": "#/$defs/id"}` selects the `id` definition. A reference and the keywords beside it apply together. You can add `description`, `title` or `default`, or tighten a numeric bound in the definition.
 
 In `[patches]`, give each merge patch a name and the name of its source object. For example, `panel_bind_patch = "bind"` supplies the definition at `#/$defs/panel_bind_patch`. The generator substitutes values from versions, defaults and limits before it reads JSON. Each document includes the definitions it needs in `$defs`. The command layer receives the expanded schemas. The tables for panel kinds, controls, the cursor and score expansions also use the expanded schemas.
 

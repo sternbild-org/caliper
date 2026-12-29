@@ -1,0 +1,44 @@
+[
+  {
+    "issue": "Unicode property escapes fail to compile. The validator must accept the pattern and check each value.",
+    "outcome": "schema refused",
+    "cases": [
+      "pattern.json#/tests/2/tests/0",
+      "pattern.json#/tests/2/tests/1",
+      "pattern.json#/tests/2/tests/2",
+      "optional/ecmascript-regex.json#/tests/11/tests/0",
+      "optional/ecmascript-regex.json#/tests/11/tests/1",
+      "optional/ecmascript-regex.json#/tests/11/tests/2",
+      "optional/ecmascript-regex.json#/tests/11/tests/3",
+      "optional/ecmascript-regex.json#/tests/15/tests/0",
+      "optional/ecmascript-regex.json#/tests/15/tests/1",
+      "optional/ecmascript-regex.json#/tests/15/tests/2"
+    ]
+  },
+  {
+    "issue": "The pattern matcher counts UTF-8 bytes instead of Unicode characters. The validator must accept each matching string.",
+    "outcome": "valid value refused",
+    "cases": [
+      "optional/ecmascript-regex.json#/tests/6/tests/1",
+      "optional/ecmascript-regex.json#/tests/6/tests/2",
+      "optional/ecmascript-regex.json#/tests/8/tests/1",
+      "optional/ecmascript-regex.json#/tests/9/tests/4",
+      "optional/ecmascript-regex.json#/tests/9/tests/5",
+      "optional/ecmascript-regex.json#/tests/9/tests/7",
+      "optional/ecmascript-regex.json#/tests/9/tests/8",
+      "optional/ecmascript-regex.json#/tests/10/tests/10",
+      "optional/non-bmp-regex.json#/tests/0/tests/0",
+      "optional/non-bmp-regex.json#/tests/0/tests/2"
+    ]
+  },
+  {
+    "issue": "The JSON parser or a comparison rounds distinct numbers to the same double. The validator must distinguish these integers and decimals.",
+    "outcome": "invalid value accepted",
+    "cases": [
+      "optional/bignum.json#/tests/3/tests/1",
+      "optional/bignum.json#/tests/6/tests/1",
+      "optional/bignum.json#/tests/9/tests/1",
+      "optional/bignum.json#/tests/9/tests/2"
+    ]
+  }
+]

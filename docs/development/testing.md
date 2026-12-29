@@ -831,11 +831,23 @@ The full check also verifies the disk image checksum, signature and integrity. S
 
 ## Command Schema Conformance
 
+The CTest entry `builder_commands` checks the command validator against the saved cases. It needs no suite download. Use a build with `CALIPER_WITH_BUILDER` and `BUILD_TESTS` on.
+
+<!-- recipe -->
+```sh
+cmake --build cmake-build-release --target caliper_builder_commands_tests
+ctest --test-dir cmake-build-release -R '^builder_commands$' --output-on-failure
+```
+
+One case compares each value with the published verdict. Another checks that the validator refuses each schema outside the subset with `command.bad_schema`. The file `tests/commands/schema_suite/fixtures/known_failures.json` lists each known fault, the exact case and its current result. The test fails on a new difference or a change in the failure. It also fails if a listed case passes or disappears. Remove each corrected case from the list in the same change as the correction.
+
+### Fixture Update
+
 The fixtures in `tests/commands/schema_suite/fixtures/` come from the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite). The file `pin.txt` records the commit, archive URL and SHA-256. The file `LICENSE` holds the original notice.
 
 The selector reads all validation files for draft 2020-12, including the optional cases. It applies the [command subset](command-addition.md) to each schema. It keeps each group in `inside.json` with its original values and verdicts. Each row of `outside.json` gives the schema, reason and number of cases that share the schema. Each key gives the path below `validation/tests/` and the JSON Pointer to the group. Append `/tests/0` for its first case.
 
-Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Save the archive from `pin.txt` outside the checkout and set `ARCHIVE` to its path. Run this command from the repository root after a change to the subset or pin. The selector checks the hash before it reads the suite.
+Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Save the archive from `pin.txt` outside the checkout and set `ARCHIVE` to its path. Run this command from the repository root after a change to the subset or pin. The selector checks the hash before it reads the suite. The registry tests compare both tables with the current declaration.
 
 <!-- recipe -->
 ```sh
@@ -845,7 +857,7 @@ git diff -- tests/commands/schema_suite/fixtures
 
 ### External Suite
 
-The optional standalone project in `tests/commands/schema_suite/` compiles the validator from `src/core/commands/schema.cpp`. It needs one array per keyword in the `tests/draft2020-12` folder of an external suite. The pinned archive combines drafts in each file. Use the selector above for that archive.
+The optional standalone project in `tests/commands/schema_suite/` compiles the validator from `src/core/commands/schema.cpp`. It needs one array per keyword in the `draft2020-12` subfolder of the external suite’s `tests` folder. The pinned archive combines drafts in each file. Use the selector above for that archive.
 
 For a checkout with separate drafts, set `SUITE` to its absolute path and record its revision with the test results.
 
