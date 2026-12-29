@@ -270,6 +270,7 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
             'Verdict f() { return fail(kPieceBadManifest, "bad"); }\n',
         )
         defs = {k: {"type": "object", "required": [], "properties": {}} for k, _, _ in gen_piece.SCHEMA_SECTIONS}
+        defs["piece_input"]["properties"]["kind"] = {"type": "string", "enum": ["buffer", "tensor"]}
         self._write(gen_piece.SCHEMA_REL, json.dumps({"$defs": defs}))
         self._write(gen_piece.UI_DEFS_REL, "declare canvas: {\n    drag: (id: string) -> (),\n}\n")
         self._write(gen_piece.UI_VM_REL, 'constexpr std::string_view kUiColormapNames[] = {"greys"};\n')
@@ -294,6 +295,19 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
         self._write(gen_piece.CHECKS_CPP_REL, 'Verdict f() { return fail(kPieceMystery, "bad"); }\n')
         problems, _ = gen_piece.run(self.root, write=True)
         self.assertTrue(any("kPieceMystery" in p for p in problems), problems)
+
+    def test_commented_enumeration_leaves_a_manifest_field_without_a_type(self):
+        header = (self.root / gen_piece.PIECE_H_REL).read_text(encoding="utf-8")
+        self._write(gen_piece.PIECE_H_REL, header.replace("enum class", "/*\nenum class") + "*/\n")
+        problems, _ = gen_piece.run(self.root, write=True)
+        self.assertTrue(any("piece_input.kind" in p and gen_piece.PIECE_H_REL in p for p in problems), problems)
+
+    def test_extra_manifest_value_leaves_the_enumeration_without_a_match(self):
+        schema = json.loads((self.root / gen_piece.SCHEMA_REL).read_text(encoding="utf-8"))
+        schema["$defs"]["piece_input"]["properties"]["kind"]["enum"].append("other")
+        self._write(gen_piece.SCHEMA_REL, json.dumps(schema))
+        problems, _ = gen_piece.run(self.root, write=True)
+        self.assertTrue(any("InputKind" in p and gen_piece.SCHEMA_REL in p for p in problems), problems)
 
     def test_parse_pieces_h_resolves_caliper_codes_bindings(self):
         codes_h_text = """\
