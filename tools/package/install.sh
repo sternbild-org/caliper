@@ -1146,6 +1146,16 @@ linux_inventory() (
   fi
 )
 
+remove_linux_files() (
+  linux_inventory > "$TMP_DIR/live"
+  sort -zu "$TMP_DIR/live" > "$TMP_DIR/current"
+  comm -z -12 "$TMP_DIR/current" "$1" > "$TMP_DIR/files"
+  cd -- "$PREFIX"
+  xargs -0r rm -- < "$TMP_DIR/files"
+  # Prune only empty parents of removed files, from the leaves up.
+  xargs -0r dirname -z -- < "$TMP_DIR/files" | sort -zru | xargs -0r rmdir -p -- 2>/dev/null || true
+)
+
 uninstall_linux_package() {
   # Check the data override before the first removal, even for a shared prefix.
   if [ "$PURGE" -eq 1 ] && [ -e "$APP_DATA_DIR" ]; then
@@ -1159,15 +1169,7 @@ uninstall_linux_package() {
       [ ! -e "$PREFIX/bin/caliper" ] && [ ! -e "$RUNTIME_DIR/install.sh" ] ||
       die "no Caliper installation record at $PREFIX. Install the same release over it to write the record."
   else
-    linux_inventory > "$TMP_DIR/live"
-    sort -zu "$TMP_DIR/live" > "$TMP_DIR/current"
-    comm -z -12 "$TMP_DIR/current" "$TMP_DIR/previous" > "$TMP_DIR/files"
-    (
-      cd -- "$PREFIX"
-      xargs -0r rm -- < "$TMP_DIR/files"
-      # Prune only empty parents of removed files, from the leaves up.
-      xargs -0r dirname -z -- < "$TMP_DIR/files" | sort -zru | xargs -0r rmdir -p -- 2>/dev/null || true
-    )
+    remove_linux_files "$TMP_DIR/previous"
     # Python and uv add files after installation. The whole runtime is private.
     clean_managed_runtime_dir "$RUNTIME_DIR"
     PROFILE_BEGIN="$PROFILE_BEGIN $BIN_DIR"
@@ -1248,6 +1250,17 @@ setup_runtime() {
     --reinstall-package caliper "$@" "$wheel"
 }
 
+write_linux_record() (
+  # Rename on the same file system even when TMPDIR is on another volume.
+  record=$(mktemp "$RECEIPT.XXXXXX")
+  trap 'rm -f -- "$record"' EXIT
+  {
+    printf '%s\n' "$RECORD_FORMAT"
+    sort -zmu "$@"
+  } > "$record"
+  mv -T -- "$record" "$RECEIPT"
+)
+
 install_linux_files() (
   [ ! "$RUNTIME_DIR" -ef "$SOURCE_RUNTIME" ] || return 0
   mkdir -p -- "$PREFIX/bin" "$RUNTIME_DIR/wheels"
@@ -1256,21 +1269,25 @@ install_linux_files() (
     share/caliper/install.sh share/caliper/requirements.lock share/caliper/uv.lock
   # The same list drives the copy and its receipt, with help when present.
   if [ -d share/caliper/docs ]; then set -- "$@" share/caliper/docs; fi
+  find bin "$@" "share/caliper/wheels/${wheel##*/}" \( -type f -o -type l \) -print0 > "$TMP_DIR/source"
+  sort -zu "$TMP_DIR/source" > "$TMP_DIR/new"
+  # A partial copy can leave files from both releases.
+  write_linux_record "$TMP_DIR/previous" "$TMP_DIR/new"
+
   cp -a --remove-destination -- "$@" "$RUNTIME_DIR/"
   installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
   cp --remove-destination -- "$wheel" "$installed_wheel"
+  # Older packages have no record of the wheel that they installed.
   for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
     [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
   done
   cp -a --remove-destination -- bin/. "$PREFIX/bin/"
-  # Record the source paths before optional setup can fail. Upgrades keep
-  # earlier package names. NUL separators preserve newlines in file names.
-  find bin "$@" "share/caliper/wheels/${wheel##*/}" \( -type f -o -type l \) -print0 > "$TMP_DIR/copied"
-  {
-    printf '%s\n' "$RECORD_FORMAT"
-    sort -zu "$TMP_DIR/previous" "$TMP_DIR/copied"
-  } > "$TMP_DIR/installed"
-  mv -T -- "$TMP_DIR/installed" "$RECEIPT"
+
+  comm -z -23 "$TMP_DIR/previous" "$TMP_DIR/new" > "$TMP_DIR/obsolete"
+  if [ -s "$TMP_DIR/obsolete" ]; then
+    remove_linux_files "$TMP_DIR/obsolete"
+    write_linux_record "$TMP_DIR/new"
+  fi
   configure_linux_path
 )
 

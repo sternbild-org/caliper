@@ -10,6 +10,10 @@ from pathlib import Path
 from test_install_script import INSTALL_SCRIPT, MINIMAL_PATH, _create_mock_uv
 
 
+def _files(root):
+    return {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file() or p.is_symlink()}
+
+
 class LinuxUninstallTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -64,6 +68,42 @@ class LinuxUninstallTest(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         remaining = {p for p in self.prefix.rglob("*") if p.is_file() or p.is_symlink()}
         self.assertEqual(remaining, {*user, link})
+
+    def test_upgrade_removes_only_files_missing_from_the_new_release(self):
+        release = self.entry.parent
+        obsolete = ("bin/instruments/old.so", "bin/libold.so.1", "share/caliper/docs/old page.md")
+        for name in obsolete:
+            self.put(release / name)
+        self.invoke("--no-modify-path")
+        user_files = set()
+        for name in obsolete:
+            self.assertTrue((self.prefix / name).is_file())
+            (release / name).unlink()
+            other = self.put((self.prefix / name).with_name("mine"))
+            user_files.add(str(other.relative_to(self.prefix)))
+
+        self.invoke("--no-modify-path")
+        package = _files(release) - {"install.sh"}
+        generated = {"share/caliper/.install-files", "share/caliper/venv/bin/python"}
+        self.assertEqual(_files(self.prefix), package | generated | user_files)
+        record = (self.runtime / ".install-files").read_bytes().split(b"\n", 1)[1]
+        self.assertEqual(record, b"".join(name.encode() + b"\0" for name in sorted(package)))
+
+    def test_uninstall_after_interrupted_upgrade_removes_both_releases(self):
+        release = self.entry.parent
+        old = self.put(release / "bin/instruments/old.so")
+        self.invoke("--no-modify-path")
+        old.unlink()
+        self.put(release / "share/caliper/docs/new.md")
+        # A directory in place of a new file stops the bin copy after the help copy.
+        self.put(release / "bin/instruments/new.so")
+        (self.prefix / "bin/instruments/new.so").mkdir()
+        self.invoke("--no-modify-path", success=False)
+        self.assertTrue((self.runtime / "docs/new.md").is_file())
+        self.assertTrue((self.prefix / "bin/instruments/old.so").is_file())
+
+        self.invoke("--uninstall", script=self.runtime / "install.sh")
+        self.assertEqual(_files(self.prefix), set())
 
     def test_used_runtime_and_edited_package_files(self):
         self.invoke()

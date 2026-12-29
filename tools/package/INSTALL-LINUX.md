@@ -24,6 +24,8 @@ If the shell cannot report its path, the installer prints the folder to add to `
 
 To upgrade, close Caliper. Extract the new archive in a separate folder. Run the same installation command from that folder with the same prefix.
 
+An upgrade removes recorded files that the new release omits. It keeps your own files in the same folders. If the installation has no record, the first upgrade keeps the old files except for the previous Caliper wheel.
+
 ## Removal
 
 Run `sh "$HOME/.local/share/caliper/install.sh" --uninstall` to remove the default installation. For another prefix, use its installed script. The installer removes its profile block, its private Python runtime and the files in its record. This includes package files that you edit. It keeps user data. Add `--purge` to delete the Caliper data folder and all its contents, including imported files.
