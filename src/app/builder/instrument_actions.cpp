@@ -246,7 +246,7 @@ std::string InstrumentActions::validation() const {
     }
     if (!caliper_builder::valid_id(target_.data()))
         return "Start the ID with a lowercase letter. Use lowercase letters, digits, underscores, or hyphens.";
-    if (name_in_use(target_.data(), *action_ != Action::rename)) return "The destination ID is already in use.";
+    if (name_in_use(target_.data(), *action_ != Action::rename)) return caliper_builder::session_detail::kDestinationInUse;
     return {};
 }
 
