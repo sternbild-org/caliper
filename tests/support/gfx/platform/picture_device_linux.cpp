@@ -61,6 +61,9 @@ Device::Device() : native_(std::make_unique<Native>()), programs(caliper_gfx::sh
 
 Device::~Device() = default;
 
+// The colormap test uses the backend even when the build has no CUDA producer.
+// The producer target supplies these entry points only with both dependencies.
+#if defined(CALIPER_PRODUCER_HAVE_SANDBOX) && defined(CALIPER_PRODUCER_HAVE_WGSL)
 caliper_producer_status Device::create(caliper_producer** out, caliper_producer_error* error) {
     return caliper_producer_linux::create(native_->storage, native_->kernels, out, error);
 }
@@ -90,5 +93,7 @@ caliper_producer_status Device::read(caliper_producer* runtime, std::uint32_t pr
     *bytes = std::move(resource.bytes);
     return status;
 }
+
+#endif
 
 }  // namespace picture_test
