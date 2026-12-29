@@ -4590,6 +4590,16 @@ copies = [
     { file = "src/app/builder/inline_chat_surface.cpp", pattern = 'constexpr size_t kMaxThought = (?P<value>\d+);' },
 ]
 
+[limit.context_bundle_max_path_bytes]
+summary = "Maximum bytes in the property path of a widget target."
+source = "Input bound. Measure path lengths and peak memory during widget target validation."
+status = "active"
+class = "input_safety"
+value = 128
+copies = [
+    { file = "src/core/session/context_bundle.cpp", pattern = 'constexpr std::size_t kMaxPropertyPathBytes = (?P<value>\d+);' },
+]
+
 [limit.context_bundle_max_text_bytes]
 summary = "Maximum text bytes included in one Caliper AI widget context bundle."
 source = "64 KiB text bound in ContextBundleOptions (session/context_bundle.h)."
@@ -6792,6 +6802,7 @@ class = "input_safety"
 value = 64
 copies = [
     { file = "sdk/python/caliper/_limits_gen.py", pattern = '^AGENT_WIDGET_MAX_SEGMENT_BYTES = (?P<value>\d+)$' },
+    { file = "src/core/session/context_bundle.cpp", pattern = 'constexpr std::size_t kMaxPropertySegmentBytes = (?P<value>\d+);' },
 ]
 
 [limit.agent_widget_max_segments]
@@ -6802,6 +6813,7 @@ class = "input_safety"
 value = 8
 copies = [
     { file = "sdk/python/caliper/_limits_gen.py", pattern = '^AGENT_WIDGET_MAX_SEGMENTS = (?P<value>\d+)$' },
+    { file = "src/core/session/context_bundle.cpp", pattern = 'constexpr std::size_t kMaxPropertySegments = (?P<value>\d+);' },
 ]
 
 [limit.agent_widget_max_catalog_ids]
@@ -6812,6 +6824,7 @@ class = "input_safety"
 value = 16
 copies = [
     { file = "sdk/python/caliper/_limits_gen.py", pattern = '^AGENT_WIDGET_MAX_CATALOG_IDS = (?P<value>\d+)$' },
+    { file = "src/core/session/context_bundle.cpp", pattern = 'constexpr std::size_t kMaxCatalogIds = (?P<value>\d+);' },
 ]
 
 [limit.agent_widget_max_prompt_images]

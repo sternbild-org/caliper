@@ -458,6 +458,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `side_chat_max_item_text_bytes` | `262144` | None | Maximum text bytes kept in one side-chat message, thought, or prompt item. | 256 KiB per-item text bound in src/app/builder/side_chat.cpp. |
 | `side_chat_max_faults` | `200` | None | Maximum protocol fault entries retained by the side chat pane. | 200-fault memory guard in src/app/builder/side_chat.cpp. |
 | `widget_surface_max_reply_chars` | `4000` | None | Maximum reply or thought characters displayed in the inline widget surface. | 4,000-character inline display bound in src/app/builder/inline_chat_surface.cpp. |
+| `context_bundle_max_path_bytes` | `128` | None | Maximum bytes in the property path of a widget target. | Input bound. Measure path lengths and peak memory during widget target validation. |
 | `context_bundle_max_text_bytes` | `65536` | None | Maximum text bytes included in one Caliper AI widget context bundle. | 64 KiB text bound in ContextBundleOptions (session/context_bundle.h). |
 | `context_bundle_max_image_bytes` | `1048576` | None | Maximum panel render image bytes included in one widget context bundle. | 1 MiB PNG attachment cap in ContextBundleOptions (session/context_bundle.h). |
 | `context_bundle_max_selection_bytes` | `32768` | None | Maximum serialized bytes of selected rows included in one widget context bundle. | 32 KiB selection cap in src/core/session/context_bundle.cpp. |

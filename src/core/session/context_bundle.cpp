@@ -68,17 +68,21 @@ bool catalog_id_ok(const std::string& id) {
 }
 
 bool path_ok(const std::string& path) {
-    if (path.empty() || path.size() > 128) return false;
+    constexpr std::size_t kMaxPropertyPathBytes = 128;
+    constexpr std::size_t kMaxPropertySegmentBytes = 64;
+    constexpr std::size_t kMaxPropertySegments = 8;
+    if (path.empty() || path.size() > kMaxPropertyPathBytes) return false;
     std::size_t segments = 0, start = 0;
     while (start <= path.size()) {
         const std::size_t end = std::min(path.find('.', start), path.size());
         const std::string seg = path.substr(start, end - start);
-        if (seg.empty() || seg.size() > 64 || !(std::islower(static_cast<unsigned char>(seg[0])) || seg[0] == '_'))
+        if (seg.empty() || seg.size() > kMaxPropertySegmentBytes ||
+            !(std::islower(static_cast<unsigned char>(seg[0])) || seg[0] == '_'))
             return false;
         for (char c : seg)
             if (!(std::islower(static_cast<unsigned char>(c)) || std::isdigit(static_cast<unsigned char>(c)) || c == '_'))
                 return false;
-        if (++segments > 8) return false;
+        if (++segments > kMaxPropertySegments) return false;
         start = end + 1;
     }
     return true;
@@ -566,6 +570,7 @@ struct BundleRead {
 
     void start() {
         // The target.
+        constexpr std::size_t kMaxCatalogIds = 16;
         const auto& t = g.target;
         switch (t.kind) {
             case WidgetTargetKind::panel:
@@ -577,7 +582,8 @@ struct BundleRead {
                 if (!loader_id_ok(t.loader))
                     return fail(Error(caliper_codes::kBundleBadTarget,
                                       "The target needs the id of the loader the drop made.", "loader"));
-                if (t.catalog.size() > 16 || !std::all_of(t.catalog.begin(), t.catalog.end(), catalog_id_ok))
+                if (t.catalog.size() > kMaxCatalogIds ||
+                    !std::all_of(t.catalog.begin(), t.catalog.end(), catalog_id_ok))
                     return fail(Error(caliper_codes::kBundleBadTarget,
                                       "The target's catalog ids are not catalog ids.", "catalog"));
                 break;
