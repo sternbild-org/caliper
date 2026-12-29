@@ -1169,13 +1169,15 @@ if(BUILD_TESTS)
     # the hello_world fixture (tests/install/embed_install/run.cmake). Without a GPU the run
     # is reported as skipped, as the GPU suites do. CI points the work folder
     # outside the checkout.
-    if(TARGET caliper_embed)
+    if(TARGET caliper_embed OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_TEST_VULKAN_CUDA))
         set(CALIPER_EMBED_PROBE_DIR "${CMAKE_BINARY_DIR}/embed-probe" CACHE PATH
             "Work folder of the caliper_embed_install test")
         set(_embed_probe_exports "")
         if(APPLE)
             set(_embed_probe_exports "-DNM=${CMAKE_NM}" "-DCORE_LIBRARY=$<TARGET_FILE:libcaliper>"
                 "-DOBJCXX_COMPILER=${CMAKE_OBJCXX_COMPILER}")
+        elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(_embed_probe_exports "-DNM=${CMAKE_NM}" "-DCORE_LIBRARY=$<TARGET_FILE:libcaliper>")
         endif()
         add_test(NAME caliper_embed_install COMMAND "${CMAKE_COMMAND}"
             "-DCALIPER_BUILD_DIR=${CMAKE_BINARY_DIR}"
@@ -1195,6 +1197,9 @@ if(BUILD_TESTS)
         set_tests_properties(caliper_embed_install PROPERTIES LABELS "embed" TIMEOUT 0
             RESOURCE_LOCK "cmake_install;gpu"
             SKIP_REGULAR_EXPRESSION "headless run skipped: no GPU")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set_property(TEST caliper_embed_install APPEND PROPERTY LABELS spark)
+        endif()
     endif()
 
     # caliper_host_names_no_instrument: no instrument id, name or window title

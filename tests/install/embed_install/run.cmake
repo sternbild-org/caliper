@@ -4,7 +4,7 @@
 #      include/caliper-embed, nothing under the SDK's include/caliper, the
 #      config and version files, and no path into the source or build tree in
 #      the installed CMake files;
-#   2. with NM and CORE_LIBRARY (macOS), check that the embedding library
+#   2. with NM and CORE_LIBRARY (macOS and Linux), check that the embedding library
 #      exports exactly the C functions that libcaliper.a defines;
 #   3. copy examples/embed_host to <WORK_DIR>, build the copy with only
 #      -DCMAKE_PREFIX_PATH=<WORK_DIR>/prefix, and check that the build names
@@ -22,7 +22,7 @@
 #         [-DEXE_SUFFIX=.exe] -P run.cmake
 cmake_minimum_required(VERSION 3.18)
 
-foreach(var CALIPER_BUILD_DIR CALIPER_SOURCE_DIR WORK_DIR EXPECT_VERSION INSTRUMENTS_DIR)
+foreach(var CALIPER_BUILD_DIR CALIPER_SOURCE_DIR WORK_DIR INSTRUMENTS_DIR)
     if(NOT ${var})
         message(FATAL_ERROR "run.cmake needs -D${var}=...")
     endif()
@@ -62,6 +62,9 @@ endforeach()
 if(EXISTS "${prefix}/include/caliper")
     message(FATAL_ERROR "the embed package installed into the SDK include root include/caliper")
 endif()
+if(NOT EXPECT_VERSION)
+    message(FATAL_ERROR "the build did not declare the embed package version")
+endif()
 file(READ "${package}/caliper-embed-config-version.cmake" version_file)
 if(NOT version_file MATCHES "set\\(PACKAGE_VERSION \"${EXPECT_VERSION}\"\\)")
     message(FATAL_ERROR "the package version is not ${EXPECT_VERSION}")
@@ -79,13 +82,21 @@ foreach(file IN LISTS cmake_files)
     endforeach()
 endforeach()
 
-# ---- 2. The exports (macOS) ----
+# ---- 2. The exports (macOS and Linux) ----
 # cmake/CaliperEmbed.cmake derives the export list from the headers. Every C
 # function libcaliper.a defines is part of the interface, so the two sets must
 # be equal; a declaration the header scan misses shows up here.
 if(NM AND CORE_LIBRARY)
     set(library "${prefix}/lib/${LIB_PREFIX}caliper_embed${LIB_SUFFIX}")
-    execute_process(COMMAND "${NM}" -gU "${library}"
+    # Darwin adds a leading underscore. ELF lists dynamic definitions separately.
+    if(CMAKE_HOST_APPLE)
+        set(export_flags -gU)
+        set(prefix_char "_")
+    else()
+        set(export_flags -D -g --defined-only)
+        set(prefix_char "")
+    endif()
+    execute_process(COMMAND "${NM}" ${export_flags} "${library}"
         RESULT_VARIABLE rc OUTPUT_VARIABLE exported)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "nm failed on ${library}")
@@ -95,10 +106,10 @@ if(NM AND CORE_LIBRARY)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "nm failed on ${CORE_LIBRARY}")
     endif()
-    string(REGEX MATCHALL " T _caliper_[a-z0-9_]+" defined "${defined}")
-    string(REGEX MATCHALL " [A-Za-z] _[A-Za-z0-9_]+" exported "${exported}")
-    list(TRANSFORM defined REPLACE "^ T _" "")
-    list(TRANSFORM exported REPLACE "^ [A-Za-z] _" "")
+    string(REGEX MATCHALL " T ${prefix_char}caliper_[a-z0-9_]+" defined "${defined}")
+    string(REGEX MATCHALL " [A-Za-z] ${prefix_char}[A-Za-z0-9_]+" exported "${exported}")
+    list(TRANSFORM defined REPLACE "^ T ${prefix_char}" "")
+    list(TRANSFORM exported REPLACE "^ [A-Za-z] ${prefix_char}" "")
     list(REMOVE_DUPLICATES defined)
     list(SORT defined)
     list(SORT exported)
