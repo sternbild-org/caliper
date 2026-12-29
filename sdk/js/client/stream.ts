@@ -10,6 +10,9 @@ import type {
 /** connecting: no session yet; open: attached to a live session; ended: done. */
 export type ConnectionState = 'connecting' | 'open' | 'ended';
 
+/** What the controls and the viewer page say when the producer went away without an end. */
+export const PRODUCER_LOST = 'Producer connection lost';
+
 export interface StreamListener {
   onStatus?(state: ConnectionState): void;
   onSession?(session: SessionIdentity | null): void;
