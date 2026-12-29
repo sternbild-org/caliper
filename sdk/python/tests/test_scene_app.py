@@ -15,8 +15,8 @@ edge, and the colour of the surface's flat centre equal to the colormap of the
 centre value, lit as a flat face is. One mesh update then recolours the
 surface, and the app draws it.
 
-It needs the app (``CALIPER_TEST_CALIPER_EXE``) and Metal; it skips without
-either. ``CALIPER_SCENE_CAPTURE_DIR`` keeps the two frames as
+The hidden app (``CALIPER_TEST_CALIPER_EXE``) uses Metal or Vulkan.
+``CALIPER_SCENE_CAPTURE_DIR`` keeps the two frames as
 scene-view-app.png and scene-view-update.png."""
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ import zlib
 
 import numpy as np
 import pytest
-from _platform import has_viewer
 import torch
+from websockets.sync.client import connect
 
 from api_start import api_args, give_link
 import caliper
@@ -54,11 +54,9 @@ from caliper._env_gen import (
 from process_end import end_processes
 
 EXE = os.environ.get(CALIPER_TEST_CALIPER_EXE, "")
-needs_app = pytest.mark.skipif(not has_viewer or not EXE,
-                               reason=f"needs the Caliper app ({CALIPER_TEST_CALIPER_EXE}) on macOS")
+needs_app = pytest.mark.skipif(not EXE,
+                               reason=f"needs the Caliper app ({CALIPER_TEST_CALIPER_EXE})")
 pytestmark = needs_app
-websockets = pytest.importorskip("websockets")
-from websockets.sync.client import connect  # noqa: E402
 
 N = 41
 MARKER = (255, 80, 80)
