@@ -9,6 +9,7 @@
 #include <toml++/toml.hpp>
 
 #include "core/blueprint/internal.h"
+#include "core/blueprint/state_scopes.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 namespace caliper_builder::blueprint {
@@ -271,7 +272,7 @@ public:
         if (auto states = j.find("state"); states != j.end()) {
             for (const json& v : *states) {
                 out_ += "\n[[state]]\n";
-                table(v, {"id", "title", "type", "default", "min", "max", "choices", "x"}, false, "");
+                table(v, {"id", "title", "type", kStateScopeKey, "default", "min", "max", "choices", "x"}, false, "");
             }
         }
         if (auto panels = j.find("panel"); panels != j.end()) {

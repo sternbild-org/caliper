@@ -23,18 +23,23 @@ default = "raw"
 choices = ["raw", "zscore"]
 ```
 
-<!-- BEGIN checked schemas fields state_var -->
-| Key | Type | Required | Meaning |
-|---|---|---|---|
-| `id` | `String` | Yes | The id is unique among state variables. The id `cursor` is reserved. |
-| `title` | `String (1 to 256)` | No | The label that a control or a legend shows. |
-| `type` | `number, integer, boolean, text, range, list` | Yes | The type of the value. A `list` holds texts. |
-| `default` | `Any` | No | The initial value. It must match the state type. |
-| `min` | `Number` | No | The lower bound of a number, an integer or a range. |
-| `max` | `Number` | No | The upper bound of a number, an integer or a range. |
-| `choices` | `Array (1 to 1,024) of String (up to 1,024) or Number` | No | The allowed values of a text or an integer, or the items of a list. |
-| `x` | `extension` | No | Extensions |
-<!-- END checked schemas fields state_var -->
+<!-- BEGIN generated schemas fields state_var -->
+| Key | Type | Required |
+|---|---|---|
+| `id` | `String` | Yes |
+| `title` | `String (1 to 256)` | No |
+| `type` | `number, integer, boolean, text, range, list` | Yes |
+| `scope` | `session, window, question` | No |
+| `default` | `Any` | No |
+| `min` | `Number` | No |
+| `max` | `Number` | No |
+| `choices` | `Array (1 to 1,024) of String (up to 1,024) or Number` | No |
+| `x` | `extension` | No |
+<!-- END generated schemas fields state_var -->
+
+Each state needs a unique id. The time cursor reserves the id `cursor`. A control or legend can show the title. Use `x` for extensions.
+
+The default must fit the type and its bounds or choices. The minimum and maximum bound a number, integer or range. Choices restrict text, integers or the text items of a list.
 
 The title defaults to the id. If you omit `default`, Caliper uses 0, `false`, the first choice, an empty text, `[min, max]` or an empty list, as applicable.
 

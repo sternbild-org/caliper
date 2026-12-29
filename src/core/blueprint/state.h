@@ -50,6 +50,7 @@ struct StateVar {
     std::optional<double> max;
     std::vector<nlohmann::json> choices;        // text, integer and the items of a list; empty when absent
     nlohmann::json x;                           // the extension table, null when absent
+    std::optional<std::string> scope;           // absent for implicit session state in existing documents
 };
 bool operator==(const StateVar& a, const StateVar& b);
 inline bool operator!=(const StateVar& a, const StateVar& b) { return !(a == b); }

@@ -30,6 +30,7 @@ _CMAKE_CANONICAL_ALIASES: tuple[tuple[str, str], ...] = (
 )
 
 _REGISTRY_META: dict[str, tuple[str, str]] = {
+    "state_scopes": ("State Scopes", "Blueprint declaration key and owners of instrument state."),
     "devices": (
         "Device Kinds",
         "Public device values, DLPack device types and adapter folders.",

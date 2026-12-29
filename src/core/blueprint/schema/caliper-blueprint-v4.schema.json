@@ -110,6 +110,7 @@
         "id": { "$ref": "#/$defs/id" },
         "title": { "$ref": "#/$defs/title" },
         "type": { "enum": ["number", "integer", "boolean", "text", "range", "list"] },
+        "scope": { "enum": ["session", "window", "question"] },
         "default": true,
         "min": { "type": "number" },
         "max": { "type": "number" },

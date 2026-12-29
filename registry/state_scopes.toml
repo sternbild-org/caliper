@@ -1,0 +1,6 @@
+# The blueprint declaration and the intended owner of a Luau state write.
+schema_version = 1
+key = "scope"
+session = "session"
+window = "window"
+question = "question"

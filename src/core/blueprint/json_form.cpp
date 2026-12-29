@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "core/blueprint/internal.h"
+#include "core/blueprint/state_scopes.gen.h"
 #include "protocol/caliper_codes.gen.h"
 
 namespace caliper_builder::blueprint {
@@ -1508,7 +1509,7 @@ public:
     StateVar state(const json& o, const std::string& path) {
         StateVar s;
         if (!table(o, path, path)) return s;
-        keys(o, path, {"id", "title", "type", "default", "min", "max", "choices"}, "a state variable");
+        keys(o, path, {"id", "title", "type", kStateScopeKey, "default", "min", "max", "choices"}, "a state variable");
         s.id = required_string(o, "id", path, "A state variable");
         s.title = string(o, "title", path);
         if (auto type = string(o, "type", path)) {
@@ -1523,6 +1524,7 @@ public:
         } else if (o.find("type") == o.end()) {
             missing(path, "type", "A state variable");
         }
+        s.scope = enumerated(o, kStateScopeKey, path, {kSessionScope, kWindowScope, kQuestionScope}, "a state scope");
         if (auto it = o.find("default"); it != o.end()) s.default_value = *it;
         s.min = number(o, "min", path);
         s.max = number(o, "max", path);
@@ -2131,6 +2133,7 @@ json to_json(const StateVar& s) {
     j["id"] = s.id;
     if (s.title) j["title"] = *s.title;
     j["type"] = state_type_name(s.type);
+    if (s.scope) j[kStateScopeKey] = *s.scope;
     if (!s.default_value.is_null()) j["default"] = s.default_value;
     if (s.min) j["min"] = *s.min;
     if (s.max) j["max"] = *s.max;

@@ -27,7 +27,7 @@ std::optional<StateType> state_type_from_name(std::string_view name) {
 
 bool operator==(const StateVar& a, const StateVar& b) {
     return a.id == b.id && a.title == b.title && a.type == b.type && a.default_value == b.default_value &&
-           a.min == b.min && a.max == b.max && a.choices == b.choices && a.x == b.x;
+           a.min == b.min && a.max == b.max && a.choices == b.choices && a.x == b.x && a.scope == b.scope;
 }
 
 nlohmann::json state_initial_value(const StateVar& state) {

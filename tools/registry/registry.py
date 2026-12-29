@@ -171,13 +171,14 @@ else:
 
 if __package__:
     from . import registry_command_bindings, registry_command_docs, registry_command_keys
-    from . import registry_commands, registry_devices, registry_events
+    from . import registry_commands, registry_devices, registry_events, registry_state_scopes
 else:
     import registry_command_bindings
     import registry_command_docs
     import registry_command_keys
     import registry_commands
     import registry_devices
+    import registry_state_scopes
     import registry_events
 
 REGISTRY_DIR_REL = "registry"
@@ -191,6 +192,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "demos",
     "offerings",
     "devices",
+    "state_scopes",
     "events",
     "commands",
     "cli",
@@ -3079,7 +3081,25 @@ def validate_devices(data: dict[str, Any]) -> None:
     registry_devices.validate(data)
 
 
+def validate_state_scopes(data: dict[str, Any]) -> None:
+    validate_schema_version("state_scopes", data)
+    registry_state_scopes.validate(data)
+
+
 HANDLERS: dict[str, RegistryHandler] = {
+    "state_scopes": RegistryHandler(
+        name="state_scopes",
+        validate=validate_state_scopes,
+        full_targets=(FullTarget("src/core/blueprint/state_scopes.gen.h", registry_state_scopes.header),),
+        block_targets=(
+            BlockTarget(
+                "src/core/blueprint/schema/caliper-blueprint-v4.schema.json",
+                '        "type": { "enum": ["number", "integer", "boolean", "text", "range", "list"] },',
+                '        "default": true,\n        "min":',
+                registry_state_scopes.schema,
+            ),
+        ),
+    ),
     "devices": RegistryHandler(
         name="devices",
         validate=validate_devices,
