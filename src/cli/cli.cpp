@@ -108,7 +108,7 @@ inline int check_folder(const std::string& folder, InstrumentLoader& L,
                         std::ostream& out, std::ostream& err) {
     std::error_code ec;
     if (!fs::is_directory(folder, ec)) {
-        err << "caliper: not a folder: " << folder << "\n";
+        err << kNotFolder << folder << "\n";
         return -1;
     }
     // Absolute, as list prints folders, and resolved: a build folder whose

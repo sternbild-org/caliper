@@ -79,6 +79,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+inline constexpr char kNotFolder[] = "caliper: not a folder: ";
 bool input_is_terminal();
 
 struct CommandLine {

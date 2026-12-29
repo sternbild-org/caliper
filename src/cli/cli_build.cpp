@@ -105,7 +105,7 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
     std::error_code ec;
     const fs::path folder = fs::absolute(cl.operands[0], ec).lexically_normal();
     if (ec || !fs::is_directory(folder, ec)) {
-        err << "caliper: not a folder: " << cl.operands[0] << "\n";
+        err << kNotFolder << cl.operands[0] << "\n";
         return 1;
     }
     if (!fs::is_regular_file(folder / "CMakeLists.txt", ec)) {
