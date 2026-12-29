@@ -4,6 +4,7 @@
 // renderer show that no value crossed host memory.
 #include "support/gfx/cuda_block.h"
 #include "support/gfx/cuda_tensor.h"
+#include "support/gfx/held_stream.h"
 #include "support/gpu_skip.h"
 #include "gpu/colormaps/colormap_ref.h"
 #include "runtime/renderer/linux_vulkan.h"
@@ -28,49 +29,16 @@ using caliper_test::Backend;
 using caliper_test::blocks_ready;
 using caliper_test::CudaBlock;
 using caliper_test::CudaTensor;
+using caliper_test::HeldStream;
 using caliper_test::kBlockExport;
 using caliper_test::new_vk_backend;
 using caliper_test::on_direct_path;
+using caliper_test::Stream;
 using caliper_test::vk_backend;
 using caliper_test::vk_cuda_ready;
 using caliper_test::vk_draw_frame;
 
 namespace {
-
-struct Stream {
-    cudaStream_t stream = nullptr;
-    Stream() { REQUIRE(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) == cudaSuccess); }
-    Stream(const Stream&) = delete;
-    ~Stream() {
-        cudaStreamSynchronize(stream);
-        cudaStreamDestroy(stream);
-    }
-    void copy(cudadrv::CUdeviceptr to, const CudaTensor& from) {
-        REQUIRE(cudaMemcpyAsync(reinterpret_cast<void*>(to), from.t.data, from.bytes, cudaMemcpyDeviceToDevice,
-                                stream) == cudaSuccess);
-    }
-};
-
-// Work on this stream starts when the test opens the gate. CUDA runs the host functions of all
-// streams in one thread, thus a second held stream also starts behind the first one.
-struct HeldStream : Stream {
-    std::promise<void> gate;
-    std::shared_future<void> opened = gate.get_future().share();
-    bool open_ = false;
-
-    HeldStream() {
-        REQUIRE(cudaLaunchHostFunc(stream, [](void* p) { static_cast<HeldStream*>(p)->opened.wait(); }, this) ==
-                cudaSuccess);
-    }
-    ~HeldStream() {
-        open();
-        cudaStreamSynchronize(stream);
-    }
-    void open() {
-        if (!std::exchange(open_, true)) gate.set_value();
-    }
-    bool held() const { return cudaStreamQuery(stream) == cudaErrorNotReady; }
-};
 
 std::vector<float> ramp(int n, int generation) {
     std::vector<float> out(n);

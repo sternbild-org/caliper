@@ -5,7 +5,16 @@
 #include "runtime/renderer/vulkan_slot.h"
 #include "runtime/renderer/host_renderer.h"
 
+#include <functional>
+
 namespace caliper_host {
+
+// An image of the caller that takes one canvas frame. Its framebuffer is for canvas_pass().
+struct CanvasTarget {
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    VkExtent2D extent{};
+    std::function<void(VkCommandBuffer)> finish;  // records what follows the pass, such as a barrier
+};
 
 class LinuxVulkanRenderer : public HostRenderer, public caliper_gfx::VulkanTextureSink {
 public:
@@ -14,6 +23,11 @@ public:
     // The device and queue of this renderer, or null before start. The
     // instrument host process imports and draws its slot images on it.
     virtual std::shared_ptr<caliper_gfx::VulkanDevice> device() const = 0;
+    // The pass of each canvas frame: one cleared RGBA8 image that ends as a color attachment.
+    virtual VkRenderPass canvas_pass() const = 0;
+    // As canvas_render(), but into the image of the caller and with no copy to the host. It
+    // returns after the GPU drew the frame. False reports in `error` why the renderer stopped.
+    virtual bool canvas_render_to(const CanvasTarget& target, std::string& error) = 0;
 };
 
 }  // namespace caliper_host
