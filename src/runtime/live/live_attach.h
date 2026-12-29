@@ -43,6 +43,9 @@ namespace caliper_live {
 class RunControls;
 class NetSource;
 
+// How a host names an attached session whose script has gone, in its window title and its log.
+inline const char* ended_session_words(bool lost) { return lost ? "session lost" : "session ended"; }
+
 // The name of the run that a stream link shows: the link without its query, which holds the access token, and the
 // session that answers there. One address can serve one session after another, and a hub serves several at a time, thus
 // the address alone does not name a run. An empty session gives the name before the server has named the session.
