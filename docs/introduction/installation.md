@@ -59,6 +59,10 @@ Run the same install command to upgrade in place. An upgrade keeps workspace fil
 
 The Linux aarch64 archive includes the Caliper documentation in `share/caliper/docs`. Start with `index.md` in that folder. The archive keeps the same relative paths as the source tree because the pages use relative links. The file `INSTALL.md` at the root of the archive gives the installation steps.
 
+Run `sh install.sh` in the extracted folder. To select a local archive, extracted folder or release folder, use `--from <path>`. A release folder must contain one Linux aarch64 archive. The installer checks its digest if the folder contains `SHA256SUMS`.
+
+The default prefix is `~/.local`. The installer puts the command in `bin` and the runtime in `share/caliper` under the prefix. Use `--prefix <dir>` for another location. Linux uses the executable directly and needs no application bundle.
+
 ## Linux CUDA Producer
 
 On an NVIDIA DGX Spark, use DGX OS with its CUDA toolkit and driver. Install `uv`, Rust, and the build packages in [Linux Training Build](../development/setup-and-build.md#linux-training-build). Use a Caliper source checkout that contains this installer. On a fresh checkout, run `./init-submodules.sh` to prepare the submodules. The installer needs access to the build sources, Python package indexes, and the `uv` Python downloads.

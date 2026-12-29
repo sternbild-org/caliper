@@ -3,7 +3,8 @@
 # Usage:
 #   curl -fsSL https://github.com/sternbild-org/caliper/releases/latest/download/install.sh | sh
 #   sh install.sh [options]
-#   sh install.sh --prefix <dir> [--demos mnist]  (extracted Linux package)
+#   sh install.sh --from <path> [--prefix <dir>] [--demos mnist]  (Linux desktop)
+#   sh install.sh [--prefix <dir>] [--demos mnist]  (extracted Linux package)
 #   sh tools/package/install.sh --linux-producer --prefix <dir> [--demos mnist]
 set -eu
 
@@ -43,16 +44,19 @@ UV_CACHE_TO_CLEAN=""
 
 usage() {
   cat <<'EOF'
-Install or uninstall Caliper on Apple Silicon macOS, or install the
-Caliper Py CUDA producer on Linux aarch64 from a prepared source checkout.
+Install or uninstall Caliper on Apple Silicon macOS. On Linux aarch64,
+install a local desktop release or build the Caliper Py CUDA producer.
 
 Usage:
   install.sh [options]
+  sh install.sh --from <path> [--prefix <dir>] [--demos mnist]
   sh tools/package/install.sh --linux-producer --prefix <dir> [--demos mnist]
 
-On Linux, add --demos mnist to start CUDA MNIST after installation.
+On Linux, --from selects an extracted release, a .tar.gz archive or a
+release directory. The desktop prefix defaults to $HOME/.local.
+With --linux-producer, add --demos mnist to start CUDA MNIST after installation.
 
-Options:
+macOS Options:
   --from <path>        Install from a local release directory, .tar.gz archive,
                        or Caliper.app bundle directory.
   --prefix <dir>       Install into an isolated prefix (<dir>/Applications,
@@ -144,6 +148,7 @@ parse_args() {
     case "$1" in
       --from)
         [ "$#" -ge 2 ] || die "--from requires a path argument"
+        [ -n "$2" ] || die "--from requires a non-empty path"
         FROM_PATH="$2"
         shift 2
         ;;
@@ -154,6 +159,7 @@ parse_args() {
         ;;
       --prefix)
         [ "$#" -ge 2 ] || die "--prefix requires a directory argument"
+        [ -n "$2" ] || die "--prefix requires a non-empty directory"
         PREFIX="$2"
         shift 2
         ;;
@@ -896,36 +902,61 @@ do_runtime_only() {
 }
 
 linux_package_usage() {
-  die 'usage: sh install.sh --prefix <dir> [--demos mnist]'
+  die 'usage: sh install.sh [--from <path>] [--prefix <dir>] [--demos mnist]'
 }
 
-# The extracted package has a positional interface. Check it before the
-# common parser accepts other spellings or combinations of the same options.
-check_linux_package_args() {
-  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || die 'requires Linux aarch64'
-  SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_ORIGIN")" && pwd -P)
-  case "${1:-}" in
-    --runtime-only)
-      shift
-      ;;
-    --prefix)
-      [ "$#" -ge 2 ] && [ -n "$2" ] || linux_package_usage
-      [ -x "$SCRIPT_DIR/bin/caliper" ] && [ -x "$SCRIPT_DIR/bin/caliper-mcp" ] ||
-        die 'run install.sh from the extracted release'
-      shift 2
-      ;;
-    *) linux_package_usage ;;
-  esac
-  [ "$#" -eq 0 ] || { [ "$#" -eq 2 ] && [ "$1" = --demos ] && [ "$2" = mnist ]; } ||
-    linux_package_usage
+check_linux_commands() {
+  [ -x "$SOURCE_DIR/bin/caliper" ] && [ -x "$SOURCE_DIR/bin/caliper-mcp" ] ||
+    die "expected bin/caliper and bin/caliper-mcp in the extracted release at $SOURCE_DIR"
+}
+
+resolve_linux_source() {
+  _source=$(normalize_path "$FROM_PATH")
+  if [ -d "$_source/share/caliper" ]; then
+    SOURCE_DIR="$_source"
+    return
+  fi
+
+  if [ -d "$_source" ]; then
+    # package_linux.py includes the version in the name. Only an explicit
+    # archive path can select a version when the folder holds several.
+    set -- "$_source"/Caliper-*-linux-aarch64.tar.gz
+    [ "$#" -eq 1 ] && [ -f "$1" ] ||
+      die "expected one Linux aarch64 release archive in $_source"
+    _archive="$1"
+    if [ -f "$_source/$CHECKSUMS_NAME" ]; then
+      verify_sha256_from_file "$_archive" "$_source/$CHECKSUMS_NAME" "${_archive##*/}"
+    fi
+  elif [ -f "$_source" ]; then
+    _archive="$_source"
+  else
+    die "install source not found or unrecognized: $FROM_PATH"
+  fi
+
+  TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/caliper-install.XXXXXX")
+  /usr/bin/tar -xzf "$_archive" -C "$TMP_DIR"
+  set -- "$TMP_DIR"/Caliper-*-linux-aarch64
+  [ "$#" -eq 1 ] && [ -d "$1" ] || die 'expected one Linux aarch64 release in the archive'
+  SOURCE_DIR="$1"
 }
 
 resolve_linux_layout() {
+  [ -z "$APP_DIR_ARG" ] && [ "$CLI_ONLY" -eq 0 ] && [ "$UNINSTALL" -eq 0 ] &&
+    [ -z "$FEATURES" ] && [ "$ACCEPT_LICENSE" -eq 0 ] && [ "$NO_MODELS" -eq 0 ] &&
+    [ "$MODIFY_PATH" -eq 1 ] && { [ -z "$DEMOS" ] || [ "$DEMOS" = mnist ]; } ||
+    linux_package_usage
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
-    # The app calls the installed copy in share/caliper.
-    SOURCE_RUNTIME="$SCRIPT_DIR"
+    [ -z "$FROM_PATH" ] && [ -z "$PREFIX" ] || linux_package_usage
+    SOURCE_RUNTIME="$SOURCE_DIR"
   else
-    SOURCE_RUNTIME="$SCRIPT_DIR/share/caliper"
+    if [ -z "$PREFIX" ]; then
+      # The XDG user layout pairs ~/.local/bin with ~/.local/share.
+      [ -n "${HOME:-}" ] || die 'HOME is required for the default prefix'
+      PREFIX="$HOME/.local"
+    fi
+    if [ -n "$FROM_PATH" ]; then resolve_linux_source; fi
+    check_linux_commands
+    SOURCE_RUNTIME="$SOURCE_DIR/share/caliper"
   fi
   [ -x "$SOURCE_RUNTIME/bin/uv" ] || die "bundled uv is missing from $SOURCE_RUNTIME/bin"
   set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
@@ -1008,7 +1039,7 @@ install_linux_files() {
   for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
     [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
   done
-  cp -a --remove-destination -- "$SCRIPT_DIR/bin/." "$PREFIX/bin/"
+  cp -a --remove-destination -- "$SOURCE_DIR/bin/." "$PREFIX/bin/"
 }
 
 report_linux_install() {
@@ -1211,9 +1242,24 @@ do_install() {
 }
 
 main() {
+  trap cleanup EXIT INT TERM
+  SOURCE_DIR=""
   if is_linux_package; then
     ERROR_PREFIX=""
-    check_linux_package_args "$@"
+    SOURCE_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_ORIGIN")" && pwd -P)
+  elif [ "${1:-}" = "--linux-producer" ]; then
+    shift
+    install_linux_producer "$@"
+    return
+  fi
+
+  parse_args "$@"
+  if [ "$SHOW_HELP" -eq 1 ]; then
+    usage
+    exit 0
+  fi
+  if [ -n "$SOURCE_DIR" ] || { [ -n "$FROM_PATH" ] && [ "$(uname -s)" = Linux ]; }; then
+    [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || die 'requires Linux aarch64'
     RESOLVE_LAYOUT=resolve_linux_layout
     STAGE_RELEASE=stage_linux_package
     SETUP_RUNTIME=setup_runtime
@@ -1222,12 +1268,6 @@ main() {
     COMMAND_ONLY=linux_package_usage
     REMOVE_PACKAGE=linux_package_usage
   else
-    trap cleanup EXIT INT TERM
-    if [ "${1:-}" = "--linux-producer" ]; then
-      shift
-      install_linux_producer "$@"
-      return
-    fi
     RESOLVE_LAYOUT=resolve_mac_layout
     STAGE_RELEASE=install_app_bundle
     SETUP_RUNTIME=setup_private_runtime
@@ -1237,11 +1277,6 @@ main() {
     REMOVE_PACKAGE=do_uninstall
   fi
 
-  parse_args "$@"
-  if [ "$SHOW_HELP" -eq 1 ]; then
-    usage
-    exit 0
-  fi
   "$RESOLVE_LAYOUT"
 
   if [ "$UNINSTALL" -eq 1 ]; then
