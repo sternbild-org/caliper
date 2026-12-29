@@ -67,6 +67,51 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
+// The frame thread owns the form. The platform answers between frames.
+class LandingProjectForm {
+public:
+    // What the folder dialog answers.
+    enum class FolderFor { none, open_project, location };
+
+    void request_new() { new_project_open_ = true; }
+    bool begin_new();
+    void request_open() { open_dialog_ = true; }
+    bool take_open();
+    const std::string& name() const { return new_name_; }
+    const std::string& location() const { return new_location_; }
+    const std::string& error() const { return new_error_; }
+    void refuse(const std::string& why);
+    void edit_name();
+    void edit_location();
+
+    bool waiting() const { return folder_for_ != FolderFor::none; }
+    bool shows_dialog(FolderFor what) const { return folder_for_ == what && !native_request_; }
+    const std::string& chosen_folder() const { return chosen_folder_; }
+    bool choose_folder(const std::string& folder);
+    void request_folder(const caliper_host::FolderChooser& choose, FolderFor what, const std::string& start);
+    void take_folder_answer(LandingRecentModel& projects);
+    void finish_dialog(FolderFor what, const std::string& chosen, LandingRecentModel& projects);
+
+private:
+    void edit(const char* key, const char* label, std::string& text);
+    void open_folder_dialog(FolderFor what, const std::string& start);
+
+    // New Project's form and the folder request.
+    bool new_project_open_ = false;  // the form opens on the next frame
+    std::string new_name_, new_location_, new_error_;
+    FolderFor folder_for_ = FolderFor::none;   // the folder request that waits answers this
+    bool native_request_ = false;    // ... through the platform's chooser, not the in-app dialog
+    // The chooser's answer, which arrives between frames: shared with its
+    // callback, so a late answer never reaches a request that has ended.
+    struct FolderAnswer {
+        bool answered = false;
+        std::string folder;          // "" for Cancel
+    };
+    std::shared_ptr<FolderAnswer> folder_answer_;
+    std::string chosen_folder_;      // choose_folder(): the in-app dialog's answer on the next frame
+    bool open_dialog_ = false;       // F2 / Open Project: the folder dialog opens after the frame
+};
+
 class LandingScreen {
 public:
     using Section = LandingNavigation::Section;
@@ -274,8 +319,7 @@ public:
     const std::string& inspector_requires_text() const { return observations_.inspector_text(); }
 
 private:
-    // What the folder dialog answers.
-    enum class FolderFor { none, open_project, location };
+    using FolderFor = LandingProjectForm::FolderFor;
 
     // One frame (landing_screen.cpp).
     void draw_command_bar(int running_jobs);
@@ -303,14 +347,7 @@ private:
     void draw_demo_inspector(const DemoEntry& entry, const Context& ctx);
     void draw_demo_action(const DemoEntry& entry, const Context& ctx, bool featured);
     void draw_new_project(const Context& ctx);
-    // Asks for a folder: the platform's chooser when the context has one, else
-    // the in-app dialog. One request at a time.
-    void request_folder(const Context& ctx, FolderFor what, const std::string& start);
-    void open_folder_dialog(FolderFor what, const std::string& start);
     void draw_folder_dialog(FolderFor what);
-    // The answer to the request that waits, once it came: New Project's
-    // location, or the folder that Open Project opens.
-    void take_folder_answer();
     void draw_status_bar(const Context& ctx);
     // The status bar's newest event, cut to `room`, and the Event Log window
     // it opens and closes (landing_screen.cpp, Event Log).
@@ -345,20 +382,7 @@ private:
     std::function<void()> cancel_attach_;
     std::string pending_attach_url_; // Attach link: attach after the frame
     bool scroll_to_session_ = false;
-    // New Project's form and the folder request.
-    bool new_project_open_ = false;  // the form opens on the next frame
-    std::string new_name_, new_location_, new_error_;
-    FolderFor folder_for_ = FolderFor::none;   // the folder request that waits answers this
-    bool native_request_ = false;    // ... through the platform's chooser, not the in-app dialog
-    // The chooser's answer, which arrives between frames: shared with its
-    // callback, so a late answer never reaches a request that has ended.
-    struct FolderAnswer {
-        bool answered = false;
-        std::string folder;          // "" for Cancel
-    };
-    std::shared_ptr<FolderAnswer> folder_answer_;
-    std::string chosen_folder_;      // choose_folder(): the in-app dialog's answer on the next frame
-    bool open_dialog_ = false;       // F2 / Open Project: the folder dialog opens after the frame
+    LandingProjectForm form_;
     int last_frame_ = -1;            // ImGui frame of the previous draw()
     float project_buttons_w_ = 0.0f; // Projects' three buttons, measured last frame
     float content_rect_[4] = {0, 0, 0, 0};   // the area right of the rail, for the folder dialog

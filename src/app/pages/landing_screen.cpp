@@ -456,6 +456,121 @@ double now_epoch() {
 // Frame
 // ============================================================================
 
+bool LandingProjectForm::begin_new() {
+    if (!new_project_open_) return false;
+    new_project_open_ = false;
+    new_name_.clear();
+    new_location_.clear();
+    new_error_.clear();
+    return true;
+}
+
+bool LandingProjectForm::take_open() {
+    return std::exchange(open_dialog_, false);
+}
+
+void LandingProjectForm::refuse(const std::string& why) {
+    new_error_ = why.empty() ? std::string("The project was not made.") : why;
+}
+
+void LandingProjectForm::edit_name() {
+    edit("new-project:name", "##name", new_name_);
+}
+
+void LandingProjectForm::edit_location() {
+    edit("new-project:location", "##location", new_location_);
+}
+
+void LandingProjectForm::edit(const char* key, const char* label, std::string& text) {
+    auto resize = [](ImGuiInputTextCallbackData* data) {
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+            auto& field = *static_cast<std::string*>(data->UserData);
+            field.resize(static_cast<size_t>(data->BufTextLen));
+            data->Buf = field.data();
+        }
+        return 0;
+    };
+    if (caliper_ui::ControlPress::item(key, label, [&](auto id) {
+            return ImGui::InputText(id, text.data(), text.capacity() + 1,
+                                    ImGuiInputTextFlags_CallbackResize, resize, &text);
+        }))
+        new_error_.clear();
+}
+
+bool LandingProjectForm::choose_folder(const std::string& folder) {
+    if (folder_for_ == FolderFor::none || folder.empty()) return false;
+    chosen_folder_ = folder;
+    return true;
+}
+
+// A folder for Open Project or New Project's location. On macOS the platform's
+// chooser (folder_picker.h), an NSOpenPanel sheet as VS Code and Xcode use, or
+// in a hidden app a request that the driver answers; elsewhere the in-app
+// dialog. The answer arrives between frames, and take_folder_answer() takes it.
+void LandingProjectForm::request_folder(const caliper_host::FolderChooser& choose, FolderFor what, const std::string& start) {
+    if (folder_for_ != FolderFor::none) return;
+    if (!choose) {
+        open_folder_dialog(what, start);
+        return;
+    }
+    folder_for_ = what;
+    native_request_ = true;
+    chosen_folder_.clear();
+    folder_answer_ = std::make_shared<FolderAnswer>();
+    caliper_host::FolderRequest request;
+    request.prompt = what == FolderFor::open_project ? "Open" : "Choose";
+    request.start = start;
+    // VS Code's folder chooser offers New Folder for Open Folder too.
+    request.can_create = true;
+    std::weak_ptr<FolderAnswer> answer = folder_answer_;
+    choose(request, [answer](const std::string& folder) {
+        if (const auto a = answer.lock()) {
+            a->answered = true;
+            a->folder = folder;
+        }
+    });
+}
+
+void LandingProjectForm::take_folder_answer(LandingRecentModel& projects) {
+    if (!native_request_ || folder_for_ == FolderFor::none) return;
+    std::string folder;
+    if (!chosen_folder_.empty()) folder = chosen_folder_;   // the driver's `landing choose`
+    else if (folder_answer_ && folder_answer_->answered) folder = folder_answer_->folder;
+    else return;
+    const FolderFor what = folder_for_;
+    folder_for_ = FolderFor::none;
+    native_request_ = false;
+    folder_answer_.reset();
+    chosen_folder_.clear();
+    if (folder.empty()) return;   // Cancel
+    if (what == FolderFor::open_project) projects.request_open(caliper_host::project_folder(folder));
+    else new_location_ = folder;
+}
+
+// The in-app folder dialog (the vendored ImGuiFileDialog, as JetBrains shows its
+// own Select Path dialog), over the content area beside the rail, on the
+// platforms without a native chooser: Open Project's folder, or New Project's
+// location.
+void LandingProjectForm::open_folder_dialog(FolderFor what, const std::string& start) {
+    IGFD::FileDialogConfig config;
+    config.path = start;
+    config.flags = ImGuiFileDialogFlags_Modal | ImGuiFileDialogFlags_DontShowHiddenFiles;
+    const bool open = what == FolderFor::open_project;
+    // A null filter makes it a folder chooser.
+    ImGuiFileDialog::Instance()->openDialog(open ? "open_project" : "location", open ? "Open Project" : "Location",
+                                            nullptr, config);
+    folder_for_ = what;
+    chosen_folder_.clear();
+}
+
+void LandingProjectForm::finish_dialog(FolderFor what, const std::string& chosen, LandingRecentModel& projects) {
+    folder_for_ = FolderFor::none;
+    chosen_folder_.clear();
+    if (chosen.empty()) return;
+    if (what == FolderFor::open_project) projects.request_open(caliper_host::project_folder(chosen));
+    else new_location_ = chosen;
+}
+
 bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
     return observations_.item_rect(name, rect);
 }
@@ -465,9 +580,7 @@ int LandingScreen::selected_index() const {
 }
 
 bool LandingScreen::choose_folder(const std::string& folder) {
-    if (folder_for_ == FolderFor::none || folder.empty()) return false;
-    chosen_folder_ = folder;
-    return true;
+    return form_.choose_folder(folder);
 }
 
 // ↑ ↓ in the shown list: the recent projects, the demos, or the instruments.
@@ -578,7 +691,7 @@ void LandingScreen::draw(const Context& ctx) {
     last_frame_ = frame;
 
     instruments_.resolve_selection(ctx.loader);
-    take_folder_answer();
+    form_.take_folder_answer(projects_);
 
     // Teal for selection and focus on this screen: the shared controls' focus
     // rings, key hints and sort marks (sternbild::kCaliperAccent), ImGui's own
@@ -615,7 +728,7 @@ void LandingScreen::draw(const Context& ctx) {
 
     const bool popup = any_popup_open();
     // Only shortcuts registered in the native menu can open a dialog.
-    if (*kOpenProjectKey && ctx.open_project_folder && ImGui::IsKeyPressed(ImGuiKey_F2, false) && !popup) open_dialog_ = true;
+    if (*kOpenProjectKey && ctx.open_project_folder && ImGui::IsKeyPressed(ImGuiKey_F2, false) && !popup) form_.request_open();
     if (*kAttachSessionKey && ctx.sessions && ctx.attach && ImGui::IsKeyPressed(ImGuiKey_F4, false) && !popup) navigation_.request_sessions();
 
     // The shown list takes the arrows, and Enter while no field has the keys
@@ -984,10 +1097,9 @@ void LandingScreen::draw_body(const Context& ctx) {
     content_rect_[2] = area.Max.x;
     content_rect_[3] = area.Max.y;
 
-    if (open_dialog_) {
-        open_dialog_ = false;
-        if (ctx.open_project_folder && folder_for_ == FolderFor::none)
-            request_folder(ctx, FolderFor::open_project, dialog_start());
+    if (form_.take_open()) {
+        if (ctx.open_project_folder && !form_.waiting())
+            form_.request_folder(ctx.choose_folder, FolderFor::open_project, dialog_start());
     }
 
     // The section's content, one gap in from every edge, as a list and its
@@ -1241,13 +1353,13 @@ void LandingScreen::draw_no_projects(const Context& ctx) {
     remember_rect("empty:sentence");
     const float pair_w = button.x + metric::pad + sternbild::key_button_width("Open Project");
     ImGui::SetCursorScreenPos(ImVec2(std::floor(origin.x + (avail.x - pair_w) * 0.5f), top + text.y + metric::gap));
-    if (caliper_ui::pressed("empty:new-project", sternbild::solid_button("New Project"))) new_project_open_ = true;
+    if (caliper_ui::pressed("empty:new-project", sternbild::solid_button("New Project"))) form_.request_new();
     remember_rect("empty:new-project");
     ImGui::SameLine(0.0f, metric::pad);
     const bool can_open_project = static_cast<bool>(ctx.open_project_folder);
     if (caliper_ui::pressed("empty:open-project", sternbild::key_button(kOpenProjectKey, "Open Project", can_open_project,
                               can_open_project ? nullptr : "projects are not available in this build"), can_open_project))
-        open_dialog_ = true;
+        form_.request_open();
     remember_rect("empty:open-project");
     ImGui::PopFont();
 }
@@ -1294,21 +1406,21 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             sternbild::item_help(disabled_reason ? nullptr : shortcut, disabled_reason);
         };
         action("New Project", projects_.rows().empty() ? "empty:new-project" : "button:new-project",
-               [&] { new_project_open_ = true; }, nullptr, nullptr, true);
+               [&] { form_.request_new(); }, nullptr, nullptr, true);
         action("Open Project", projects_.rows().empty() ? "empty:open-project" : "button:open-project",
-               [&] { open_dialog_ = true; }, kOpenProjectKey, open_refusal);
+               [&] { form_.request_open(); }, kOpenProjectKey, open_refusal);
         action("Attach Session", "button:attach-session", [&] { navigation_.request_sessions(); },
                kAttachSessionKey, attach_refusal);
         ImGui::Spacing();
     } else {
         section_heading("Recent Projects", count.c_str(), std::max(1.0f, project_buttons_w_));
         const float bx0 = ImGui::GetCursorScreenPos().x;
-        if (caliper_ui::pressed("button:new-project", sternbild::solid_button("New Project"))) new_project_open_ = true;
+        if (caliper_ui::pressed("button:new-project", sternbild::solid_button("New Project"))) form_.request_new();
         remember_rect("button:new-project");
         ImGui::SameLine(0.0f, metric::pad);
         if (caliper_ui::pressed("button:open-project",
                 sternbild::key_button(kOpenProjectKey, "Open Project", !open_refusal, open_refusal), !open_refusal))
-            open_dialog_ = true;
+            form_.request_open();
         remember_rect("button:open-project");
         ImGui::SameLine(0.0f, metric::pad);
         if (caliper_ui::pressed("button:attach-session",
@@ -2183,13 +2295,7 @@ void LandingScreen::draw_demo_action(const DemoEntry& entry, const Context& ctx,
 // creates and Esc cancels, as in the other forms of the app.
 void LandingScreen::draw_new_project(const Context& ctx) {
     const char* title = "New Project";
-    if (new_project_open_) {
-        new_project_open_ = false;
-        new_name_.clear();
-        new_location_.clear();
-        new_error_.clear();
-        ImGui::OpenPopup(title);
-    }
+    if (form_.begin_new()) ImGui::OpenPopup(title);
     const ImVec2 centre((content_rect_[0] + content_rect_[2]) * 0.5f, (content_rect_[1] + content_rect_[3]) * 0.5f);
     ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
@@ -2198,44 +2304,36 @@ void LandingScreen::draw_new_project(const Context& ctx) {
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     sternbild::label("Name");
     ImGui::SetNextItemWidth(kFormField);
-    if (caliper_ui::ControlPress::item("new-project:name", "##name", [&](auto id) {
-            return ImGui::InputText(id, new_name_.data(), new_name_.capacity() + 1,
-                                    ImGuiInputTextFlags_CallbackResize, grow_string, &new_name_);
-        }))
-        new_error_.clear();
+    form_.edit_name();
     remember_rect("new-project:name");
     ImGui::Dummy(ImVec2(0.0f, tokens::space::s1));
     sternbild::label("Location");
     const float browse_x = ImGui::GetCursorPosX() + kFormField;
     ImGui::SetNextItemWidth(kFormField);
-    if (caliper_ui::ControlPress::item("new-project:location", "##location", [&](auto id) {
-            return ImGui::InputText(id, new_location_.data(), new_location_.capacity() + 1,
-                                    ImGuiInputTextFlags_CallbackResize, grow_string, &new_location_);
-        }))
-        new_error_.clear();
+    form_.edit_location();
     remember_rect("new-project:location");
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(browse_x + metric::pad);
     if (caliper_ui::pressed("new-project:browse",
-            sternbild::key_button("", "Browse"), folder_for_ == FolderFor::none) && folder_for_ == FolderFor::none) {
+            sternbild::key_button("", "Browse"), !form_.waiting()) && !form_.waiting()) {
         std::error_code ec;
-        request_folder(ctx, FolderFor::location,
-                       std::filesystem::is_directory(new_location_, ec) ? new_location_ : dialog_start());
+        form_.request_folder(ctx.choose_folder, FolderFor::location,
+                       std::filesystem::is_directory(form_.location(), ec) ? form_.location() : dialog_start());
     }
     remember_rect("new-project:browse");
     // Enter and Esc belong to the folder request while it waits, also on the
     // frame it ends.
-    const bool dialog = folder_for_ != FolderFor::none;
+    const bool dialog = form_.waiting();
     draw_folder_dialog(FolderFor::location);
-    if (!new_error_.empty()) {
+    if (!form_.error().empty()) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + kFormField);
         ImGui::PushStyleColor(ImGuiCol_Text, col::warning);
-        ImGui::TextWrapped("%s", new_error_.c_str());
+        ImGui::TextWrapped("%s", form_.error().c_str());
         ImGui::PopStyleColor();
         ImGui::PopTextWrapPos();
     }
     ImGui::Dummy(ImVec2(0.0f, metric::pad));
-    const bool ready = !new_name_.empty() && !new_location_.empty() && ctx.new_project;
+    const bool ready = !form_.name().empty() && !form_.location().empty() && ctx.new_project;
     ImGui::BeginDisabled(!ready);
     const bool create = caliper_ui::pressed("new-project:create",
             sternbild::primary_button("Create", ImVec2(0, 0), dialog ? nullptr : "Enter")) ||
@@ -2250,75 +2348,15 @@ void LandingScreen::draw_new_project(const Context& ctx) {
     bool done = cancel;
     if (!cancel && create && ready) {
         std::string why;
-        done = ctx.new_project(new_name_, new_location_, &why);
-        if (!done) new_error_ = why.empty() ? std::string("The project was not made.") : why;
+        done = ctx.new_project(form_.name(), form_.location(), &why);
+        if (!done) form_.refuse(why);
     }
     if (done) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 
-// A folder for Open Project or New Project's location. On macOS the platform's
-// chooser (folder_picker.h), an NSOpenPanel sheet as VS Code and Xcode use, or
-// in a hidden app a request that the driver answers; elsewhere the in-app
-// dialog. The answer arrives between frames, and take_folder_answer() takes it.
-void LandingScreen::request_folder(const Context& ctx, FolderFor what, const std::string& start) {
-    if (folder_for_ != FolderFor::none) return;
-    if (!ctx.choose_folder) {
-        open_folder_dialog(what, start);
-        return;
-    }
-    folder_for_ = what;
-    native_request_ = true;
-    chosen_folder_.clear();
-    folder_answer_ = std::make_shared<FolderAnswer>();
-    caliper_host::FolderRequest request;
-    request.prompt = what == FolderFor::open_project ? "Open" : "Choose";
-    request.start = start;
-    // VS Code's folder chooser offers New Folder for Open Folder too.
-    request.can_create = true;
-    std::weak_ptr<FolderAnswer> answer = folder_answer_;
-    ctx.choose_folder(request, [answer](const std::string& folder) {
-        if (const auto a = answer.lock()) {
-            a->answered = true;
-            a->folder = folder;
-        }
-    });
-}
-
-void LandingScreen::take_folder_answer() {
-    if (!native_request_ || folder_for_ == FolderFor::none) return;
-    std::string folder;
-    if (!chosen_folder_.empty()) folder = chosen_folder_;   // the driver's `landing choose`
-    else if (folder_answer_ && folder_answer_->answered) folder = folder_answer_->folder;
-    else return;
-    const FolderFor what = folder_for_;
-    folder_for_ = FolderFor::none;
-    native_request_ = false;
-    folder_answer_.reset();
-    chosen_folder_.clear();
-    if (folder.empty()) return;   // Cancel
-    if (what == FolderFor::open_project) projects_.request_open(caliper_host::project_folder(folder));
-    else new_location_ = folder;
-}
-
-// The in-app folder dialog (the vendored ImGuiFileDialog, as JetBrains shows its
-// own Select Path dialog), over the content area beside the rail, on the
-// platforms without a native chooser: Open Project's folder, or New Project's
-// location.
-void LandingScreen::open_folder_dialog(FolderFor what, const std::string& start) {
-    IGFD::FileDialogConfig config;
-    config.path = start;
-    config.flags = ImGuiFileDialogFlags_Modal | ImGuiFileDialogFlags_DontShowHiddenFiles;
-    const bool open = what == FolderFor::open_project;
-    // A null filter makes it a folder chooser.
-    ImGuiFileDialog::Instance()->openDialog(open ? "open_project" : "location", open ? "Open Project" : "Location",
-                                            nullptr, config);
-    folder_for_ = what;
-    chosen_folder_.clear();
-}
-
 void LandingScreen::draw_folder_dialog(FolderFor what) {
-    if (folder_for_ != what || native_request_) return;
+    if (!form_.shows_dialog(what)) return;
     ImGuiFileDialog* dialog = ImGuiFileDialog::Instance();
     const char* key = what == FolderFor::open_project ? "open_project" : "location";
     const ImVec2 at(content_rect_[0], content_rect_[1]);
@@ -2348,8 +2386,8 @@ void LandingScreen::draw_folder_dialog(FolderFor what) {
         observations_.record("folder-dialog", at.x, at.y, size.x, size.y);
         // The driver's `landing choose`, as OK; Esc, as Cancel, while no field
         // of the dialog has the keys.
-        if (!chosen_folder_.empty()) {
-            chosen = chosen_folder_;
+        if (!form_.chosen_folder().empty()) {
+            chosen = form_.chosen_folder();
             closed = true;
         } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput) {
             closed = true;
@@ -2357,11 +2395,7 @@ void LandingScreen::draw_folder_dialog(FolderFor what) {
     }
     if (!closed) return;
     dialog->close();
-    folder_for_ = FolderFor::none;
-    chosen_folder_.clear();
-    if (chosen.empty()) return;
-    if (what == FolderFor::open_project) projects_.request_open(caliper_host::project_folder(chosen));
-    else new_location_ = chosen;
+    form_.finish_dialog(what, chosen, projects_);
 }
 
 // ============================================================================
