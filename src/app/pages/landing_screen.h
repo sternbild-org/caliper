@@ -60,6 +60,27 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
+// The frame thread owns the event history. Only ordinary events appear on Home.
+class LandingEventLog {
+public:
+    enum class Kind { event, own };
+    struct Line {
+        double time_sec = 0.0;   // wall clock at log(), seconds since the epoch
+        std::string event;
+        std::string object;
+        std::string detail;
+        Kind kind = Kind::event;
+    };
+
+    void append(Line line);
+    const std::vector<Line>& lines() const { return lines_; }
+    // The next append can invalidate the returned pointer.
+    const Line* newest_event() const;
+
+private:
+    std::vector<Line> lines_;
+};
+
 class LandingScreen {
 public:
     // The rail's sections, in rail order.
@@ -271,22 +292,14 @@ public:
     // The entry that the status bar's left shows, as "event  object", "" for
     // none, and the number of entries the Event Log lists.
     const std::string& status_event() const { return status_event_; }
-    size_t log_size() const { return log_.size(); }
+    size_t log_size() const { return log_.lines().size(); }
     // The newest log entry's detail text, or "" when the log is empty.
-    std::string last_activity_detail() const { return log_.empty() ? std::string() : log_.back().detail; }
+    std::string last_activity_detail() const { return log_.lines().empty() ? std::string() : log_.lines().back().detail; }
     // Plain-text requirement line shown in the demo inspector for the
     // selected built-in demo when a Python feature is missing, or "" otherwise.
     const std::string& inspector_requires_text() const { return inspector_requires_text_; }
 
 private:
-    enum class LogKind { event, own };
-    struct LogLine {
-        double time_sec = 0.0;   // wall clock at log(), seconds since the epoch
-        std::string event;
-        std::string object;
-        std::string detail;
-        LogKind kind = LogKind::event;
-    };
     // A recent project as Projects lists it this frame.
     struct RecentRow {
         std::string path;
@@ -364,7 +377,7 @@ private:
     std::string command_;            // command-line text (searches projects, filters demos and instruments)
     unsigned int command_id_ = 0;    // the command line's ImGuiID, for its edit state
     bool focus_command_ = false;     // ⌘K / Ctrl+K: focus the command line
-    std::vector<LogLine> log_;
+    LandingEventLog log_;
 
     std::vector<int> rows_;          // visible loader indices, filtered + sorted
     std::vector<int> instrument_rows_;  // of which the installed instruments, in Instruments

@@ -858,18 +858,28 @@ void LandingScreen::draw(const Context& ctx) {
     }
 }
 
+void LandingEventLog::append(Line line) {
+    lines_.push_back(std::move(line));
+    if (lines_.size() > kLogCap)
+        lines_.erase(lines_.begin(),
+                     lines_.begin() + (std::ptrdiff_t)(lines_.size() - kLogCap));
+}
+
+const LandingEventLog::Line* LandingEventLog::newest_event() const {
+    for (auto it = lines_.rbegin(); it != lines_.rend(); ++it)
+        if (it->kind == Kind::event) return &*it;
+    return nullptr;
+}
+
 void LandingScreen::log_own(std::string event, std::string object, std::string detail) {
-    log(std::move(event), std::move(object), std::move(detail));
-    log_.back().kind = LogKind::own;
+    log_.append({now_epoch(), std::move(event), std::move(object),
+                 std::move(detail), LandingEventLog::Kind::own});
 }
 
 void LandingScreen::log(std::string event, std::string object,
                         std::string detail) {
-    log_.push_back({now_epoch(), std::move(event), std::move(object),
-                    std::move(detail), LogKind::event});
-    if (log_.size() > kLogCap)
-        log_.erase(log_.begin(),
-                   log_.begin() + (std::ptrdiff_t)(log_.size() - kLogCap));
+    log_.append({now_epoch(), std::move(event), std::move(object),
+                 std::move(detail), LandingEventLog::Kind::event});
 }
 
 // ============================================================================
@@ -2671,9 +2681,7 @@ void LandingScreen::draw_event_log(float room) {
     // The newest entry that is not the person's own action, which the log
     // keeps but the start screen does not show: on Home no instrument is
     // current (the JetBrains Welcome window shows no project or file).
-    const LogLine* newest = nullptr;
-    for (auto it = log_.rbegin(); it != log_.rend() && !newest; ++it)
-        if (it->kind == LogKind::event) newest = &*it;
+    const auto* newest = log_.newest_event();
     status_event_.clear();
     // With no entry to show, the place reads "Event Log", so the window always
     // opens from the same place, also when the log holds only the person's own
@@ -2719,7 +2727,8 @@ void LandingScreen::draw_event_log(float room) {
         ImFont* ui = sternbild::fonts().ui;
         ImFont* mono = sternbild::fonts().mono;
         if (!attaching_.empty()) ImGui::TextUnformatted(attaching_.c_str());
-        if (log_.empty()) {
+        const auto& lines = log_.lines();
+        if (lines.empty()) {
             if (attaching_.empty()) faint_line("No events.");
         } else if (sternbild::begin_table("##event_log", 4, ImVec2(0.0f, 0.0f),
                                           ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX)) {
@@ -2736,10 +2745,10 @@ void LandingScreen::draw_event_log(float room) {
             sternbild::table_header_row();
             const double now = now_epoch();
             ImGuiListClipper clipper;
-            clipper.Begin((int)log_.size(), metric::row);
+            clipper.Begin((int)lines.size(), metric::row);
             while (clipper.Step()) {
                 for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
-                    const LogLine& line = log_[log_.size() - 1 - (size_t)r];   // newest first
+                    const auto& line = lines[lines.size() - 1 - (size_t)r];   // newest first
                     ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
                     ImGui::TableNextColumn();
                     cell_text(ago(std::max(0.0, now - line.time_sec)).c_str(), mono, font_size::mono, col::faint);
