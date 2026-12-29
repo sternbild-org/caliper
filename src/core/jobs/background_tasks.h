@@ -1,3 +1,4 @@
+// BackgroundTasks starts asynchronous tasks and waits for them as a group.
 // The owner signals cancellation before join. A caller can abandon a result
 // without blocking the frame that must answer a worker's command.
 #pragma once
