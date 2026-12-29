@@ -10,7 +10,7 @@ TEST_CASE("embed/metrics: the example reads all loss samples from the job") {
     CHECK(host_metrics_example() == 0);
 }
 
-TEST_CASE("embed/views: the C example reads the first ramp color") {
+TEST_CASE("embed/views: the C example reads the first ramp color" * doctest::test_suite("gpu")) {
     // The library must match the example even on a host without a canvas.
     REQUIRE(check_embed_version() == 1);
     if (caliper_test::force_no_gpu()) {

@@ -101,7 +101,8 @@ struct StreamStart {
 
 }  // namespace
 
-TEST_CASE("stream start: the window takes a stream whose server answers without a session, with the reason") {
+TEST_CASE("stream start: the window takes a stream whose server answers without a session, with the reason" *
+          doctest::test_suite("gpu")) {
     StreamStart start;
     if (!start.ready()) CALIPER_SKIP_NO_GPU(caliper_core_last_error(start.core.get()));
     auto& peer = start.peer;
@@ -152,7 +153,8 @@ TEST_CASE("stream start: the window takes a stream whose server answers without 
     CHECK(start.source->problem() == "");
 }
 
-TEST_CASE("stream start: the end of the process of the script ends the attach with its reason") {
+TEST_CASE("stream start: the end of the process of the script ends the attach with its reason" *
+          doctest::test_suite("gpu")) {
     StreamStart start;
     if (!start.ready()) CALIPER_SKIP_NO_GPU(caliper_core_last_error(start.core.get()));
     std::atomic<bool> runs{true};   // the receiver reads it also
