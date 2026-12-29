@@ -91,7 +91,7 @@ Only the frame thread drains the queue because it owns the renderer and the sess
 A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
-Only a headless caller can wait for the queue.
+A caller can wait for a reply if another thread drains the queue.
 A headless client with a separate drain thread waits for each reply in the context bundle.
 The window reads the replies in later frames.
 The frame can make an immediate call if the command needs no readback.
