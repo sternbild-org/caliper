@@ -102,7 +102,7 @@ def refused_examples():
     def frame(name):
         return wire.decode_frame((FIXTURES / f"{name}.bin").read_bytes())
 
-    request = frame("view_request")
+    request = frame(wire.ViewRequest.TYPE.name.lower())
     del request.meta["data_view"]
     yield request, "data_view"
 
