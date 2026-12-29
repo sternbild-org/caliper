@@ -115,16 +115,16 @@ bool RecordingBackend::on_import_buffer(uint32_t slot, const ExternalMemory& ext
         r->bytes_copied = 0;
     } else {
         if (!ext.allow_copy) {
-            r->reason = "host memory that is not page-aligned can only be copied";
+            r->reason = kUnalignedNeedsCopy;
             return false;
         }
         buffers_[slot].own.assign(static_cast<const uint8_t*>(ext.handle),
                                   static_cast<const uint8_t*>(ext.handle) + ext.size);
         r->route = Route::CopiedFromHost;
         r->bytes_copied = ext.size;
-        r->reason = ext.transient ? "the memory is valid only during the call"
+        r->reason = ext.transient ? kCopiedTransient
                     : aligned     ? "this backend does not wrap host memory"
-                                  : "the memory is not page-aligned";
+                                  : kCopiedUnaligned;
     }
     ops_.push_back({OpKind::Import, HandleKind::Buffer, slot, r->bytes_copied, 0, r->route});
     return true;

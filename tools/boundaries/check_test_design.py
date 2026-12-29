@@ -10,6 +10,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.registry.env_gen import CALIPER_TEST_BLUEPRINT_UI, CALIPER_TEST_UI
+
 if __package__:
     from . import git_base
     from .native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
@@ -29,9 +34,9 @@ SETUP = {
     "tox.ini",
     "setup.cfg",
 }
-DRIVERS = {"CALIPER_TEST_UI", "CALIPER_TEST_BLUEPRINT_UI"}
+DRIVERS = {CALIPER_TEST_UI, CALIPER_TEST_BLUEPRINT_UI}
 # The generated C++ constants select the same two environment variables.
-CPP_DRIVERS = {"kTestUi": "CALIPER_TEST_UI", "kTestBlueprintUi": "CALIPER_TEST_BLUEPRINT_UI"}
+CPP_DRIVERS = {"kTestUi": CALIPER_TEST_UI, "kTestBlueprintUi": CALIPER_TEST_BLUEPRINT_UI}
 
 
 def pointer_steps(text):

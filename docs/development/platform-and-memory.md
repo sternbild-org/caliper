@@ -116,7 +116,17 @@ On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`
 
 A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. The renderer first checks the shape, the strides, the alignment and the range of the tensor, because a bad read stops the CUDA context of the model.
 
+CUDA waits for each stream of its context when it loads a kernel. Thus the kernels load when the first renderer of a process pairs with the device, and each later renderer takes the same kernels. If the model already works, the start of the first renderer waits for it. No texture and no frame waits for this load.
+
 Each texture has at most two such images beside the texture of the graphics layer. When a frame drew the front image after its last write, the next update writes the other image and brings it to the front. The `ImTextureID` stays the same, and the draw replaces it with the descriptor of the front image. A CPU upload or an imported update brings the texture of the graphics layer to the front again.
+
+### Graph Captures of the Model
+
+`torch.cuda.graph` captures in the CUDA mode global by default. In this mode, CUDA refuses each call of another thread that it counts as unsafe, and the capture of the model is then invalid. Each import and each release of a shared object is such a call. The CUDA side sets its thread to the mode relaxed for these calls and then restores the mode of the thread. The Windows adapter does not set this mode.
+
+A question for the end of an event and the unload of a kernel are such calls too. The threads of Caliper Py and Caliper C++ that make them first set their own mode to relaxed, through the function `permit_captures` of the device adapter. These are the threads that publish snapshots, send them over the network, remove programs and call a details function. The thread of the script keeps its mode.
+
+The other calls of an update need no mode, because PyTorch captures on a non-blocking stream. A producer that captures on a blocking stream must give its tensors a stream of their own. Without one, an update runs on the default stream of CUDA. CUDA orders this stream with each blocking stream, and it ends the capture.
 
 ### Event Order
 
@@ -127,11 +137,20 @@ Each texture has one timeline semaphore, and the renderer has one for its frames
 3. Run the kernel.
 4. Signal the next value of the texture.
 
-The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. A released texture keeps its objects until its last value and its last frame are complete.
-
-After the release of a texture, a frame can hold until the queued work of the model ends. The renderer frees the objects of the texture at the start of a later frame, and CUDA then waits for each stream of its context. The model cannot start new work in this time. An instrument that keeps its textures does not meet this wait, and an update never has it.
+The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. The objects of a released texture stay in use until its last value and its last frame are complete.
 
 If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
+
+### Memory of Released Textures
+
+CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
+
+Two rules bound the memory of the unused objects:
+
+- **Highest use:** the textures in use and the unused objects together keep at most the memory that the textures needed at one time. When a texture gets a new image or shared memory and the sum is above this value, the renderer frees the oldest unused objects.
+- **Failed allocation:** when Vulkan or CUDA cannot allocate a shared object, the renderer frees all unused objects and tries once more. The CUDA allocator of PyTorch does the same with its cached blocks.
+
+Under each rule, the release waits for the queued work of the model. An instrument that changes the size of its textures can meet this wait. An update of a texture that already has its two images never does.
 
 ### Linux Device Tests
 
@@ -145,7 +164,7 @@ The Khronos validation layer (version 1.4.328.1) reports three messages for corr
 
 - **`VUID-VkMemoryAllocateInfo-allocationSize-01742`:** Each import gets a duplicate of the file descriptor, because the driver takes the descriptor of a successful import and closes it. The duplicate can get the number of a descriptor that Vulkan exported before and that the process closed. The layer then compares the import with its record of the old export. With a duplicate at an unused number, the same import gave no message, and Vulkan read the correct values in both runs.
 - **`SYNC-HAZARD-READ-AFTER-WRITE`:** The layer does not track the signals of a semaphore after its export. It then finds no order between the layout change of an image and a copy that waits for the signal of this change. With the same two submissions and a semaphore without an export, it gave no message.
-- **`VUID-VkSubmitInfo-pSignalSemaphores-03242`:** The layer compares the value of a signal with the counter when it retires the submission. If the CPU waited for a later value of CUDA before that, the counter is already higher. When the CPU also waited for the first value, the same signals gave no message.
+- **`VUID-VkSubmitInfo-pSignalSemaphores-03242`:** The layer compares the value of a signal with the counter when it retires the submission. If the CPU waited for a later value of CUDA before that, the counter is already higher. When the CPU also waited for the first value, the same signals gave no message. In a run of the whole suite, the layer can report the same text with the name `UNASSIGNED-CoreChecks-unhandled-submit-error`.
 
 [](){#windows-verification}
 ## Windows Hardware Verification

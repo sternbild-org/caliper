@@ -29,6 +29,7 @@ bool LocalShmClient::publish_audio_snapshot(const std::string&, const PreparedSn
 // unnamed default view does not select a local source.
 bool LocalShmClient::implicit_source(const OfferDesc&, const std::string&) { return false; }
 bool LocalShmClient::stream_ready(Device) const { return false; }
+void LocalShmClient::permit_captures(Device) {}
 StreamTicket LocalShmClient::reserve(const std::string&, const StreamPlan&, Device, uint64_t, uint64_t) { return {}; }
 void LocalShmClient::set_view_epoch(const std::string&, uint64_t) {}
 

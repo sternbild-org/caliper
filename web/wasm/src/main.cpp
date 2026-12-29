@@ -270,7 +270,7 @@ void publish() {
         // A points view: the index of the point under the mouse, -1 for none.
         if (info.kind == CALIPER_LIVE_KIND_POINTS)
             if (const caliper_live_views::View* lv = caliper_live_views::find(g.core, v.name.c_str()))
-                per += ",hover=" + std::to_string(lv->hover_idx);
+                per += ",hover=" + std::to_string(lv->panel.hover().idx);
     }
     put("viewInfo", per.c_str());
     // Where each view drew its data (CSS pixels in the canvas, and the data
@@ -285,7 +285,7 @@ void publish() {
     if (g.core && g.core->live_views)
         for (const auto& v : g.core->live_views->views) {
             if (!v->geo_valid) continue;
-            const double sel = v->kind == CALIPER_LIVE_KIND_POINTS ? (double)v->sel_count
+            const double sel = v->kind == CALIPER_LIVE_KIND_POINTS ? (double)v->point_selection.count()
                                : (v->kind == CALIPER_LIVE_KIND_HEATMAP || v->kind == CALIPER_LIVE_KIND_IMAGE)
                                    ? (double)((v->sel_r1 - v->sel_r0) * (v->sel_c1 - v->sel_c0))
                                    : (double)(v->sel_s1 - v->sel_s0);
@@ -309,7 +309,8 @@ void publish() {
                 // The scene core's orbit in 3-D (az, el, distance, the fitted radius); zero angles and
                 // distance in 2-D, whose camera is a pan and zoom.
                 double cam[4] = {0.0, 0.0, 0.0, 0.0};
-                if (const caliper_live_views::PointsScene* sc = v->points ? v->points->scene.get() : nullptr) {
+                if (const caliper_live_views::PointsScene* sc =
+                        v->buffers.holder() ? v->buffers.holder()->scene.get() : nullptr) {
                     if (const caliper_scene::Orbit* o = std::get_if<caliper_scene::Orbit>(&sc->camera())) {
                         cam[0] = o->azimuth;
                         cam[1] = o->elevation;
@@ -319,10 +320,10 @@ void publish() {
                 }
                 std::snprintf(b, sizeof b,
                               ",\"dims\":%d,\"camera\":[%.9g,%.9g,%.9g,%.9g],\"rotate\":%s,\"cues\":%s,\"box\":\"",
-                              v->dims, cam[0], cam[1], cam[2], cam[3],
-                              v->auto_rotate ? "true" : "false", v->depth_cues ? "true" : "false");
+                              v->buffers.dimensions(), cam[0], cam[1], cam[2], cam[3],
+                              v->panel.rotating() ? "true" : "false", v->panel.depth() ? "true" : "false");
                 geo += b;
-                if (v->dims == 3) geo += v->box_labels;
+                if (v->buffers.dimensions() == 3) geo += v->box_labels;
                 geo += "\"";
             }
             if (v->kind == caliper_live_views::kKindScene) {
@@ -437,8 +438,9 @@ void publish() {
         if (tv.tex && unchecked(tv.name)) all = false;
     if (g.core && g.core->live_views)
         for (const auto& v : g.core->live_views->views)
-            if (v->kind == CALIPER_LIVE_KIND_POINTS && v->label_count > 0 && v->points && v->points->scene &&
-                v->points->scene->has_target() && unchecked(v->name))
+            if (v->kind == CALIPER_LIVE_KIND_POINTS && v->buffers.labels() > 0 &&
+                v->buffers.holder() && v->buffers.holder()->scene &&
+                v->buffers.holder()->scene->has_target() && unchecked(v->name))
                 all = false;
     put("checkState", all ? 2 : g.checks.empty() && !g.check_pending ? 0 : 1);
     put("checkMismatch", g.checks.empty() ? -1.0 : (double)mism);
@@ -479,15 +481,16 @@ void finish_check(Page::Check c) {
 // Records mismatches and, in maxdiff, how many points were compared. False when
 // there is nothing to check yet.
 bool start_points_check(caliper_live_views::View& v) {
-    caliper_live_views::PointsScene* sc = v.points ? v.points->scene.get() : nullptr;
-    if (!v.have_cur || !v.cur.pos_cpu || !v.cur.aux_cpu || !sc || !sc->has_target() || v.dirty) return false;
+    caliper_live_views::PointsScene* sc = v.buffers.holder() ? v.buffers.holder()->scene.get() : nullptr;
+    if (!v.buffers.has_current() || !v.buffers.current().pos_cpu || !v.buffers.current().aux_cpu ||
+        !sc || !sc->has_target() || v.panel.needs_redraw()) return false;
     const int W = (int)sc->width(), H = (int)sc->height();
-    const uint64_t n = v.cur.n;
+    const uint64_t n = v.buffers.current().n;
     float M[16];   // the scene core's clip-from-world matrix, as the draw gets it
     if (!caliper_live_views::points_mvp(v, M)) return false;
     struct Proj { float x, y, z, w; bool ok; };
     std::vector<Proj> pr(n);
-    const float* pos = (const float*)v.cur.pos_cpu;
+    const float* pos = (const float*)v.buffers.current().pos_cpu;
     for (uint64_t i = 0; i < n; ++i) {
         const float x = pos[3 * i], y = pos[3 * i + 1], z = pos[3 * i + 2];
         const float cw = M[3] * x + M[7] * y + M[11] * z + M[15];
@@ -508,7 +511,8 @@ bool start_points_check(caliper_live_views::View& v) {
     };
     struct Want { int px, py; uint32_t rgba; };
     auto wants = std::make_shared<std::vector<Want>>();
-    const float* aux = (const float*)v.cur.aux_cpu;
+    const float* aux = (const float*)v.buffers.current().aux_cpu;
+    const auto look = v.buffers.look(0);
     // Up to 1,024 candidates, evenly spread, of which those no other point
     // covers are compared (at most 256).
     const uint64_t stride = std::max<uint64_t>(1, n / 1024);
@@ -521,11 +525,11 @@ bool start_points_check(caliper_live_views::View& v) {
             if (j == i || !pr[j].ok) continue;
             const float h = half_of(pr[j]) + 1.0f;   // a pixel more for rounding
             if (std::fabs(pr[j].x - a.x) > h || std::fabs(pr[j].y - a.y) > h) continue;
-            covered = v.dims == 2 ? j > i : (pr[j].z <= a.z + 1e-6f);
+            covered = v.buffers.dimensions() == 2 ? j > i : (pr[j].z <= a.z + 1e-6f);
         }
         if (covered) continue;
-        const float t = std::min(std::max((aux[i] - v.pvmin) / (v.pvmax - v.pvmin), 0.0f), 1.0f);
-        wants->push_back({(int)a.x, (int)a.y, v.lut[(uint32_t)(t * 255.0f + 0.5f)]});
+        const float t = std::min(std::max((aux[i] - look.vmin) / (look.vmax - look.vmin), 0.0f), 1.0f);
+        wants->push_back({(int)a.x, (int)a.y, caliper_scene::kPalette[(uint32_t)(t * 255.0f + 0.5f) % 16]});
     }
     if (wants->empty()) return false;
     g.check_pending = true;
@@ -558,7 +562,7 @@ bool start_points_check(caliper_live_views::View& v) {
 void start_check() {
     if (g.core->live_views)
         for (auto& pv : g.core->live_views->views)
-            if (pv->kind == CALIPER_LIVE_KIND_POINTS && pv->label_count > 0 &&
+            if (pv->kind == CALIPER_LIVE_KIND_POINTS && pv->buffers.labels() > 0 &&
                 std::none_of(g.checks.begin(), g.checks.end(),
                              [&](const Page::Check& c) { return c.view == pv->name; }) &&
                 start_points_check(*pv))
@@ -662,18 +666,21 @@ std::string facts(const caliper_live_views::View& v) {
             return {};
         case CALIPER_LIVE_KIND_POINTS:
             std::snprintf(b, sizeof b, "{\"kind\":\"points\",\"n\":%lld,\"dims\":%d,\"classes\":%d,\"values\":%s}",
-                          (long long)v.count, v.dims, v.label_count, v.cur.aux ? "true" : "false");
+                          (long long)v.count, v.buffers.dimensions(), v.buffers.labels(),
+                          v.buffers.current().aux ? "true" : "false");
             return b;
         case CALIPER_LIVE_KIND_SERIES:
-            if (v.values.empty()) return {};
+            if (v.numeric.samples().empty()) return {};
             std::snprintf(b, sizeof b, "{\"kind\":\"series\",\"end\":%llu,\"last\":%s}",
-                          (unsigned long long)(v.first + v.values.size()), num(v.values.back()).c_str());
+                          (unsigned long long)(v.numeric.start() + v.numeric.samples().size()),
+                          num(v.numeric.samples().back()).c_str());
             return b;
         case CALIPER_LIVE_KIND_HISTOGRAM: {
             double total = 0.0;
-            for (float c : v.values) total += c;
+            for (float c : v.numeric.samples()) total += c;
             std::snprintf(b, sizeof b, "{\"kind\":\"histogram\",\"bins\":%zu,\"lo\":%s,\"hi\":%s,\"total\":%s}",
-                          v.values.size(), num(v.lo).c_str(), num(v.hi).c_str(), num(total).c_str());
+                          v.numeric.samples().size(), num(v.numeric.low()).c_str(),
+                          num(v.numeric.high()).c_str(), num(total).c_str());
             return b;
         }
         case caliper_live_views::kKindScene: {

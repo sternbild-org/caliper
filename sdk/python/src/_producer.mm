@@ -77,7 +77,6 @@ struct BindingDevice {
         if (s != CALIPER_PRODUCER_OK) raise(s, e);
     }
     // A capsule owns an object buffer directly. No registered pool needs a drain.
-    void collect() {}
     void lost() {}
     void release_device() {}
     void open(int) {}

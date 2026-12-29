@@ -296,7 +296,7 @@ def run(a):
         # because a new Open in Browser action ends the previous session.
         projects = projects[1:] + projects[:1]
         gates = [work / f"open-browser-{i}" for i in range(len(projects))]
-        steps = ["patience event", "setup dismiss"]
+        steps = ["setup dismiss"]
         for gate in gates:
             steps.extend((f"wait-file {gate}", "page blueprint", "press page:browser"))
         tab_gate, followed, opened = (work / name for name in ("press-app-tab", "app-tab-followed", "app-tab-opened"))

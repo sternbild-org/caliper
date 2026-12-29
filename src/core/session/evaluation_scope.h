@@ -1,3 +1,4 @@
+// Each instrument or draft has its own sources for evaluation results.
 #pragma once
 
 #include <core/blueprint/blueprint.h>

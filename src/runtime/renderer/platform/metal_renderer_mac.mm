@@ -15,7 +15,8 @@
 #include "runtime/loading/load_ui_textures.h"
 #include "runtime/renderer/frame_statistics.h"
 #include "runtime/renderer/host_renderer.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "runtime/renderer/tensor_extent.h"
+#include "gpu/colormaps/colormap_ref.h"
 #include "protocol/env_gen.h"
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
@@ -49,13 +50,6 @@
 #include <vector>
 
 namespace caliper_host {
-
-// Resolve a colormap id to its 256-entry RGBA8 LUT (tensor_bridge.cpp, present
-// in every exe/test link scope that pulls this backend). Unlike
-// tex_update_from_device — where the bridge hands the renderer a resolved
-// lut256 — the v1.2 imported path receives the raw colormap id (the texture's
-// pinned mapping), so the renderer resolves it here.
-const uint32_t* colormap_lut(int32_t colormap);
 
 namespace {
 

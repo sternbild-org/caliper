@@ -1,0 +1,166 @@
+# Caliper CLI invocations, in the order of caliper --help.
+# The parser still owns acceptance and defaults. These values describe it.
+schema_version = 1
+note = "--url - reads one stream link from non-interactive stdin."
+
+# An option with a value accepts a separate word or =value. Session commands
+# take separate words only. The API group applies only where --api appears.
+[options]
+--instruments = { value = "<dir>", repeat = true, default = "no extra folders" }
+--url = { value = "<link|->", default = "no stream" }
+--api = { default = "off unless CALIPER_API=1", children = ["--api-port", "--api-token-file", "--allow-control"] }
+--api-port = { value = "<n>", default = "7341" }
+--api-token-file = { value = "<file>", default = "no file" }
+--allow-control = { default = "off" }
+--hidden = { default = "off unless CALIPER_HIDDEN=1" }
+--workspace = { value = "<dir>", default = "CALIPER_WORKSPACE or workspace/ in the app-data folder" }
+--launch = { value = "<id>" }
+--size = { value = "<W>x<H>", default = "1600x1000" }
+--frames = { value = "<N>", default = "60" }
+--out = { value = "<file.png>" }
+--port = { value = "<n>", default = "7340" }
+--token-file = { value = "<file>", default = "no file" }
+--assets = { value = "<dir>", default = "no override" }
+--list = { default = "off" }
+--python = { default = "off" }
+--json = { default = "off" }
+--remove = { default = "off" }
+--accept-license = { default = "off" }
+--no-models = { default = "off" }
+--help = { default = "off", aliases = ["-h"] }
+--input-json = { value = "<object>", default = "individual command arguments" }
+--async = { default = "off" }
+
+# Each part is an option name or a positional argument. Brackets on an
+# argument mean optional, and a bar separates the things that one argument
+# can name. Required options omit the brackets in the output.
+[entries.run]
+verb = ""
+parts = ["--instruments", "--url", "--api", "--hidden", "--workspace"]
+wrap_before = ["--workspace"]
+
+[entries.dev]
+verb = "dev"
+parts = ["<folder>", "--instruments", "--url", "--api", "--hidden", "--workspace"]
+wrap_before = ["--hidden"]
+
+[entries.list]
+verb = "list"
+parts = ["--instruments", "--workspace"]
+
+[entries.check]
+verb = "check"
+parts = ["<folder>"]
+
+[entries.install]
+verb = "install"
+parts = ["<folder|manifest>"]
+
+[entries.new]
+verb = "new"
+parts = ["<name>", "[<dir>]"]
+
+[entries.build]
+verb = "build"
+parts = ["<folder>"]
+
+[entries.info]
+verb = "info"
+parts = []
+
+[entries.shot]
+verb = "shot"
+parts = ["--instruments", "--launch", "--size", "--frames", "--out", "--api", "--workspace"]
+required = ["--launch", "--out"]
+wrap_before = ["--frames", "--workspace"]
+
+[entries.serve]
+verb = "serve"
+parts = ["--port", "--token-file", "--assets", "--allow-control"]
+
+# The parser takes one form of setup at a time.
+[entries.setup]
+verb = "setup"
+parts = ["--list", "--json"]
+
+[entries.setup_features]
+verb = "setup"
+parts = ["<feature>..."]
+
+[entries.setup_python]
+verb = "setup"
+parts = ["--python"]
+required = ["--python"]
+
+[entries.setup_remove]
+verb = "setup"
+parts = ["--remove", "<feature>..."]
+required = ["--remove"]
+
+# Help groups all options together. The action rows give their actual scope.
+[entries.demo]
+verb = "demo"
+parts = ["--accept-license", "--no-models", "--json"]
+
+[entries.demo.actions]
+list = { parts = ["--json"], default = true }
+install = { parts = ["<id>", "--accept-license", "--no-models", "--json"] }
+update = { parts = ["[<id>]", "--accept-license", "--no-models", "--json"] }
+remove = { parts = ["<id>", "--json"] }
+
+# The command descriptors supply the individual argument flags.
+[entries.session]
+verb = "<group>"
+parts = ["<verb>", "--help", "--input-json", "--async", "--api-token-file"]
+builder = true
+
+[entries.help]
+verb = "--help"
+aliases = ["-h", "help"]
+parts = []
+
+# Page order and command-specific descriptions for the Caliper CLI reference.
+
+[reference.api]
+"--api" = "Serve Caliper API. The process prints the address, your session token (or the name of your token file), and the Caliper Web link for blueprint-based instruments. A build without Caliper Web has no such link. At startup, the process tries to write the address, a token for outside agents, and the link to `api.json` in the app-data folder with owner-only permissions. It removes the file on exit. Caliper App reviews commands from outside agents. The app writes your session token to no file ([Command Origin](../agents/http-api.md#command-origin))."
+"--api-port" = "The port, from 0 to 65535. The default is 7341, and 0 takes any free port. It needs `--api`, and you may give it once."
+"--api-token-file" = "Read your session token from the first line of `<file>`, with the rules of `caliper serve --token-file`. A relative `<file>` starts from the working folder of the command. The process then prints the absolute path of the file, the name of the connection file for the Caliper Web link, and no token ([Token File](../agents/http-api.md#token-file)). For the app, `dev`, and `shot`, it needs `--api`, and you may give it once. [Session commands](#session-commands) take this option without `--api`."
+"--allow-control" = "The hub of the HTTP interface forwards viewer controls to the scripts, as `caliper serve --allow-control` does. It needs `--api`. It is off by default. `CALIPER_API=1` alone never turns it on."
+
+[reference.setup]
+"--list" = "Prints the status of the managed Python environment and optional features. Takes no operands and no value."
+"--python" = "Prints the path of the managed Python executable and exits with 0, or exits with 1 when no private environment exists. Cannot combine with `--list`, `--json`, `--remove`, or feature names."
+"--json" = "Prints the status report from `setup` or `setup --list` as a single JSON object. Takes no operands and no value."
+"--remove" = "Uninstalls the selected feature packages from the private environment and keeps packages that other installed features still need. Needs at least one feature name and takes no value. Cannot combine with `--list`, `--python`, or `--json`."
+
+[reference.demo_actions]
+"list" = "Lists every built-in and external demo with its status and location. Creates nothing in the app-data folder."
+"install" = "Installs an external demo in `<runtime>/demos/<id>/` after you accept the license."
+"remove" = "Deletes the external demo folder `<runtime>/demos/<id>/`."
+"update" = "Moves one installed external demo to the commit that the active Caliper version pins. Updates every installed external demo when you omit `<id>`."
+
+[reference.demo_options]
+"--accept-license" = "Accepts the license terms of the demo and its models without an interactive prompt. Applies to `install` and `update` and takes no value."
+"--no-models" = "Stops after repository checkout and environment setup, before model downloads start. Applies to `install` and `update` and takes no value."
+"--json" = "Prints the command result as a single JSON object on standard output. Takes no value."
+
+[reference.exit_codes]
+"0" = "Success."
+"1" = "A check failed, nothing was found, or a file operation failed. The app and `dev` also exit with 1 when the renderer cannot start or `CALIPER_RENDERER=gl` is set. `build` also exits with 1 when CMake, a compiler, or Caliper SDK is absent or the build fails. `dev` exits with 1 when its folder is not a folder. `shot` exits with 1 when its instrument cannot launch, enters quarantine, cannot draw offscreen, or when Caliper API cannot listen or cannot use its token file. `serve` exits with 1 when it cannot listen or cannot use its token file or assets folder. `setup` exits with 1 when no private Python environment or `uv` binary exists or when installation or removal fails. `demo` exits with 1 when a demo action fails, when a required tool is absent, or when you decline a license prompt. On Windows, `serve`, `build`, `setup`, `demo`, `--api` and `--url` exit with 1 before anything starts ([Windows Limits](#windows-limits)). A test or hidden run that would use your own app-data folder exits with 1 too: the hidden app, and `shot` in a test run, without `CALIPER_DATA_DIR` ([App-Data Folder](folders-and-environment.md#app-data-folder))."
+"2" = "The command line is wrong. Causes are an unknown command or option, a missing or extra operand, and `--instruments`, `--url`, `--api`, `--api-port`, `--api-token-file`, `--hidden` or `--workspace` with a subcommand that does not take it. More causes are `--url` without a link or given twice, `--workspace` without a folder or given twice, `--api-token-file` without a file or given twice, and `--api-port`, `--api-token-file` or `--allow-control` without `--api` when starting the app, `dev` or `shot`. Others are an option of `shot`, `serve`, `setup` or `demo` with another subcommand, `setup --remove` without a feature name, an unknown `setup` feature name, `--python` with `--list`, `--json` or `--remove`, operands with `setup --list`, `setup --python` or `setup --json`, an invalid `demo` action or option combination, a missing or unusable value of `--launch`, `--out`, `--size` or `--frames`, a port out of range, a URL given to `install`, and a name that `new` cannot use. For an unknown command or option and for wrong operands, the usage follows the error on standard error."
+
+[reference.environment]
+"CALIPER_INSTRUMENT_PATH" = "Adds development folders after the `--instruments` folders. A build folder in it stands for its `instruments/` subfolder, as [Build Folders](#build-folders) describes. Read when starting the app, and by `dev`, `list` and `shot`."
+"CALIPER_USER_INSTRUMENTS_DIR" = "Replaces the user instruments folder, for the app, `dev`, `list`, `install` and `shot`."
+"CALIPER_DATA_DIR" = "Moves the app-data folder, which includes the stores, `imgui.ini`, `data/`, `live/` and `demos/`. It also moves `instruments/` unless you set `CALIPER_USER_INSTRUMENTS_DIR`. The commands `list` and `check` can create `.caliper-data.lock` only in an existing instrument data folder. The commands `info`, `new`, `demo list` and `--help` create nothing there. If you set this variable, `shot` keeps its stores and the instrument data here. Otherwise, `shot` uses a temporary folder."
+"CALIPER_DEMO_CATALOG" = "Replaces the bundled demo catalog with the JSON file at the given path, for `demo` and Settings."
+"CALIPER_CHROMELESS" = "`1` draws the instrument page without the page bar, the status bar and the jobs tray, in the app and in `shot`."
+"CALIPER_HUB_FILE" = "Replaces the path of the hub file that `serve` writes, `hub.json` in the app-data folder, when it is set and not empty."
+"CALIPER_API_TOKEN" = "Supplies the access token for [session commands](#session-commands) when you omit `--api-token-file`."
+"CALIPER_API" = "`1` serves [Caliper API](../agents/http-api.md) as `--api` does when you start the app and with `dev` and `shot`. Windows ignores this variable ([Windows Limits](#windows-limits))."
+"CALIPER_HIDDEN" = "`1` runs the app with its window never shown, as `--hidden` does: a testing aid (see [Hidden Window](#hidden-window))."
+"CALIPER_WORKSPACE" = "Sets the [workspace](#workspace) for the app, `dev`, `list`, and `shot` when the variable is nonempty and you omit `--workspace`."
+"CALIPER_COMMAND_SCRIPT, CALIPER_COMMAND_RESULTS" = "A file of commands that the hidden app (`--hidden`, with the app or `dev`) or `shot` runs through the builder session once its workspace is open, and the file that receives their results: a testing and demo aid (see [Command Script](../builder/workspace.md#command-script)). A visible app ignores them."
+"CALIPER_SDK_DIR" = "The prefix of the installed Caliper SDK that `build` uses when this variable is set and not empty."
+"CALIPER_CMAKE" = "The cmake that `build` runs, when it is set and not empty."
+"CALIPER_LOGIN_SHELL" = "Controls startup login-shell environment loading on macOS: `auto` (default, loads when `SHLVL` and `TERM` are unset), `1` to force, or `0` to skip."

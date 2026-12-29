@@ -60,7 +60,7 @@ def _raw(wire, kind, meta):
 
 
 def test_browser_control_consumer(standalone):
-    mock = _load(ROOT / "web" / "test" / "mock_server.py", "wire_mock", standalone)
+    mock = _load(ROOT / "tests" / "support" / "browser" / "mock_server.py", "wire_mock", standalone)
     standalone.setitem(sys.modules, "_wire", None)
     wire = mock.W = mock.load_wire(str(WIRE))
     assert not wire.__package__

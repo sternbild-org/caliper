@@ -1,3 +1,5 @@
+// Defines how live UI panels run pieces and publish frames.
+// The display thread owns all panel members except the generation.
 #pragma once
 
 #include "runtime/interface_engine/ui_clock.h"

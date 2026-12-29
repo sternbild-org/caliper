@@ -4,6 +4,7 @@
 // WebAssembly views and shows each control with its state, and nothing here
 // changes the session.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/panel_data.h>
 
@@ -14,7 +15,6 @@
 #include <core/session/run_control.h>
 #include <core/session/values.h>
 #include <core/blueprint/state.h>
-#include "core/names_gen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -553,8 +553,7 @@ json control_data_result(const blueprint::Blueprint& blueprint, const blueprint:
     const RunState st = run ? run->state() : RunState{};
     // What the viewer sees and may not change: every control acts on the
     // run or on the app's values, and the viewer origin only reads.
-    d["why"] = std::string(caliper_names::kProductWebTitle) + " only reads: use " +
-               std::string(caliper_names::kProductAppTitle) + " to change this control.";
+    d["why"] = web_only_reads();
     if (t && (t->kind == T::param || t->kind == T::action || t->kind == T::run_pause)) {
         if (!run || !st.attached) d["why"] = "No script is attached.";
     }
@@ -583,14 +582,14 @@ json control_data_result(const blueprint::Blueprint& blueprint, const blueprint:
     }
     if (c.options.min) d["min"] = *c.options.min;
     if (c.options.max) d["max"] = *c.options.max;
-    return {{"panel", c.id},
-            {"primitive", "control"},
-            {"version", version},
-            {"unchanged", false},
-            {"error", nullptr},
-            {"state", nullptr},
-            {"bounds", json::array()},
-            {"data", std::move(d)}};
+    return {{cmd::PanelDataResult::kPanel, c.id},
+            {cmd::PanelDataResult::kPrimitive, "control"},
+            {cmd::PanelDataResult::kVersion, version},
+            {cmd::PanelDataResult::kUnchanged, false},
+            {cmd::PanelDataResult::kError, nullptr},
+            {cmd::PanelDataResult::kState, nullptr},
+            {cmd::PanelDataResult::kBounds, json::array()},
+            {cmd::PanelDataResult::kData, std::move(d)}};
 }
 
 }  // namespace caliper_builder

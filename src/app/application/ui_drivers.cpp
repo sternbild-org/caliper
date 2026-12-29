@@ -133,12 +133,11 @@ void CaliperApp::give_ui_driver_blueprint_hooks() {
         return true;
     };
     h.platform_button = [this](int b, bool down, float x, float y) { platform_button(b, down, x, y); };
-    h.long_poll_held = [this](const std::string& kind) {
-        caliper_builder::Session* s = session_->session();
-        if (!s) return false;
-        if (kind.empty()) return s->events().waiting() > 0;
+    h.long_poll_held = [this](const std::string& kind) -> std::optional<bool> {
         const std::optional<caliper_builder::EventKind> k = caliper_builder::event_kind_from_name(kind);
-        return k && s->events().waiting(k) > 0;
+        if (!k && !kind.empty()) return std::nullopt;
+        caliper_builder::Session* s = session_->session();
+        return s && s->events().waiting(k) > 0;
     };
     ui_driver_->set_blueprint_hooks(std::move(h));
 #endif

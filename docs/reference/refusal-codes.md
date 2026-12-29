@@ -385,6 +385,7 @@ Codes under `events.*` originate from `src/core/session/events.h`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `events.other_session` | `src/core/session/event_ring.cpp` | An `events.wait` cursor lacks the current session ID. `error.session` gives that ID. |
 | `events.too_many_waits` | `src/core/session/events.h` | Too many concurrent `events.wait` calls already wait on the session event ring. |
 
 ### Undo and Redo History
@@ -440,7 +441,7 @@ Codes under `interpret.*` originate from `sdk/python/caliper/interp/_service.py`
 
 | Code | Source | Summary |
 |---|---|---|
-| `interpret.bad_request` | `sdk/python/caliper/interp/_service.py` | The interpretability service rejects an unknown or malformed RPC request. |
+| `interpret.bad_request` | `sdk/python/caliper/interp/_service.py` | The interpretability service rejects an unknown or malformed RPC request, or a node outside the trace graph. |
 | `interpret.baseline_required` | `sdk/python/caliper/interp/_service.py` | A patch sweep request runs without a prior baseline run. |
 | `interpret.busy` | `sdk/python/caliper/interp/_service.py` | Too many interpretability requests or a trace already wait on the run connection. |
 | `interpret.closed` | `sdk/python/caliper/interp/_service.py` | The interpretability service already closed and accepts no more requests. |
@@ -450,7 +451,7 @@ Codes under `interpret.*` originate from `sdk/python/caliper/interp/_service.py`
 | `interpret.missing_model` | `sdk/python/caliper/interp/_service.py` | The hosted run attaches no model or tokenizer to the interpretability service. |
 | `interpret.missing_trace` | `sdk/python/caliper/interp/_service.py` | No completed attribution trace is available for the requested lookup. |
 | `interpret.missing_tracer` | `sdk/python/caliper/interp/_service.py` | The hosted run attaches no attribution tracer to the interpretability service. |
-| `interpret.not_feature` | `sdk/python/caliper/interp/_service.py` | The selected trace graph node is not a feature node. |
+| `interpret.not_feature` | `sdk/python/caliper/interp/_graph.py` | The selected trace graph node is not a feature node. |
 | `interpret.refused` | `sdk/python/caliper/interp/_service.py` | The attached run or hub refuses the interpretability request or closes before it answers. |
 | `interpret.resource_mismatch` | `sdk/python/caliper/interp/_service.py` | The interpretability service binds to a different resource registry than expected. |
 | `interpret.result_limit` | `sdk/python/caliper/interp/_service.py` | The interpretability reply exceeds the maximum result size limit. |
@@ -548,7 +549,7 @@ Codes under `loader.*` originate from `src/core/loaders/loader.cpp`.
 | `loader.python_not_available` | `src/core/loaders/python_loader.cpp` | Caliper App finds no runnable Python interpreter for the Python loader. |
 | `loader.python_timeout` | `src/core/loaders/python_loader.cpp` | Caliper App terminates the Python loader after the execution timeout elapses. |
 | `loader.reader_mismatch` | `src/core/loaders/inference.cpp` | The file magic bytes disagree with the filename extension or configured reader. |
-| `loader.refused` | `src/app/builder/builder_pane.cpp` | The builder pane uses this fallback code when a refused `data.import` item omits `code`. |
+| `loader.refused` | `src/app/builder/builder_import.cpp` | The builder pane uses this fallback code when a refused `data.import` item omits `code`. |
 | `loader.source_exists` | `src/core/loaders/store.cpp` | A DuckDB table or view with that output name already belongs to another loader. |
 | `loader.sql` | `src/core/loaders/db.cpp` | DuckDB fails to execute an internal SQL statement in the loader store. |
 | `loader.sql_not_select` | `src/core/loaders/db.cpp` | A read-only query in the DuckDB loader store is not a single `SELECT` statement. |

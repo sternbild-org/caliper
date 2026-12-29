@@ -1,3 +1,4 @@
+// The caller can monitor a file descriptor for the exit of a process.
 #pragma once
 
 #ifdef __APPLE__

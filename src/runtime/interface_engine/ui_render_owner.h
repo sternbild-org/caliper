@@ -1,3 +1,5 @@
+// Binds a piece draw to its destination render context and frame.
+// Each thread owns its current render context and frame bindings.
 #pragma once
 
 #include <imgui_internal.h>
