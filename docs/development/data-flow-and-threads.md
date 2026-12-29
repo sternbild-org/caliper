@@ -74,7 +74,7 @@ Live instrumentation starts in the user's Python script when it calls `caliper.s
 
 When a viewer installs a GPU program or piece derive half, `sdk/python/caliper/_programs.py` loads `caliper._producer` (`sdk/python/src/_producer.mm` or `_producer.cpp` over `src/compute/producer/`) on demand. At each due step under the adaptive cadence, the producer runtime waits on the step mark and runs WGSL passes on its own queue. The graphics backend waits for completion before the producer publishes the output. On Linux, the queue is a CUDA stream of the producer, and each pass is a CUDA kernel. A retained output keeps its allocation until the last capsule releases it. Three checks keep model tensors read-only: Naga WGSL validation, binder reflection checks, and read-only `ExternalBuffer` imports in `caliper_gfx`.
 
-Snapshots, series chunks, scene updates, and piece resources leave Python over one of two transports. On the local shared-memory route, `sdk/python/caliper/_ring.py` (`SnapshotRing`) writes tensor data into shared-memory slots mapped by `caliper._live`. On the network route, `sdk/python/caliper/_net_ring.py` (`NetRing`) stages asynchronous copies into pinned host memory. The `caliper.net` pump thread polls GPU completion events and hands finished payloads to `sdk/python/src/_netio.cpp`. That native sender encodes and transmits the Caliper Net wire protocol (version 3.2) frames over loopback WebSockets on a C++ thread that never acquires the Python GIL.
+Snapshots, series chunks, scene updates, and piece resources leave Python over one of two transports. On the local shared-memory route, `sdk/python/caliper/_ring.py` (`SnapshotRing`) writes tensor data into shared-memory slots mapped by `caliper._live`. On the network route, `sdk/python/caliper/_net_ring.py` (`NetRing`) stages asynchronous copies into pinned host memory. The `caliper.net` pump thread polls GPU completion events and hands finished payloads to `sdk/python/src/_netio.cpp`. The native sender uses a C++ thread that never acquires the Python GIL. On that thread, it encodes and transmits Caliper Net frames (wire protocol version 3.2) over loopback WebSockets.
 
 On the viewer side, frames travel either directly from the producer or through `Hub` in `src/protocol/net/` (`hub.cpp`, `hub_flow.cpp`, `hub_scene.cpp`). The hub shares snapshot payloads across viewers without per-viewer copies and enforces latest-wins flow control per subscription. It keeps scene resource bundles intact before it drains other frames. Inside the app, `NetSource` (`src/runtime/live/live_net_source.h`) copies wire payloads into a four-slot ring of shared-storage Metal buffers, while `ShmSource` (`src/compute/live/live_run.cpp`) reads shared-memory slots directly.
 
@@ -91,7 +91,7 @@ Only the frame thread drains the queue because it owns the renderer and the sess
 A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
-Only a headless caller can wait for the queue.
+A caller can wait for a reply if another thread drains the queue.
 A headless client with a separate drain thread waits for each reply in the context bundle.
 The window reads the replies in later frames.
 The frame can make an immediate call if the command needs no readback.
@@ -129,8 +129,10 @@ The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.
 The renderer returns the pixels or reports a failure.
 The drain gives the pixels to the transport and resumes with the next item.
+
 The transport writes the PNG and the base64 text. Each capture keeps the pixels of its own barrier.
 A renderer failure or an encoder failure gives one refusal to that client.
+
 For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
@@ -143,9 +145,11 @@ The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.p
 A Luau slider that is bound to a value or to a state submits `control.set`.
 The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.
 It collects the commands of one draw, and its host takes them after the draw.
-The app submits them to the session queue.
+
+The app submits these commands to the session queue.
 The page of a browser session sends them to Caliper API with the ID of the instrument that the page shows.
 The page of a viewer link applies `control.set` to its own copy of the values and refuses each other command.
+
 The session records each completed edit of the run and publishes a `control` event.
 The run bar and the blueprint read the same pending requests and producer replies.
 
@@ -153,6 +157,7 @@ A slider that moves submits previews.
 A preview is the same command in the same queue, with the same checks and the same visible refusal.
 It has no journal entry and no `control` event, because both record completed edits and the person can still replace the value.
 The script can use each preview at a checkpoint, and the `run` events then report the value that the script applied.
+
 The release submits the committed value as a command without the preview mark.
 That command gets the one `control` event, and a run command also gets the one journal entry.
 `control.set` has no journal entry, because it changes the view and not the data of the workspace.
@@ -165,8 +170,11 @@ A later success of the blueprint control removes its refusal.
 The app hub checks the viewer, the stream and the producer before it submits a run control.
 The hub keeps the packet, and the command claims the route as its last step.
 If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
-A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
-The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
+The packet of a claimed route keeps its place in the send queue of the producer.
+If the producer connection ends, the route can end before the hub sends the packet.
+
+For an active route, the end of the command wakes the hub.
+The hub then sends the packet or returns the reason of the refusal to the viewer.
 The hub thread owns the socket and returns the reply with the viewer's request ID.
 A stand-alone relay has no workspace or journal.
 
@@ -191,7 +199,8 @@ Every other client follows the same job states without the answer, live and in a
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 
 Only the owner of a headless queue can call `Session::follow_job` between drain turns.
-The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+If the worker detects cancellation before the first leg, it posts its reply without `Started`.
+When the worker starts an accepted job, it publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
 The drain publishes the end before the follower reads the result.
 If cancellation withdraws the job before pickup, the drain publishes the end itself.
 After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
@@ -200,6 +209,7 @@ The loader store has one write connection, behind one handle that cannot be copi
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
 Each other use of the store gets a read connection, and the type of that connection has no write function.
 Thus the compiler refuses a store write through any object other than the handle.
+
 The drain moves the writer into the input tuple when it grants the claim.
 A query gets a separate read connection.
 The app can accept other commands and draw the open document during the job.
@@ -230,8 +240,9 @@ The claim table (`src/core/session/claims.h`) belongs to the drain, thus it has 
 The drain decides each conflict at admission and never waits, because the frame thread must draw the next frame.
 
 A job holds its claims from admission to its reply.
-A job that needs the store writer or the workspace files of an earlier job waits as a job: its receipt returns at once, and it starts in the reply turn of the holder.
+A job that needs the store writer or the workspace files of an earlier job waits as a job. Its receipt returns at once, and the job starts in the reply turn of the holder.
 Thus jobs that need the same exclusive resource run in the order of their admission, and the worker count is only a capacity.
+
 An immediate command promises its result in its own drain turn, thus it cannot wait.
 It ends at once with `command.busy`, and `error.job` carries the ID of the job that holds the resource.
 The caller follows the end event of that job and submits the command again.
@@ -254,11 +265,14 @@ A history move never waits. It gets `command.busy` when an open job holds the hi
 A job has one commit point, before its first change that a second party can see.
 `job.cancel` before that point ends the job as cancelled with no change. For a history job, the history stays whole.
 After that point the request answers `requested: false`, and the job reports its real outcome.
-A job that no worker took ends on the drain in the turn of the cancellation: a job that waits for its claims, and a granted job whose leg still waits for the worker.
+A job that no worker took ends on the drain in the turn of the cancellation.
+This applies to a job that waits for its claims and to a granted job whose leg still waits for the worker.
 
 Caliper Web decodes the published frame in a browser session. The module keeps panel data when its generation and the catalog revision stay the same. The phase, wait and display options come from the new frame. A window keeps its own tab choice.
 
-After the drain, the frame thread updates the live catalog and the programs. It gives the session the run transition, the project with its tab list, and the panels whose live source is behind the run. Then it calls `Session::publish_frame` before the draw. Only the app supplies elapsed time for playback. Audio playback uses the audio clock. Thus the immutable snapshot of the instrument includes the live data for this frame. The snapshot shares each part that did not change with the snapshot before it, and a frame with no change is the same object. It gives each panel of a moved panel kind as loading, settled or held. The snapshot supplies heatmaps, images, tables, histograms, series, point plots and text.
+After the drain, the frame thread updates the live catalog and the programs. It gives the session the run transition, the project with its tab list, and the panels whose live source is behind the run. Then it calls `Session::publish_frame` before the draw. Only the app supplies elapsed time for playback. Audio playback uses the audio clock. Thus the immutable snapshot of the instrument includes the live data for this frame.
+
+The snapshot shares each part that did not change with the snapshot before it, and a frame with no change is the same object. It gives each panel of a moved panel kind as loading, settled or held. The snapshot supplies heatmaps, images, tables, histograms, series, point plots and text.
 
 The step history owns the list of the kept steps and the version of the list. A read of the list goes over the steps that changed since the last read, and the frames share the list. A frame compares the version, thus a frame with no new step reads no step. A list that a frame holds never changes.
 
@@ -268,15 +282,21 @@ A page keeps the rows of its windows over kept steps. At a new step, the history
 
 The snapshot holds one page for the instrument of the app window and one page for each other instrument that a browser window shows. `Session::Impl::select_browser_pages` makes the shown instruments equal to the ones that the windows name. `Session::Impl::show_programs` gives the same instruments to the program host, which runs their programs in the script ([Program IDs in the Script](../agents/gpu-programs.md#program-ids-in-the-script)). The page of Caliper Web names no window and no instrument, thus it gets the page of the app window. Its tabs send `instrument.open`. A browser window ends with its waiting request, with another choice or with its browser session. The frame loop gives the connection of the present browser session to `Session::keep_browser_windows` before the session advances playback.
 
-Rendered instruments read resolved data on two display paths. In the app, `BlueprintRuntime` takes heatmaps, images, tables, histograms, series, point plots, text, scenes and pieces from the frame snapshot. The session resolves every tab. Each window chooses its own tab. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. For a page that follows the app cursor, the answer is the published frame snapshot. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
+Rendered instruments read resolved data on two display paths. In the app, `BlueprintRuntime` takes heatmaps, images, tables, histograms, series, point plots, text, scenes and pieces from the frame snapshot. The session resolves every tab. Each window chooses its own tab. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`.
+
+The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. For a page that follows the app cursor, the answer is the published frame snapshot. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
 
 The controls of the open instrument read their values, limits and run state from the same frame. A run command carries the attachment of the script that the frame shows. The session refuses the command if another script replaces that script before the next drain.
 
 A piece reads the state variables, parameter values, resources, picks and cursor of the same frame. A piece can submit `state.set`, `selection.input`, `selection.set`, `cursor.step` and `cursor.set`. The next drain applies the changes. A window keeps its own hover and upload state.
 
-The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that it has, and the next snapshot gives this ink to each window of the person. A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
+The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that the ink includes. The next snapshot gives this ink to each window of the person.
 
-The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
+A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
+
+The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame.
+
+A window sends no command for a value that it has. It does not send a refused value again while the piece repeats the request and the value in the frame stays the same.
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
 
@@ -284,7 +304,9 @@ Caliper App and Caliper Web use the same draw order for the status strip, instru
 
 The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. The app and browser read them from the same frame.
 
-A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
+A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch.
+
+Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
 
 Bound text and plot annotations read the cursor, values, picks and run parameters from the published frame. A series draws its cursor line at the same step. A click puts `annotation.pick` in the command queue after the draw. The next drain sends the pick event with the annotation id and plot coordinates. The panel keeps its selection.
 
@@ -342,7 +364,9 @@ Python streaming separates model execution from network transport to protect thr
 
 With the Python sender, the pump shares an event loop with each connection's reader and writer. When a change arrives during a pass, the pump gives ready tasks a turn before the next pass. Thus the writer can send a snapshot even if the producer queues another snapshot on every pass. The pump stays active during this turn and processes new changes on the next pass. If the view list changes, the pump announces the new list before it enters the idle wait.
 
-Additional daemon threads handle shared-memory publication (`caliper.publish`), control heartbeats (`caliper.controls`), selection detail queries (`caliper.details`), program relays (`caliper.programs`), and POSIX parent-process watch (`sdk/python/caliper/_managed.py`). Neither model computation nor WGSL shader compilation (`caliper._producer.prepare`, which releases the GIL) ever holds `_programs._LOCK`. Python acquires `_programs._LOCK` only for brief metadata updates, watch lease checks, and atomic tensor swaps. As a result, the run thread never stalls on network handlers or shader compilation. At the end of the stream, `caliper.net` waits for the program thread, and thus the script ends after the compile in progress. Ctrl-C does not end this wait, because Python also runs a signal handler only after a native call returns ([Execution of Python signal handlers](https://docs.python.org/3/library/signal.html#execution-of-python-signal-handlers)). The script then keeps the exit status that Python gives it.
+Additional daemon threads handle shared-memory publication (`caliper.publish`), control heartbeats (`caliper.controls`), selection detail queries (`caliper.details`), program relays (`caliper.programs`), and POSIX parent-process watch (`sdk/python/caliper/_managed.py`). Neither model computation nor WGSL shader compilation (`caliper._producer.prepare`, which releases the GIL) ever holds `_programs._LOCK`. Python acquires `_programs._LOCK` only for brief metadata updates, watch lease checks, and atomic tensor swaps. As a result, the run thread never stalls on network handlers or shader compilation.
+
+At the end of the stream, `caliper.net` waits for the program thread, and thus the script ends after the compile in progress. Ctrl-C does not end this wait, because Python also runs a signal handler only after a native call returns ([Execution of Python signal handlers](https://docs.python.org/3/library/signal.html#execution-of-python-signal-handlers)). The script then keeps the exit status that Python gives it.
 
 <!-- by hand: The owners and modules in each row assign work and synchronize their threads. Caliper Web also uses the browser event loop. -->
 | Thread | Owner | Responsibility | Synchronization |
