@@ -280,7 +280,6 @@ struct LiveWorker::Generation {
             if (!activation.name.empty()) press.offer(activation.name);
             result = vm.frame(input, backend);
             press.finish(activation);
-            if (!result.cursor_writes.empty()) context->slider_edits.publish();
             if (result.ok() && !service.stop) {
                 content = backend.finish_body();
                 output.area_links = backend.finalize_areas();
@@ -481,6 +480,7 @@ void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport
     images_.begin_frame();
     bindings_.clear();
     input_.begin(*parent.imgui, piece);
+    context.slider_edits.live = input_.sliders.dispatch(min);
     dismissal_ = input_.dismissal();
     job.service.prepare(piece, images_.source_texture_bank(), provider_ ? provider_->key_mask_readback_bytes() : 0);
     piece.IO.DisplaySize = viewport.Size;
@@ -539,6 +539,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
         input.bound_sources.insert(input.bound_sources.end(), sources.begin(), sources.end());
     }
     auto reject = [&] {
+        job.context->slider_edits.discard(input_.sliders);
         finish_masks(false);
         images_.end_frame(true, false);
         input_.finish(display, *job.context->imgui, false);
@@ -679,6 +680,7 @@ void LiveWorker::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPan
 }
 
 void LiveWorker::discard() {
+    if (candidate_.sources) worker_->context->slider_edits.discard(input_.sliders);
     finish_masks(false);
     candidate_ = {};
     uploads_ = {};
@@ -725,6 +727,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
     if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
+    worker_->context->slider_edits.present(input_.sliders, candidate_.output, filter.dropped_effects);
     shown_ = std::move(candidate_);
     candidate_ = {};
     std::vector<UiPieceOverlay> overlays;
@@ -798,6 +801,7 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
         panel->promote(anchor.origin, anchor.surface, now, out);
         if (frame_count) *frame_count = out.frames;
     }
+    anchor.move_slider(panel->input_.sliders.motion());
     // A new draw can publish pixels that still belong to the previous evaluation.
     if (mark_previous) {
         if (!publish) {
@@ -1133,7 +1137,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         }
         if (placement->uploaded) out.loading = out.running = false;
     } else if (!hidden && !out.error_card && shown_.pixels.valid()) {
-        if (shown_.pixels.replay(anchor, min, clip, surface)) {
+        if (shown_.pixels.replay(anchor, min, clip, surface, input_.sliders.motion())) {
             out.kept_last_good_frame = !out.published;
             if (!stopped) {
                 project(shown_.pixels, min, surface, true);

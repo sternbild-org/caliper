@@ -17,6 +17,7 @@
 #include "runtime/interface_engine/ui_imgui_table.h"
 #include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
+#include "runtime/interface_engine/ui_slider_drag.h"
 #include "runtime/interface_engine/ui_text_layout.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
@@ -47,6 +48,8 @@ namespace caliper_ui {
 // person.
 class UiSliderEdits {
 public:
+    std::optional<UiSliderFrame> live;
+
     // Draws a slider at the value of the person while the reply for its cursor is on its way.
     template <class Value, class Draw>
     bool draw_track(ImGuiID id, Value& value, Draw draw) {
@@ -58,8 +61,23 @@ public:
     void publish() {
         for (auto& [id, edit] : edits) edit.published = true;
     }
+    // Only the display sees the result after the snapshot filter. A refused
+    // edit has no surviving write, so replay keeps the original grab.
+    template <class Result>
+    void present(UiSliderDrag& drag, const Result& result, bool dropped) {
+        if (!result.cursor_writes.empty()) publish();
+        if (!live) return;
+        const bool accepted = !result.cursor_writes.empty() || !result.state_writes.empty() || !result.commands.empty();
+        drag.publish(std::move(*live), !dropped && accepted);
+        live.reset();
+    }
+    void discard(UiSliderDrag& drag) {
+        if (live) drag.discard(*live);
+        live.reset();
+    }
     // An edit ends with the reply for its cursor, and when something else moves the cursor.
     void next_frame(std::optional<std::int64_t> page_step) {
+        if (live) live->tracks.clear();
         for (auto it = edits.begin(); it != edits.end();) {
             auto& edit = it->second;
             if (!edit.page_step) edit.page_step = page_step;
