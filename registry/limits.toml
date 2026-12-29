@@ -4621,8 +4621,8 @@ copies = [
     { file = "src/app/builder/inline_chat_surface.cpp", pattern = 'constexpr size_t kMaxThought = (?P<value>\d+);' },
 ]
 
-[limit.context_bundle_max_path_bytes]
-summary = "Maximum bytes in the property path of a widget target."
+[limit.widget_target_max_path_bytes]
+summary = "Maximum bytes that the app accepts in the property path of a widget target."
 source = "Input bound. Measure path lengths and peak memory during widget target validation."
 status = "active"
 class = "input_safety"
