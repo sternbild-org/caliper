@@ -1,6 +1,7 @@
-// Counts the errors that ImGui reports to the current context, and keeps the text of the first one.
+// Fail the case on the first ImGui error and keep the count for the checks of each frame.
 #pragma once
 
+#include <doctest/doctest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -43,6 +44,8 @@ struct ImGuiErrorCounter {
         ++self->count;
         if (self->first_message.empty() && msg)
             self->first_message = msg;
+        if (self->count == 1)
+            FAIL_CHECK("ImGui error: " << self->first_message);
     }
 };
 
