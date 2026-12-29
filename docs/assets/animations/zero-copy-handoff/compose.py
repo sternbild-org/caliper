@@ -11,19 +11,18 @@ from __future__ import annotations
 
 import html
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-SCRIPTS_DIR = ROOT / "tools" / "site"
 FONTS_SRC = ROOT / "site" / "assets" / "fonts"
 
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-from site_frame_traces import resolve  # noqa: E402
+# build.py loads this script by path, which leaves its folder off the import path.
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from _source_refs import resolve  # noqa: E402
 
 W, H, FPS = 1600, 900, 30
 DURATION_S = 18.0
@@ -111,12 +110,7 @@ def resolve_refs() -> dict[str, dict]:
         "display_present": (METAL_RENDERER_PATH, "[canvas_cmd_ presentDrawable:canvas_drawable_];"),
     }
 
-    prev_cwd = os.getcwd()
-    os.chdir(ROOT)
-    try:
-        return {key: resolve("HEAD", "HEAD", spec) for key, spec in specs.items()}
-    finally:
-        os.chdir(prev_cwd)
+    return {key: resolve(spec) for key, spec in specs.items()}
 
 
 def build_plate1_svg(tr: dict) -> list[str]:

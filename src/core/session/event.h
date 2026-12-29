@@ -28,7 +28,7 @@ struct Event {
     EventKind kind = EventKind::pick;
     std::string panel;                // the blueprint panel or control; empty: none
     std::string view;                 // pick and select: the live view; empty: none
-    std::string origin = "ui";        // "ui", "builder", "agent", "mcp", "api" or "script"
+    std::string origin = event_origin::kUi;
     nlohmann::json fields = nlohmann::json::object();   // the kind's own fields (design/instruments.md)
     // Tray snapshots copy the event header each frame. A query page can be
     // large, so all readers share the immutable end until they need JSON.

@@ -3,6 +3,7 @@
 #include "app/api/api_server.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/net_sender.h"
+#include "protocol/net/ws_client.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>

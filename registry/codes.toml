@@ -2023,6 +2023,14 @@ copies = [
 
 # --- events.* ---
 
+[entries."events.other_session"]
+summary = "An `events.wait` cursor lacks the current session ID. `error.session` gives that ID."
+source = "src/core/session/event_ring.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/event_ring.cpp", pattern = '\bcaliper_codes::kEventsOtherSession\b' },
+]
+
 [entries."events.too_many_waits"]
 summary = "Too many concurrent `events.wait` calls already wait on the session event ring."
 source = "src/core/session/events.h"
@@ -2253,10 +2261,11 @@ copies = [
 # --- interpret.* ---
 
 [entries."interpret.bad_request"]
-summary = "The interpretability service rejects an unknown or malformed RPC request."
+summary = "The interpretability service rejects an unknown or malformed RPC request, or a node outside the trace graph."
 source = "sdk/python/caliper/interp/_service.py"
 status = "active"
 copies = [
+    { file = "sdk/python/caliper/interp/_graph.py", pattern = '\bINTERPRET_BAD_REQUEST\b' },
     { file = "sdk/python/caliper/interp/_service.py", pattern = '\bINTERPRET_BAD_REQUEST\b' },
 ]
 
@@ -2335,10 +2344,10 @@ copies = [
 
 [entries."interpret.not_feature"]
 summary = "The selected trace graph node is not a feature node."
-source = "sdk/python/caliper/interp/_service.py"
+source = "sdk/python/caliper/interp/_graph.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/interp/_service.py", pattern = '\bINTERPRET_NOT_FEATURE\b' },
+    { file = "sdk/python/caliper/interp/_graph.py", pattern = '\bINTERPRET_NOT_FEATURE\b' },
 ]
 
 [entries."interpret.refused"]
@@ -2862,10 +2871,10 @@ copies = [
 
 [entries."loader.refused"]
 summary = "The builder pane uses this fallback code when a refused `data.import` item omits `code`."
-source = "src/app/builder/builder_pane.cpp"
+source = "src/app/builder/builder_import.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLoaderRefused\b' },
+    { file = "src/app/builder/builder_import.cpp", pattern = '\bcaliper_codes::kLoaderRefused\b' },
 ]
 
 [entries."loader.source_exists"]
@@ -4062,6 +4071,7 @@ status = "active"
 copies = [
     { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
     { file = "src/runtime/interface_engine/ui_imgui.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
+    { file = "src/runtime/interface_engine/ui_panel_status.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kProgramUiError\b' },
 ]
 

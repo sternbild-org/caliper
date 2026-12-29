@@ -39,7 +39,7 @@ Both `caliper_producer_shared` and `caliper_embed` install optionally when built
 | `lib/` | `LIBRARY OPTIONAL` | `caliper_embed` | macOS view runtime `libcaliper_embed.dylib` |
 | `lib/` | `ARCHIVE OPTIONAL` | `caliper_embed` | Windows import library `caliper_embed.lib` |
 | `bin/` | `RUNTIME OPTIONAL` | `caliper_embed` | Windows view runtime `caliper_embed.dll` |
-| `include/caliper-cpp/caliper/` | `FILES` | `embed.hpp, embed.h, live.h, live_views.h, tensor.h, arrow_c.h` | C++17 wrapper and C headers when the build defines the embed target on macOS or Windows |
+| `include/caliper-cpp/caliper/` | `FILES` | `embed.hpp, rgba_image.hpp, embed.h, live.h, live_views.h, tensor.h, arrow_c.h` | C++17 wrapper and C headers when the build defines the embed target on macOS or Windows |
 | `include/caliper-cpp/caliper/services/` | `DIRECTORY` | `sdk/instrument/include/caliper/services/` | Service headers for the same target |
 | `lib/cmake/Caliper/` | `EXPORT` | `CaliperTargets.cmake` | Sender target |
 | `lib/cmake/Caliper/` | `FILES` | `CaliperConfig.cmake, CaliperConfigVersion.cmake` | Package configuration and version |
@@ -80,7 +80,7 @@ target_link_libraries(torch_trainer PRIVATE Caliper::Caliper "${TORCH_LIBRARIES}
 
 ## Embed Component Configuration
 
-Copy `examples/offscreen_png/` for the [PNG example](embed-views.md#offscreen-canvas-and-png-export). The `Embed` component links both `Caliper::Caliper` and `libcaliper_embed` and adds `<caliper/embed.hpp>`.
+Copy `examples/offscreen_png/` for the [PNG example](embed-views.md#offscreen-canvas-and-png-export). The `Embed` component links both `Caliper::Caliper` and `libcaliper_embed` and adds `<caliper/embed.hpp>` and `<caliper/rgba_image.hpp>`.
 
 ```cmake
 --8<-- "examples/offscreen_png/CMakeLists.txt:project"

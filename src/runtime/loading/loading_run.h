@@ -1,3 +1,4 @@
+// LoadingRun supplies the same run status to all loading cards on a page.
 #pragma once
 
 #include "runtime/loading/load_progress.h"

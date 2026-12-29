@@ -1,5 +1,6 @@
 // The context bundle of the widget agent (context_bundle.h).
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/context_bundle.h>
 
@@ -701,7 +702,7 @@ struct BundleRead {
             return;
         }
         r.entry = described.result().contains("entry") ? described.result()["entry"] : described.result();
-        json args{{"id", r.id}};
+        json args{{cmd::CatalogSampleArgs::kId, r.id}};
         const json shape = r.entry.contains("shape") ? r.entry["shape"] : json();
         if (shape.is_array() && !shape.empty()) {
             // A box of at most kTensorValues values: up to 32 along the last
@@ -716,10 +717,10 @@ struct BundleRead {
                 start.push_back(0);
                 count.push_back(n);
             }
-            args["start"] = start;
-            args["count"] = count;
+            args[cmd::CatalogSampleArgs::kStart] = start;
+            args[cmd::CatalogSampleArgs::kCount] = count;
         } else {
-            args["limit"] = kTableRows;
+            args[cmd::CatalogSampleArgs::kLimit] = kTableRows;
         }
         submit("catalog.sample", std::move(args), [this, i](CommandResult result) {
             if (result.ok) g.roots[i].sample = result.result();

@@ -1,7 +1,8 @@
 #pragma once
+// The job event interfaces let workers publish status updates for each job.
 // A job owns its published record for exactly its lifetime in the tray.
-// The host also builds without the command layer, which supplies the record
-// implementation. A worker can report from any thread or outlive the ring.
+// The command layer supplies the record implementation, but a build can omit
+// that layer. A worker can report from any thread or outlive the ring.
 #include "core/events_gen.h"
 #include <memory>
 #include <atomic>

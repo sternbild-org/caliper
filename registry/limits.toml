@@ -266,7 +266,7 @@ status = "active"
 class = "tuning"
 value = 500
 copies = [
-    { file = "src/app/pages/landing_screen.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
+    { file = "src/app/pages/landing_event_log.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
 ]
 
 [limit.metal_stats_run_ring]
@@ -746,7 +746,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/protocol/net/ws.h", pattern = 'int timeout_ms = (?P<value>\d+)\);' },
+    { file = "src/protocol/net/ws_server.h", pattern = 'int timeout_ms = (?P<value>\d+)\);' },
 ]
 
 # websockets 15.0.1: "open_timeout=10" seconds across connect and upgrade.
@@ -758,7 +758,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/protocol/net/ws.h", pattern = 'int connect_timeout_ms = (?P<value>\d+)\);' },
+    { file = "src/protocol/net/ws_client.h", pattern = 'int connect_timeout_ms = (?P<value>\d+)\);' },
     { file = "web/wasm/src/net_source.cpp", pattern = 'int kWebSocketOpenTimeoutMs = (?P<value>\d+);' },
 ]
 
@@ -1250,11 +1250,12 @@ value = 262144
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_SERIES_MAX_VALUES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^SERIES_MAX_VALUES = 262_144$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'seriesMaxValues:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_event_indices]
 summary = "Maximum item indices carried in one viewer EVENT selection list."
-source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_views_draw.cpp."
+source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_point_selection.cpp."
 status = "active"
 class = "input_safety"
 value = 32768
@@ -1262,7 +1263,7 @@ copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_EVENT_INDICES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_EVENT_INDICES = (?P<value>\d+)$' },
     { file = "sdk/js/protocol/messages.ts", pattern = 'maxEventIndices:\s*(?P<value>\d+),' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_point_selection.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
 ]
 
 [limit.wire_default_rate_hz]
@@ -3025,33 +3026,33 @@ copies = [
 
 [limit.blueprint_bound_text_max_chars]
 summary = "Maximum template and formatted output character count for bound text panels."
-source = "Bound text formatter caps in src/core/text/bound_text.cpp."
+source = "Bound text formatter caps in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 1024
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_fields]
 summary = "Maximum bound fields referenced inside one bound text format string."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 16
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFields = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFields = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_precision]
 summary = "Maximum decimal precision digits allowed in a bound text format specifier."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 20
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr int kMaxPrecision = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr int kMaxPrecision = (?P<value>\d+);' },
 ]
 
 [limit.piece_max_fields]
@@ -3398,7 +3399,7 @@ status = "active"
 class = "input_safety"
 value = 2048
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kMaxCachedSourceTextures = (?P<value>\d+);' },
 ]
 
 [limit.ui_source_texture_transient_entries]
@@ -3408,7 +3409,7 @@ status = "active"
 class = "input_safety"
 value = 32
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kMaxTransientSourceTextures = (?P<value>\d+);' },
 ]
 
 [limit.ui_source_texture_cache_bytes]
@@ -3418,7 +3419,7 @@ status = "active"
 class = "input_safety"
 value = 67108864
 copies = [
-    { file = "src/runtime/live/ui_scene_host.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
+    { file = "src/runtime/live/source_texture_cache.cpp", pattern = 'kSourceTextureCacheBytes = (?P<value>\d+);' },
 ]
 
 [limit.piece_ui_plot_points_max]
@@ -3584,7 +3585,7 @@ copies = [
 
 [limit.piece_ui_source_texture_texels_max]
 summary = "Maximum total source texture texels read by ui.image, canvas.image, or plot.heatmap during one UI panel frame."
-source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes (64 MiB) in src/runtime/live/ui_scene_host.cpp, and that cache refuses a larger source texture."
+source = "One RGBA8 texture of 16,777,216 texels fills kSourceTextureCacheBytes (64 MiB) in src/runtime/live/source_texture_cache.cpp, and that cache refuses a larger source texture."
 status = "active"
 class = "input_safety"
 value = 16777216
@@ -4544,12 +4545,12 @@ copies = [
 
 [limit.live_stream_file_max_bytes]
 summary = "Maximum byte size of a local stream discovery file read by Caliper App."
-source = "64 KiB read guard on stream discovery files in src/compute/live/discovery.cpp."
+source = "64 KiB read guard on stream discovery files in src/compute/live/live_stream_discovery.cpp."
 status = "active"
 class = "input_safety"
 value = 65536
 copies = [
-    { file = "src/compute/live/discovery.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
+    { file = "src/compute/live/live_stream_discovery.cpp", pattern = 'constexpr off_t kMaxBytes = 64 \* 1024;' },
 ]
 
 [limit.duckdb_threads_override_max]
@@ -4745,7 +4746,7 @@ value = 16384
 copies = [
     { file = "src/runtime/embed/embed_views.cpp", pattern = 'constexpr int64_t kMaxViewDim = (?P<value>\d+);' },
     { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_snapshot_check.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
 ]
 
 [limit.gfx_max_bind_groups]
@@ -5005,12 +5006,12 @@ copies = [
 
 [limit.live_net_max_outgoing]
 summary = "Maximum outbound control messages queued from the UI thread to the network thread."
-source = "1,024-message outbox bound in src/runtime/live/live_net_source.mm."
+source = "1,024-message outbox bound in src/runtime/live/live_net_outbox.h."
 status = "active"
 class = "tuning"
 value = 1024
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_outbox.h", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
 ]
 
 [limit.live_net_max_replies]
@@ -5025,12 +5026,12 @@ copies = [
 
 [limit.live_net_max_program_answers]
 summary = "Maximum unread GPU program reply messages retained between UI frames."
-source = "64-reply queue bound in src/runtime/live/live_net_source.mm."
+source = "64-reply queue bound in src/runtime/live/live_net_program_mailbox.h."
 status = "active"
 class = "tuning"
 value = 64
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_program_mailbox.h", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
 ]
 
 [limit.live_picker_refresh_ms]
@@ -7252,7 +7253,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
+    { file = "src/runtime/interface_engine/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
 ]
 
 [limit.piece_pick_snapshot_wait_ms]
@@ -7262,7 +7263,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
+    { file = "src/runtime/blueprint_runtime/blueprint_replay.cpp", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
 ]
 
 [limit.instrument_process_frame_input]

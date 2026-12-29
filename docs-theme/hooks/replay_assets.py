@@ -2,7 +2,13 @@
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
+
 from mkdocs.structure.files import File
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.registry.env_gen import CALIPER_WASM_DIR  # noqa: E402
 
 STATIC_ASSETS = (
     ("web/docs-embed/caliper-replay.js", "assets/caliper-replay/caliper-replay.js"),
@@ -41,7 +47,7 @@ def on_files(files, config, **kwargs):
     for src_rel, dest_rel in STATIC_ASSETS:
         _register(files, config, os.path.join(root, src_rel), dest_rel)
 
-    wasm_dir = os.environ.get("CALIPER_WASM_DIR") or os.path.join(root, "sdk", "python", "caliper", "_web")
+    wasm_dir = os.environ.get(CALIPER_WASM_DIR) or os.path.join(root, "sdk", "python", "caliper", "_web")
     if all(os.path.isfile(os.path.join(wasm_dir, name)) for name in WASM_NAMES):
         for name in WASM_NAMES:
             _register(

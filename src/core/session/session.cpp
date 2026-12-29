@@ -3,6 +3,8 @@
 // session_catalog.cpp, session_blueprint.cpp, session_preview.cpp, and
 // session_permissions.cpp.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
+#include "core/events_gen.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
@@ -272,7 +274,7 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
         }
         s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
     }
-    const std::string id = str_arg(ctx.invocation.args, "id");
+    const std::string id = str_arg(ctx.invocation.args, cmd::PanelRenderArgs::kId);
     if (!s.find_panel(id))
         return fail(caliper_codes::kPanelNotFound,
                     std::string("The ") + (ctx.invocation.preview.empty() ? "open blueprint" : "preview") +
@@ -286,8 +288,8 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
     // The panel as it draws now: its option references applied.
     for (blueprint::Panel& p : s.panels)
         if (p.id == id) p = panel_with_values(p, &chain);
-    return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, "width", 800)),
-                           static_cast<int>(int_arg(ctx.invocation.args, "height", 500)));
+    return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kWidth, 800)),
+                           static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kHeight, 500)));
 }
 
 CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
@@ -308,8 +310,8 @@ CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
     e.kind = EventKind::control;
     e.origin = command_origin_name(inv.origin);
     e.panel = inv.source_panel.empty() ? bind : inv.source_panel;
-    e.fields = json{{"control", e.panel}, {"bind", bind},
-                    {"value", parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
+    e.fields = json{{event_field::kControl, e.panel}, {event_field::kBind, bind},
+                    {event_field::kValue, parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
     events->push(std::move(e));
     return out;
 }
@@ -347,13 +349,21 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
             return piece_command(checks, {inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
     }
+    update_moved_pins = false;
     if (ctx.invocation.name != "piece.update" || !args.contains("base_version"))
         return piece_command(checks, ctx, open_copy(), workspace);
 
     std::lock_guard<std::mutex> lock(doc_mutex);
-    auto after = doc ? doc->blueprint : blueprint::Blueprint{};
-    auto out = update_workspace_piece(checks, args, workspace, PieceLibrary::builtin(), after, resolver());
-    if (!out.error && doc && after != doc->blueprint) out.undo = change_blueprint(std::move(after), false);
+    const std::optional<Reviewed> shown = take_reviewed(ctx.invocation);
+    PieceEdit e = plan_piece_update(checks, workspace, PieceLibrary::builtin(),
+                                    doc ? doc->blueprint : blueprint::Blueprint{}, args, resolver());
+    if (shown)
+        if (Error changed = reviewed_conflict(*shown, e.error, e.after)) return CommandOutput::fail(changed);
+    if (!e.error) e.error = write_piece_edit(workspace, e);
+    if (e.error) return CommandOutput::fail(e.error);
+    auto out = CommandOutput::ok(std::move(e.result));
+    update_moved_pins = doc && e.after != doc->blueprint;
+    if (update_moved_pins) out.undo = change_blueprint(std::move(e.after), false);
     return out;
 }
 
@@ -367,8 +377,13 @@ CommandOutput Session::Impl::piece_save(const CommandContext& ctx) {
         return out;
     };
     if (!doc) return quiet(no_open_blueprint());
-    PieceSave saved = save_inline_piece(checks, workspace, doc->blueprint, ctx.invocation.args, dry);
+    const std::optional<Reviewed> shown = dry ? std::nullopt : take_reviewed(ctx.invocation);
+    PieceEdit saved = plan_piece_save(checks, workspace, doc->blueprint, ctx.invocation.args);
+    if (shown)
+        if (Error changed = reviewed_conflict(*shown, saved.error, saved.after)) return CommandOutput::fail(changed);
+    if (!saved.error && !dry) saved.error = write_piece_edit(workspace, saved);
     if (saved.error) return quiet(CommandOutput::fail(saved.error));
+    saved.result[cmd::PieceSaveResult::kApplied] = !dry;
     if (dry || saved.after == doc->blueprint) return CommandOutput::unchanged(std::move(saved.result));
     return CommandOutput::ok(std::move(saved.result), change_blueprint(std::move(saved.after), false));
 }
@@ -441,7 +456,7 @@ private:
 // session state (interactive_commands.h). They run on a copy of the
 // blueprint, without the document's lock.
 CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
-    const std::string wanted = str_arg(ctx.invocation.args, "instrument");
+    const std::string wanted = str_arg(ctx.invocation.args, cmd::AnnotationPickArgs::kInstrument);
     CommandTarget target;
     if (Error e = command_target(wanted, &target)) return CommandOutput::fail(e);
     const std::string& n = ctx.invocation.name;
@@ -910,9 +925,6 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
         }
         im.store = std::move(opened.store);
         im.workspace = im.store->workspace();
-        // Browser credentials end with the app process. Within that process each session is distinct.
-        static std::atomic<std::uint64_t> next_workspace_generation{1};
-        im.workspace_generation = std::to_string(next_workspace_generation.fetch_add(1, std::memory_order_relaxed));
         protect_file((im.ws() / caliper_workspace::kBundledFiles).u8string());
         ec = caliper_workspace::ensure_directory(im.ws(), "instruments");
         if (!ec) ec = caliper_workspace::clean_instrument_staging(im.ws());
@@ -938,7 +950,9 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
                 if (app) app(e);
                 return;
             }
-            note_journal_event(*ring, e, self->open_instrument_id());
+            // A version that no program pins changes the workspace alone.
+            if (e.event != event_verb::kDo || e.name != "piece.update" || self->update_moved_pins)
+                note_journal_event(*ring, e, self->open_instrument_id());
             // The drain owns the program host and the journal, including job replies.
             self->reset_instruments();
             if (app) app(e);
@@ -1012,9 +1026,11 @@ Session::Open Session::open(LuauChecks checks, const std::string& workspace, Ses
             if (!ctx.invocation.local_window())
                 return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
                                                  "Only the app window or the owner of the session closes it.", "origin"));
-            const bool quit = ctx.invocation.args.value("end", "normal") == "shutdown";
+            const bool quit =
+                ctx.invocation.args.value(cmd::SessionCloseArgs::kEnd, cmd::SessionCloseArgs::kEndDefault) ==
+                cmd::SessionCloseArgs::kEndShutdown;
             End end(quit ? EndReason::shutdown : EndReason::normal,
-                    ctx.invocation.args.value("reason", quit ? "The owner of the session ended."
+                    ctx.invocation.args.value(cmd::SessionCloseArgs::kReason, quit ? "The owner of the session ended."
                                                             : "The person closed the workspace."));
             return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, std::move(end))}});
         });

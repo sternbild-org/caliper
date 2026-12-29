@@ -9,8 +9,8 @@
 #   lib/libcaliper_embed.dylib                Optional Embed runtime (macOS);
 #   bin/caliper_embed.dll, lib/caliper_embed.lib  Optional Embed runtime (Windows).
 #   include/caliper-cpp/caliper/              C++17 headers (caliper.hpp, torch.hpp,
-#                                             embed.hpp) and C ABI headers under an
-#                                             isolated root that never collides with
+#                                             embed.hpp, rgba_image.hpp) and C ABI
+#                                             headers in a separate folder from
 #                                             caliper-sdk's include/caliper/.
 #   lib/cmake/Caliper/                        CaliperConfig.cmake, version file, and
 #                                             exported Caliper::Caliper target (plus
@@ -84,6 +84,7 @@ if((APPLE OR WIN32) AND TARGET caliper_embed)
 
     install(FILES
         "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/embed.hpp"
+        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/rgba_image.hpp"
         "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/embed.h"
         "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/live.h"
         "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper/live_views.h"

@@ -8,8 +8,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import yaml
-
 from tools.docs import check_api_reference
 from tools.docs import generate_packages_reference as packages
 from tools.docs.readers import Table
@@ -18,6 +16,7 @@ from tools.docs.readers import Table
 def declarations(path: Path, command: str):
     """Only top-level options and cache entries with literal defaults supply table rows."""
     source = packages._strip_cmake_comments(path.read_text(encoding="utf-8"))
+    # A declaration inside a block can depend on the build configuration or a caller.
     depth = 0
     scope = r"if|foreach|while|function|macro|block"
     opening = rf"^[ \t]*((?:end)?(?:{scope})|{command})\s*\("
@@ -29,16 +28,20 @@ def declarations(path: Path, command: str):
             continue
         if depth:
             continue
+        # Parentheses inside quotes are literal. A nested call cannot supply a literal default.
         args = arguments.match(source, match.end())
         if not args:
             continue
         values = [quoted or plain for quoted, plain in packages.TOKEN_RE.findall(args[1])]
         if name == "option":
+            # Only the name and default appear in the table. The middle argument is help text.
             key, _, default = values
+        # A single initial value precedes CACHE. FORCE can replace a value that the user supplied.
         elif values[2:3] == ["CACHE"] and "FORCE" not in values:
             key, default = values[:2]
         else:
             continue
+        # Variable references and generator expressions depend on the build context.
         if "$" not in key and "$" not in default:
             yield key, default
 
@@ -88,6 +91,8 @@ def presets(root: Path) -> Table:
 
 
 def workflows(root: Path) -> Table:
+    import yaml
+
     sources, rows = [], []
     for path in sorted((root / ".github/workflows").iterdir()):
         if path.suffix not in {".yml", ".yaml"}:
@@ -104,6 +109,8 @@ def workflows(root: Path) -> Table:
 
 
 def options(root: Path, *, embed: bool) -> Table:
+    # The embedding guide lists only the top-level build and feature switches.
+    # The project build guide also covers the WGSL dependency.
     sources = ["CMakeLists.txt"]
     if not embed:
         sources.append("cmake/CaliperWgsl.cmake")
@@ -117,6 +124,7 @@ def options(root: Path, *, embed: bool) -> Table:
 
 
 def cache_variables(root: Path) -> Table:
+    # These files declare project cache entries. The guide excludes CMake and dependency settings.
     sources = ["CMakeLists.txt", "cmake/CaliperWgsl.cmake", "src/core/CMakeLists.txt"]
     rows = []
     for source in sources:

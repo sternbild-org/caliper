@@ -1,7 +1,7 @@
 #include "protocol/base/load_log.h"
 // caliper_live_tests, network part: the native viewer of wire protocol v3
 // (src/runtime/live/live_net_source.h, caliper_core_live_attach_url) end to end in
-// ONE process. A fake producer (the WebSocket server of net/ws.h and the
+// ONE process. A fake producer (the WebSocket server of net/ws_server.h and the
 // encoder of net/wire.h, on its own thread, behaving as caliper.serve() does)
 // streams a heatmap, an image, a points view, a series and a histogram; an
 // OFFSCREEN embed core attaches by URL and the caliper_core_live_view_* probes
@@ -36,6 +36,8 @@
 #include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
+#include "protocol/net/ws_server.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"             // map_f32_to_rgba8 / colormap_lut (CPU reference)
 #ifdef CALIPER_WITH_BUILDER
 #include "runtime/catalog_providers/live_catalog.h"
@@ -1973,7 +1975,7 @@ TEST_CASE("live/net: frames read complete histograms while the receiver fills th
         const std::vector<float> v = values(core, "hist");
         if (v.empty()) return;
         whole = whole && std::all_of(v.begin(), v.end(), [&](float x) { return x == v[0]; });
-        ranged = ranged && view->lo == v[0] && view->hi == v[0] + 1.0f;
+        ranged = ranged && view->numeric.low() == v[0] && view->numeric.high() == v[0] + 1.0f;
         in_order = in_order && v[0] >= shown;
         sized = sized && v.size() == (v[0] <= (float)per_size ? small_bins : large_bins);
         shown = v[0];
@@ -2033,10 +2035,12 @@ TEST_CASE("live/net: a heatmap that adopts no new snapshot keeps the values of t
     // The values that the view shows, as the hover tooltip reads them.
     const auto shown_values = [&] {
         const caliper_live_views::View* view = caliper_live_views::find(core, "heat");
+        const auto* texture = caliper_live_views::find_v12(core, "heat");
+        const uint8_t* pixels = view && texture ? view->texture.pixels(*texture) : nullptr;
         std::vector<float> v;
-        if (view && view->tex_cpu) {
+        if (pixels) {
             v.resize(first.size());
-            std::memcpy(v.data(), view->tex_cpu, v.size() * sizeof(float));
+            std::memcpy(v.data(), pixels, v.size() * sizeof(float));
         }
         return v;
     };

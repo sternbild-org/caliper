@@ -72,9 +72,7 @@ def decode_image(b):
             pixels = np.asarray(image.convert("RGBA"), dtype=np.uint8).copy()
     except (OSError, Image.DecompressionBombError) as error:
         raise ValueError("encoded image is not a valid bounded PNG or JPEG") from error
-    b.arrays = {"pixels": pixels}
-    b.params = {k: v for k, v in b.params.items() if k != "format"}
-    b.params["form"] = _wire.FORM_COLOR
+    b.replace_image(pixels, _wire.FORM_COLOR)
 
 
 def pack(b, piece: str) -> tuple:
@@ -93,7 +91,7 @@ def pack(b, piece: str) -> tuple:
         got = (_names(b), pack_pixels(b, piece))
     else:
         got = (_names(b), globals()["pack_" + piece](b))
-    b.packed = got
+    b.keep_packed(got)
     return got
 
 

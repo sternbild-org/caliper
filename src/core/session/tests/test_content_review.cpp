@@ -112,7 +112,7 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     CHECK(read.events.back().error == "history.conflict");
 
     // A queued edit gets a new card when the content changes.
-    const auto cursor = ok(*f.s, "events.wait", {{"snapshot", true}}).at("cursor");
+    const auto snapshot = ok(*f.s, "events.wait", {{"snapshot", true}});
     ok(*f.s, "history.undo");  // back to the blueprint that was saved
     f.retitle("First");
     CommandInvocation save;
@@ -137,7 +137,8 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     CHECK(f.s->queue().approval_outcome(first.approval)->approval == second.approval);
     REQUIRE(f.s->queue().approval_outcome(second.approval));
     CHECK(f.s->follow_job(*f.s->queue().approval_outcome(second.approval)).ok);
-    const auto events = ok(*f.s, "events.wait", {{"kinds", {"approval"}}, {"cursor", cursor}}).at("events");
+    const auto events = ok(*f.s, "events.wait", {{"kinds", {"approval"}}, {"cursor", snapshot.at("cursor")},
+                                                 {"session", snapshot.at("session")}}).at("events");
     REQUIRE(events.size() == 4);
     const auto cancelled = std::find_if(events.begin(), events.end(), [&](const json& event) {
         return event.at("approval") == first.approval && event.at("state") == "cancelled";

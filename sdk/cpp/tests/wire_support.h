@@ -1,3 +1,4 @@
+// Provides golden fixture readers for the Caliper C++ wire tests.
 #pragma once
 #include <doctest/doctest.h>
 #include <caliper/caliper.hpp>

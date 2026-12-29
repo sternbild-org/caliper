@@ -21,7 +21,7 @@ using nlohmann::json;
 namespace {
 
 constexpr const char* fake_key = "sk-ant-api03-TESTONLY-inline-app-0123456789abcdef-fakeAA";
-constexpr const char* prompt = "patience event; tab run42-dashboard; press panel:curves; key cmd+k; "
+constexpr const char* prompt = "tab run42-dashboard; press panel:curves; key cmd+k; "
                                "until prompt; press widget:prompt; type Use a linear y axis";
 const std::string preview = std::string(prompt) + "; key enter; until preview";
 

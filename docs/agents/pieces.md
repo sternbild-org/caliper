@@ -423,6 +423,8 @@ The command checks the new piece and its program bindings before it writes the v
 All matching programs in the open copy take the new version and hash in one undo step.
 Undo restores their previous pins. The new version stays in the workspace.
 
+`piece.save`, and `piece.update` with a `base_version` that a program pins, change the open blueprint. When an agent sends one, the [mode and the rules](http-api.md#command-origin) decide on it as they decide on each other blueprint edit. In Ask mode, the card shows the new pins and the changed files of the piece, and Caliper writes the version only after your approval. If the open blueprint or the saved versions change that edit while the card waits, the command gives `history.conflict` and writes nothing. A `piece.update` that moves no pin needs no card, thus an agent writes its drafts without `base_version` and moves the pin once.
+
 `piece.remove` is destructive. When an agent sends it, it asks for the card of the person unless a [mode or a rule](http-api.md#command-origin) permits it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
 
 `program.create`, `program.patch` and `program.remove` also work on the instance of a piece. `program.create` can add a whole piece to the inline pieces of the blueprint in the same undo step.

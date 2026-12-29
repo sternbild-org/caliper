@@ -24,6 +24,7 @@
 //
 // Without a session a control bound to `value` holds its value itself.
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
+#include "core/events_gen.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 
@@ -41,6 +42,8 @@
 #include <vector>
 
 namespace caliper_host {
+
+namespace event_field = caliper_builder::event_field;
 
 namespace {
 
@@ -77,7 +80,9 @@ void push_control_event(BlueprintLiveHost& host, const blueprint::Control& c, js
     e.kind = cb::EventKind::control;
     e.panel = c.id;
     e.origin = "ui";
-    e.fields = json{{"control", c.id}, {"bind", c.bind}, {"value", std::move(value)}};
+    e.fields = json{{event_field::kControl, c.id},
+                    {event_field::kBind, c.bind},
+                    {event_field::kValue, std::move(value)}};
     host.events->push(std::move(e));
 }
 

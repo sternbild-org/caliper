@@ -1,3 +1,4 @@
+// ProjectLoading tracks the progress of an instrument load and the status of its run.
 #pragma once
 
 #include "runtime/loading/load_progress.h"
