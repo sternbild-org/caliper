@@ -126,6 +126,10 @@ std::string_view pick_region_source();
 // there is none. A released version never changes.
 std::vector<std::string_view> lib_modules();
 std::string_view lib_module(std::string_view name_at_version);
+// What the manifest check and the composer say of an import that names no lib
+// module, and of a second import of the module `name`.
+std::string unknown_import(std::string_view import);
+std::string second_import(std::string_view name);
 // One file of the built-in library (src/compute/programs/library/): its path
 // below library/, such as "lib/colormap/1.wgsl" or
 // "pieces/points/1/piece.toml", and its text. The build embeds the lib

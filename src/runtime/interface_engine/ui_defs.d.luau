@@ -516,7 +516,7 @@ export type AnimOpts = {
 
 export type SceneOpts = {
     key_space: string?,
-    camera: string?,
+    camera: ("pan_zoom" | "orbit")?,
     interactive: boolean?,
     y_down: boolean?,
     center_x: number?,
@@ -527,7 +527,7 @@ export type SceneOpts = {
     distance: number?,
     azimuth: number?,
     elevation: number?,
-    up: string?,
+    up: ("y" | "z")?,
     axes: boolean?,
     labels: boolean?,
     scale_bar: boolean?,

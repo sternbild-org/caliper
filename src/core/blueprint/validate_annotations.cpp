@@ -123,11 +123,9 @@ void check_at(const AdditionsCheck& c, const Panel& p, const nlohmann::json& v, 
     if (looks_like_reference(v)) {
         const std::optional<Reference> r = read_place_reference(c, v, path);
         if (!r) return;
-        if (r->kind != Reference::Kind::selection || (r->field && *r->field != "position")) {
+        if (r->kind != Reference::Kind::selection || r->field) {
             c.sink.error(caliper_codes::kBlueprintReferenceType,
-                         path + " places the annotation at a pick, so it reads a selection without a field, or its "
-                                "position.",
-                         path);
+                         path + " places the annotation at a pick, so it reads a selection without a field.", path);
             return;
         }
         bool ok = true;

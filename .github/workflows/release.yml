@@ -17,7 +17,7 @@ concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
 
 env:
-  # The distribution links the native archive from registry/versions.toml.
+  # The cache key must change with the LibTorch archive in cmake/Dependencies.cmake.
   LIBTORCH_VERSION: 2.5.1
 
 jobs:
@@ -45,6 +45,7 @@ jobs:
         with:
           name: caliper-macos-arm64
           path: ${{ runner.temp }}/dist/*
+          # actions/upload-artifact warns by default when files are absent, but the upload job requires this artifact.
           if-no-files-found: error
 
   upload:

@@ -1,3 +1,4 @@
+// Converts tensor metadata and producer errors for the Python bindings.
 #pragma once
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/array.h>

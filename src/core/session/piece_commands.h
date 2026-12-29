@@ -26,6 +26,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -113,27 +114,42 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 // draws. piece.check, piece.update and piece.save refuse it.
 nlohmann::json check_piece_json(const LuauChecks& checks, const nlohmann::json& piece_json, bool headers, blueprint::Piece* piece);
 
-// The workspace edit of piece.save: the inline piece `name` at `version`
-// (its newest when absent) checked and written to the workspace, removed
-// from the blueprint's array `piece`, and each program that pinned it pinned to
-// the workspace copy with its hash. `after` is the blueprint to install as one
-// undo step; with `dry`, nothing is written.
-struct PieceSave {
+// What piece.save or piece.update does, checked and worked out before anything is
+// written: the new version of the workspace piece with its samples, and the open
+// blueprint after the command, to install as one undo step. The review of an
+// agent's command shows it, and write_piece_edit() then writes the version.
+struct PieceEdit {
     Error error;
     blueprint::Blueprint after;
-    nlohmann::json result = nlohmann::json::object();
+    nlohmann::json result = nlohmann::json::object();  // the command's result
+    blueprint::Piece piece;
+    std::map<std::string, std::string> samples;  // input to bytes
+    std::optional<blueprint::Piece> base;        // the version that base_version names
 };
-PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspace, const blueprint::Blueprint& blueprint, const nlohmann::json& args,
-                            bool dry);
 
-// Write the version after validation. With base_version, move matching workspace pins in after.
-CommandOutput update_workspace_piece(const LuauChecks& checks, const nlohmann::json& args, const std::string& workspace, const PieceLibrary& library,
-                                     blueprint::Blueprint& after, const blueprint::SourceResolver& resolver);
+// piece.save: the inline piece `name` at `version` (its newest when absent)
+// goes to the workspace and leaves the blueprint's array `piece`, and each
+// program that pinned it pins the workspace copy with its hash.
+PieceEdit plan_piece_save(const LuauChecks& checks, const std::string& workspace, const blueprint::Blueprint& blueprint,
+                          const nlohmann::json& args);
+
+// piece.update: with base_version, each program that pins that workspace version
+// pins the new one. Without it, `after` is `blueprint` as it is.
+PieceEdit plan_piece_update(const LuauChecks& checks, const std::string& workspace, const PieceLibrary& library,
+                            const blueprint::Blueprint& blueprint, const nlohmann::json& args,
+                            const blueprint::SourceResolver& resolver);
+
+// Writes the version of an edit without an error to the workspace.
+Error write_piece_edit(const std::string& workspace, const PieceEdit& edit);
+
+// The unified diffs of the files that differ between the base version of an
+// edit and its new version, piece.toml first; empty without a base version.
+std::string piece_files_diff(const PieceEdit& edit);
 
 // Answers one piece command by the invocation's name. `blueprint` is a copy of the
 // open blueprint, or empty without one; `workspace` is the workspace folder.
 // piece.save is answered by the session, which installs the blueprint of
-// save_inline_piece() as one undo step. Defined in piece_commands.cpp.
+// plan_piece_save() as one undo step. Defined in piece_commands.cpp.
 CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace);
 CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
                             const PieceLibrary& library, bool retained_by_history = false, JobControl* control = nullptr);

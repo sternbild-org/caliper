@@ -406,7 +406,7 @@ bool SceneView::apply(const wire::SceneClasses& c, std::string* why) {
         table.push_back(std::move(ce));
     }
     std::string err;
-    if (!tree_.set_classes(table, c.is_static, &err)) {
+    if (!tree_.set_classes(table, &err)) {
         note("class table: " + err);
         if (why) *why = "class table: " + err;
         return false;
