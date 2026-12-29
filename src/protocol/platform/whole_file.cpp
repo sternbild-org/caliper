@@ -1,4 +1,4 @@
-// Publish closed files by name. These callers need no disk sync.
+// Publish closed files by name. A caller can sync the sibling before publication.
 #include "protocol/platform/whole_file.h"
 
 #include "protocol/base/process_info.h"
@@ -10,11 +10,19 @@
 namespace caliper {
 namespace fs = std::filesystem;
 
-WholeFile::WholeFile(const fs::path& target, std::string_view bytes) : target_(target), temporary_(target) {
+static fs::path sibling_path(fs::path target) {
     // The process ID separates processes and the sequence separates concurrent calls.
     // Exclusive creation also protects a sibling left by an earlier process with this ID.
     static std::atomic<unsigned long long> sequence{0};
-    temporary_ += ".tmp-" + std::to_string(platform::process_id()) + "-" + std::to_string(++sequence);
+    target += ".tmp-" + std::to_string(platform::process_id()) + "-" + std::to_string(++sequence);
+    return target;
+}
+
+WholeFile::WholeFile(const fs::path& target, std::string_view bytes)
+    : WholeFile(target, bytes, sibling_path(target)) {}
+
+WholeFile::WholeFile(const fs::path& target, std::string_view bytes, const fs::path& sibling)
+    : target_(target), temporary_(sibling) {
     auto* file = open_exclusive(temporary_);
     if (!file) return;
     const bool written = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
@@ -30,10 +38,10 @@ WholeFile::~WholeFile() {
     }
 }
 
-std::error_code WholeFile::publish() {
+std::error_code WholeFile::publish(Replace& replace) {
     if (state_ != State::ready) return std::make_error_code(std::errc::io_error);
     std::error_code ec;
-    fs::rename(temporary_, target_, ec);
+    replace(temporary_, target_, ec);
     if (!ec) state_ = State::published;
     return ec;
 }
