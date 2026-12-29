@@ -11,6 +11,7 @@
 #include "core/jobs/job_control.h"
 #include "core/loaders/paths.h"
 #include <core/command_keys.gen.h>
+#include "protocol/base/write_file.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -326,16 +327,11 @@ Error write_workspace_piece(const std::string& workspace, const blueprint::Piece
                                           std::to_string(piece.version) + "; a saved version never changes.");
     const fs::path tmp = fresh_piece_staging(dir, piece.version);
     if (tmp.empty()) return fail(cp::kPieceBadPath, "Cannot create a staging folder for the piece.");
-    auto write = [&](const fs::path& file, const std::string& bytes) {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        return static_cast<bool>(out);
-    };
-    bool ok = write(tmp / "piece.toml", blueprint::piece_to_toml(piece));
-    for (const auto& [file, text] : piece.files) ok = ok && write(tmp / file, text);
+    bool ok = caliper::write_complete_file(tmp / "piece.toml", blueprint::piece_to_toml(piece));
+    for (const auto& [file, text] : piece.files) ok = ok && caliper::write_complete_file(tmp / file, text);
     if (ok && !samples.empty()) {
         ok = fs::create_directory(tmp / "sample", ec) && !ec;
-        for (const auto& [input, bytes] : samples) ok = ok && write(tmp / "sample" / (input + ".bin"), bytes);
+        for (const auto& [input, bytes] : samples) ok = ok && caliper::write_complete_file(tmp / "sample" / (input + ".bin"), bytes);
     }
     if (ok) fs::rename(tmp, final_folder, ec);
     if (!ok || ec) {

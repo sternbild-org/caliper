@@ -159,6 +159,40 @@ test('the rotate toggle turns the 3-D view until a drag stops it', async ({ page
   }
 });
 
+test('a click puts back its short turn and keeps the wheel zoom of the press', async ({ page }, info) => {
+  const prod = await producer(['--scene', 'clusters']);
+  try {
+    const which = renderers(info.project.name);
+    const camera = async (r: string) => (await state(page, r)).camera as { az: number; el: number; dist: number; target: number[] };
+    // A turn of the wheel in a new page, alone or in a press that ends as a click, and the camera after it.
+    const zoomed = async (r: string, press: boolean) => {
+      await open(page, prod, which);
+      const box = (await page.locator(`#${r}`).locator('.body').boundingBox())!;
+      const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+      const { az, dist } = await camera(r);
+      await page.mouse.move(x, y);
+      if (press) {
+        await page.mouse.down();
+        await page.mouse.move(x + 1, y + 1);
+        await expect.poll(async () => (await camera(r)).az, { message: `${r}: turn` }).not.toBe(az);
+      }
+      await page.mouse.wheel(0, -240);
+      await expect.poll(async () => (await camera(r)).dist, { message: `${r}: zoom` }).not.toBe(dist);
+      if (press) {
+        await page.mouse.up();
+        await expect.poll(async () => (await camera(r)).az, { message: `${r}: turn put back` }).toBe(az);
+      }
+      return camera(r);
+    };
+    for (const r of which) {
+      const wheel = await zoomed(r, false), click = await zoomed(r, true);
+      expect(click, r).toEqual(wheel);
+    }
+  } finally {
+    prod.stop();
+  }
+});
+
 // The WebAssembly points view draws its points with the library piece points@1 on WebGPU, as the
 // app does. The module draws four cases both ways (web/wasm/src/points_parity.cpp): a 2-D lattice
 // of class labels with labels outside 0 to 255 and NaN, 3-D values through viridis with NaN values
