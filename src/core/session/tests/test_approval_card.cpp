@@ -12,6 +12,16 @@ using caliper_builder::CommandInvocation;
 using caliper_builder::CommandOrigin;
 using nlohmann::json;
 
+TEST_CASE("approval cards: the card of a piece command names the piece") {
+    CommandInvocation inv;
+    inv.name = "piece.save";
+    inv.args = {{"name", "digit_ring"}};
+    CHECK(caliper_builder::approval_what(inv, nullptr) == "piece.save \xC2\xB7 digit_ring");
+    inv.name = "piece.update";
+    inv.args = {{"piece", {{"name", "glow"}}}, {"base_version", 1}};
+    CHECK(caliper_builder::approval_what(inv, nullptr) == "piece.update \xC2\xB7 glow");
+}
+
 TEST_CASE("approval cards: a start, a fork and a stop of a managed run state the script, its arguments and parameters") {
     CommandInvocation start;
     start.name = "run.start";

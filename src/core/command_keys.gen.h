@@ -215,6 +215,12 @@ struct PanelRenderArgs {
     static constexpr char kHeight[] = "height";
 };
 
+struct PieceCheckArgs {
+    static constexpr char kPiece[] = "piece";
+    static constexpr char kHeaders[] = "headers";
+    static constexpr auto kHeadersDefault = true;
+};
+
 struct ProgramReadArgs {
     static constexpr char kId[] = "id";
     static constexpr char kResource[] = "resource";
