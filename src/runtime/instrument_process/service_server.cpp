@@ -29,9 +29,8 @@ Message dispatch(Message& q, const std::string& instrument_id, RemoteQueryCancel
     Message result{Op::ok};
     switch (q.op) {
     case Op::log:
-        local<CaliperLogV1>(CALIPER_LOG_V1).log(
-            q.flags <= CALIPER_LOG_ERROR ? static_cast<CaliperLogLevel>(q.flags) : CALIPER_LOG_INFO,
-            ("[" + instrument_id + "] " + q.text).c_str());
+        local<CaliperLogV1>(CALIPER_LOG_V1).log(caliper_host::log_level(q.flags),
+                                                ("[" + instrument_id + "] " + q.text).c_str());
         break;
     case Op::begin_run: result.id = metrics.begin_run(name, q.text.c_str()); break;
     case Op::end_run: metrics.end_run(q.id); break;

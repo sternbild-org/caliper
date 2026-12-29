@@ -1,3 +1,4 @@
+// These constants give the host compatibility version as a number and as text.
 #pragma once
 #include <cstdint>
 namespace caliper_host {

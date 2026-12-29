@@ -2,6 +2,14 @@
 
 Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and on NVIDIA Vulkan for Windows and Linux. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
 
+## Telemetry Interfaces
+
+A platform provider selects the sensors that it can read. The descriptions in `src/core/platform/system_feed.h` give each shared channel its identifier, name and unit. The provider registers the channels in the [feed store](../instruments/services/caliper-feed-v1.md) before it starts its sampler.
+
+The mouse recorder associates GLFW callbacks with ImGui events by event ID. It records when ImGui consumes an event and when the camera first changes. The platform adapter supplies the clock and any native event data.
+
+The renderer uses `FrameStatistics` for frame intervals, update counts and GPU times. The frame thread owns the counters. A completion handler keeps a reference to the GPU samples until the work ends. A reset starts a new measurement window and keeps the totals for the run.
+
 ## Metal Unified Memory
 
 Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap pass, an expansion of `u8` channels or a blit. The adapter gives the CPU an address only for CPU-visible storage.
@@ -108,7 +116,17 @@ On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`
 
 A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. The renderer first checks the shape, the strides, the alignment and the range of the tensor, because a bad read stops the CUDA context of the model.
 
+CUDA waits for each stream of its context when it loads a kernel. Thus the kernels load when the first renderer of a process pairs with the device, and each later renderer takes the same kernels. If the model already works, the start of the first renderer waits for it. No texture and no frame waits for this load.
+
 Each texture has at most two such images beside the texture of the graphics layer. When a frame drew the front image after its last write, the next update writes the other image and brings it to the front. The `ImTextureID` stays the same, and the draw replaces it with the descriptor of the front image. A CPU upload or an imported update brings the texture of the graphics layer to the front again.
+
+### Graph Captures of the Model
+
+`torch.cuda.graph` captures in the CUDA mode global by default. In this mode, CUDA refuses each call of another thread that it counts as unsafe, and the capture of the model is then invalid. Each import and each release of a shared object is such a call. The CUDA side sets its thread to the mode relaxed for these calls and then restores the mode of the thread. The Windows adapter does not set this mode.
+
+A question for the end of an event and the unload of a kernel are such calls too. The threads of Caliper Py and Caliper C++ that make them first set their own mode to relaxed, through the function `permit_captures` of the device adapter. These are the threads that publish snapshots, send them over the network, remove programs and call a details function. The thread of the script keeps its mode.
+
+The other calls of an update need no mode, because PyTorch captures on a non-blocking stream. A producer that captures on a blocking stream must give its tensors a stream of their own. Without one, an update runs on the default stream of CUDA. CUDA orders this stream with each blocking stream, and it ends the capture.
 
 ### Event Order
 
@@ -146,7 +164,7 @@ The Khronos validation layer (version 1.4.328.1) reports three messages for corr
 
 - **`VUID-VkMemoryAllocateInfo-allocationSize-01742`:** Each import gets a duplicate of the file descriptor, because the driver takes the descriptor of a successful import and closes it. The duplicate can get the number of a descriptor that Vulkan exported before and that the process closed. The layer then compares the import with its record of the old export. With a duplicate at an unused number, the same import gave no message, and Vulkan read the correct values in both runs.
 - **`SYNC-HAZARD-READ-AFTER-WRITE`:** The layer does not track the signals of a semaphore after its export. It then finds no order between the layout change of an image and a copy that waits for the signal of this change. With the same two submissions and a semaphore without an export, it gave no message.
-- **`VUID-VkSubmitInfo-pSignalSemaphores-03242`:** The layer compares the value of a signal with the counter when it retires the submission. If the CPU waited for a later value of CUDA before that, the counter is already higher. When the CPU also waited for the first value, the same signals gave no message.
+- **`VUID-VkSubmitInfo-pSignalSemaphores-03242`:** The layer compares the value of a signal with the counter when it retires the submission. If the CPU waited for a later value of CUDA before that, the counter is already higher. When the CPU also waited for the first value, the same signals gave no message. In a run of the whole suite, the layer can report the same text with the name `UNASSIGNED-CoreChecks-unhandled-submit-error`.
 
 [](){#windows-verification}
 ## Windows Hardware Verification

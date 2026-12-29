@@ -140,7 +140,7 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
     # CALIPER_AGENT_OFFLINE: no test reaches a model server off loopback (sdk/python/caliper/agent/offline.py).
     set_tests_properties(builder_agent_e2e PROPERTIES SKIP_REGULAR_EXPRESSION "builder_agent_e2e skipped"
-        ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+        ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1")
 
     # A widget session end to end: the sidecar, driven by caliper-acp-harness
     # and by a small client, edits a panel on a stacked preview of a session
@@ -153,7 +153,7 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
         CALIPER_ACP_HARNESS="$<TARGET_FILE:caliper-acp-harness>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
     set_tests_properties(builder_agent_widget PROPERTIES
-        SKIP_REGULAR_EXPRESSION "builder_agent_widget skipped" ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+        SKIP_REGULAR_EXPRESSION "builder_agent_widget skipped" ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1")
 endif()
 
 # The provider conformance suite (tests/commands/conformance_main.cpp): the widget
@@ -210,14 +210,14 @@ if(BUILD_TESTS)
                     --basetemp=${CMAKE_CURRENT_BINARY_DIR}/pytest-tmp
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-        set(_agent_py_env "PYTHONDONTWRITEBYTECODE=1" "CALIPER_AGENT_OFFLINE=1" "PYTHONPATH=${_caliper_repo_root}/sdk/python")
+        set(_agent_py_env "PYTHONDONTWRITEBYTECODE=1" "${CALIPER_ENV_AGENT_OFFLINE}=1" "PYTHONPATH=${_caliper_repo_root}/sdk/python")
         if(TARGET caliper-agent-conformance)
             # tests/test_conformance.py runs the suite in its default modes.
-            list(APPEND _agent_py_env "CALIPER_AGENT_CONFORMANCE=$<TARGET_FILE:caliper-agent-conformance>")
+            list(APPEND _agent_py_env "${CALIPER_ENV_AGENT_CONFORMANCE}=$<TARGET_FILE:caliper-agent-conformance>")
         endif()
         if(NOT WIN32)
             # The end-to-end test drives the sidecar through the real C++ client.
-            list(APPEND _agent_py_env "CALIPER_ACP_HARNESS=$<TARGET_FILE:caliper-acp-harness>")
+            list(APPEND _agent_py_env "${CALIPER_ENV_ACP_HARNESS}=$<TARGET_FILE:caliper-acp-harness>")
         endif()
         set_tests_properties(builder_agent_py PROPERTIES ENVIRONMENT "${_agent_py_env}" TIMEOUT 0)
         if(_agent_use_xdist)

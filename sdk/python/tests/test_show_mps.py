@@ -1,3 +1,4 @@
+"""Checks Metal tensor display, storage offsets and device memory use in Caliper Py."""
 import numpy as np
 import pytest
 import torch

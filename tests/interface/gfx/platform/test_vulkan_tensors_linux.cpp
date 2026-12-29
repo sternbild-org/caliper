@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -106,6 +107,37 @@ struct MapSource {
         REQUIRE(id != 0);
         CHECK(on_direct_path(bk.renderer));
         return id;
+    }
+};
+
+// A renderer with no window, beside the renderer of the test window and on its device.
+struct Canvas {
+    ImGuiContext* window = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    std::unique_ptr<HostRenderer> renderer = make_vulkan_renderer();
+    std::unique_ptr<TensorBridge> bridge;
+    Backend backend;
+
+    Canvas() {
+        ImGui::SetCurrentContext(context);
+        REQUIRE(renderer->canvas_init(nullptr, HostRenderer::CANVAS_OFFSCREEN, 64, 64));
+        bridge = std::make_unique<TensorBridge>(*renderer);
+        backend.bridge = bridge.get();
+        backend.renderer = renderer.get();
+        backend.readback = [this](CaliperTextureId id, int w, int h) { return renderer->debug_readback_rgba8(id, w, h); };
+    }
+    Canvas(const Canvas&) = delete;
+    ~Canvas() {
+        bridge.reset();
+        renderer->canvas_shutdown();
+        ImGui::DestroyContext(context);
+        ImGui::SetCurrentContext(window);
+    }
+    void draw(CaliperTextureId id) {
+        ImGui::GetIO().DisplaySize = ImVec2(64, 64);
+        renderer->canvas_new_frame();
+        ImGui::GetBackgroundDrawList()->AddImage(ImTextureID(id), ImVec2(0, 0), ImVec2(64, 64));
+        renderer->canvas_render();
     }
 };
 
@@ -228,13 +260,35 @@ TEST_CASE("gfx/Linux tensors: an update follows its stream, and neither the call
     CHECK(bk.renderer->copy_count().bytes == copies.bytes);
 }
 
+TEST_CASE("gfx/Linux tensors: the first texture of a renderer never waits for a stream that holds work") {
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    Backend bk = new_vk_backend();
+    MapSource first(64, 48, 0), second(40, 30, 1);
+    HeldStream model;
+    Stream instrument;
+    const auto id = first.texture(bk, instrument.stream);
+    vk_draw_frame(bk.renderer, id);
+    CHECK(bk.readback(id, first.w, first.h) == first.pixels);
+    CHECK(model.held());
+    {
+        // A panel capture starts a second renderer in a frame of the first one.
+        Canvas canvas;
+        const auto other = second.texture(canvas.backend, instrument.stream);
+        canvas.draw(other);
+        CHECK(canvas.backend.readback(other, second.w, second.h) == second.pixels);
+        CHECK(model.held());
+        // The release of its objects waits for each stream.
+        model.open();
+        canvas.backend.bridge->release_texture(other);
+    }
+    bk.bridge->release_texture(id);
+}
+
 TEST_CASE("gfx/Linux tensors: a texture can go while its kernel still waits") {
     if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
     Backend bk = new_vk_backend();
     const int w = 256, h = 256;
-    MapSource source(w, h, 0), other(8, 8, 1);
-    // The first image of a renderer loads the kernels, and CUDA waits for each stream in that call.
-    const auto kept = other.texture(bk);
+    MapSource source(w, h, 0);
     {
         HeldStream stream;
         bk.bridge->release_texture(source.texture(bk, stream.stream));
@@ -247,8 +301,7 @@ TEST_CASE("gfx/Linux tensors: a texture can go while its kernel still waits") {
     vk_draw_frame(bk.renderer, 0);
     const auto id = source.texture(bk);
     CHECK(bk.readback(id, w, h) == source.pixels);
-    CHECK(bk.readback(kept, other.w, other.h) == other.pixels);
-    for (const auto texture : {id, kept}) bk.bridge->release_texture(texture);
+    bk.bridge->release_texture(id);
 }
 
 TEST_CASE("gfx/Linux tensors: the release of a repeated size never waits for a stream that holds work") {
@@ -531,4 +584,64 @@ TEST_CASE("gfx/Linux tensors: a refused import keeps no descriptor, and an accep
     CHECK(again != 0);
     bk.bridge->release_allocation(again);
     CHECK(open_descriptors() == open);
+}
+
+TEST_CASE("gfx/Linux tensors: a graph capture of the model stays whole while textures come and go") {
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    Backend bk = new_vk_backend();  // it has no unused objects of an earlier case
+    SharedMemory memory(bk.renderer);
+    const MapSource source(40, 30, 0), larger(200, 120, 1);
+    const CudaTensor captured(source.values.data(), source.values.size() * sizeof(float));
+
+    // The mode global is the default of torch.cuda.graph. It refuses unsafe calls of each other thread.
+    std::promise<cudaError_t> begun;
+    std::promise<void> drawn;
+    cudaError_t result = cudaErrorUnknown;
+    size_t nodes = 0;
+    std::thread model([&] {
+        cudaStream_t stream = nullptr;
+        cudaGraph_t graph = nullptr;
+        // PyTorch makes each stream with this flag. The default stream of an update has no order with it.
+        auto started = cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking);
+        if (!started) started = cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal);
+        if (!started) started = cudaMemsetAsync(reinterpret_cast<void*>(captured.buf), 0, captured.bytes, stream);
+        begun.set_value(started);
+        drawn.get_future().wait();
+        result = cudaStreamEndCapture(stream, &graph);
+        if (graph) {
+            cudaGraphGetNodes(graph, nullptr, &nodes);
+            cudaGraphDestroy(graph);
+        }
+        cudaStreamDestroy(stream);
+    });
+    CHECK(begun.get_future().get() == cudaSuccess);
+
+    const int64_t shape[] = {30, 40};
+    CaliperTensor shared{};
+    CaliperTextureId pages = 0;
+    const auto first = bk.bridge->texture_from_tensor_mapped(&source.tensor.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    const bool direct = on_direct_path(bk.renderer);
+    const bool allocated = bk.bridge->alloc_shared(CALIPER_DT_F32, 2, shape, &shared, &pages);
+    vk_draw_frame(bk.renderer, first);
+    const auto pixels = bk.readback(first, 40, 30);
+    bk.bridge->release_texture(first);
+    if (allocated) bk.bridge->free_shared(pages);
+    vk_draw_frame(bk.renderer, 0);
+    // The larger texture pushes both unused objects out.
+    const auto next = bk.bridge->texture_from_tensor_mapped(&larger.tensor.t, CALIPER_CMAP_VIRIDIS, 0.f, 250.f, 0);
+    const auto held = memory.bytes();
+    vk_draw_frame(bk.renderer, next);
+
+    drawn.set_value();
+    model.join();
+    CHECK(first != 0);
+    CHECK(direct);
+    CHECK(pixels == source.pixels);
+    CHECK(allocated);
+    CHECK(shared.device == CALIPER_DEV_CUDA);
+    CHECK(next != 0);
+    CHECK(held == memory.last);
+    CHECK(result == cudaSuccess);
+    CHECK(nodes == 1);
+    bk.bridge->release_texture(next);
 }

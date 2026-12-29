@@ -196,6 +196,7 @@ endif()
 # A component install must supply the headers, sources and metadata together.
 set(CALIPER_SDK_COMPONENT sdk)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_versions.gen.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_env.gen.cmake")
 
 # The host's libtorch. The package records its version and location, and
 # caliper_add_instrument(... TORCH) links exactly that libtorch.
@@ -554,7 +555,17 @@ set(CALIPER_LIVE_SOURCES
     src/runtime/live/live_programs.cpp
     src/runtime/live/stream_url.cpp)
 # The Linux renderer adds these sources from a different CMake directory.
+set(CALIPER_LIVE_VALUE_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_publication.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_resource_inbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_scene_inbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_selection_map.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_selection_state.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_series_inbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_snapshot_slots.cpp")
 set(CALIPER_LIVE_ATTACH_SOURCES
+    ${CALIPER_LIVE_VALUE_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_attach.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_core.cpp")
 set(CALIPER_LIVE_NET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_source.mm")
@@ -712,7 +723,17 @@ if(CALIPER_WITH_BUILDER)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(libcaliper PUBLIC caliper_draw_host)
     if(BUILD_TESTS)
-        add_executable(caliper_gfx_draw_tests src/runtime/draw/tests/test_draw_runtime.cpp)
+        add_executable(caliper_gfx_draw_tests
+            src/runtime/draw/tests/test_draw_runtime.cpp
+            src/runtime/draw/tests/test_draw_passes.cpp
+            src/runtime/draw/tests/test_draw_programs.cpp
+            src/runtime/draw/tests/test_draw_completion.cpp
+            src/runtime/draw/tests/test_draw_selection.cpp
+            src/runtime/draw/tests/test_draw_text.cpp
+            src/runtime/draw/tests/test_draw_host.cpp
+            src/runtime/draw/tests/test_key_mask.cpp
+        )
+        target_include_directories(caliper_gfx_draw_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
@@ -895,6 +916,8 @@ target_compile_features(caliper_shortcuts PUBLIC cxx_std_17)
 # the same sources without a session or a loading UI.
 set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/platform/recent_lock_${_recent_api}.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_filter.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/demo_feature_guidance.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
@@ -1257,14 +1280,25 @@ include(cmake/CaliperPackage.cmake)
 # that its blueprint page and panel.render draw with, and Caliper API's command
 # gateway over the session, and app_session.cpp and blueprint_page.cpp hold the
 # session and the page instead of their stubs. Its tests drive the
-# session with a fake frame loop and the hidden app with a command script
-# (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
-# other process tests are, and is skipped without a GPU device.
+# session with a fake frame loop. The POSIX process case drives the hidden app
+# with a command script (tests/commands/platform/test_session_hidden_posix.cpp).
+# The process case skips without a GPU device.
 if(TARGET caliper_builder_session)
     target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
         caliper_catalog_providers)
     if(BUILD_TESTS)
-        add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
+        add_executable(caliper_app_session_tests
+            tests/commands/test_app_session.cpp
+            tests/commands/test_session_jobs.cpp
+            tests/commands/test_session_navigation.cpp
+            tests/commands/test_session_documents.cpp
+            tests/commands/test_session_attached_runs.cpp
+            tests/commands/test_session_permissions.cpp
+            src/app/shell/tests/test_stream_attach.cpp
+            tests/support/app_fixture.cpp
+            tests/support/app_session_fixture.cpp
+            tests/support/app_session_run_link.cpp
+            ${CALIPER_APP_SESSION_SOURCE})
         if(NOT WIN32)
             target_sources(caliper_app_session_tests PRIVATE tests/commands/platform/test_session_hidden_posix.cpp)
         endif()
@@ -1295,14 +1329,14 @@ if(TARGET caliper_builder_session)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests "--test-case-exclude=side by side*")
             set_tests_properties(caliper_app_route PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-                ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
+                ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_AGENT_OFFLINE}=1"
                 SKIP_RETURN_CODE 77)
             # Each of the two hidden apps starts a managed run with the runner's Python fixture.
             if(_runner_python)
                 target_compile_definitions(caliper_app_route_tests PRIVATE ${_runner_test_definitions})
                 add_test(NAME caliper_side_by_side_runs COMMAND caliper_app_route_tests "--test-case=side by side*")
                 set_tests_properties(caliper_side_by_side_runs PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-                    ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
+                    ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_AGENT_OFFLINE}=1")
             endif()
         endif()
         # The POSIX fixture needs the network source and a desktop renderer.
@@ -1355,7 +1389,7 @@ if(TARGET caliper_builder_session)
                 list(GET _parts 1 _filter)
                 add_test(NAME caliper_app_${_name} COMMAND caliper_app_live_tests "--test-case=${_filter}")
                 set_tests_properties(caliper_app_${_name} PROPERTIES LABELS "cli;builder;live" TIMEOUT 0 RESOURCE_LOCK gpu
-                    ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_PRODUCER_EXE=$<TARGET_FILE:caliper-attention-producer>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
+                    ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_TEST_PRODUCER_EXE}=$<TARGET_FILE:caliper-attention-producer>;${CALIPER_ENV_TEST_INSTRUMENTS}=${CMAKE_BINARY_DIR}/instruments;${CALIPER_ENV_AGENT_OFFLINE}=1"
                     SKIP_RETURN_CODE 77)
             endforeach()
         endif()
@@ -1363,7 +1397,7 @@ if(TARGET caliper_builder_session)
             add_test(NAME caliper_app_session_hidden
                      COMMAND caliper_app_session_tests "--test-case=app session: the hidden app*")
             set_tests_properties(caliper_app_session_hidden PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-                ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
+                ENVIRONMENT "${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>;${CALIPER_ENV_TEST_INSTRUMENTS}=${CMAKE_BINARY_DIR}/instruments;${CALIPER_ENV_AGENT_OFFLINE}=1"
                 SKIP_RETURN_CODE 77)
         endif()
     endif()

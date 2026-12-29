@@ -1,4 +1,5 @@
 #include "core/session/session_internal.h"
+#include <core/command_keys.gen.h>
 #include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
 
@@ -157,9 +158,12 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
         const bool copy = inv.name == "instrument.copy";
         const bool remove = inv.name == "instrument.remove";
         auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
-        return std::make_tuple(owner.ws(), copy, remove, str_arg(inv.args, copy ? "from" : "id"),
-                               str_arg(inv.args, copy ? "id" : "to"), digest, inv.origin,
-                               owner.options.scope_instrument_evaluations, str_arg(inv.args, "title"), owner.checks);
+        return std::make_tuple(
+            owner.ws(), copy, remove,
+            str_arg(inv.args, copy ? cmd::InstrumentCopyArgs::kFrom : cmd::InstrumentRenameArgs::kId),
+            str_arg(inv.args, copy ? cmd::InstrumentCopyArgs::kId : cmd::InstrumentRenameArgs::kTo), digest, inv.origin,
+            owner.options.scope_instrument_evaluations, str_arg(inv.args, cmd::InstrumentCopyArgs::kTitle),
+            owner.checks);
     };
     auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
         auto [root, copy, remove, source, target, digest, origin, scope, title, checks] = std::move(inputs);

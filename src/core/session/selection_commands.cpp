@@ -8,6 +8,8 @@
 // clears the panel's selection and pushes a `select` event that names no
 // entity. selection.get gives the fields of the panel's last pick.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
+#include "core/events_gen.h"
 
 #include <core/session/interactive_commands.h>
 #include <core/session/history.h>
@@ -146,8 +148,9 @@ CommandOutput program_pick(const CommandContext& ctx, InteractiveContext& ic, co
         return CommandOutput::fail(bad_item("The program " + id + " draws no piece in the panel " + panel_id + "."));
     // A whole number from 0 to 2^32 - 1: a negative one, or one that would wrap, is refused.
     const json given = args.value("item", json());
-    const bool whole = given.is_number_unsigned() || (given.is_number_integer() && given.get<std::int64_t>() >= 0);
-    if (!whole || given.get<std::uint64_t>() > 0xffffffffull)
+    const bool whole = given.is_number_unsigned() ||
+                       (given.is_number_integer() && given.get<std::int64_t>() >= cmd::SelectionSetArgs::kItemMinimum);
+    if (!whole || given.get<std::uint64_t>() > cmd::SelectionSetArgs::kItemMaximum)
         return CommandOutput::fail(Error(caliper_codes::kSelectionBadItem,
                                          "The item of a program is a whole number from 0 to 4294967295.",
                                          "args.item"));
@@ -212,8 +215,11 @@ CommandOutput program_pick(const CommandContext& ctx, InteractiveContext& ic, co
         ev.kind = EventKind::pick;
         ev.panel = panel_id;
         ev.origin = command_origin_name(ctx.invocation.origin);
-        ev.fields = json{{"program", id}, {"item", item}, {"step", version->step}, {"fields", all["fields"]},
-                         {"index", index}};
+        ev.fields = json{{event_field::kProgram, id},
+                         {event_field::kItem, item},
+                         {event_field::kStep, version->step},
+                         {event_field::kFields, all[event_field::kFields]},
+                         {event_field::kIndex, index}};
         ic.events->push(std::move(ev));
     }
     ic.values.record_pick(panel_id, fields, ctx.invocation.origin, ic.events);
@@ -239,8 +245,9 @@ CommandOutput ui_pick(const CommandContext& ctx, InteractiveContext& ic, const s
         if (args.contains("item")) {
             const json& given = args["item"];
             const bool whole =
-                given.is_number_unsigned() || (given.is_number_integer() && given.get<std::int64_t>() >= 0);
-            if (!whole || given.get<std::uint64_t>() > 0xffffffffull)
+                given.is_number_unsigned() ||
+                (given.is_number_integer() && given.get<std::int64_t>() >= cmd::SelectionSetArgs::kItemMinimum);
+            if (!whole || given.get<std::uint64_t>() > cmd::SelectionSetArgs::kItemMaximum)
                 return CommandOutput::fail(Error(caliper_codes::kSelectionBadItem,
                                                  "The item of a program is a whole number from 0 to 4294967295.",
                                                  "args.item"));
@@ -262,8 +269,10 @@ CommandOutput ui_pick(const CommandContext& ctx, InteractiveContext& ic, const s
     }
     if (!have_index && !args.contains("program") && args.contains("item")) {
         const json& given = args["item"];
-        const bool whole = given.is_number_unsigned() || (given.is_number_integer() && given.get<std::int64_t>() >= 0);
-        if (!whole || given.get<std::uint64_t>() > 0xffffffffull)
+        const bool whole =
+            given.is_number_unsigned() ||
+            (given.is_number_integer() && given.get<std::int64_t>() >= cmd::SelectionSetArgs::kItemMinimum);
+        if (!whole || given.get<std::uint64_t>() > cmd::SelectionSetArgs::kItemMaximum)
             return CommandOutput::fail(Error(caliper_codes::kSelectionBadItem,
                                              "The item of a program is a whole number from 0 to 4294967295.",
                                              "args.item"));
@@ -287,10 +296,13 @@ CommandOutput ui_pick(const CommandContext& ctx, InteractiveContext& ic, const s
         e.kind = EventKind::pick;
         e.panel = panel_id;
         e.origin = command_origin_name(ctx.invocation.origin);
-        e.fields = json{{"entity", fields.entity}, {"primitive", "ui"}, {"index", index}, {"fields", all}};
+        e.fields = json{{event_field::kEntity, fields.entity},
+                        {event_field::kPrimitive, "ui"},
+                        {event_field::kIndex, index},
+                        {event_field::kFields, all}};
         if (!program_id.empty()) {
-            e.fields["program"] = program_id;
-            e.fields["item"] = index;
+            e.fields[event_field::kProgram] = program_id;
+            e.fields[event_field::kItem] = index;
         }
         ic.events->push(std::move(e));
     }
@@ -312,7 +324,9 @@ CommandOutput selection_input(const CommandContext& ctx, InteractiveContext& ic)
     if ((!ui && kind != blueprint::Primitive::scene) || !args.at("fields").is_object())
         return CommandOutput::fail(bad_item("Select an item in a scene or UI panel."));
     event.origin = command_origin_name(ctx.invocation.origin);
-    event.kind = str_arg(args, "kind") == "pick" ? EventKind::pick : EventKind::select;
+    event.kind = str_arg(args, cmd::SelectionInputArgs::kKind) == cmd::SelectionInputArgs::kKindPick
+                     ? EventKind::pick
+                     : EventKind::select;
     event.view = str_arg(args, "view");
     event.fields = args.at("fields");
     if (event.kind == EventKind::pick) {
@@ -343,7 +357,7 @@ CommandOutput selection_set(const CommandContext& ctx, InteractiveContext& ic) {
             e.kind = EventKind::select;
             e.panel = panel_id;
             e.origin = command_origin_name(ctx.invocation.origin);
-            e.fields = json{{"entities", json::array()}};
+            e.fields = json{{event_field::kEntities, json::array()}};
             ic.events->push(std::move(e));
         }
         return CommandOutput::ok(json{{"fields", nullptr}});
@@ -393,9 +407,11 @@ CommandOutput selection_set(const CommandContext& ctx, InteractiveContext& ic) {
         e.kind = EventKind::pick;
         e.panel = panel_id;
         e.origin = command_origin_name(ctx.invocation.origin);
-        e.fields = json{{"entity", entity_path}, {"primitive", blueprint::draw_kind_name(entity->draw)}, {"index", index},
-                        {"fields", all}};
-        if (fields.position) e.fields["position"] = *fields.position;
+        e.fields = json{{event_field::kEntity, entity_path},
+                        {event_field::kPrimitive, blueprint::draw_kind_name(entity->draw)},
+                        {event_field::kIndex, index},
+                        {event_field::kFields, all}};
+        if (fields.position) e.fields[event_field::kPosition] = *fields.position;
         ic.events->push(std::move(e));
     }
     ic.values.record_pick(panel_id, fields, ctx.invocation.origin, ic.events);
@@ -406,12 +422,12 @@ CommandOutput selection_set(const CommandContext& ctx, InteractiveContext& ic) {
 // can disappear between the draw and the next command drain.
 CommandOutput annotation_pick(const CommandContext& ctx, InteractiveContext& ic) {
     const auto& args = ctx.invocation.args;
-    const std::string panel_id = str_arg(args, "panel");
+    const std::string panel_id = str_arg(args, cmd::AnnotationPickArgs::kPanel);
     const auto* panel = ic.blueprint.find_panel(panel_id);
     if (!panel)
         return CommandOutput::fail(
             Error(caliper_codes::kPanelNotFound, "The open blueprint has no panel " + panel_id + ".", "args.panel"));
-    const std::string id = str_arg(args, "id");
+    const std::string id = str_arg(args, cmd::AnnotationPickArgs::kId);
     for (const auto& annotation : panel->annotations) {
         if (annotation.id != id) continue;
         if (ic.events) {
@@ -419,9 +435,11 @@ CommandOutput annotation_pick(const CommandContext& ctx, InteractiveContext& ic)
             event.kind = EventKind::pick;
             event.panel = panel_id;
             event.origin = command_origin_name(ctx.invocation.origin);
-            const auto& x = args.at("x");
-            const auto& y = args.at("y");
-            event.fields = json{{"annotation", id}, {"position", json::array({x, y})}, {"fields", {{"x", x}, {"y", y}}}};
+            const auto& x = args.at(cmd::AnnotationPickArgs::kX);
+            const auto& y = args.at(cmd::AnnotationPickArgs::kY);
+            event.fields = json{{event_field::kAnnotation, id},
+                                {event_field::kPosition, json::array({x, y})},
+                                {event_field::kFields, {{"x", x}, {"y", y}}}};
             ic.events->push(std::move(event));
         }
         return CommandOutput::ok(json::object());

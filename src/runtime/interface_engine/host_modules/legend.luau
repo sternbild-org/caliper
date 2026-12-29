@@ -1,4 +1,5 @@
 --!strict
+-- Draws series legends and reports the selected item key.
 local DEFAULTS: LegendDefaults = table.freeze({
     max_items = 10,
     swatch_size = 8,

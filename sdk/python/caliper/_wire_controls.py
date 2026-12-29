@@ -198,7 +198,7 @@ class Control(_Msg):
     point}`` or ``{"clear_all": true}``."""
     TYPE: ClassVar[MsgType] = MsgType.CONTROL
     request_id: int
-    op: str                                      # "pause", "resume", "step", "set", "run", "intervene"
+    op: str                                      # one of OPS
     name: str | None = None                      # set, run
     value: Any = None                            # set
     count: int | None = None                     # step: default 1
@@ -229,7 +229,7 @@ class Control(_Msg):
     def from_frame(cls, f):
         m = f.meta
         rid = _req(m, "request_id", _u32, "a uint32")
-        op = _req(m, "op", lambda v: v in OPS, "pause, resume, step, set, run or intervene")
+        op = _req(m, "op", lambda v: v in OPS, "pause, resume, step, set, run, intervene or interpret")
         name = _opt(m, "name", _name, "a parameter or action name")
         if op in (OP_SET, OP_RUN) and name is None:
             _bad(f"'{op}' needs 'name'")
@@ -267,8 +267,8 @@ def _reply_error(v) -> bool:
 @dataclass
 class ControlReply(_Msg):
     """Producer to the viewer that sent a CONTROL: ``status`` "ok", "error"
-    (with ``error`` = {"code", "message"}) or, for ``run``, first "queued" and
-    later one more reply, "ok" or "error". ``value`` is the value a ``set``
+    (with ``error`` = {"code", "message"}) or, for ``run`` and ``interpret``, first
+    "queued" and later one more reply, "ok" or "error". ``value`` is the value a ``set``
     was accepted with, after clamping; ``message`` an action's result text."""
     TYPE: ClassVar[MsgType] = MsgType.CONTROL_REPLY
     request_id: int
@@ -300,7 +300,7 @@ class ControlReply(_Msg):
         if (err is None) == (status == STATUS_ERROR):
             _bad("a control_reply carries 'error' exactly when its status is 'error'")
         if status == STATUS_QUEUED and op not in (OP_RUN, OP_INTERPRET):
-            _bad("only 'run' is queued")
+            _bad("only 'run' or 'interpret' is queued")
         result = _opt(m, "result", _interpret_protocol.bounded, "bounded structured result")
         if "result" in m and (op != OP_INTERPRET or status != STATUS_OK):
             _bad("result requires a successful interpretation reply")

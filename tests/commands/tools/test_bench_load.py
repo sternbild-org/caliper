@@ -147,7 +147,7 @@ class BenchLoadRateTest(unittest.TestCase):
             with mock.patch.object(bench_load, "hidden_session", fake_hidden_session):
                 bench_load.rate_pass(types.SimpleNamespace(), work, 1, rows)
 
-            self.assertEqual(seen_ui, ["patience event; setup dismiss; wait-file done; quit"])
+            self.assertEqual(seen_ui, ["setup dismiss; wait-file done; quit"])
             self.assertTrue((work / "workspace" / "mnist.py").is_file())
             self.assertTrue((work / "workspace" / "all-programs.blueprint.toml").is_file())
             self.assertGreater(len(fake_session.program_ids), 0)
