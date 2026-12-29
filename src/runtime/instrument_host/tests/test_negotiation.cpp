@@ -1,5 +1,13 @@
-#include <doctest/doctest.h>
+// Compatibility decisions for a manifest and for copies in the search folders.
 #include "runtime/instrument_host/negotiation.h"
+#include "runtime/instrument_host/instrument_loader.h"
+#include "protocol/caliper_codes.gen.h"
+#include "support/test_temp.h"
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
 using namespace caliper_host;
 
 static InstrumentManifest base() {
@@ -137,4 +145,56 @@ TEST_CASE("host_caps: advertises the epoch, the version and every served id") {
     CHECK(c.services == host_service_ids());
     CHECK(c.torch_version == host_torch_version());
     CHECK(c.ui_stack_hash == host_ui_stack_hash());
+}
+
+TEST_CASE("negotiation accepts the current epoch and compares the largest host component") {
+    const auto caps = host_caps();
+    auto parsed = parse_manifest_text(
+        "[instrument]\nid='a.b'\nname='A'\nversion='0.0.0'\n[compat]\nabi_epoch=" +
+        std::to_string(caps.abi_epoch) + "\nmin_host='0.0.0'\n");
+    REQUIRE(parsed.ok);
+    CHECK(negotiate(parsed.manifest, caps).ok);
+    // Without a check before conversion, this epoch aliases the current one.
+    const auto alias = parse_manifest_text(
+        "[instrument]\nid='a.b'\nname='A'\nversion='0.0.0'\n[compat]\nabi_epoch=" +
+        std::to_string(uint64_t{UINT32_MAX} + 1 + caps.abi_epoch));
+    CHECK_FALSE(alias.ok);
+    CHECK(alias.code == caliper_codes::kInstrumentBadManifest);
+    // The signed components of semver_cmp include INT32_MAX.
+    CHECK(semver_cmp("1.0.02147483647", "1.0.2147483647") == 0);
+    CHECK(semver_cmp("1.2147483646.0", "1.2147483647.0") < 0);
+}
+
+TEST_CASE("the loader chooses the newest representable copy and rejects a larger component") {
+    namespace fs = std::filesystem;
+    const auto root = caliper_test::unique_temp_path("manifest-versions");
+    const auto caps = host_caps();
+    InstrumentLoader loader(caps, (root / "data").string());
+    // A scan checks that the binary exists but does not open it. The signed
+    // patch component of semver_cmp ends at INT32_MAX.
+    for (const char* version : {"1.0.2147483646", "1.0.2147483647", "1.0.2147483648"}) {
+        const auto folder = root / version;
+        fs::create_directories(folder);
+        std::ofstream(folder / instrument_library_name("example")) << "fixture";
+        std::ofstream(folder / "example.caliper.toml")
+            << "[instrument]\nid='a.b'\nname='A'\nversion='" << version
+            << "'\n[compat]\nabi_epoch=" << caps.abi_epoch << "\n";
+        CHECK(loader.scan(folder.string()) == 1);
+    }
+    fs::remove_all(root);
+    REQUIRE(loader.count() == 3);
+    const int winner = loader.find("a.b");
+    REQUIRE(winner >= 0);
+    CHECK(loader.at(winner).manifest.version == "1.0.2147483647");
+    CHECK(loader.at(winner).status == InstrumentStatus::Ready);
+    for (int i = 0; i < loader.count(); ++i) {
+        const auto& entry = loader.at(i);
+        if (fs::path(entry.folder).filename() == "1.0.2147483648") {
+            CHECK(entry.status == InstrumentStatus::Failed);
+            CHECK(entry.refusal_code == caliper_codes::kInstrumentBadManifest);
+            CHECK(entry.status_text == "instrument.version.patch must be at most 2147483647.");
+        } else if (i != winner) {
+            CHECK(entry.status == InstrumentStatus::Shadowed);
+        }
+    }
 }

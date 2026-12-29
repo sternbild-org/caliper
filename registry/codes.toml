@@ -409,12 +409,14 @@ copies = [
 "chat.completion" = "OpenAI-compatible response object type identifier in sdk/python/caliper/agent/ollama_native.py."
 "control.commit" = "Internal Component Kit UI command name emitted on slider edit completion in control_slider/2/ui.luau and blueprint_controls.cpp."
 "data.duckdb" = "Workspace DuckDB database filename in src/runtime/instrument_host/host_services.cpp."
+"data.schema" = "Manifest field path for the stored data schema in registry/inputs.toml."
 "data.pkl" = "PyTorch archive pickle member filename checked by pickle refusal rules in src/core/loaders/pickle.cpp."
 "http.401" = "Synthetic browser HTTP 401 wrapper code constructed dynamically by `http.${response.status}` in web/src/blueprint/page.ts."
 "http.403" = "Synthetic browser HTTP 403 wrapper code constructed dynamically by `http.${response.status}` in web/src/blueprint/page.ts."
 "http.404" = "Synthetic browser HTTP 404 wrapper code constructed dynamically by `http.${response.status}` in web/src/blueprint/page.ts."
 "instrument.description" = "Blueprint diagnostic field path for the instrument description string in src/core/blueprint/validate.cpp."
 "instrument.layout_locked" = "Blueprint diagnostic field path for the layout lock flag in blueprint_edit.cpp and web/wasm/src/page_runtime.cpp."
+"instrument.version" = "Manifest field path for the instrument version in registry/inputs.toml."
 "instrument.title" = "Blueprint diagnostic field path for the instrument title string in src/core/blueprint/validate.cpp."
 "instrument.x" = "Blueprint diagnostic field path for the instrument extension map in src/core/blueprint/validate.cpp."
 "loader.id" = "Loader diagnostic field path for the recipe identifier in src/core/loaders/loader.cpp."
@@ -2210,11 +2212,12 @@ copies = [
 # --- instrument.* ---
 
 [entries."instrument.bad_manifest"]
-summary = "The manifest reader of the instrument host refuses the `caliper.toml` of a library or blueprint instrument. The text does not parse, a field is absent or invalid, a number is out of range, or the file is too large."
+summary = "The manifest reader of the instrument host refuses the `<stem>.caliper.toml` of a library or blueprint instrument. The text does not parse, a field is absent or invalid, a number is out of range, or the file is too large."
 source = "src/runtime/instrument_host/instrument_manifest.cpp"
 status = "active"
 copies = [
     { file = "src/runtime/instrument_host/instrument_manifest.cpp", pattern = '\bcaliper_codes::kInstrumentBadManifest\b' },
+    { file = "src/runtime/instrument_host/instrument_loader.cpp", pattern = '\bcaliper_codes::kInstrumentBadManifest\b' },
 ]
 
 [entries."instrument.exists"]

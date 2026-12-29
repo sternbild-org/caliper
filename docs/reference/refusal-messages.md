@@ -58,6 +58,8 @@ A copy can also be **Shadowed**. For each id in the current list, the loader giv
 
 ### Failed Messages
 
+A manifest reader failure has the code `instrument.bad_manifest`. The card shows the reason without the code. In a range message, `{field}` names the key or a version part, for example `instrument.version.patch`. The [manifest table](../instruments/manifest.md#numeric-ranges) gives the bounds.
+
 <!-- by hand: The manifest parser and loader have no shared declaration of failure messages and placeholders. -->
 | Message Template | Cause | Remedy |
 |------------------|---------------|------------|
@@ -70,6 +72,12 @@ A copy can also be **Shadowed**. For each id in the current list, the loader giv
 | `manifest missing instrument.name` | `instrument.name` is absent or empty. | Set `instrument.name`. |
 | `manifest missing instrument.version` | `instrument.version` is absent or has a type other than string. | Set `instrument.version`. |
 | `instrument.version is not strict semver x.y.z: {version}` | `instrument.version` is not three numeric parts. | Use strict semver `x.y.z`. |
+| `manifest missing [compat].abi_epoch` | A library manifest has no `[compat]` table. | Add the table and the Instrument ABI epoch. |
+| `manifest missing or invalid [compat].abi_epoch (integer >= 1)` | The epoch is absent or has the wrong type. | Supply the epoch as an integer. |
+| `compat.min_host is not strict semver x.y.z: {min_host}` | The string does not have three decimal parts. | Use strict semver `x.y.z`. |
+| `data.schema is not an integer >= 1` | The schema has the wrong type. | Supply the schema as an integer. |
+| `{field} must be at least {minimum}.` | The epoch or data schema is below its minimum. | Use a value in the manifest range. |
+| `{field} must be at most {maximum}.` | The epoch, data schema or version part exceeds its maximum. | Use a value in the manifest range. |
 | `manifest missing instrument.blueprint, the blueprint file of a kind = "blueprint" instrument` | `instrument.blueprint` is absent for `kind = "blueprint"`. | Set `instrument.blueprint` to the blueprint file name. |
 | `instrument.blueprint is not a plain file name in the instrument's folder: {file}` | `instrument.blueprint` contains a path separator or invalid characters. | Use a plain file name in the instrument's folder. |
 | `compat.abi_epoch does not apply to a kind = "blueprint" instrument, which has no library` | `compat.abi_epoch` is present for `kind = "blueprint"`. | Remove `compat.abi_epoch`. |

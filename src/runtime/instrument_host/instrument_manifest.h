@@ -35,15 +35,16 @@ struct InstrumentManifest {
 
 struct ManifestResult {
     bool ok = false;
-    // When !ok, only manifest.kind is filled: the kind the text declares (or
+    // On failure the only manifest field is the kind: the kind the text declares (or
     // Library), so that a broken kind = "blueprint" instrument is still listed with its kind.
     InstrumentManifest manifest;
     std::string error;     // human-readable, shown on the failure card
+    std::string code;      // registered refusal code, empty on success
+    std::string where;     // field path when the reader can identify it
 };
 
 ManifestResult parse_manifest_text(const std::string& toml_text);
 ManifestResult parse_manifest_file(const std::string& path);
-bool is_valid_semver(const std::string& v);
 // Lowercase reverse-DNS, [a-z0-9.-] only, non-empty dot-separated segments,
 // at most 128 chars. The id doubles as the instrument's data folder name, so this
 // is what keeps a crafted manifest ("../../x") inside the data root.

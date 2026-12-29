@@ -14,7 +14,9 @@
 #include "core/session/events.h"
 #include "core/session/resolve.h"
 #include "core/session/session.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/caliper_versions.gen.h"
+#include "runtime/instrument_host/instrument_loader.h"
 #include "support/app_fixture.h"
 #include "support/app_session_fixture.h"
 
@@ -221,6 +223,50 @@ TEST_CASE("app session: a window launch reaches Caliper App on the drain and the
     CHECK(journal.events.front().origin == cb::CommandOrigin::ui);
     CHECK(journal.events.front().args.at("id") == shown);
     CHECK(journal.events.front().ok);
+}
+
+TEST_CASE("app.launch reports a failed manifest and keeps the general refusal for a missing binary") {
+    TempDir t("launch-manifest");
+    caliper_host::InstrumentLoader loader(caliper_host::host_caps(), t.str("data"));
+    // Only the reader can reject a value above the uint32_t epoch field.
+    std::string epoch, expected;
+    SUBCASE("invalid epoch") {
+        epoch = "4294967296";
+        expected = caliper_codes::kInstrumentBadManifest;
+    }
+    SUBCASE("valid manifest without a binary") {
+        epoch = "1";
+        expected = caliper_codes::kAppLaunchRefused;
+    }
+    write_text(t.str("example.caliper.toml"),
+               std::string("[instrument]\nid='a.b'\nname='A'\nversion='1.0.0'\n[compat]\nabi_epoch=") + epoch);
+    REQUIRE(loader.scan(t.path.string()) == 1);
+    // A failed parse has no trusted ID. Select the scanned entry by index.
+    if (expected == caliper_codes::kInstrumentBadManifest) CHECK(loader.find("a.b") < 0);
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.started_library = [&](const std::string&) {
+        return caliper_host::started_library(loader.at(0), false);
+    };
+    hooks.launch = [&](const std::string&, const caliper_api::CommandSource&) {
+        auto outcome = caliper_host::launch_library(loader, 0, false, [] { return false; });
+        CHECK(outcome.status == 409);
+        CHECK(outcome.code == expected);
+        return outcome;
+    };
+    open_inline(app, t, hooks);
+    caliper_api::CommandRequest request;
+    request.id = "api-1";
+    request.name = "app.launch";
+    request.origin = "api";
+    request.args = R"({"id":"a.b"})";
+    auto reply = app.command_gateway()->submit(std::move(request));
+    app.frame();
+    REQUIRE(reply->ready());
+    const auto result = json::parse(reply->envelope());
+    REQUIRE(result.at("ok") == false);
+    CHECK(result.at("error").at("code") == expected);
+    CHECK(result.at("error").at("message").get<std::string>().find(loader.at(0).status_text) != std::string::npos);
 }
 
 TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, capture.frame and panel.render") {

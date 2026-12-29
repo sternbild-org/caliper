@@ -11,6 +11,7 @@
 #include "app/api/window_captures.h"
 #include "caliper/abi.h"
 #include "caliper/live_net.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
@@ -801,6 +802,35 @@ TEST_CASE("api: the launch route submits app.launch from the origin of its token
     CHECK(http(port, "POST", path, bearer() + "Content-Length: 2\r\n").status == 413);
     CHECK(http(port, "POST", "/v0/instruments/a%2Fb/launch", bearer()).status == 400);
     CHECK(gw->submitted() == before);
+}
+
+TEST_CASE("api: both launch routes preserve the manifest refusal code") {
+    FakeApp app;
+    auto gateway = std::make_shared<FakeGateway>();
+    Json error = Json::object();
+    error.set("code", caliper_codes::kInstrumentBadManifest);
+    error.set("message", "Invalid manifest.");
+    Json envelope = Json::object();
+    envelope.set("ok", false);
+    envelope.set("error", error);
+    gateway->envelope = envelope.dump();
+    app.server->set_command_gateway(gateway);
+
+    SUBCASE("command envelope") {
+        const auto reply = post_command(app.port(), "app.launch", R"({"id":"a.b"})");
+        REQUIRE(reply.status == 200);
+        const auto body = parse_json(reply.body);
+        REQUIRE(body.find("error"));
+        REQUIRE(body.find("error")->find("code"));
+        CHECK(body.find("error")->find("code")->as_string() == caliper_codes::kInstrumentBadManifest);
+    }
+    SUBCASE("plain launch response") {
+        const auto reply = http(app.port(), "POST", "/v0/instruments/a.b/launch", bearer());
+        REQUIRE(reply.status == 409);
+        const auto body = parse_json(reply.body);
+        REQUIRE(body.find("code"));
+        CHECK(body.find("code")->as_string() == caliper_codes::kInstrumentBadManifest);
+    }
 }
 
 TEST_CASE("api: the command layer's routes and the methods they take") {

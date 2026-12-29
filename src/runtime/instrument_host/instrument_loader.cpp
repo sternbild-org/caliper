@@ -446,6 +446,7 @@ size_t longest_dotted_key(const std::string& s) {
 
 ManifestResult manifest_failure(std::string why) {
     ManifestResult r;
+    r.code = caliper_codes::kInstrumentBadManifest;
     r.error = std::move(why);
     return r;
 }
@@ -619,6 +620,7 @@ int InstrumentLoader::add_manifest(const fs::path& path, int rank, bool in_subfo
         entry.manifest.name = fname;
         entry.manifest.kind = parsed.manifest.kind;
         entry.status = InstrumentStatus::Failed;
+        entry.refusal_code = parsed.code;
         entry.status_text = parsed.error;
         entries_.push_back(std::make_unique<InstrumentEntry>(std::move(entry)));
         return 1;
@@ -630,6 +632,7 @@ int InstrumentLoader::add_manifest(const fs::path& path, int rank, bool in_subfo
     if (!is_valid_instrument_id(entry.manifest.id)) {
         entry.manifest.name = fname;
         entry.status = InstrumentStatus::Failed;
+        entry.refusal_code = caliper_codes::kInstrumentBadManifest;
         entry.status_text = "instrument id is not path-safe: " + entry.manifest.id;
         entries_.push_back(std::make_unique<InstrumentEntry>(std::move(entry)));
         return 1;

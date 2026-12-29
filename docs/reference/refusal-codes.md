@@ -428,7 +428,7 @@ Codes under `instrument.*` originate from `src/core/session/session_blueprint.cp
 
 | Code | Source | Summary |
 |---|---|---|
-| `instrument.bad_manifest` | `src/runtime/instrument_host/instrument_manifest.cpp` | The manifest reader of the instrument host refuses the `caliper.toml` of a library or blueprint instrument. The text does not parse, a field is absent or invalid, a number is out of range, or the file is too large. |
+| `instrument.bad_manifest` | `src/runtime/instrument_host/instrument_manifest.cpp` | The manifest reader of the instrument host refuses the `&lt;stem&gt;.caliper.toml` of a library or blueprint instrument. The text does not parse, a field is absent or invalid, a number is out of range, or the file is too large. |
 | `instrument.exists` | `src/core/session/session_blueprint.cpp` | The workspace ID or manifest ID is already in use. Copy and rename require an unused destination. |
 | `instrument.invalid_utf8` | `src/core/session/instrument_files.cpp` | The saved manifest or blueprint contains invalid UTF-8. |
 | `instrument.not_blueprint` | `src/core/session/instrument_files.cpp` | The workspace instrument is malformed or does not declare `kind = "blueprint"`. |

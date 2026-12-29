@@ -40,7 +40,7 @@ A library manifest requires `id`, `name` and `version` in `[instrument]` and `ab
 | `[instrument]` | `version` | string | Instrument version in strict semver format `x.y.z`. |
 | `[instrument]` | `summary` | string | One-line description that the Inspector shows on the landing screen. |
 | `[instrument]` | `tag` | string | Free-form category label, for example `EDA`. The Instruments table shows this label and sorts by it by default. |
-| `[compat]` | `abi_epoch` | integer | Instrument ABI epoch of the build. The minimum value is 1. |
+| `[compat]` | `abi_epoch` | integer | Instrument ABI epoch of the build. |
 | `[compat]` | `min_host` | string | Minimum host version in strict semver format `x.y.z`. Omit this key for no minimum. |
 | `[services]` | `required` | array of strings | IDs of services that the instrument needs, for example `["caliper.ui.v1"]`. |
 | `[services]` | `optional` | array of strings | IDs of services that the instrument uses if present, for example `["caliper.log.v1"]`. |
@@ -54,7 +54,24 @@ The next keys describe the build, LibTorch compatibility and stored data.
 | `[compat]` | `torch` | string | Exact libtorch version for instruments that link libtorch, for example `"2.5.1"`. |
 | `[build]` | `sdk` | string | Version of Caliper SDK that built the instrument. |
 | `[build]` | `ui_stack` | string | [UI-stack hash](sdk-package.md#ui-stack-hash) for this build. |
-| `[data]` | `schema` | integer | Version of the stored data. The minimum value is 1. |
+| `[data]` | `schema` | integer | Version of the stored data. |
+
+### Numeric Ranges
+
+The manifest reader checks these values before it converts them to the field types. Both ends of each range are valid. A version has three decimal parts. The range applies to each part separately.
+
+<!-- BEGIN checked inputs manifest -->
+| Field | Minimum | Maximum | Use |
+|---|---|---|---|
+| `[instrument].version` | 0 | 2147483647 | Each part of the instrument version. |
+| `[compat].abi_epoch` | 1 | 4294967295 | The epoch field in the library descriptor. |
+| `[compat].min_host` | 0 | 2147483647 | Each part of the minimum host version. |
+| `[data].schema` | 1 | 2147483647 | The version in the stored data stamp. |
+<!-- END checked inputs manifest -->
+
+A value outside its range gives `instrument.bad_manifest`. The [failure message](../reference/refusal-messages.md#failed-messages) names the field and the bound. For a version, the name ends in `major`, `minor` or `patch`.
+
+### Field Rules
 
 The string `[instrument].kind` defaults to `"library"`. The only other valid value is `"blueprint"` for an [instrument written as a blueprint](#blueprint-based-instruments).
 
@@ -62,13 +79,13 @@ The build writes both keys in `[build]`. The hash covers the ImGui version and t
 
 Notes:
 
-- **Strict semver** means exactly three dot-separated numeric parts. Caliper App rejects `1.0` and `v1.0.0`.
+- **Strict semver** requires dots between the three parts. Caliper App rejects `1.0` and `v1.0.0`. It ignores a nonstring `min_host` or `build.sdk`.
 - **Unknown keys and tables are ignored.** The app skips extra fields, such as `authors` or a whole `[future]` table. Thus manifests for newer schema revisions still load on older hosts.
 - **A missing or malformed required field is a hard error.** The app lists the instrument as `FAILED` on the landing screen, under the manifest file name, and does not load it. The Inspector shows the reason.
 - **`[services].required` is checked twice.** Caliper App checks this list before loading. After loading, it checks the `required_services` of the binary (the `.services` of the `CALIPER_INSTRUMENT` macro). The app refuses the instrument if the binary requires a service that the manifest omits and the app lacks. Keep the two lists the same.
 - **`[compat].torch` must match exactly.** Caliper App refuses the instrument when the value differs from the libtorch version that the app provides, or when it provides no libtorch. `caliper_add_instrument(... TORCH)` writes the key into the built manifest. A value that is not a non-empty string is a manifest error. See [Instrument Versions and Requirements](../development/compatibility-and-epochs.md#instrument-versions-and-requirements).
 - **The `[build]` table is written by the build, never by hand.** `caliper_add_instrument()` adds the table to a copy of the manifest beside the built library. It refuses a source manifest that already has the table ([Stamped Manifest](sdk-package.md#stamped-manifest)). Caliper App shows `sdk` in the Inspector and never compares it. A supplied `ui_stack` must be a nonempty string. The app compares it with its own UI stack hash when both values are present. See [Caliper SDK Version](../development/compatibility-and-epochs.md#caliper-sdk-version).
-- **`[data].schema` versions the instrument's stored data.** Caliper App refuses an instrument whose schema is lower than the highest schema that opened its data folder. It never checks an instrument without the key. A value that is not an integer of at least 1 is a manifest error. See [Stored Data Versions](../development/compatibility-and-epochs.md#stored-data-versions).
+- **`[data].schema` versions the instrument's stored data.** Caliper App refuses an instrument whose schema is lower than the highest schema that opened its data folder. It never checks an instrument without the key. See [Stored Data Versions](../development/compatibility-and-epochs.md#stored-data-versions).
 
 ## Blueprint-Based Instruments
 

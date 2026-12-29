@@ -1,23 +1,16 @@
+// Decode a manifest once and check its fields before the host uses them.
 #include "runtime/instrument_host/instrument_manifest.h"
+#include "core/commands/input_rows.gen.h"
+#include "protocol/caliper_codes.gen.h"
+
 #include <toml++/toml.hpp>
-#include <cctype>
+
+#include <charconv>
 #include <cstdint>
-#include <sstream>
+#include <optional>
+#include <utility>
 
 namespace caliper_host {
-
-bool is_valid_semver(const std::string& v) {
-    int part = 0, digits = 0;
-    for (char c : v) {
-        if (std::isdigit((unsigned char)c)) { digits++; continue; }
-        if (c == '.') {
-            if (digits == 0) return false;
-            part++; digits = 0; continue;
-        }
-        return false;
-    }
-    return part == 2 && digits > 0;
-}
 
 bool is_valid_instrument_id(const std::string& id) {
     if (id.empty() || id.size() > 128) return false;
@@ -48,9 +41,50 @@ const char* instrument_kind_word(InstrumentKind kind) {
 }
 
 namespace {
-ManifestResult fail(std::string msg) {
-    ManifestResult r; r.error = std::move(msg); return r;
+namespace fields = caliper_builder::inputs::instrument_manifest;
+
+ManifestResult fail(std::string message, InstrumentKind kind = InstrumentKind::Library,
+                    std::string where = {}, std::string code = caliper_codes::kInstrumentBadManifest) {
+    ManifestResult result;
+    result.manifest.kind = kind;
+    result.code = std::move(code);
+    result.where = std::move(where);
+    result.error = std::move(message);
+    return result;
 }
+
+std::optional<ManifestResult> check_field(const char* path, const nlohmann::json& value, InstrumentKind kind) {
+    auto error = fields::schema().check(path, value);
+    if (!error) return std::nullopt;
+    return fail(std::move(error.message), kind, std::move(error.where), std::move(error.code));
+}
+
+// Keep the original spelling for the descriptor comparison. Only the numeric
+// components of a strict x.y.z version enter the schema.
+std::optional<ManifestResult> check_version(const char* path, const std::string& version, InstrumentKind kind) {
+    const char* next = version.data();
+    const char* end = next + version.size();
+    uint64_t parts[3]{};
+    for (int i = 0; i < 3; ++i) {
+        const auto [stop, ec] = std::from_chars(next, end, parts[i]);
+        const bool separator = stop != end && *stop == '.';
+        if (ec == std::errc::invalid_argument || (i < 2 ? !separator : stop != end))
+            return fail(std::string(path) + " is not strict semver x.y.z: " + version, kind, path);
+        // A longer decimal also exceeds the component range. The schema
+        // supplies the same refusal for both cases.
+        if (ec == std::errc::result_out_of_range) parts[i] = UINT64_MAX;
+        next = separator ? stop + 1 : stop;
+    }
+    return check_field(path, {{"major", parts[0]}, {"minor", parts[1]}, {"patch", parts[2]}}, kind);
+}
+
+std::optional<ManifestResult> read_min_host(const toml::table& compat, InstrumentManifest& manifest) {
+    auto value = compat["min_host"].value<std::string>();
+    if (!value) return std::nullopt;
+    manifest.min_host = std::move(*value);
+    return check_version(fields::kCompatMinHost, manifest.min_host, manifest.kind);
+}
+
 // A present key whose value must be a non-empty string.
 bool non_empty_string(toml::node_view<toml::node> v, std::string& dst) {
     if (!v.is_string()) return false;
@@ -87,11 +121,7 @@ ManifestResult parse_blueprint_kind(const toml::table& root, const toml::table& 
             return fail("compat.abi_epoch does not apply to a kind = \"blueprint\" instrument, which has no library");
         if (compat->contains("torch"))
             return fail("compat.torch does not apply to a kind = \"blueprint\" instrument, which has no library");
-        if (auto mh = (*compat)["min_host"].value<std::string>()) {   // as for a library
-            if (!is_valid_semver(*mh))
-                return fail("compat.min_host is not strict semver x.y.z: " + *mh);
-            r.manifest.min_host = *mh;
-        }
+        if (auto error = read_min_host(*compat, r.manifest)) return *error;
     }
     if (root.contains("build"))
         return fail("[build] does not apply to a kind = \"blueprint\" instrument, which has no library");
@@ -102,16 +132,8 @@ ManifestResult parse_blueprint_kind(const toml::table& root, const toml::table& 
     r.ok = true;
     return r;
 }
-} // namespace
 
-ManifestResult parse_manifest_text(const std::string& toml_text) {
-    toml::table root;
-    try {
-        root = toml::parse(toml_text);
-    } catch (const toml::parse_error& e) {
-        return fail(std::string("manifest parse error: ") + e.what());
-    }
-
+ManifestResult parse_manifest(toml::table& root) {
     ManifestResult r;
     auto* instrument = root["instrument"].as_table();
     if (!instrument) return fail("manifest missing [instrument] table");
@@ -130,11 +152,8 @@ ManifestResult parse_manifest_text(const std::string& toml_text) {
     }
     // From here on `fail` is this lambda, which keeps the declared kind.
     const InstrumentKind declared = r.manifest.kind;
-    auto fail = [declared](std::string msg) {
-        ManifestResult f;
-        f.error = std::move(msg);
-        f.manifest.kind = declared;
-        return f;
+    auto fail = [declared](std::string message, std::string where = {}) {
+        return caliper_host::fail(std::move(message), declared, std::move(where));
     };
 
     auto req_str = [&](const char* key, std::string& dst) -> bool {
@@ -149,25 +168,21 @@ ManifestResult parse_manifest_text(const std::string& toml_text) {
     if (!req_str("name", r.manifest.name) || r.manifest.name.empty())
         return fail("manifest missing instrument.name");
     if (!req_str("version", r.manifest.version))
-        return fail("manifest missing instrument.version");
-    if (!is_valid_semver(r.manifest.version))
-        return fail("instrument.version is not strict semver x.y.z: " + r.manifest.version);
+        return fail("manifest missing instrument.version", fields::kInstrumentVersion);
+    if (auto error = check_version(fields::kInstrumentVersion, r.manifest.version, declared)) return *error;
     req_str("summary", r.manifest.summary);
     req_str("tag", r.manifest.tag);
     if (!kind_error.empty()) return fail(kind_error);
     if (r.manifest.kind == InstrumentKind::Blueprint) return parse_blueprint_kind(root, *instrument, r, fail);
 
     auto* compat = root["compat"].as_table();
-    if (!compat) return fail("manifest missing [compat].abi_epoch");
-    if (auto e = (*compat)["abi_epoch"].value<int64_t>(); e && *e >= 1)
-        r.manifest.abi_epoch = (uint32_t)*e;
-    else
-        return fail("manifest missing or invalid [compat].abi_epoch (integer >= 1)");
-    if (auto mh = (*compat)["min_host"].value<std::string>()) {
-        if (!is_valid_semver(*mh))
-            return fail("compat.min_host is not strict semver x.y.z: " + *mh);
-        r.manifest.min_host = *mh;
-    }
+    if (!compat) return fail("manifest missing [compat].abi_epoch", fields::kCompatAbiEpoch);
+    const auto epoch = (*compat)["abi_epoch"].value<int64_t>();
+    if (!epoch)
+        return fail("manifest missing or invalid [compat].abi_epoch (integer >= 1)", fields::kCompatAbiEpoch);
+    if (auto error = check_field(fields::kCompatAbiEpoch, *epoch, declared)) return *error;
+    r.manifest.abi_epoch = static_cast<uint32_t>(*epoch);
+    if (auto error = read_min_host(*compat, r.manifest)) return *error;
     if (auto torch = (*compat)["torch"]) {
         if (!non_empty_string(torch, r.manifest.torch))
             return fail("compat.torch is not a non-empty string");
@@ -193,14 +208,26 @@ ManifestResult parse_manifest_text(const std::string& toml_text) {
     if (auto* data = root["data"].as_table()) {
         if (auto schema = (*data)["schema"]) {
             const auto* n = schema.as_integer();
-            if (!n || n->get() < 1 || n->get() > INT32_MAX)
-                return fail("data.schema is not an integer >= 1");
-            r.manifest.data_schema = (uint32_t)n->get();
+            if (!n) return fail("data.schema is not an integer >= 1", fields::kDataSchema);
+            const auto value = n->get();
+            if (auto error = check_field(fields::kDataSchema, value, declared)) return *error;
+            r.manifest.data_schema = static_cast<uint32_t>(value);
         }
     }
 
     r.ok = true;
     return r;
+}
+
+}  // namespace
+
+ManifestResult parse_manifest_text(const std::string& toml_text) {
+    try {
+        auto root = toml::parse(toml_text);
+        return parse_manifest(root);
+    } catch (const toml::parse_error& e) {
+        return fail(std::string("manifest parse error: ") + e.what());
+    }
 }
 
 ManifestResult parse_manifest_file(const std::string& path) {
@@ -212,8 +239,7 @@ ManifestResult parse_manifest_file(const std::string& path) {
     } catch (...) {
         return fail("manifest unreadable: " + path);
     }
-    std::ostringstream oss; oss << toml::toml_formatter(root);
-    return parse_manifest_text(oss.str());
+    return parse_manifest(root);
 }
 
 } // namespace caliper_host

@@ -1,5 +1,14 @@
-#include <doctest/doctest.h>
+// Manifest fields, parse failures and the values that reach negotiation.
 #include "runtime/instrument_host/instrument_manifest.h"
+#include "protocol/caliper_codes.gen.h"
+#include "support/test_temp.h"
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 using namespace caliper_host;
 
 static const char* kGolden = R"([instrument]
@@ -78,11 +87,15 @@ TEST_CASE("manifest: unknown tables/keys are ignored (forward compat)") {
 }
 
 TEST_CASE("semver validation") {
-    CHECK(is_valid_semver("0.6.0"));
-    CHECK(is_valid_semver("10.20.30"));
-    CHECK_FALSE(is_valid_semver("1.0"));
-    CHECK_FALSE(is_valid_semver("v1.0.0"));
-    CHECK_FALSE(is_valid_semver(""));
+    const auto accepts = [](const std::string& version) {
+        return parse_manifest_text("[instrument]\nid='a.b'\nname='A'\nversion='" + version +
+                                   "'\n[compat]\nabi_epoch=1\n").ok;
+    };
+    CHECK(accepts("0.6.0"));
+    CHECK(accepts("10.20.30"));
+    CHECK_FALSE(accepts("1.0"));
+    CHECK_FALSE(accepts("v1.0.0"));
+    CHECK_FALSE(accepts(""));
 }
 
 TEST_CASE("instrument id validation") {
@@ -285,4 +298,105 @@ TEST_CASE("plain file names") {
     }
     CHECK(std::string(instrument_kind_word(InstrumentKind::Blueprint)) == "blueprint");
     CHECK(std::string(instrument_kind_word(InstrumentKind::Library)) == "library");
+}
+
+namespace {
+void check_refusal(const ManifestResult& result, const std::string& path, const std::string& message) {
+    CHECK_FALSE(result.ok);
+    CHECK(result.code == caliper_codes::kInstrumentBadManifest);
+    CHECK(result.where == path);
+    CHECK(result.error == message);
+}
+}  // namespace
+
+TEST_CASE("manifest: the epoch fits the ABI field before conversion") {
+    const auto read = [](const std::string& epoch) {
+        return parse_manifest_text("[instrument]\nid='a.b'\nname='A'\nversion='1.0.0'\n[compat]\nabi_epoch=" + epoch);
+    };
+    // The first epoch is 1. The Instrument ABI stores it in a uint32_t.
+    for (const auto epoch : {uint32_t{1}, UINT32_MAX}) {
+        const auto result = read(std::to_string(epoch));
+        REQUIRE(result.ok);
+        CHECK(result.manifest.abi_epoch == epoch);
+    }
+    check_refusal(read("0"), "compat.abi_epoch", "compat.abi_epoch must be at least 1.");
+    check_refusal(read("4294967296"), "compat.abi_epoch", "compat.abi_epoch must be at most 4294967295.");
+    check_refusal(read("'1'"), "compat.abi_epoch", "manifest missing or invalid [compat].abi_epoch (integer >= 1)");
+}
+
+TEST_CASE("manifest: the data schema fits the stored stamp") {
+    const auto read = [](const std::string& schema) {
+        return parse_manifest_text(std::string(kMinimal) + "[data]\nschema=" + schema);
+    };
+    // Zero denotes an absent schema. The stamp reader accepts up to INT32_MAX.
+    for (const auto schema : {1, INT32_MAX}) {
+        const auto result = read(std::to_string(schema));
+        REQUIRE(result.ok);
+        CHECK(result.manifest.data_schema == static_cast<uint32_t>(schema));
+    }
+    check_refusal(read("0"), "data.schema", "data.schema must be at least 1.");
+    check_refusal(read("2147483648"), "data.schema", "data.schema must be at most 2147483647.");
+    check_refusal(read("'1'"), "data.schema", "data.schema is not an integer >= 1");
+}
+
+TEST_CASE("manifest: both instrument kinds check every version component") {
+    // Each part is an unsigned decimal that semver_cmp reads into a signed int.
+    for (const auto kind : {InstrumentKind::Library, InstrumentKind::Blueprint}) {
+        const bool library = kind == InstrumentKind::Library;
+        for (const std::string field : {"instrument.version", "compat.min_host"}) {
+            for (const std::string part : {"major", "minor", "patch"}) {
+                const auto read = [&](const std::string& number) {
+                    const auto version = (part == "major" ? number : "0") + "." +
+                                         (part == "minor" ? number : "0") + "." +
+                                         (part == "patch" ? number : "0");
+                    const auto text = "[instrument]\nid='a.b'\nname='A'\nversion='" +
+                        (field == "instrument.version" ? version : "0.0.0") + "'\n" +
+                        (library ? "[compat]\nabi_epoch=1\n" : "kind='blueprint'\nblueprint='a.toml'\n[compat]\n") +
+                        "min_host='" + (field == "compat.min_host" ? version : "0.0.0") + "'\n";
+                    const auto result = parse_manifest_text(text);
+                    CHECK(result.manifest.kind == kind);
+                    if (result.ok) {
+                        const auto& m = result.manifest;
+                        CHECK((field == "instrument.version" ? m.version : m.min_host) == version);
+                    }
+                    return result;
+                };
+                const auto path = field + "." + part;
+                CAPTURE(library);
+                CAPTURE(path);
+                CHECK(read("0").ok);
+                CHECK(read("2147483647").ok);
+                const auto negative = read("-1");
+                CHECK_FALSE(negative.ok);
+                CHECK(negative.code == caliper_codes::kInstrumentBadManifest);
+                CHECK(negative.where == field);
+                CHECK(negative.error.find("is not strict semver") != std::string::npos);
+                check_refusal(read("2147483648"), path, path + " must be at most 2147483647.");
+                // A decimal one above UINT64_MAX also uses the field's upper bound.
+                check_refusal(read("18446744073709551616"), path, path + " must be at most 2147483647.");
+            }
+        }
+    }
+}
+
+TEST_CASE("manifest: file and text readers keep the same optional fields and errors") {
+    const auto path = caliper_test::unique_temp_path("manifest-input");
+    const auto read_file = [&](const std::string& tail) {
+        const auto text = std::string(kMinimal) + tail;
+        std::ofstream(path) << text;
+        const auto file = parse_manifest_file(path.string());
+        std::filesystem::remove(path);
+        const auto parsed = parse_manifest_text(text);
+        CHECK(file.ok == parsed.ok);
+        CHECK(file.where == parsed.where);
+        CHECK(file.code == parsed.code);
+        CHECK(file.error == parsed.error);
+        return file;
+    };
+    const auto file = read_file("min_host=7\n[build]\nsdk=7\n[future]\nkey=1\n");
+    REQUIRE(file.ok);
+    CHECK(file.manifest.min_host.empty());
+    CHECK(file.manifest.sdk.empty());
+    CHECK(file.manifest.data_schema == 0);
+    CHECK_FALSE(read_file("min_host='1.2147483648.0'\n").ok);
 }

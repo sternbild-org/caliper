@@ -171,11 +171,11 @@ The app searches in this order:
 
 Instruments written as blueprints and instruments with libraries share one set of ids, and the same rule compares their copies. An instrument written as a blueprint has no library. It passes when its blueprint file is in place and the app meets its `min_host` and blueprint format version (`4`).
 
-The loader compares the three version fields as signed C++ integers, from major to patch. The higher value at the first difference wins. For equal versions, the loader uses search order, then the library or blueprint path.
+The manifest reader checks each part of `[instrument].version` and `[compat].min_host` against the [numeric ranges](../instruments/manifest.md#numeric-ranges). Each part must fit the signed integer that the loader uses for comparison. The loader compares the parts from major to patch. The higher value at the first difference wins. For equal versions, the loader uses search order, then the library or blueprint path.
 
 ### Stored Data Versions
 
-Each library instrument owns a data folder, `data/<id>/` under the app-data root, which Caliper App passes to it as `instrument_data_dir`. `[data].schema` is an integer of at least 1 that versions what the instrument stores there.
+Each library instrument owns a data folder, `data/<id>/` under the app-data root, which Caliper App passes to it as `instrument_data_dir`. `[data].schema` gives the version of the stored data. The [manifest range](../instruments/manifest.md#numeric-ranges) also applies to the stamp.
 
 - The instrument migrates its own data upward in `initialize()`. A version that finds data written under a lower schema converts it before use. The app never migrates the data.
 - For a declared schema, the app reads the stamp during discovery and before it opens the library. If the data folder does not exist, there is no stamp to check. A rename publishes the whole stamp. Thus on macOS and Linux, a read opens `.caliper-data.lock` but does not wait for a process that writes the stamp. On Windows, a read takes a shared lock on that file.
