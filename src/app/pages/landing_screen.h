@@ -279,10 +279,6 @@ public:
     // selected built-in demo when a Python feature is missing, or "" otherwise.
     const std::string& inspector_requires_text() const { return inspector_requires_text_; }
 
-    // Formats the missing-feature guidance message for a built-in demo.
-    static std::string demo_missing_feature_message(const std::string& title,
-                                                    const std::vector<std::string>& missing_features);
-
 private:
     enum class LogKind { event, own };
     struct LogLine {
