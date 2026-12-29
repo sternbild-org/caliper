@@ -23,13 +23,14 @@ Both senders of `caliper.serve()` publish [scenes from Caliper Py](../python/sce
 
 A scene is one live view: a tree of entities, named by entity paths, in one 2-D or 3-D space. Its entry in VIEWS has kind 6, an empty `sources` list and the key `scene`:
 
-<!-- by hand: The SceneViewInfo interface in sdk/js/protocol/messages.ts supplies the view fields. -->
+<!-- BEGIN checked wire_protocol typed Key SceneViewInfo -->
 | Key | Type | Meaning |
 |---|---|---|
 | `space` | string | `"3d"` or `"2d"`. Default `"3d"` |
 | `up` | string | The axis a 3-D view keeps upright when it opens: `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"` or `"-z"`. In 2-D, the direction of y on screen, `"-y"` (image pixels) or `"+y"` (a plot). Default `"+y"` in 3-D and `"-y"` in 2-D |
 | `units` | string | A unit note for display, at most 15 bytes. Nothing is converted. Default `"m"` |
 | `view_camera` | object or string, optional | The camera a 3-D view opens on: an object with any of `target` (3 numbers), `distance` (above 0), `azimuth` and `elevation` (degrees, the elevation from −89 to 89), the orbit's angles read against `up`; or the entity path of a camera to look through. A viewer ignores a `view_camera` it cannot read, and one in a 2-D scene, and opens on the fit |
+<!-- END checked wire_protocol typed Key SceneViewInfo -->
 
 An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, at most 255 bytes, with no segment `.` or `..`. The empty path is the root, the scene's own space. An entity holds at most one batch of each part, and logging a part again at the same path replaces it.
 
@@ -73,9 +74,11 @@ Any other data view is answered with `bad_data_view`. The producer applies the b
 | `0x0082` | `resource` | producer to viewer or hub, hub to viewer | `resource` | |
 <!-- END checked wire_protocol messages -->
 
+The scene tables use the field names and types of Caliper JS in `sdk/js/protocol/messages.ts`. The [frame header](wire-frames.md#frame-layout) gives the message type. The tables identify the payload sections separately.
+
 Every scene message has the keys `sub`, `view`, `seq` and `stamp_ns`, and may carry `static`, `state` and `cursor`:
 
-<!-- by hand: The SceneUpdateMsg interface in sdk/js/protocol/messages.ts supplies the common fields. -->
+<!-- by hand: This table compares the keys that all scene messages share. No base interface declares this group. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sub` | number | The subscription number is an integer. |
@@ -96,14 +99,30 @@ The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that an
 
 One part of one entity. `section_count` is 0 to 8.
 
-<!-- by hand: The SceneUpdateMsg interface in sdk/js/protocol/messages.ts uses the ScenePart alias for part. -->
-| Key | Type | Meaning |
+<!-- BEGIN checked wire_protocol typed Field SceneUpdateMsg -->
+| Field | Type | Meaning |
 |---|---|---|
+| `type` | string | Caliper JS calls the [frame type](wire-frames.md#frame-layout) `scene_update`. |
+| `sub` | number | See the [common scene keys](#message-types). |
+| `view` | string | See the [common scene keys](#message-types). |
+| `seq` | number | See the [common scene keys](#message-types). |
+| `stamp_ns` | number | See the [common scene keys](#message-types). |
 | `path` | string | The entity path |
 | `part` | string | `points`, `lines`, `arrows`, `boxes`, `mesh`, `image` or `camera` |
+| `arrays` | object | Caliper JS groups the array sections by name. The [piece form](#piece-form) has no array sections. |
+| `params` | object | Each parameter travels as a separate key. The tables below give the keys of each part. |
+| `static` | boolean, optional | See the [common scene keys](#message-types). |
+| `state` | boolean, optional | See the [common scene keys](#message-types). |
+| `cursor` | number, optional | See the [common scene keys](#message-types). |
 | `axes` | array of objects, optional | For a batch the budget sampled, the payload axis of its item dim, as in SNAPSHOT |
 | `items` | string, optional | The item space of 3.1 whose items the batch's rows are; only to a peer with `selection` |
+| `program` | string, optional | The [scene program](#piece-form) supplies the resources. |
+| `piece` | object, optional | The [piece form](#piece-form) identifies the library piece and its version. |
+| `resources` | object, optional | The [piece form](#piece-form) gives the element count of each resource. |
+| `names` | array of strings, optional | The wire key `arrays` lists the array names in the [piece form](#piece-form). |
 | `split` | object, optional | A piece of a split update ([Split updates](#split-updates)) |
+| `stamp` | BigInt64Array, optional | The [stamp section](#stamp) gives one value per timeline. |
+<!-- END checked wire_protocol typed Field SceneUpdateMsg -->
 
 The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 in a 2-D scene and under a camera, in the order a sender writes them:
 
@@ -119,33 +138,36 @@ The sections and keys of each part, with N items and D = 3 in a 3-D scene or 2 i
 | `camera` | `none` | `fx, fy, cx, cy, width, height, convention, plane_distance` | none |
 <!-- END checked wire_protocol scene-parts -->
 
-<!-- by hand: The SceneUpdateMsg interface in sdk/js/protocol/messages.ts supplies the types of the part parameters. -->
+A parameter is optional in the interface because the part determines which keys it requires. The Meaning column gives each requirement.
+
+<!-- BEGIN checked wire_protocol typed Key SceneUpdateMsg.params -->
 | Key | Type | Meaning |
 |---|---|---|
-| `mode` | string | Lines, required: `segments`, where vertices 2k and 2k + 1 form segment k and V is even; `strips`, where `strip_lengths` gives the vertices of each strip, each length at least 1 and their sum V; or `edges`, where row k of `indices` is edge k from vertex `indices[k, 0]` to vertex `indices[k, 1]` |
-| `color_per` | string | For lines, this optional key specifies what the rows of `colors` and `values` belong to. The default is `vertex`. Use `strip` only for strips and `edge` only for edges. |
-| `color` | array | This optional color applies to all items. The array is `[r, g, b, a]` with four integers from 0 to 255. |
-| `radius` | number | This optional key gives one radius for all points, in scene units. The value must be greater than 0. `radii` gives one radius per point. If both keys are absent, points appear as discs of a few pixels. |
-| `labels` | array of strings | This key is optional for points and boxes. The array has 1 to 4,096 strings of at most 63 bytes each. Use one string for all items or one per item. |
-| `width` | number | For lines, arrows and box edges, this key is optional. The width is in pixels and must be greater than 0. The default is 2. Cameras require an integer image width from 1 to 8,192 pixels. |
-| `fill` | boolean | For boxes, this optional flag also draws translucent faces when true. |
-| `colormap` | number | As in SNAPSHOT, the colormap of `values` or of a depth image. The value is an integer. |
-| `flags` | number | As in SNAPSHOT, the flags that select automatic ends of the colormap range. The value is an unsigned integer. |
-| `vmin` | number | As in SNAPSHOT, the fixed low end of the colormap range |
-| `vmax` | number | As in SNAPSHOT, the fixed high end of the colormap range |
-| `form` | string | Images, required: `color`, `depth`, `segmentation` or `encoded` |
-| `opacity` | number | This key is optional for images. The value is from 0 to 1. |
-| `scale` | number | For depth images, this optional key gives the number of scene units per stored unit. The value must be greater than 0. |
-| `cloud` | boolean | For depth images, this optional flag also draws the back-projected point cloud when true. |
-| `format` | string | Encoded images, required: `jpeg` or `png`. The frame is at most 16 MiB |
-| `fx` | number | Cameras, required. The x focal length in pixels, above 0 |
-| `fy` | number | Cameras, required. The y focal length in pixels, above 0 |
-| `cx` | number | Cameras, required. The x coordinate of the principal point in pixels |
-| `cy` | number | Cameras, required. The y coordinate of the principal point in pixels |
-| `height` | number | Cameras require an integer image height from 1 to 8,192 pixels. |
-| `convention` | string | Cameras, required: `rdf` (x right, y down, z forward) or `rub` (x right, y up, looking along −z) |
-| `plane_distance` | number | This optional key gives the distance of the image plane in front of the camera, in scene units. The value must be greater than 0. |
-| `stats` | array | This key is optional. The producer computes `[values min, values max, x min, x max, y min, y max, z min, z max]` on its device. The z entries are 0 in 2-D. The values entries are 0 when `values` is absent. The array for a depth image is `[min, max]` of its depths in scene units. A non-finite entry is null. |
+| `mode` | string, optional | Lines, required: `segments`, where vertices 2k and 2k + 1 form segment k and V is even; `strips`, where `strip_lengths` gives the vertices of each strip, each length at least 1 and their sum V; or `edges`, where row k of `indices` is edge k from vertex `indices[k, 0]` to vertex `indices[k, 1]` |
+| `color_per` | string, optional | For lines, this optional key specifies what the rows of `colors` and `values` belong to. The default is `vertex`. Use `strip` only for strips and `edge` only for edges. |
+| `color` | array, optional | This optional color applies to all items. The array is `[r, g, b, a]` with four integers from 0 to 255. |
+| `radius` | number, optional | This optional key gives one radius for all points, in scene units. The value must be greater than 0. `radii` gives one radius per point. If both keys are absent, points appear as discs of a few pixels. |
+| `labels` | array of strings, optional | This key is optional for points and boxes. The array has 1 to 4,096 strings of at most 63 bytes each. Use one string for all items or one per item. |
+| `width` | number, optional | For lines, arrows and box edges, this key is optional. The width is in pixels and must be greater than 0. The default is 2. Cameras require an integer image width from 1 to 8,192 pixels. |
+| `fill` | boolean, optional | For boxes, this optional flag also draws translucent faces when true. |
+| `colormap` | number, optional | As in SNAPSHOT, the colormap of `values` or of a depth image. The value is an integer. |
+| `flags` | number, optional | As in SNAPSHOT, the flags that select automatic ends of the colormap range. The value is an unsigned integer. |
+| `vmin` | number, optional | As in SNAPSHOT, the fixed low end of the colormap range |
+| `vmax` | number, optional | As in SNAPSHOT, the fixed high end of the colormap range |
+| `form` | string, optional | Images, required: `color`, `depth`, `segmentation` or `encoded` |
+| `opacity` | number, optional | This key is optional for images. The value is from 0 to 1. |
+| `scale` | number, optional | For depth images, this optional key gives the number of scene units per stored unit. The value must be greater than 0. |
+| `cloud` | boolean, optional | For depth images, this optional flag also draws the back-projected point cloud when true. |
+| `format` | string, optional | Encoded images, required: `jpeg` or `png`. The frame is at most 16 MiB |
+| `fx` | number, optional | Cameras, required. The x focal length in pixels, above 0 |
+| `fy` | number, optional | Cameras, required. The y focal length in pixels, above 0 |
+| `cx` | number, optional | Cameras, required. The x coordinate of the principal point in pixels |
+| `cy` | number, optional | Cameras, required. The y coordinate of the principal point in pixels |
+| `height` | number, optional | Cameras require an integer image height from 1 to 8,192 pixels. |
+| `convention` | string, optional | Cameras, required: `rdf` (x right, y down, z forward) or `rub` (x right, y up, looking along −z) |
+| `plane_distance` | number, optional | This optional key gives the distance of the image plane in front of the camera, in scene units. The value must be greater than 0. |
+| `stats` | array, optional | This key is optional. The producer computes `[values min, values max, x min, x max, y min, y max, z min, z max]` on its device. The z entries are 0 in 2-D. The values entries are 0 when `values` is absent. The array for a depth image is `[min, max]` of its depths in scene units. A non-finite entry is null. |
+<!-- END checked wire_protocol typed Key SceneUpdateMsg.params -->
 
 The first array of each part is required, and so are `vectors` of arrows, `half_sizes` of boxes, `strip_lengths` of strips and `indices` of edges; the other sections are optional. An item's color comes from `colors`, else from `values` through the colormap, else from its class id, else from `color`, else from the viewer's default; `colors` and `values` together are refused, and a mesh takes at most one of `colors`, `values` and `uvs`, with `uvs` and `texture` together or not at all. A mesh without `indices` takes each three vertices as a triangle, so V is a multiple of 3. Index values are never checked by a receiver: an index out of range draws as the last vertex, by the index-clamp contract. An image and a texture are at most 8,192 pixels on a side. A camera part carries no array. N, V, T and E are at most 4,194,304 for points, vertices, triangles and edges, and N and S at most 1,048,576 for arrows, boxes and strips.
 
@@ -207,7 +229,7 @@ A viewer keeps the newest version of each resource of each scene program, apart 
 
 The entity transforms of up to 1,024 entities of one scene, each a 4 × 4 matrix.
 
-<!-- by hand: The SceneTransformsMsg interface in sdk/js/protocol/messages.ts supplies the transform fields. -->
+<!-- by hand: Caliper JS derives stamps_t from the shape of stamps. No separate message field carries it. -->
 | Field | Meaning |
 |---|---|
 | `paths` | The K entity paths, 1 to 1,024 of them, distinct, never the root |
@@ -219,22 +241,42 @@ A static entity transform travels in a message of its own with `static` true. SC
 
 ### scene_clear
 
-<!-- by hand: The SceneClearMsg interface in sdk/js/protocol/messages.ts supplies the clear fields. -->
-| Key | Type | Meaning |
+<!-- BEGIN checked wire_protocol typed Field SceneClearMsg -->
+| Field | Type | Meaning |
 |---|---|---|
+| `type` | string | Caliper JS calls the [frame type](wire-frames.md#frame-layout) `scene_clear`. |
+| `sub` | number | See the [common scene keys](#message-types). |
+| `view` | string | See the [common scene keys](#message-types). |
+| `seq` | number | See the [common scene keys](#message-types). |
+| `stamp_ns` | number | See the [common scene keys](#message-types). |
 | `path` | string | The entity to clear |
 | `recursive` | boolean, optional | Its subtree too. Default false |
 | `parts` | array of strings, optional | Only these parts: a part of SCENE_UPDATE or `transform`. Default all |
 | `reset` | boolean, optional | Empty the whole scene, static items included. Only with `path` `""`, and only as the first message of a scene's state |
+| `static` | boolean, optional | See the [common scene keys](#message-types). |
+| `state` | boolean, optional | See the [common scene keys](#message-types). |
+| `stamp` | BigInt64Array, optional | The [stamp section](#stamp) gives one value per timeline. |
+| `cursor` | number, optional | See the [common scene keys](#message-types). |
+<!-- END checked wire_protocol typed Field SceneClearMsg -->
 
 A clear removes the parts it names from its entity, or its subtree, and leaves static parts unless it is itself static.
 
 ### scene_classes
 
-<!-- by hand: The SceneClassesMsg interface in sdk/js/protocol/messages.ts supplies the class array. -->
-| Key | Type | Meaning |
+<!-- BEGIN checked wire_protocol typed Field SceneClassesMsg -->
+| Field | Type | Meaning |
 |---|---|---|
+| `type` | string | Caliper JS calls the [frame type](wire-frames.md#frame-layout) `scene_classes`. |
+| `sub` | number | See the [common scene keys](#message-types). |
+| `view` | string | See the [common scene keys](#message-types). |
+| `seq` | number | See the [common scene keys](#message-types). |
+| `stamp_ns` | number | See the [common scene keys](#message-types). |
 | `classes` | array of objects | At most 4,096 entries in ascending `id` order without repeats: `id` 0 to 65,535, `label` of at most 63 bytes, `color` `[r, g, b, a]` |
+| `static` | boolean, optional | See the [common scene keys](#message-types). |
+| `state` | boolean, optional | See the [common scene keys](#message-types). |
+| `stamp` | BigInt64Array, optional | The [stamp section](#stamp) gives one value per timeline. |
+| `cursor` | number, optional | See the [common scene keys](#message-types). |
+<!-- END checked wire_protocol typed Field SceneClassesMsg -->
 
 A scene has one class table. The table of a message replaces it whole, and an empty list empties it. A static table and a table without `static` replace each other.
 
@@ -374,7 +416,7 @@ VIEWS may carry `timelines`: 2 to 8 objects `{"name", "kind", "epoch"}` in the o
 
 New lines of a text log of kind 7, appended as a series' values are. `section_count` is 3, or 4 with a stamp section.
 
-<!-- by hand: The TextMsg interface in sdk/js/protocol/messages.ts supplies the text fields. -->
+<!-- by hand: Caliper JS derives stamps_t from the shape of stamps. No separate message field carries it. -->
 | Field | Meaning |
 |---|---|
 | `sub` | As in SERIES |
@@ -400,7 +442,7 @@ A bar chart is a SNAPSHOT of kind 8 with the section `data` f32 (B,), 1 ≤ B �
 
 An update whose frame would pass 64 MiB travels as 2 to 16 SCENE_UPDATE pieces with the same `path`, `part`, `seq` and stamp and the key `split`:
 
-<!-- by hand: The SplitKey interface in sdk/js/protocol/messages.ts supplies the split keys. -->
+<!-- BEGIN checked wire_protocol fields Key SplitKey -->
 | Key | Meaning |
 |---|---|
 | `update` | The producer's counter of split updates in the scene |
@@ -408,6 +450,7 @@ An update whose frame would pass 64 MiB travels as 2 to 16 SCENE_UPDATE pieces w
 | `piece` | This piece's number from 0 |
 | `first` | An object from the name of each array section of this piece to the first row of the whole array that it holds |
 | `rows` | Piece 0 only: an object from the name of each array of the update to its rows |
+<!-- END checked wire_protocol fields Key SplitKey -->
 
 A piece holds a contiguous range of rows of some arrays, cut along their first axis, and the stamp whole; piece 0 carries the part's keys. The codecs check a piece's `split` and that `first` names exactly its arrays, and put the update together: `SplitUpdates` in Python and TypeScript and `wire::SplitUpdates` in C++ allocate each array when its first rows arrive, refuse a whole update over 512 MiB (`CALIPER_NET_MAX_UPDATE_BYTES`), overlapping rows, a piece twice or a piece that differs from piece 0, and check the whole update as an unsplit one once every piece and row has arrived. A newer update of the same entity part discards an incomplete one, and at most 2 incomplete updates are held per subscription, the oldest going first. In Caliper Py, `caliper._wire.split_update` creates these pieces for array-form updates and recording fixtures. Production senders use RESOURCE parts.
 
@@ -443,16 +486,29 @@ The wire protocol says that no message carries code. PROGRAM is the one exceptio
 
 PROGRAM installs, replaces or removes a program. The `params` operation updates parameter values without a new program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
 
-<!-- by hand: The ProgramMsg interface in sdk/js/protocol/messages.ts uses the ProgramDeclaration alias for declaration. -->
-| Key | Type | Meaning |
+The table gives the fields of `ProgramMsg` in Caliper JS. The operation and the [instance form](#instance-form-of-program) determine which optional fields a sender must supply.
+
+<!-- BEGIN checked wire_protocol typed Field ProgramMsg -->
+| Field | Type | Meaning |
 |---|---|---|
+| `type` | string | Caliper JS calls the [frame type](wire-frames.md#frame-layout) `program`. |
 | `request_id` | number | The viewer chooses an unsigned 32-bit integer. PROGRAM_STATE or ERROR echoes it. |
 | `op` | string | `set`, `remove` or `params` |
 | `id` | string | Up to 55 bytes. Use a lowercase letter followed by characters from `[a-z0-9_-]`, or a qualified `operator.<id>.<n>` or `scene.<n>` identifier. |
-| `params` | object | The `params` operation requires 1 to 16 WGSL field names with finite numeric values. It carries no `declaration` and no sections. |
-| `declaration` | object | `set` only: the program declaration without `wgsl` |
-| `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
-| `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
+| `params` | object, optional | The `params` operation requires 1 to 16 WGSL field names with finite numeric values. It carries no `declaration` and no sections. A [piece instance](#instance-form-of-program) can also supply these values. |
+| `declaration` | object, optional | A `set` without a piece supplies the program declaration without `wgsl`. |
+| `wgsl` | string, optional | The `wgsl` section holds the source for a `set` without a piece. |
+| `sha256` | string, optional | A `set` without a piece supplies the SHA-256 of the source in 64 lowercase hex digits. |
+| `scene` | string, optional | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
+| `piece` | object, optional | The pin: `name` (`[a-z][a-z0-9_]*`, 1 to 32 bytes), `version` (1 to 1,000,000), `hash` (`sha256:` and 64 lowercase hex digits), and optional `from` (`library`, `workspace` or `inline`) |
+| `manifest` | object, optional | The piece's manifest, which the receiver checks before it runs a half |
+| `bind` | object, optional | This optional object holds at most 8 inputs. Each input has a WGSL name and a value of `live:<tensor>` or `program:<id>/<resource>`. The tensor name has 1 to 255 bytes. |
+| `panel` | string, optional | This optional key names the scene panel that the draw half writes. The name has 1 to 63 bytes. |
+| `segments` | array of objects, optional | This optional array has at most 16 objects `{part, first_line, lines}`. The objects give the lines of each lib module and of `common.wgsl` in the section `common`. The value of `first_line` is at least 1. |
+| `common` | string, optional | The `common` section holds the library modules and `common.wgsl` for a [piece instance](#instance-form-of-program). |
+| `derive` | string, optional | The `derive` section holds the derive code for a [piece instance](#instance-form-of-program). |
+| `draw` | string, optional | The `draw` section holds the draw code for a [piece instance](#instance-form-of-program). |
+<!-- END checked wire_protocol typed Field ProgramMsg -->
 
 The codecs check `output` first. Its `kind` is `geometry`, `pixels` or `tensor`. A tensor output has only `kind` and `shape`. The shape has 1 to 4 positive integers with a product of at most 1,000,000.
 
@@ -466,13 +522,15 @@ The last checks cover optional `entry`, `params` and `builtin`. The declaration 
 
 PROGRAM_STATE carries no section. The script sends one after each PROGRAM, with its `request_id`, and one without `request_id` after a change of a state and at most twice a second while a program runs. A viewer that attaches also gets one, so that it can remove the programs it no longer wants.
 
-<!-- by hand: The ProgramStateMsg interface in sdk/js/protocol/messages.ts uses the ProgramStatus alias for programs. -->
-| Key | Type | Meaning |
+<!-- BEGIN checked wire_protocol typed Field ProgramStateMsg -->
+| Field | Type | Meaning |
 |---|---|---|
+| `type` | string | Caliper JS calls the [frame type](wire-frames.md#frame-layout) `program_state`. |
 | `programs` | array of objects | At most 16 status items with unique ids, in the order of installation |
 | `request_id` | number, optional | An unsigned 32-bit integer that identifies the PROGRAM that this message answers. |
 | `step` | number, optional | The script's step is an integer. |
 | `step_ms` | number, optional | The base step time in milliseconds |
+<!-- END checked wire_protocol typed Field ProgramStateMsg -->
 
 A wire status item requires `id`, `kind` and `state`. The kinds are `geometry`, `pixels`, `tensor`, `operator` and `piece`. The states are `waiting`, `review`, `compiled`, `running`, `refused` and `stopped`. The `program.status` command also reports `host` and can include the viewer's `draw` status.
 
@@ -547,15 +605,7 @@ Caliper Py and Caliper C++ `Session` publish RESOURCE versions. Caliper App send
 
 A PROGRAM `set` that holds the key `piece` installs an instance of a piece. It has no `declaration`, `scene` or `sha256` and no section `wgsl`. A viewer sends it only to a producer that announced `resources`, else the producer or the hub answers with ERROR `unsupported`.
 
-<!-- by hand: The ProgramMsg interface in sdk/js/protocol/messages.ts supplies the instance field types. -->
-| Key | Type | Meaning |
-|---|---|---|
-| `params` | object | This optional object holds 1 to 16 parameter values, as in the `params` operation. |
-| `piece` | object | The pin: `name` (`[a-z][a-z0-9_]*`, 1 to 32 bytes), `version` (1 to 1,000,000), `hash` (`sha256:` and 64 lowercase hex digits), and optional `from` (`library`, `workspace` or `inline`) |
-| `manifest` | object | The piece's manifest, which the receiver checks before it runs a half |
-| `bind` | object | This optional object holds at most 8 inputs. Each input has a WGSL name and a value of `live:<tensor>` or `program:<id>/<resource>`. The tensor name has 1 to 255 bytes. |
-| `panel` | string | This optional key names the scene panel that the draw half writes. The name has 1 to 63 bytes. |
-| `segments` | array of objects | This optional array has at most 16 objects `{part, first_line, lines}`. The objects give the lines of each lib module and of `common.wgsl` in the section `common`. The value of `first_line` is at least 1. |
+The [PROGRAM table](#program) gives the instance fields from `piece` through `draw`. An instance can also supply `params`.
 
 The sections are UTF-8 text of dtype u8 and shape (B,), with the imports resolved. `common` holds the lib modules and `common.wgsl`, 1 to 589,824 bytes. `derive` and `draw` hold the halves, 1 to 65,536 bytes each. An instance carries `derive` or `draw` or both, and each receiver composes the prelude and the generated header itself.
 
@@ -567,20 +617,23 @@ PROGRAM_STATE gives an instance the status kind `piece`.
 
 RESOURCE carries one version of one published resource of a program: the elements that the derive half wrote at one pass of the run's cadence. The producer sends it only to a viewer or a hub that announced `resources`. One message carries one resource, thus a large resource does not hold a small one back.
 
-<!-- by hand: The ResourceMsg interface in sdk/js/protocol/messages.ts supplies the resource fields. -->
-| Key | Type | Meaning |
+<!-- BEGIN checked wire_protocol typed Field ResourceMsg -->
+| Field | Type | Meaning |
 |---|---|---|
+| `type` | string | Caliper JS calls the [frame type](wire-frames.md#frame-layout) `resource`. |
 | `program` | string | The program's id |
 | `resource` | string | The resource's id, a WGSL name of 1 to 63 bytes that does not start with `__` |
 | `step` | number | The run's step at the pass is an integer from 0 to 2^53 − 1. It is the step stamp of the version. |
 | `count` | number | The number of valid elements is an unsigned 32-bit integer. |
 | `stride` | number | The number of bytes in one element is an integer multiple of 4 from 4 to 256. |
+| `data` | Uint8Array | Caliper JS reads these bytes from the `resource` section. |
 | `width` | number, optional | A texture's width is an integer from 1 to 8,192. Specify both `width` and `height` or omit both. |
 | `height` | number, optional | A texture's height is an integer from 1 to 8,192. A texture has a stride of 4. Its `count` gives the number of 32-bit words in its texels. |
 | `format` | string, optional | A texture's format: `rgba8unorm`, `r8unorm` or `r32uint`. It needs `width` and `height`, and `rgba8unorm` is the default when it is absent. The `count` is `width` times `height` for `rgba8unorm` and `r32uint`, and `width` times `height` plus 3, divided by 4 and rounded down, for `r8unorm` |
 | `element` | string, optional | The type of the elements of a buffer of narrow elements: `u8` or `u16`. It needs `elements` and does not go with `width` |
 | `elements` | number, optional | The exact number of narrow elements is an unsigned 32-bit integer. Use it with `element`. The stride is 4. To calculate `count`, multiply `elements` by the bytes of one element (1 for `u8` or 2 for `u16`). Add 3, divide by 4, and round down. |
 | `split` | object, optional | A part of a resource version ([Resource Parts](#resource-parts)) |
+<!-- END checked wire_protocol typed Field ResourceMsg -->
 
 The section `resource` is of dtype u8 and shape (B,), and B is exactly `count` times `stride`, at most 67,043,328 bytes. A counted buffer with no valid element has `count` 0 and an empty section. The codecs check the keys in the order of the table, then that `count` is at most 67,043,328 divided by `stride`, and only then the section's length, thus no product of two values from the network can wrap. A texture's bytes are its texels in row order, packed into 32-bit words: one `rgba8unorm` or `r32uint` texel in each word, or four `r8unorm` texels in each word from the low byte up, with the last word padded with zeros. A buffer of narrow elements packs its elements into words in the same way, four `u8` or two `u16` in each word. The codecs check `width` and `height`, then `format`, then `element` and `elements`, and then `split`, as the table lists them.
 
@@ -588,15 +641,16 @@ The section `resource` is of dtype u8 and shape (B,), and B is exactly `count` t
 
 A version whose section would pass one frame travels as 2 to 32 RESOURCE parts. Each part holds the keys of the whole version and the key `split`. The parts go in order on one connection, and each part holds whole elements, without gap or overlap.
 
-<!-- by hand: See CALIPER_NET_RESOURCE_MAX_PARTS and the RESOURCE description in sdk/c/include/caliper/live_net.h. -->
-| `split` key | Type | Meaning |
+<!-- BEGIN checked wire_protocol fields Key ResourceSplit -->
+| Key | Type | Meaning |
 |---|---|---|
 | `version` | integer | The sender's counter of versions in parts, from 0 to 2^53 − 1 |
-| `parts` | integer | The number of parts, 2 to 32 (`CALIPER_NET_RESOURCE_MAX_PARTS`) |
 | `part` | integer | This part's number, from 0 to `parts` − 1 |
+| `parts` | integer | The number of parts, 2 to 32 (`CALIPER_NET_RESOURCE_MAX_PARTS`) |
 | `first` | integer (uint32) | The first element of the version that this part holds, 0 in part 0 |
+<!-- END checked wire_protocol fields Key ResourceSplit -->
 
-The section of a part holds B bytes, more than 0 and a multiple of `stride`. The codecs check the keys of `split` in the order of the table. Then they check the byte limit before multiplication. A buffer holds at most 134,217,728 bytes, and a texture holds at most 268,435,456 bytes. The `count` must fit that limit divided by `stride`. The `first` index lies below `count`, and B divided by `stride` is at most `count` less `first`. Thus no product or sum of two values from the network can wrap.
+The section of a part holds B bytes, more than 0 and a multiple of `stride`. The codecs check `version`, then `parts`, then `part`, then `first`. Then they check the byte limit before multiplication. A buffer holds at most 134,217,728 bytes, and a texture holds at most 268,435,456 bytes. The `count` must fit that limit divided by `stride`. The `first` index lies below `count`, and B divided by `stride` is at most `count` less `first`. Thus no product or sum of two values from the network can wrap.
 
 A receiver puts the parts together with `SplitResources` in Python and TypeScript and `wire::SplitResources` in C++. Part 0 allocates `count` times `stride` bytes, which the check above bounds, and each part copies its elements in. The last part gives the whole version, which the receiver then treats as a version in one frame. Thus a viewer shows a version whole or not at all. These rules hold for each connection:
 
