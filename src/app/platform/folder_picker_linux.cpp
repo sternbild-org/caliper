@@ -5,7 +5,6 @@
 
 #include <memory>
 #include <utility>
-#include <unistd.h>
 
 namespace caliper_host {
 namespace {
@@ -26,11 +25,12 @@ struct DirectoryDialog {
     }
 
     void open(const FolderRequest& request, FolderChooser::Answer done) {
-        if (child) return done({});
+        if (child) return done(std::nullopt);
         caliper_runner::ChildSpec spec;
         spec.program = kZenity;
         spec.args = {"--file-selection", "--directory"};
-        // Zenity 4 rejects --ok-label for file selection before it shows the dialog.
+        // Zenity 4 accepts a title but rejects a button label for file selection.
+        if (!request.prompt.empty()) spec.args.push_back("--title=" + request.prompt);
         if (!request.start.empty()) {
             // A trailing slash selects the initial directory, not a file name.
             spec.args.push_back("--filename=" + request.start + (request.start.back() == '/' ? "" : "/"));
@@ -39,7 +39,7 @@ struct DirectoryDialog {
         spec.pipe_output = true;
         spec.inherit_stderr = true;  // Diagnostics must never become part of the path.
         child = caliper_runner::start_child(spec, nullptr);
-        if (!child) return done({});
+        if (!child) return done(std::nullopt);
         answer = std::move(done);
     }
 
@@ -51,21 +51,20 @@ struct DirectoryDialog {
         if (!ended) return;
         child.reset();
         auto folder = std::exchange(output, {});
-        // Zenity writes one absolute path and a line ending. The path itself
-        // can contain spaces and newlines. Cancel and errors have no result.
-        if (code || folder.empty() || folder.front() != '/' || folder.find('\0') != std::string::npos)
-            folder.clear();
-        else if (folder.back() == '\n')
-            folder.pop_back();
-        std::exchange(answer, {})(folder);
+        auto done = std::exchange(answer, {});
+        // Zenity Help, Usage, Exit Codes. Only status 1 means Cancel.
+        if (code == 1) return done(std::string{});
+        if (code != 0 || folder.empty() || folder.front() != '/' || folder.find('\0') != std::string::npos)
+            return done(std::nullopt);
+        // Strip only the line ending. A path can itself end in a newline.
+        if (folder.back() == '\n') folder.pop_back();
+        done(std::move(folder));
     }
 };
 }  // namespace
 
 FolderChooser native_folder_chooser(GLFWwindow*, bool hidden) {
     if (hidden) return FolderChooser::hidden();
-    static const bool available = ::access(kZenity, X_OK) == 0;
-    if (!available) return {};
     auto dialog = std::make_shared<DirectoryDialog>();
     return {[dialog](const FolderRequest& request, FolderChooser::Answer done) {
                 dialog->open(request, std::move(done));

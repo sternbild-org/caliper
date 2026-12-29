@@ -1,4 +1,5 @@
 #include "recent_support.h"
+#include "runtime/ui/control_press.h"
 
 TEST_CASE("recent projects: an opened folder goes first, once, and the list reads back from its file") {
     TempDir t("order");
@@ -554,6 +555,30 @@ TEST_CASE("landing screen: New Project's Browse asks the folder chooser for the 
     REQUIRE(f.created.size() == 1);
     CHECK(f.created[0] == std::make_pair(std::string("Gamma"), f.t.path.string()));
     CHECK(f.opened.empty());   // the location is not a project to open
+}
+
+TEST_CASE("landing screen: a failed chooser leaves the same project request in the built-in dialog") {
+    HeadlessLandingUi ui;
+    ProjectsFixture f;
+    caliper_host::FolderChooser::Answer reply;
+    f.ctx.choose_folder = [&](const caliper_host::FolderRequest&, caliper_host::FolderChooser::Answer done) {
+        reply = std::move(done);
+    };
+    auto draw = [&] { f.draw(); };
+    ui.frame(draw);   // The heading uses the button widths from its first draw.
+    caliper_ui::ControlPress press;
+    press.offer("button:open-project");
+    ui.frame(draw);
+    REQUIRE(press.finish());
+    ui.frame(draw);
+    REQUIRE(reply);
+    reply(std::nullopt);
+    ui.frame(draw);
+    float r[4] = {};
+    REQUIRE(f.rect("folder-dialog", r));
+    REQUIRE(f.landing.choose_folder(f.t.str("beta")));
+    ui.frame(draw);
+    CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
 }
 
 TEST_CASE("landing screen: without a native chooser Open Project opens the in-app folder dialog, and its folder goes to the app") {

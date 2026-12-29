@@ -2548,10 +2548,7 @@ void LandingScreen::draw_new_project(const Context& ctx) {
     ImGui::EndPopup();
 }
 
-// A folder for Open Project or New Project's location. On macOS the platform's
-// chooser (folder_picker.h), an NSOpenPanel sheet as VS Code and Xcode use, or
-// in a hidden app a request that the driver answers; elsewhere the in-app
-// dialog. The answer arrives between frames, and take_folder_answer() takes it.
+// A native dialog answers between frames. A hidden request waits for the driver.
 void LandingScreen::request_folder(const Context& ctx, FolderFor what, const std::string& start) {
     if (folder_for_ != FolderFor::none) return;
     if (!ctx.choose_folder) {
@@ -2559,43 +2556,39 @@ void LandingScreen::request_folder(const Context& ctx, FolderFor what, const std
         return;
     }
     folder_for_ = what;
-    native_request_ = true;
     chosen_folder_.clear();
     folder_answer_ = std::make_shared<FolderAnswer>();
+    folder_answer_->start = start;
     caliper_host::FolderRequest request;
     request.prompt = what == FolderFor::open_project ? "Open" : "Choose";
     request.start = start;
     // VS Code's folder chooser offers New Folder for Open Folder too.
     request.can_create = true;
     std::weak_ptr<FolderAnswer> answer = folder_answer_;
-    ctx.choose_folder(request, [answer](const std::string& folder) {
+    ctx.choose_folder(request, [answer](caliper_host::FolderChooser::Result result) {
         if (const auto a = answer.lock()) {
             a->answered = true;
-            a->folder = folder;
+            a->result = std::move(result);
         }
     });
 }
 
 void LandingScreen::take_folder_answer() {
-    if (!native_request_ || folder_for_ == FolderFor::none) return;
-    std::string folder;
-    if (!chosen_folder_.empty()) folder = chosen_folder_;   // the driver's `landing choose`
-    else if (folder_answer_ && folder_answer_->answered) folder = folder_answer_->folder;
-    else return;
-    const FolderFor what = folder_for_;
-    folder_for_ = FolderFor::none;
-    native_request_ = false;
-    folder_answer_.reset();
-    chosen_folder_.clear();
+    if (!folder_answer_) return;
+    if (!chosen_folder_.empty()) folder_answer_->result = std::exchange(chosen_folder_, {});
+    else if (!folder_answer_->answered) return;
+
+    const auto answer = std::move(folder_answer_);
+    const FolderFor what = std::exchange(folder_for_, FolderFor::none);
+    if (!answer->result) return open_folder_dialog(what, answer->start);
+    const auto& folder = *answer->result;
     if (folder.empty()) return;   // Cancel
     if (what == FolderFor::open_project) pending_open_project_ = caliper_host::project_folder(folder);
     else new_location_ = folder;
 }
 
-// The in-app folder dialog (the vendored ImGuiFileDialog, as JetBrains shows its
-// own Select Path dialog), over the content area beside the rail, on the
-// platforms without a native chooser: Open Project's folder, or New Project's
-// location.
+// The built-in dialog handles the same two requests if the native chooser
+// is unavailable or fails.
 void LandingScreen::open_folder_dialog(FolderFor what, const std::string& start) {
     IGFD::FileDialogConfig config;
     config.path = start;
@@ -2609,7 +2602,7 @@ void LandingScreen::open_folder_dialog(FolderFor what, const std::string& start)
 }
 
 void LandingScreen::draw_folder_dialog(FolderFor what) {
-    if (folder_for_ != what || native_request_) return;
+    if (folder_for_ != what || folder_answer_) return;
     ImGuiFileDialog* dialog = ImGuiFileDialog::Instance();
     const char* key = what == FolderFor::open_project ? "open_project" : "location";
     const ImVec2 at(content_rect_[0], content_rect_[1]);

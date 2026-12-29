@@ -18,9 +18,11 @@ Select the source in CMake. The desktop targets use `_desktop_platform` in the r
 
 ## Folder Selection
 
-The start screen uses `FolderChooser` for a workspace and for its parent folder. Each request returns one folder or an empty answer on cancellation. A hidden window waits for the input driver.
+The start screen uses `FolderChooser` for a workspace and for its parent folder. A hidden window waits for the input driver. The Mac adapter opens an `NSOpenPanel` sheet.
 
-The Mac adapter opens an `NSOpenPanel` sheet. On Linux, the adapter starts the directory dialog from `/usr/bin/zenity` when that program is available. Otherwise, the start screen uses its own dialog. The frame thread checks for the child exit before each draw. The chooser releases the child before it delivers the answer.
+On Linux, the adapter starts `/usr/bin/zenity` with the request prompt as the title of the directory dialog. The frame thread checks for the child exit before each draw. The chooser releases the child before it sends the result.
+
+A path selects a folder. An empty path cancels the request. If the native dialog cannot start or fails, the start screen opens its built-in dialog at the original folder.
 
 ## Shared Actions
 

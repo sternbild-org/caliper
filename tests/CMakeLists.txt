@@ -420,9 +420,11 @@ caliper_module_tests(desktop_menu SOURCES ../src/app/platform/tests/test_desktop
 
 if(_desktop_platform STREQUAL "linux")
     caliper_module_tests(folder_picker SOURCES
+        interface/test_folder_selection_linux.cpp
         "${_desktop}/tests/test_folder_picker_linux.cpp"
         "${_desktop}/folder_picker_linux.cpp"
         LIBS caliper_child_process)
+    target_link_options(caliper_folder_picker_tests PRIVATE "LINKER:--wrap=posix_spawn")
 endif()
 
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):

@@ -1,9 +1,9 @@
 #pragma once
-// The start screen requests one folder for Open Project or Browse. The
-// frame thread receives the path or an empty answer for cancellation.
-// Without a native chooser, the start screen uses its own dialog.
+// The start screen requests one folder for Open Project or Browse.
+// The frame thread receives the answer between draws.
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -12,14 +12,17 @@ struct GLFWwindow;
 namespace caliper_host {
 
 struct FolderRequest {
-    std::string prompt;        // the chooser's button: "Open" for Open Project, "Choose" for a location
+    std::string prompt;        // the action: "Open" for Open Project, "Choose" for a location
     std::string start;         // the folder it shows first; "" leaves the choice to the platform
     bool can_create = false;   // New Folder in the chooser, for New Project's location
 };
 
 class FolderChooser {
 public:
-    using Answer = std::function<void(const std::string&)>;
+    // A path selects a folder. An empty path cancels. A missing result
+    // means the native dialog failed and the start screen must take over.
+    using Result = std::optional<std::string>;
+    using Answer = std::function<void(Result)>;
 
     FolderChooser() = default;
     template<class Show>

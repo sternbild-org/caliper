@@ -190,8 +190,7 @@ public:
         // its workspace again. Null disables them.
         std::function<void(const std::string& folder)> open_project_folder;
         // The platform's folder chooser for Open Project and New Project's
-        // Browse (folder_picker.h): NSOpenPanel on macOS. Null draws the in-app
-        // folder dialog instead, on the platforms that have no native one.
+        // Browse. An absent chooser or a failed request uses the built-in dialog.
         caliper_host::FolderChooser choose_folder;
         // New Project's Create: make <location>/<name> and open it; false, with
         // the reason in `why`, keeps the form open.
@@ -410,12 +409,12 @@ private:
     bool new_project_open_ = false;  // the form opens on the next frame
     std::string new_name_, new_location_, new_error_;
     FolderFor folder_for_ = FolderFor::none;   // the folder request that waits answers this
-    bool native_request_ = false;    // ... through the platform's chooser, not the in-app dialog
     // The chooser's answer, which arrives between frames: shared with its
     // callback, so a late answer never reaches a request that has ended.
     struct FolderAnswer {
         bool answered = false;
-        std::string folder;          // "" for Cancel
+        std::string start;   // The built-in dialog starts at the same folder on failure.
+        caliper_host::FolderChooser::Result result;
     };
     std::shared_ptr<FolderAnswer> folder_answer_;
     std::string chosen_folder_;      // choose_folder(): the in-app dialog's answer on the next frame
