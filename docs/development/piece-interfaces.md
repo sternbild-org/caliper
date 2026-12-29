@@ -33,21 +33,7 @@ Three architectural reasons favor `ui.luau` as a fourth piece file over a separa
 A pure UI piece declares its name, version, optional parameters, and `[ui]` table in `piece.toml`. A hybrid piece adds `[[inputs]]`, `[[resources]]`, `[derive]`, or `[draw]` in the same manifest. Each blueprint `[[panel]]` of primitive `ui` owns its layout rectangle. A `ui` panel accepts at most one `[ui]` program plus up to 16 `[draw]` programs, or one hybrid piece with both halves.
 
 ```toml
-# piece.toml inside <workspace>/pieces/loss_inspector/1/
-name = "loss_inspector"
-version = 1
-description = "Interactive loss chart and threshold control"
-
-[[params]]
-name = "smoothing"
-type = "f32"
-default = 0.25
-min = 0.0
-max = 0.99
-title = "Smoothing"
-
-[ui]
-frame_ms = 4.0
+--8<-- "examples/luau/loss_inspector/1/piece.toml"
 ```
 
 ```toml
@@ -81,28 +67,7 @@ Every `ui.luau` script executes inside a per-frame immediate-mode contract that 
 A `ui.luau` module returns a table with a typed `draw` function:
 
 ```luau
---!strict
-return {
-    draw = function(ctx: UiContext): ()
-        local raw = state.get("ema_alpha")
-        local alpha = if type(raw) == "number" then raw else (params.get("smoothing") or 0.25)
-        ui.text_mono(string.format("step %d", ctx.step or 0))
-        local next_alpha, changed = ui.slider("Smoothing", alpha, 0.0, 0.99)
-        if changed then
-            state.set("ema_alpha", next_alpha)
-        end
-
-        local series = sources.series("loss")
-        if series and plot.begin("Loss", { height = 220 }) then
-            plot.line("train", series.x, series.y)
-            plot.finish()
-        end
-
-        if ui.button("Pause Run") then
-            cmd.run("run.pause", { op = "pause" })
-        end
-    end,
-}
+--8<-- "examples/luau/loss_inspector/1/ui.luau"
 ```
 
 Before a piece draws, the runtime opens a clipped, scrollable Dear ImGui child region that fits the panel body. A unique `PushID` scope gives each panel and program its own widget IDs. After `draw(ctx)` returns, the runtime pops the ID scope and closes the child region.
@@ -299,43 +264,7 @@ Scripts can also override the active space per call through `space` and optional
 This `--!strict` script combines `canvas.begin`, nested transforms, hit-tested Bezier curves, host-owned `canvas.drag`, and `cmd.run("run.eval", ...)`.
 
 ```luau
---!strict
-local handle_x = 120.0
-local handle_y = 60.0
-
-return {
-    draw = function(_ctx: UiContext): ()
-        canvas.begin("curve_probe", 320, 180)
-        canvas.rect_filled(0, 0, 320, 180, theme.deep)
-
-        canvas.push_transform()
-        canvas.translate(20, 20)
-        canvas.scale(1.5, 1.5)
-
-        local drag: DragState
-        handle_x, handle_y, drag = canvas.drag("ctrl", handle_x, handle_y, {
-            min_x = 10,
-            max_x = 180,
-            min_y = 10,
-            max_y = 90,
-            radius = 12,
-        })
-        if drag.released then
-            cmd.run("run.eval", { shape = { 1, 2 }, values = { handle_x / 180.0, handle_y / 90.0 } })
-        end
-
-        canvas.begin_path()
-        canvas.move_to(10, 80)
-        canvas.cubic_to(handle_x, handle_y, 140, 20, 180, 80)
-        canvas.stroke(theme.accent, 3.0, { cap = "round", join = "round", id = "curve" })
-        local col: number = if drag.active then theme.accent else theme.warning
-        canvas.circle_filled(handle_x, handle_y, 7.0, col, { id = "ctrl", hit_padding = 4 })
-        canvas.pop_transform()
-
-        local hit_id = canvas.finish()
-        ui.text_mono(string.format("hit=%s handle=(%.0f, %.0f)", hit_id or "none", handle_x, handle_y))
-    end,
-}
+--8<-- "examples/luau/curve.luau"
 ```
 
 ### Native Source Plots
@@ -356,7 +285,7 @@ The `scene` module embeds GPU viewports inside a `ui` panel in Caliper App and C
 
 Inside an open viewport, `scene.points(id, opts)` renders GPU point clouds through `points@1`, and `scene.lines(id, opts)` renders segments or strips through `lines@1`. Both calls cache a digest per `id` and skip GPU uploads when positions, colors, radii, and options stay unchanged. When a later frame omits a previous `id`, `scene.finish()` removes that batch automatically. Pass `opts.program` to draw one `[draw]` program, or omit it to draw all `[draw]` programs on that panel. Pass `opts.panel` to borrow a scene panel outside `[layout]`, or pass `opts.live_scene` for a live scene. Both `opts.panel` and `opts.live_scene` require a live Caliper App window and render placeholders in Caliper Web and single-panel `panel.render`.
 
-By default, a viewport uses a 2-D `pan_zoom` camera with Cartesian `y_down = false`, center `(0, 0)`, and `half_height = 1.25`. Set `opts.camera = "orbit"` for 3-D orbit, or set `opts.lock_view = true` to lock the initial camera. When `opts.interactive` is `true` (the default), pointer drags and wheel motion move the viewport camera. Host gestures (`canvas.drag`, `canvas.brush`, and `canvas.lasso`) suppress left-drag camera motion automatically, while `opts.interactive = false` locks camera input for raw `scene.input()` loops.
+By default, a viewport uses a 2-D `pan_zoom` camera with Cartesian `y_down = false`, center `(0, 0)`, and `half_height = 1.25`. Set `opts.camera = "orbit"` for 3-D orbit, or set `opts.lock_view = true` to lock the initial camera. In 3-D orbit, `opts.up` names the up axis, which is `"y"` by default or `"z"`. When `opts.interactive` is `true` (the default), pointer drags and wheel motion move the viewport camera. Host gestures (`canvas.drag`, `canvas.brush`, and `canvas.lasso`) suppress left-drag camera motion automatically, while `opts.interactive = false` locks camera input for raw `scene.input()` loops.
 
 `SceneInput.x`, `SceneInput.y`, `scene.world_to_pixels`, `scene.pixels_to_world`, and `scene.draw_*` all use viewport-local logical pixels (`0..w`, `0..h`), while `scene.rect()` returns panel placement. `scene.begin` also binds an active `VectorSurface` on the clipped overlay channel above the GPU texture. Scripts thus call `canvas.*` in `"pixels"` or `"world"` space and read `canvas.hit()`, while `scene.draw_*` stays as a viewport-local alias.
 
@@ -382,34 +311,7 @@ Both `scene.input()` and `scene.finish()` return a frozen `SceneInput` table wit
 <!-- END checked ui_luau calls scene -->
 
 ```luau
---!strict
-local handle_x = 0.5
-local handle_y = 0.5
-
-return {
-    draw = function(_ctx: UiContext): ()
-        if scene.begin("view", 0, 320, { half_height = 1.5 }) then
-            scene.points("cloud", { xs = { -0.5, 0.0, 0.5 }, ys = { -0.2, 0.4, 0.1 }, size = 6 })
-            local drag: DragState
-            handle_x, handle_y, drag = canvas.drag("handle", handle_x, handle_y, {
-                space = "world",
-                z = 0,
-                radius = 10,
-            })
-            local col: number = if drag.active then theme.warning else theme.accent
-            canvas.circle_filled(handle_x, handle_y, 6, col, {
-                space = "world",
-                z = 0,
-                screen_space = true,
-                id = "handle",
-            })
-            local inp = scene.finish()
-            if inp.pick and inp.pick.index ~= nil then
-                picks.select({ entity = inp.pick.entity, index = inp.pick.index })
-            end
-        end
-    end,
-}
+--8<-- "examples/luau/scene.luau"
 ```
 
 ### Free Fractional Layout
@@ -432,29 +334,7 @@ An area can hold widgets, a `canvas`, a `plot`, or a GPU `scene`, thus a `scene`
 <!-- END checked ui_luau area -->
 
 ```luau
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        ui.area("bg", 0, 0, 1, 1, { order = 0 }, function()
-            local aw, ah = ui.avail_size()
-            canvas.begin("stage", aw, ah)
-            canvas.rect_filled(0, 0, aw, ah, theme.deep)
-            canvas.finish()
-        end)
-        ui.area("inset_scene", 0.56, 0.04, 0.41, 0.46, {
-            order = 10,
-            bg = theme.with_alpha(theme.plate, 235),
-            border = true,
-            padding = 8,
-        }, function()
-            local sw, sh = ui.avail_size()
-            if scene.begin("mini", sw, sh, { camera = "orbit" }) then
-                scene.points("pts", { xs = { -0.4, 0.4 }, ys = { -0.2, 0.3 }, zs = { 0.0, 0.2 }, size = 6 })
-                scene.finish()
-            end
-        end)
-    end,
-}
+--8<-- "examples/luau/areas.luau"
 ```
 
 ### Source-Bound Views
@@ -485,27 +365,7 @@ The [option records](#option-and-record-types) list the fields for each scene ba
 <!-- END checked ui_luau views -->
 
 ```luau
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        if plot.begin("Activation Map", { width = 420, height = 360, legend = false }) then
-            plot.heatmap("act", "conv_map", { colormap = "viridis", min = 0.0, max = 1.0 })
-            plot.finish()
-        end
-        if scene.begin("cloud_vp", 420, 360, { camera = "orbit" }) then
-            scene.points("cloud", {
-                source = "manifold",
-                x = 1,
-                y = 2,
-                z = 3,
-                color_col = 4,
-                colormap = "turbo",
-                size = 2.0,
-            })
-            scene.finish()
-        end
-    end,
-}
+--8<-- "examples/luau/heatmap.luau"
 ```
 
 ### Host Loading Gate
@@ -609,19 +469,7 @@ Every view in the same key space highlights active keys automatically with Stern
 <!-- END checked ui_luau functions picks.selection..version -->
 
 ```luau
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        local aw, ah = ui.avail_size()
-        if plot.begin("Scatter", { width = aw, height = ah - 24, legend = false }) then
-            plot.scatter("rows", "probe", { x = 1, y = 2, marker_size = 7 })
-            plot.finish()
-        end
-        local h = picks.hovered("probe")
-        local ver = picks.version("probe")
-        ui.text_mono(string.format("hover=%s v=%d", h and tostring(h.key) or "none", ver))
-    end,
-}
+--8<-- "examples/luau/scatter.luau"
 ```
 
 Key arrays count against the cumulative resource element guard. Each array also retains its `4,096`-entry bound.
@@ -880,7 +728,7 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `CursorSetOpts` | `{ step: number?, live: boolean?, playing: boolean?, speed: number? }` |
 | `AnimCurve` | `"smooth" | "out_cubic" | "linear"` |
 | `AnimOpts` | `{ duration: number?, curve: AnimCurve?, from: number?, epsilon: number? }` |
-| `SceneOpts` | `{ key_space: string?, camera: string?, interactive: boolean?, y_down: boolean?, center_x: number?, center_y: number?, half_height: number?, lock_view: boolean?, target: { number }?, distance: number?, azimuth: number?, elevation: number?, up: string?, axes: boolean?, labels: boolean?, scale_bar: boolean?, program: string?, panel: string?, live_scene: string?, delegate: boolean? }` |
+| `SceneOpts` | `{ key_space: string?, camera: ("pan_zoom" | "orbit")?, interactive: boolean?, y_down: boolean?, center_x: number?, center_y: number?, half_height: number?, lock_view: boolean?, target: { number }?, distance: number?, azimuth: number?, elevation: number?, up: ("y" | "z")?, axes: boolean?, labels: boolean?, scale_bar: boolean?, program: string?, panel: string?, live_scene: string?, delegate: boolean? }` |
 | `ScenePointsOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read radii: { number }?, read size: number?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read size_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
 | `SceneLinesOpts` | `{ read xs: { number }?, read ys: { number }?, read zs: { number }?, read colors: { number }?, read color: number?, read width: number?, read strip: boolean?, read source: string?, read x: ColumnRef?, read y: ColumnRef?, read z: ColumnRef?, read color_col: ColumnRef?, read colormap: string?, read vmin: number?, read vmax: number?, read key: PickKey?, read keys: PickKeyList?, read key_space: string?, read auto_highlight: boolean?, read selectable: boolean? }` |
 | `SceneInput` | `{ hovered: boolean, active: boolean, x: number, y: number, dx: number, dy: number, drag_x: number, drag_y: number, wheel: number, wheel_x: number, down: boolean, clicked: boolean, double_clicked: boolean, released: boolean, buttons_down: MouseButtons, buttons_clicked: MouseButtons, buttons_double_clicked: MouseButtons, buttons_released: MouseButtons, mods: ModKeys, pick: PickData?, hover_pick: PickData? }` |
@@ -928,30 +776,7 @@ A grayscale evaluation batch exposes every sample in the tiled `live:eval.input`
 Each completed evaluation supplies `live:eval.input`, `live:eval.output`, `live:eval.probs`, and `live:eval.<module>.act` to the requester. The instrument's `live:eval.single.*` sources keep its most recent single-sample reply when a batch arrives. The shared views for external callers keep their own most recent single-sample reply. In `LiveCatalog`, 4-D `(B, C, H, W)` feature maps untile into `[C, H, W]` tensors for `sources.tensor(slot)`. `run.eval` carries `effect = "read"` and runs with no review card. [Read-Only Model Evaluation](../agents/run-control-and-events.md#read-only-model-evaluation)
 
 ```luau
---!strict
-local pixels: { number } = table.create(784, 0.0)
-local dirty = false
-
-local function submit_digit(): ()
-    local normalized: { number } = table.create(784, 0.0)
-    for i = 1, 784 do
-        normalized[i] = (pixels[i] - 0.1307) / 0.3081
-    end
-    cmd.run("run.eval", { shape = { 1, 1, 28, 28 }, values = normalized })
-end
-
-return {
-    draw = function(_ctx: UiContext): ()
-        if dirty then
-            submit_digit()
-            dirty = false
-        end
-        local probs = sources.tensor("probs")
-        if probs then
-            ui.text_mono(string.format("classes: %d", #probs.values))
-        end
-    end,
-}
+--8<-- "examples/luau/digit.luau"
 ```
 
 #### Scores Reply
@@ -1299,6 +1124,7 @@ Guest WebAssembly modules and live C++ plugins run near native speed, but both p
 
 Caliper evaluated four 2-D vector renderers on Apple M5 Max and Emscripten `6.0.13` with `-O3 -fwasm-exceptions`. Each native Metal test rendered a `1600x1200` physical RGBA8 target (`800x600` logical pixels at `2x` scale) with full GPU synchronization per frame. The benchmark scene mixed filled concave stars, stroked Bezier curves, and rotated rectangles and ellipses. Cubic curve strokes tested miter, bevel, and round joins across butt, round, and square caps. WebAssembly deltas measured compiled size above the baseline WebAssembly module.
 
+<!-- by hand: The renderer projects document their builds, backends and text support. The Metal tests and WebAssembly builds in this comparison supply the measurements. -->
 | Dimension | Extended `ImDrawList` (`caliper_ui::VectorSurface`) | ThorVG (`v1.1.4`) | NanoVG (`ce3bf745eb2d`) | Rive C++ Runtime (`9002816d0f81`) |
 |---|---|---|---|---|
 | License and build | Apache-2.0 in-tree over MIT Dear ImGui, CMake (C++17) | MIT, Meson (no CMake) | zlib, Premake4 or manual C | MIT, Premake5 and offline shaders |

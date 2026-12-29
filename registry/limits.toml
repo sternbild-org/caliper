@@ -497,7 +497,7 @@ copies = [
 
 [limit.live_attach_window_ns]
 summary = "Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment."
-source = "Shared-memory live protocol v2 definition in sdk/c/include/caliper/live.h."
+source = "Shared-memory live protocol v3 definition in sdk/c/include/caliper/live.h."
 status = "active"
 class = "wait"
 value = 1000000000
@@ -1250,11 +1250,12 @@ value = 262144
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_SERIES_MAX_VALUES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^SERIES_MAX_VALUES = 262_144$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'seriesMaxValues:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_event_indices]
 summary = "Maximum item indices carried in one viewer EVENT selection list."
-source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_views_draw.cpp."
+source = "Caliper Net wire protocol v3 event bound in sdk/c/include/caliper/live_net.h and live_point_selection.cpp."
 status = "active"
 class = "input_safety"
 value = 32768
@@ -1262,7 +1263,7 @@ copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_EVENT_INDICES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_EVENT_INDICES = (?P<value>\d+)$' },
     { file = "sdk/js/protocol/messages.ts", pattern = 'maxEventIndices:\s*(?P<value>\d+),' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_point_selection.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
 ]
 
 [limit.wire_default_rate_hz]
@@ -2421,16 +2422,6 @@ copies = [
     { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_NAME_MAX\s+(?P<value>\d+)\b' },
 ]
 
-[limit.live_shm_segname_max]
-summary = "Fixed byte buffer size of a POSIX shared-memory segment name."
-source = "Matches the macOS 31-character POSIX shm_open name limit plus NUL terminator."
-status = "active"
-class = "input_safety"
-value = 32
-copies = [
-    { file = "sdk/c/include/caliper/live.h", pattern = '#define CALIPER_LIVE_SEGNAME_MAX\s+(?P<value>\d+)\b' },
-]
-
 [limit.live_shm_session_max]
 summary = "Maximum character length of a shared-memory live session token."
 source = "Fixed C struct field width in CaliperLiveControl (sdk/c/include/caliper/live.h)."
@@ -3035,33 +3026,33 @@ copies = [
 
 [limit.blueprint_bound_text_max_chars]
 summary = "Maximum template and formatted output character count for bound text panels."
-source = "Bound text formatter caps in src/core/text/bound_text.cpp."
+source = "Bound text formatter caps in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 1024
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_fields]
 summary = "Maximum bound fields referenced inside one bound text format string."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 16
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFields = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFields = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_precision]
 summary = "Maximum decimal precision digits allowed in a bound text format specifier."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 20
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr int kMaxPrecision = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr int kMaxPrecision = (?P<value>\d+);' },
 ]
 
 [limit.piece_max_fields]
@@ -4755,7 +4746,7 @@ value = 16384
 copies = [
     { file = "src/runtime/embed/embed_views.cpp", pattern = 'constexpr int64_t kMaxViewDim = (?P<value>\d+);' },
     { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_snapshot_check.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
 ]
 
 [limit.gfx_max_bind_groups]
@@ -5041,16 +5032,6 @@ class = "tuning"
 value = 64
 copies = [
     { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxProgramAnswers = (?P<value>\d+);' },
-]
-
-[limit.live_pending_retry_ms]
-summary = "Retry interval in milliseconds while Caliper App opens a newly started live session."
-source = "50 ms startup attach retry interval in src/runtime/live/live_core.cpp."
-status = "active"
-class = "tuning"
-value = 50
-copies = [
-    { file = "src/runtime/live/live_core.cpp", pattern = 'constexpr uint64_t kPendingRetryNs = (?P<value>\d+)ull \* 1000 \* 1000;' },
 ]
 
 [limit.live_picker_refresh_ms]
@@ -7272,7 +7253,7 @@ status = "active"
 class = "input_safety"
 value = 4194304
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
+    { file = "src/runtime/interface_engine/pick_mask.h", pattern = 'kMaskKeysMax = (?P<value>\d+);' },
 ]
 
 [limit.piece_pick_snapshot_wait_ms]
@@ -7282,7 +7263,7 @@ status = "active"
 class = "wait"
 value = 10000
 copies = [
-    { file = "src/runtime/draw/pick_mask.h", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
+    { file = "src/runtime/blueprint_runtime/blueprint_replay.cpp", pattern = 'kPickSnapshotWaitMs = (?P<value>\d+);' },
 ]
 
 [limit.instrument_process_frame_input]

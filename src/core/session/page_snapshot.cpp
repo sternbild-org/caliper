@@ -1,5 +1,6 @@
 // The snapshot of the session for the browser's instrument page (page_snapshot.h).
 #include <core/session/page_snapshot.h>
+#include <core/command_keys.gen.h>
 #include <algorithm>
 
 #include <core/blueprint/blueprint.h>
@@ -19,7 +20,10 @@ namespace {
 
 using snapshot_internal::Reader;
 
-json error_json(const Error& e) { return {{"code", e.code}, {"message", e.message}, {"where", e.where}}; }
+json error_json(const Error& e) {
+    return {
+        {cmd::Diagnostic::kCode, e.code}, {cmd::Diagnostic::kMessage, e.message}, {cmd::Diagnostic::kWhere, e.where}};
+}
 
 json cursor_json_of(const CursorState& c) {
     return {{"step", c.step}, {"first", c.first}, {"latest", c.latest},
@@ -525,8 +529,11 @@ json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces) {
     for (const SnapshotPiece& p : pieces) {
         json files = json::object();
         for (const auto& [name, text] : p.files) files[name] = text;
-        json piece = {{"name", p.name}, {"version", p.version}, {"manifest", p.manifest}, {"files", std::move(files)}};
-        if (p.error) piece["error"] = error_json(p.error);
+        json piece = {{cmd::PageSnapshotResult::kName, p.name},
+                      {cmd::PageSnapshotResult::kVersion, p.version},
+                      {cmd::PageSnapshotResult::kManifest, p.manifest},
+                      {cmd::PageSnapshotResult::kFiles, std::move(files)}};
+        if (p.error) piece[cmd::PageSnapshotResult::kError] = error_json(p.error);
         out.push_back(std::move(piece));
     }
     return out;
@@ -572,7 +579,9 @@ constexpr std::array<const char*, 9> kStatusTones = {"off", "idle", "starting", 
                                                      "error"};
 static_assert(kStatusTones.size() == static_cast<std::size_t>(StatusTone::error) + 1);
 
-constexpr std::array<const char*, 4> kSaveStates = {"waiting", "asking", "saving", "naming"};   // of SaveQuestion::State
+constexpr std::array<const char*, 4> kSaveStates = {cmd::PageSave::kStateWaiting, cmd::PageSave::kStateAsking,
+                                                    cmd::PageSave::kStateSaving,
+                                                    cmd::PageSave::kStateNaming}; // of SaveQuestion::State
 
 json save_json(const SaveQuestion& q) {
     json o = {{"id", q.id}, {"name", q.name}, {"state", kSaveStates[static_cast<std::size_t>(q.state)]}};
@@ -620,7 +629,11 @@ bool status_from(Reader& r, const json& value, const char* key, const std::strin
     return true;
 }
 
-json run_json(const PageRun& run) { return {{"script", run.script}, {"args", run.args}, {"again", run.again}}; }
+json run_json(const PageRun& run) {
+    return {{cmd::PageSnapshotResult::kScript, run.script},
+            {cmd::PageSnapshotResult::kArgs, run.args},
+            {cmd::PageSnapshotResult::kAgain, run.again}};
+}
 
 bool texts_from(Reader& r, const json& value, const char* key, const std::string& path, std::vector<std::string>* out) {
     const json* texts = r.array(value, key, path);
@@ -632,12 +645,13 @@ bool texts_from(Reader& r, const json& value, const char* key, const std::string
 }
 
 bool run_from(Reader& r, const json& value, const std::string& path, PageRun* out) {
-    const auto it = value.find("run");
+    const auto it = value.find(cmd::PageSnapshotResult::kRun);
     if (it == value.end()) return true;
     const std::string rp = path + ".run";
     if (!it->is_object()) return r.fail(rp, "not an object");
-    return r.str(*it, "script", rp, &out->script) && texts_from(r, *it, "args", rp, &out->args) &&
-           r.boolean(*it, "again", rp, &out->again);
+    return r.str(*it, cmd::PageSnapshotResult::kScript, rp, &out->script) &&
+           texts_from(r, *it, cmd::PageSnapshotResult::kArgs, rp, &out->args) &&
+           r.boolean(*it, cmd::PageSnapshotResult::kAgain, rp, &out->again);
 }
 
 void approvals_json(const PageApprovals& approvals, json& out) {
@@ -707,7 +721,9 @@ json ink_json(const PageInk& ink) {
     std::memcpy(pixels.tensor.mutable_data(), ink.pixels.data(), ink.pixels.size() * sizeof(float));
     json taken = json::object();
     for (const auto& [window, part] : ink.taken)
-        taken[window] = {{"gesture", part.gesture}, {"points", part.points}, {"open", part.open}};
+        taken[window] = {{cmd::PageSnapshotResult::kGesture, part.gesture},
+                         {cmd::PageSnapshotResult::kPoints, part.points},
+                         {cmd::PageSnapshotResult::kOpen, part.open}};
     return {{"panel", ink.panel}, {"pixels", tensor_snapshot_json(pixels.tensor)}, {"writable", ink.writable},
             {"updating", ink.updating}, {"missing", ink.missing}, {"connected", ink.connected}, {"taken", std::move(taken)}};
 }
@@ -735,8 +751,9 @@ bool ink_from(Reader& r, const json& o, const std::string& path, PageInk* ink) {
         const std::string tp = path + ".taken." + it.key();
         auto& part = ink->taken[it.key()];
         if (!it->is_object()) return r.fail(tp, "not an object");
-        if (!r.integer(*it, "gesture", tp, &part.gesture) || !r.integer(*it, "points", tp, &part.points) ||
-            !r.boolean(*it, "open", tp, &part.open))
+        if (!r.integer(*it, cmd::PageSnapshotResult::kGesture, tp, &part.gesture) ||
+            !r.integer(*it, cmd::PageSnapshotResult::kPoints, tp, &part.points) ||
+            !r.boolean(*it, cmd::PageSnapshotResult::kOpen, tp, &part.open))
             return false;
     }
     return true;
@@ -764,7 +781,7 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
         if (!s.project->agent.text.empty()) o["agent"] = status_json(s.project->agent);
         if (s.project->tabs_busy) o["tabs_busy"] = true;
         if (s.project->save) o["save"] = save_json(*s.project->save);
-        if (!s.project->run.script.empty()) o["run"] = run_json(s.project->run);
+        if (!s.project->run.script.empty()) o[cmd::PageSnapshotResult::kRun] = run_json(s.project->run);
         if (const PageStop& stop = s.project->stop; !stop.run.empty()) o["stop"] = {{"run", stop.run}, {"stopping", stop.stopping}};
         if (s.approvals) approvals_json(*s.approvals, o);
     }
@@ -803,10 +820,11 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
                             r.fail(pp, "not an object");
                             break;
                         }
-                        if (!r.str(x, "name", pp, &p.name) || !r.integer(x, "version", pp, &p.version) ||
-                            !r.str(x, "manifest", pp, &p.manifest) || !r.error(x, pp, &p.error))
+                        if (!r.str(x, cmd::PageSnapshotResult::kName, pp, &p.name) ||
+                            !r.integer(x, cmd::PageSnapshotResult::kVersion, pp, &p.version) ||
+                            !r.str(x, cmd::PageSnapshotResult::kManifest, pp, &p.manifest) || !r.error(x, pp, &p.error))
                             break;
-                        const json* files = r.object(x, "files", pp);
+                        const json* files = r.object(x, cmd::PageSnapshotResult::kFiles, pp);
                         if (!files) break;
                         for (auto it = files->begin(); it != files->end(); ++it) {
                             if (!it->is_string()) {

@@ -100,7 +100,6 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -123,6 +122,8 @@ struct NodeAddRequest;
 struct NodeEditPlan;
 
 // ---- what the pane shows ----------------------------------------------------------------
+
+class BuilderImport;
 
 class BuilderPane {
 public:
@@ -199,7 +200,7 @@ public:
     bool new_piece_version(const nlohmann::json& pin, nlohmann::json piece);
     bool remove_piece(const nlohmann::json& pin);
     // The rows the last file drop made.
-    const std::vector<std::string>& fresh() const { return fresh_; }
+    const std::vector<std::string>& fresh() const;
     // The loader that made a row of the last drop ("" for none).
     std::string fresh_loader(const std::string& catalog) const;
 
@@ -337,14 +338,14 @@ public:
     // which the app runs on its worker with their loaders; the sources they
     // make are selected in the palette once it answers.
     bool drop_files(const std::vector<std::string>& paths);
-    bool importing() const { return import_.has_value(); }
+    bool importing() const;
     // The files the last import refused, each with its path, the loader
     // store's code (loader.pickle_refused, loader.no_reader, ...) and its
     // reason; the Sources palette lists them until the next drop.
     struct Refused {
         std::string path, code, message;
     };
-    const std::vector<Refused>& refused() const { return refused_; }
+    const std::vector<Refused>& refused() const;
 
     // The last gesture's error: refused before anything was sent, or the
     // command's own; empty after one that succeeded.
@@ -432,8 +433,6 @@ private:
     BuilderPieceCommands piece_commands_;
     BuilderSources sources_;
     BuilderSelection selection_;
-    std::vector<std::string> fresh_;
-    std::map<std::string, std::string> fresh_loaders_;   // catalog id -> the loader the drop made
     BuilderInspector inspector_;
     bool move_history(const char* name);
     bool submit_input(caliper_builder::CommandInvocation inv, bool changes_document = false);
@@ -444,10 +443,9 @@ private:
 
     BuilderDraft draft_;
 
-    std::optional<std::future<caliper_builder::CommandResult>> import_;
+    std::unique_ptr<BuilderImport> import_;
     BuilderSave save_;
     BuilderInputs inputs_;
-    std::vector<Refused> refused_;
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.
     BuilderDrop drop_;

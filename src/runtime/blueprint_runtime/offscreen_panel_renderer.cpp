@@ -1,6 +1,7 @@
 // The panel renderer draws a panel or checks a blueprint on an offscreen canvas.
 #include "runtime/blueprint_runtime/offscreen_panel_renderer.h"
 
+#include "core/command_keys.gen.h"
 #include "core/source_gate.h"
 #include "core/stores/export_service.h"
 #include "protocol/caliper_codes.gen.h"
@@ -20,6 +21,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace blueprint = caliper_builder::blueprint;
 
@@ -179,8 +182,9 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
 caliper_builder::CommandOutput panel_render_output(const PanelPng& png) {
     if (!png.ok())
         return caliper_builder::CommandOutput::fail(caliper_builder::Error(caliper_codes::kPanelRenderFailed, png.error));
-    return caliper_builder::CommandOutput::ok(
-        {{"png_base64", blueprint_base64(png.png)}, {"width", png.width}, {"height", png.height}});
+    return caliper_builder::CommandOutput::ok({{cmd::Png::kPngBase64, blueprint_base64(png.png)},
+                                               {cmd::Png::kWidth, png.width},
+                                               {cmd::Png::kHeight, png.height}});
 }
 
 std::string blueprint_base64(const std::string& bytes) {

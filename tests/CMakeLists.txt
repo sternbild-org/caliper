@@ -251,6 +251,7 @@ caliper_headless_test(caliper_scene_tests)
 add_executable(caliper_ui_tests
     support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_interface_engine.cpp
+    ../src/runtime/interface_engine/tests/test_ui_examples.cpp
     ../src/runtime/interface_engine/tests/test_ui_piece_check.cpp
     ../src/runtime/interface_engine/tests/test_ui_colormap.cpp
     ../src/runtime/interface_engine/tests/test_ui_backend.cpp
@@ -289,9 +290,31 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_look.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_pointer.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_context_scope.cpp
+    ../src/runtime/interface_engine/tests/test_ui_panel_loading.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_frame.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_key_marks.cpp
+    ../src/runtime/interface_engine/tests/test_ui_text_layout.cpp
+    ../src/runtime/interface_engine/tests/test_ui_piece_body.cpp
+    ../src/runtime/interface_engine/tests/test_ui_image_texture_pool.cpp
+    ../src/runtime/interface_engine/tests/test_ui_browser_panel_control.cpp
+    ../src/runtime/interface_engine/tests/test_ui_panel_status.cpp
+    ../src/runtime/interface_engine/tests/test_ui_source_image_rgba.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_controls.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_images.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_table.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_area.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_sliders.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_field_row.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_flow.cpp
     ../src/runtime/interface_engine/tests/test_ui_text_regions.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_canvas.cpp
+    ../src/runtime/interface_engine/tests/test_ui_draw_surface.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_plot.cpp
+    ../src/runtime/interface_engine/tests/test_ui_imgui_scene.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_plot3d.cpp
     ../src/runtime/interface_engine/tests/test_ui_theme_values.cpp
     ../src/runtime/interface_engine/tests/test_ui_point_source.cpp
@@ -340,7 +363,15 @@ add_executable(caliper_ui_vector_tests support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_ui_triangulation.cpp
     ../src/runtime/interface_engine/tests/test_ui_vector.cpp
     ../src/runtime/interface_engine/tests/test_ui_vector_batch.cpp
-    ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp)
+    ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_extremes.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_fills.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_interaction.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_recovery.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_strokes.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_text.cpp
+    support/interface_engine/vector_surface.cpp)
+target_include_directories(caliper_ui_vector_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector caliper_test_support)
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
@@ -1043,6 +1074,8 @@ set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
 set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 
+include(commands/native_examples.cmake)
+
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
 # services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
 if(TARGET caliper_process_services)
@@ -1177,6 +1210,14 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The hub driver trains two models and attaches the native viewer to each session.
+# The viewer uses Metal even in headless mode.
+if(TARGET caliper-viewer AND _acceptance_python)
+    add_test(NAME caliper_hub_acceptance COMMAND "${_acceptance_python}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/hub/e2e.py" --build "$<TARGET_FILE_DIR:caliper>")
+    set_tests_properties(caliper_hub_acceptance PROPERTIES LABELS "hub;acceptance" TIMEOUT 0 RESOURCE_LOCK gpu)
 endif()
 
 # The release job runs CTest before it builds the Python extensions. This
@@ -1441,6 +1482,8 @@ if(UNIX)
 endif()
 
 add_executable(caliper_pages_tests
+    ../src/app/pages/tests/test_demo_feature_guidance.cpp
+    ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp)

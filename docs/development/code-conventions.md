@@ -16,6 +16,8 @@ Each retired word in the registry has the term that replaces it. The scan reads 
 
 A word with the rule No New Use still has uses that the rename items of the plan remove. `tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a move, a split or a removal passes with no registry edit. `tools/registry/registry.py --retired-uses` lists the remaining uses and their files. When the uses of a word reach zero on main, the rename removes `renaming = true` from its entry, and the word gets the rule No Use.
 
+The scan omits a generated block only if it reads all sources and [verifies the block](#bound-tables) in the same run. In both trees, the scan counts prose outside the block, checked tables and tables by hand.
+
 ## Domain Vocabulary
 
 Every header, command descriptor, schema, and documentation page uses one term per concept. The [Glossary](../reference/glossary.md#terms) gives the one name and the meaning of each concept, such as piece, program, entity, panel, stream and camera. Its Terms table comes from `registry/names.toml`, thus this page holds no copy of it.
@@ -43,7 +45,7 @@ Each host passes `LuauChecks` to `Session::open` and to blueprint validation. Th
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 
-Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. In the current tree, `src/runtime/renderer/` includes headers from `src/runtime/embed/` and `src/compute/live/`, and `src/app/api/` includes a header from `src/compute/live/`. The platform files in `protocol` implement the path and process interfaces in `base`. No two modules in `protocol`, `gpu`, `agent`, or `app` include each other, while mutual includes remain in `compute`, `core`, and `runtime`. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
+Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. Both `src/runtime/renderer/` and `src/app/api/` use headers from `src/compute/live/`. The embed core and the tensor bridge use the renderer interfaces. The platform files in `protocol` implement the path and process interfaces in `base`. No two modules in the same layer include each other. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
 
 `caliper_gfx` and `caliper_scene` compile both as native C++17 and with Emscripten for WebAssembly. The producer in `src/compute/producer/` uses `src/compute/gfx/`, `src/compute/programs/`, and `caliper::wgsl`, and never GLFW windows, ImGui, `libcaliper`, or the LibTorch C++ binary interface.
 
@@ -88,7 +90,7 @@ These rules hold for each thing that a second thread, process or test can see:
 
 No C++ exception crosses a public header. Public functions in `src/core/` and `src/runtime/draw/` never throw C++ exceptions. Functions return plain value structs whose empty `code` field denotes success, thus callers handle failures uniformly across C++, Caliper MCP, Caliper API, and WebAssembly.
 
-General builder interfaces return `caliper_builder::Error` (`src/core/error.h`) with four fields: `code`, `message`, `where`, and an optional `job` ID. `code` is a stable lowercase dotted identifier, `message` is one plain English sentence, and `where` locates the fault (`panel[2].bind.y`, `line:column`, or filename). Piece validation, WGSL compilation, and draw-runtime calls return `caliper_builder::programs::Verdict` (`src/compute/programs/reflection.h`), which adds 1-based `line` and `column` fields (0 when absent). Across Instrument ABI, `sdk/instrument/include/caliper/caliper.hpp` catches every C++ exception at the boundary and reports it through `caliper.log.v1`.
+General builder interfaces return `caliper_builder::Error` (`src/core/error.h`) with `code`, `message` and `where`. An error can also include a `job` ID or the current `session` for a stale cursor. `code` is a stable lowercase dotted identifier, `message` is one plain English sentence, and `where` locates the fault (`panel[2].bind.y`, `line:column`, or filename). Piece validation, WGSL compilation, and draw-runtime calls return `caliper_builder::programs::Verdict` (`src/compute/programs/reflection.h`), which adds 1-based `line` and `column` fields (0 when absent). Across Instrument ABI, `sdk/instrument/include/caliper/caliper.hpp` catches every C++ exception at the boundary and reports it through `caliper.log.v1`.
 
 Every refusal code uses the lowercase `domain.reason` form with ASCII letters, digits, and underscores. The repository defines every domain prefix and refusal code once in `registry/codes.toml`. [Refusal Codes](../reference/refusal-codes.md) is the generated canonical list of active prefixes, codes, sources, and retired entries. `tools/registry/registry.py` validates every entry, checks code copies and unregistered literals, and generates that reference page.
 
@@ -156,6 +158,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` | `python3 tools/docs/generate_piece_reference.py --write` and `--check` | [Piece Format](../reference/piece-format.md) (`docs/reference/piece-format.md`) |
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `sdk/js/`, `web/src/`, `web/wasm/` | `python3 tools/package/build_web.py` (`--check`) and `python3 tools/package/build_wasm.py` (or `tools/package/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
+| `tests/commands/wgsl_host/expected_f32.py` | `python3 tests/commands/wgsl_host/expected_f32.py` and `python3 -m unittest tests/commands/tools/test_wgsl_devices.py` | The `f32` results of `defined.functions`, `defined.vectors` and `row_norms.measure` in `tests/commands/wgsl_host/expected.json` |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
 
 Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registry](../reference/registry.md) index lists the registry files and their outputs.
@@ -171,6 +174,9 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/env.toml` | `src/protocol/env_gen.h` |
 | `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
 | `registry/env.toml` | `sdk/js/env.gen.ts` |
+| `registry/env.toml` | `cmake/caliper_env.gen.cmake` |
+| `registry/env.toml` | `tools/registry/env_gen.py` |
+| `registry/env.toml` | `tools/sanitizers/env.gen.zsh` |
 | `registry/env.toml` | `docs/reference/folders-and-environment.md` |
 | `registry/names.toml` | `src/core/names_gen.h` |
 | `registry/names.toml` | `sdk/python/caliper/_names_gen.py` |
@@ -200,6 +206,8 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/events.toml` | `docs/reference/wire-protocol.md` |
 | `registry/commands.toml` | `src/core/commands/command_table.json` |
 | `registry/commands.toml` | `src/core/commands/command_rows.gen.h` |
+| `registry/commands.toml` | `src/core/command_keys.gen.h` |
+| `registry/commands.toml` | Pass lists in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
 | `registry/commands.toml` | `src/core/commands/former_names.gen.h` |
 | `registry/commands.toml` | `src/app/api/command_callers.gen.h` |
 | `registry/commands.toml` | `docs/reference/mcp-commands.md` |
@@ -251,10 +259,11 @@ In a C or C++ header, read declarations at file, namespace or class scope. Use e
 
 In Python and TypeScript, use module declarations for literal assignments, signatures and class fields. Use the syntax tree for Python. In CMake, read only top-level `option()` and cache variable declarations. Exclude computed values and commands inside conditions, functions and loops.
 
-Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks.
+Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. The [Module Map](module-map.md) reader alone uses the top comment or the module docstring as the only source of the purpose and the contract of a component.
 
 Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 
+<!-- fragment: Supply a reader name, a block name and the table between each pair of markers. -->
 ```markdown
 <!-- BEGIN generated <reader> <name> -->
 <!-- END generated <reader> <name> -->
@@ -272,6 +281,36 @@ For a new source, add a Python module in `tools/docs/readers/`. Use its file nam
 Import `Table` from `tools.docs.readers`. Return `Table(columns, rows, sources, code)` with column names, rows of text and paths relative to the repository root. The optional `code` argument names the columns that contain code. The tool supplies the Markdown. For a checked block, return only the columns of fact. Use the same column names and row order on the page.
 
 Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check --base <commit>` to compare the tables with their sources. The check reports the count for each state. It fails if a block has no owner or if a fact differs. It also fails if the total number of tables with no marker increases from the base commit.
+
+### Bound Examples
+
+Run `python tools/docs/bound_examples.py --check --base <commit>` to check the code fences in `docs/`. The report gives counts by language and state. The states are `included`, `checked`, `recipe`, `fragment`, `output` and `no marker`. The check fails if the total for `no marker` increases from the base. It lists the new unclassified fences on that failure.
+
+Put a complete example in a file that a test runs, builds or validates. Use the Snippets directive `--8<-- "path"` for the file or `--8<-- "path:section"` for a named section. Use a separate directive for each section of the same file. The check rejects line numbers, different files in one fence, inline code beside a directive and a marker on an include.
+
+Each included file needs a test owner. Under a `tests` directory, a file with the prefix `test_` and suffix `.py`, `.c`, `.cpp`, `.h` or `.cmake` can supply itself. Only `test_*_examples.py` files there can declare a glob with the module constant `EXAMPLES`. For other sources, list each file under its owner in `tools/docs/example_sources.toml`. The check requires both the owner and each input in the manifest to exist.
+
+The check rejects a missing file, a missing section or an include without a declared owner. The source must match both the Docs scope filter and the Pages push filter. These checks establish which test declares the file. They cannot show that the test uses it. Run that test to verify the example.
+
+Put Python examples in `examples/python/`. Give each file a doctest that checks its result. Keep code that starts a session or uses a device outside the doctest and the module initialization. The test for that runtime belongs in its own suite.
+
+Leave an inline example without a marker if a validator can check it. The data validators check JavaScript syntax, HTML element pairs and scripts, JSON and TOML. Only some data has a schema. For example, the checker uses the blueprint schema for complete blueprints and the `blueprint.check` schema for recognized command arguments. A syntax check does not execute code.
+
+An unmarked `cpp` fence must list C++ prototypes with a semicolon after each one. The check compares their text with declarations in `sdk/cpp/include/caliper/**/*.hpp`. It accepts a template prefix, parameters with defaults, and the suffixes `const` and `noexcept`. Use an unqualified name or qualify a member with its type, as in `Scene::camera`. A qualified member needs a plain `class` or `struct` definition with an optional `CALIPER_CPP_API` before the name.
+
+The check reports the unsupported declaration or type form, such as a union, a base list or a `final` class. It reports a missing owner separately from a signature mismatch. It does not compile prototypes or check access. Use a tested file for a program and a fragment marker for an incomplete call.
+
+Put one marker directly above the fence. Use `<!-- recipe -->` for commands that a person types. Use `<!-- fragment: <missing context> -->` for an excerpt and state what the reader must supply. Use `<!-- output: <source> -->` for output and name the program or command that produced it. The check rejects a misplaced marker, a recipe with a reason, a fragment or output without a reason, and fences inside bound tables.
+
+The check also parses JSON and TOML fragments and output. It accepts separate JSON replies on separate lines. These blocks keep their marked state. The check does not compare output with a live run.
+
+A recipe accepts only `sh`, `bash`, `bat`, `text` or no language. The check rejects other recipe languages. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
+
+For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. For other Caliper CLI calls, it checks the command, action, operands and options against `registry/cli.toml`. An option can declare a set of values with `enum` or integer bounds with `minimum` and `maximum`. The check uses only these declarations for value constraints.
+
+An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
+
+If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
 
 ## Commits and Pull Requests
 

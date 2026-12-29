@@ -1,3 +1,4 @@
+// Checks that shortened Builder labels preserve whole UTF-8 characters before the ellipsis.
 #include "app/builder/node_editor_draw.h"
 #include "support/headless_landing_ui.h"
 

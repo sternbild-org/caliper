@@ -36,6 +36,7 @@ Pass an `NSView*` on macOS or an `HWND` on Windows as `native_view` with `CALIPE
 
 Always pass physical pixels to `CaliperCanvasDesc.width` and `height`. Pass the display scale factor (`backingScaleFactor` on AppKit, `GetDpiForWindow(hwnd) / 96.0f` on Win32) in `content_scale`. A value of `0` or less defaults to `1.0f`.
 
+<!-- fragment: Use an Objective-C or Objective-C++ host method with the AppKit and embed declarations. Supply the AppKit window, its view and an initialized core. -->
 ```objc
 CGFloat scale = window.backingScaleFactor;
 CaliperCanvasDesc canvas = { .struct_size = sizeof canvas };
@@ -57,7 +58,7 @@ Translate your window toolkit's events into `CaliperInputEvent` structs with `st
 
 The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for each event.
 
-<!-- by hand: Comments on CaliperEventType in sdk/c/include/caliper/embed.h identify the fields for each event. -->
+<!-- BEGIN checked interfaces events -->
 | Event | Fields Read | Notes |
 |---|---|---|
 | `CALIPER_EVENT_MOUSE_MOVE` | `x, y` | Physical pixels, top-left origin. Core divides by `content_scale`. |
@@ -68,6 +69,7 @@ The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for e
 | `CALIPER_EVENT_RESIZE` | `width, height` | New canvas size in physical pixels (must be positive). |
 | `CALIPER_EVENT_CONTENT_SCALE` | `scale` | New display scale factor (must be positive). |
 | `CALIPER_EVENT_FOCUS` | `focused` | `1` on focus gain, `0` on focus loss. |
+<!-- END checked interfaces events -->
 
 ## Callbacks, Data Root, and Discovery
 
@@ -82,6 +84,7 @@ The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for e
 
 A native program can draw tensors directly with `caliper_core_view_tensor()` (`sdk/c/include/caliper/embed.h`) and no loaded instrument. Pass a contiguous 2-D `float32` `(H, W)` tensor for a colormapped heatmap (`colormap` `0` to `15`). Or pass a 3-D `uint8` `(H, W, 4)` tensor for an RGBA image on `CALIPER_DEV_CPU` or `CALIPER_DEV_METAL`:
 
+<!-- fragment: Include the embed and tensor declarations in the host program. Use these calls in a host function with a core that has an offscreen canvas. -->
 ```c
 float data[4 * 4] = {
     0.0f, 0.25f, 0.5f, 1.0f,

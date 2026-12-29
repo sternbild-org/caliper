@@ -44,7 +44,7 @@ import urllib.request
 from pathlib import Path
 from platforms.desktop import AppLog, NoGpu, check_gpu
 
-from approval import command_answer, job_answer, wait_for_approval
+from approval import command_answer, initial_events, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
@@ -161,7 +161,7 @@ class Mcp:
         res = r.get("result")
         if res is None:
             raise Fail(f"{tool}: {json.dumps(r)[:900]}")
-        self.app.last_answer = tool, command_answer(self.request, res)
+        self.app.last_answer = tool, command_answer(self.request, res, tool, arguments)
         return self.app.last_answer[1]
 
     def call(self, tool: str, arguments: dict | None = None, meta: dict | None = None, *, allow_error: bool = False):
@@ -271,7 +271,11 @@ class App(AppWaits):
         return json.loads(raw.decode() or "{}")
 
     def command(self, name: str, args: dict | None = None, *, ok: bool = True) -> dict:
-        env = self.http("POST", f"/commands/{name}", args or {})
+        path = f"/commands/{name}"
+        env = self.http("POST", path, args or {})
+        if (name == "events.wait" and args and "cursor" in args
+                and env.get("error", {}).get("code") == "events.other_session"):
+            env = self.http("POST", path, initial_events(args))
         env = job_answer(lambda query: self.command("events.wait", query), env)
         self.last_answer = name, env
         if ok and not env.get("ok"):
@@ -528,7 +532,7 @@ def drive(a) -> dict:
         # 1. Install the real built-in MNIST demo workspace through Caliper App's demo launcher
         #    so .caliper-bundled-files.json protects the read-only originals.
         installed_marker = work / "demo-installed"
-        ui_steps = ["patience event"]
+        ui_steps = []
         if packaged:
             ui_steps += [
                 "setup until offered",
@@ -727,7 +731,6 @@ def drive(a) -> dict:
         extra = ["--instruments", a.instruments] if a.instruments else []
         recovered_marker = work / "copy-recovered"
         recovery_ui = "; ".join([
-            "patience event",
             "page blueprint", f"tab {copy_id}", f"tab marks {copy_id} unsaved", f"touch {recovered_marker}",
         ])
         app = second = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI=recovery_ui), extra, "second")

@@ -13,11 +13,11 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_replay.h"
+#include "runtime/blueprint_runtime/blueprint_scene_shot.h"
 #include "runtime/blueprint_runtime/blueprint_source_diagnosis.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_vm.h"
-#include "runtime/live/live_scene.h"
 
 #include <imgui_internal.h>
 
@@ -217,41 +217,14 @@ BlueprintCheckResult BlueprintCheck::run(BlueprintOffscreen& canvas, BlueprintLi
         const bool handled_entities = open_scene_layer && panel.primitive == blueprint::Primitive::scene &&
                                       !panel.entities.empty() && pr.source_gate.complete();
         if (handled_entities) {
-            std::unique_ptr<caliper_gfx::Backend> owned;
-            caliper_gfx::Backend* gfx = nullptr;
-            const caliper_gfx::ProgramDesc* programs = nullptr;
-            if (!open_scene_layer(&owned, &gfx, &programs, &why)) {
-                out.fail("The scene panel '" + panel.id + "' cannot be drawn off screen: " + why + ".");
+            auto shot = draw_entity_scene(open_scene_layer, panel, pd, pr.width, pr.height, SceneShotMode::check,
+                                          [&] { return live_host; }, why);
+            if (shot.error != SceneShotError::none) {
+                out.fail(scene_shot_refusal(shot.error, "The scene panel '" + panel.id + "'", why));
                 return out;
             }
-            caliper_live_views::SceneView scene_view(*gfx, programs);
-            if (!scene_view.init(&why)) {
-                out.fail("The scene panel '" + panel.id + "' cannot be drawn off screen: " + why + ".");
-                return out;
-            }
-            scene_view.set_box_fit(true);
-            scene_view.set_starting(blueprint_starting_camera(panel));
-            std::vector<std::string> drawn_paths;
-            const EntityScene scene = build_entity_scene(panel, pd);
-            apply_entity_scene(scene_view, scene, &drawn_paths);
-            std::vector<std::string> marks;
-            apply_annotation_marks(scene_view, scene, scene_annotation_marks(panel, live_host), &marks);
-            double last_ms = 0.0;
-            for (int f = 0; f < 3; ++f) {
-                const auto t0 = caliper_ui::UiClock::now();
-                if (!scene_view.render(static_cast<uint32_t>(pr.width), static_cast<uint32_t>(pr.height), 1.0f,
-                                       0xff161616u, &why)) {
-                    out.fail("The scene panel '" + panel.id + "' could not be drawn: " + why + ".");
-                    return out;
-                }
-                const auto t1 = caliper_ui::UiClock::now();
-                last_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-            }
-            if (!scene_view.read_pixels(&rgba, &why)) {
-                out.fail("The scene panel '" + panel.id + "' could not be read back: " + why + ".");
-                return out;
-            }
-            pr.frame_ms = last_ms;
+            rgba = std::move(shot.rgba);
+            pr.frame_ms = shot.frame_ms;
             last_frame.content = ImRect(ImVec2(0.0f, 0.0f), ImVec2(static_cast<float>(pr.width), static_cast<float>(pr.height)));
         }
 

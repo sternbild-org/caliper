@@ -15,6 +15,7 @@ TensorView from_torch(const torch::Tensor& input);
 
 Detaches `input` and wraps its storage with zero host copy on CPU, MPS, and CUDA. Throws `std::invalid_argument` if `input.defined()` is `false`.
 
+<!-- by hand: The branches of from_torch in sdk/cpp/include/caliper/detail/torch_tensor.hpp select the destination type and decide when to convert the tensor. -->
 | LibTorch Scalar Type | Mapped `caliper::DType` | Conversion |
 |---|---|---|
 | `Float`, `Half`, `BFloat16` | `F32`, `F16`, `BF16` | Direct zero-copy map |
@@ -68,11 +69,11 @@ WatchHandle watch(torch::nn::Module& model, const WatchOptions& opts = {});
 WatchHandle watch(torch::nn::Module& model, torch::optim::Optimizer& optimizer,
                   const WatchOptions& opts = {});
 
-template <typename ModuleT>
-WatchHandle watch(const std::shared_ptr<ModuleT>& model, const WatchOptions& opts = {});
-template <typename ModuleT>
-WatchHandle watch(const std::shared_ptr<ModuleT>& model, torch::optim::Optimizer& optimizer,
-                  const WatchOptions& opts = {});
+template <typename ModuleT, typename = std::enable_if_t<std::is_base_of_v<torch::nn::Module, ModuleT>>>
+inline WatchHandle watch(const std::shared_ptr<ModuleT>& model, const WatchOptions& opts = {});
+template <typename ModuleT, typename = std::enable_if_t<std::is_base_of_v<torch::nn::Module, ModuleT>>>
+inline WatchHandle watch(const std::shared_ptr<ModuleT>& model, torch::optim::Optimizer& optimizer,
+                         const WatchOptions& opts = {});
 ```
 
 Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` model is null.

@@ -6,6 +6,7 @@ A state variable is a named value of the blueprint. Controls and picks write it,
 
 The declaration of a state variable is part of the blueprint, and the blueprint saves it. The current value belongs to the session, and the blueprint never saves it. Each instrument has its own values. A value starts at the default when you open the instrument for the first time in the open project. It stays when you open another instrument and return, when you rename the instrument, and when you save a draft for the first time. It ends when you remove the instrument, close the project or quit Caliper App. Controls bound to `value` and picks follow the same rule. The kept results of an evaluation source also stay with their instrument when no window shows it, but the memory budget removes these results first ([Step History](time-cursor.md#step-history)).
 
+<!-- fragment: Supply the blueprint for these state tables. -->
 ```toml
 [[state]]
 id = "token"
@@ -61,10 +62,7 @@ A reader names the state variable in a reference. These are the four uses:
 - **Retarget.** A slot reads a text state whose choices are source ids, and the panel shows the chosen source.
 
 ```toml
-[[panel]]
-id = "detail"
-primitive = "heatmap"
-bind = { values = { state = "measure" } }
+--8<-- "src/core/blueprint/tests/test_codec_interactive.cpp:retarget"
 ```
 
 A retarget state whose choices are not all source ids is `blueprint.reference_type`.
@@ -73,6 +71,7 @@ A retarget state whose choices are not all source ids is `blueprint.reference_ty
 
 Exactly one of the keys `control`, `selection` and `state` names the input.
 
+<!-- fragment: Choose one input form and supply its IDs from the blueprint. -->
 ```text
 { control = "<control id>" [, default = <literal>] }
 { selection = "<panel id>" [, field = "<pick field>"] [, entity = "<entity path>"] [, default = <literal>] }

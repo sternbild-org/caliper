@@ -1,12 +1,12 @@
-// live_attach.h: "Attach to process" for a host that owns its window and its
+// live_attach.h: the attach to a live session for a host that owns its window and its
 // renderer (the Caliper app's landing and live page; host-internal C++).
 //
 // Two pieces, both thin over the live core so the protocol lives in one place:
 //   SessionList  the live sessions under <data_root>/live and the streams of
 //                caliper.serve() under <data_root>/streams, relisted at most
-//                once a second; caliper_live::list_runs reclaims a dead or
-//                reused pid's session as it reads (so a SIGKILLed script's row
-//                disappears) and marks the rest (../../compute/live/live_source.h SessionState),
+//                once a second; caliper_live::list_runs omits a session whose
+//                script has gone and marks the rest (../../compute/live/live_source.h
+//                SessionState),
 //                and list_streams does the same for a stream's file. A stream's
 //                row carries its stream URL, which attach_url() takes.
 //   Attachment   one attached session drawn through a hosted embed core
@@ -42,6 +42,9 @@ namespace caliper_live {
 
 class RunControls;
 class NetSource;
+
+// How a host names an attached session whose script has gone, in its window title and its log.
+inline const char* ended_session_words(bool lost) { return lost ? "session lost" : "session ended"; }
 
 // The name of the run that a stream link shows: the link without its query, which holds the access token, and the
 // session that answers there. One address can serve one session after another, and a hub serves several at a time, thus
@@ -112,9 +115,8 @@ public:
     virtual void show_refusal(const std::string&, const std::string&, const std::string&, bool) {}
 };
 
-// The state column of a session row: "running", "starting", "closing",
-// "viewed by <pid>", "protocol v<n>", and "stream" for a caliper.serve()
-// stream.
+// The state column of a session row: "running", "viewed by <pid>",
+// "protocol v<n>", and "stream" for a caliper.serve() stream.
 std::string state_text(const SessionEntry& e);
 // Local wall-clock time of a unix-ms stamp, "14:03:27"; "-" for 0.
 std::string clock_time(uint64_t unix_ms);
@@ -150,18 +152,24 @@ private:
     uint64_t listed_ns_ = 0;   // CLOCK_UPTIME_RAW of the last listing, 0 = never
 };
 
+// Starts each message of the two attach calls of the embed interface. Attachment::reason() takes it away.
+inline constexpr char kAttachPrefix[] = "live_attach: ";
+inline constexpr char kAttachUrlPrefix[] = "live_attach_url: ";
+
 class Attachment {
 public:
     enum class Event {
-        Attached,   // attach() succeeded (the session may still be starting)
+        Attached,   // the script admitted this viewer, or attach_url() succeeded
+        Refused,    // the script refused the attach, and refusal() states why
         Ended,      // the script exited or died; its last frames stay drawn
         Detached,   // detach(): views released, the script's attached() is false
     };
 
     struct Status {
         bool        attached = false;
-        bool        pending = false;      // waiting for a starting session
+        bool        pending = false;      // waiting for the script's answer
         bool        alive = false;        // false once the script has gone
+        bool        lost = false;         // it went without an orderly close
         std::string session;              // the token
         std::string script;
         int32_t     pid = 0;
@@ -180,8 +188,8 @@ public:
 
     // Attaches session `session` through a hosted core over `renderer` (the
     // host's, bound to the tensor bridge). False with *err on a refusal: the
-    // one-core slot is taken, unknown token, another viewer attached, no Metal
-    // device. A session that is still starting attaches and waits.
+    // one-core slot is taken, unknown token, no Metal device. The script answers
+    // in a later poll(), with Event::Attached or Event::Refused.
     bool attach(caliper_host::HostRenderer* renderer, const std::string& session,
                 std::string* err);
     // The same for a wire protocol v3 stream by its link (caliper_core_live_
@@ -219,6 +227,8 @@ public:
     void detach();
 
     const Status& status() const { return status_; }
+    // Why the script refused the last attach.
+    const std::string& refusal() const { return refusal_; }
     // Transitions since the last call, oldest first.
     std::vector<Event> take_events();
     // The hosted core (tests and diagnostics: the caliper_core_live_view_*
@@ -230,6 +240,8 @@ public:
 
 private:
     void refresh_status(bool reset_window);
+    std::string reason(const char* prefix) const;
+    void close();
     // The common part of attach and attach_url: a hosted core, then `go` on it.
     bool attach_with(caliper_host::HostRenderer* renderer, const std::function<int(CaliperCore*, const char*)>& go,
                      const std::string& what, const char* prefix, std::string* err,
@@ -243,6 +255,8 @@ private:
     void*              activity_ = nullptr;   // live_activity.h, while attached
     Status             status_;
     bool               ended_ = false;
+    bool               unanswered_ = false;   // the script has not answered attach()
+    std::string        refusal_;
     uint64_t           window_ns_ = 0;   // start of the fps/latency window
     std::vector<Event> events_;
 };

@@ -29,7 +29,7 @@ The following limits apply to arrays in each panel record.
 <!-- BEGIN generated schemas panel-arrays -->
 | Panel Key | Maximum | Panel Kinds |
 |---|---|---|
-| `annotation` | 64 | `series, heatmap, points, histogram, table, image, text, scene, ui` |
+| `annotation` | 64 | `series, heatmap, points, histogram, image, scene, ui` |
 | `entity` | 64 | `scene` |
 <!-- END generated schemas panel-arrays -->
 
@@ -54,6 +54,7 @@ The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogra
 
 A panel with `primitive = "scene"` shows a live scene of the attached script. Its one slot, `scene`, is required. The slot holds `live:<scene name>`, the name that `catalog.list` gives for the scene, and not a source id. A scene panel with at least one [entity](scene-entities.md) needs no `scene` slot.
 
+<!-- fragment: Supply the blueprint, its layout, and a live producer that publishes the model scene. -->
 ```toml
 [[panel]]
 id = "world"
@@ -77,7 +78,6 @@ options = { up = "+z", axes = true }
 | `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
 | `views` | At most 16 tables | None | The saved views of the camera |
 | `select` | `{ state, field }` with optional `entity` | None | The state that a pick writes |
-| `x_label`, `y_label`, `z_label` | Text | None | The titles of the axes of the data box |
 | `x` | Table | — | Extensions |
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
@@ -153,6 +153,7 @@ Without `layout`, a single panel stands alone and multiple panels form a vertica
 
 A split takes the key `shares`: one positive number for each child. It replaces `ratio`, and a split with both is `blueprint.bad_layout`. A leaf may be a table `{ panel = "<id>", min = [columns, lines] }`, whose minimum is in characters and lines of the text scale, from 4 to 400 each.
 
+<!-- fragment: Supply the blueprint and the panels that the layout names. -->
 ```toml
 [layout]
 split = "vertical"
@@ -170,6 +171,7 @@ Each child first gets its minimum. The rest of the space goes to the children in
 
 A panel or a control accepts the optional boolean key `closable`. The default value is `true` when the key is absent. Set `closable = false` to keep a required component open during a session.
 
+<!-- fragment: Supply the blueprint, its layout, and a live producer that publishes the MNIST scene. -->
 ```toml
 [[panel]]
 id = "probe"
@@ -185,6 +187,7 @@ When `closable` is `false`, the app hides the close button and ignores the Delet
 
 The `[instrument]` table accepts the optional boolean key `layout_locked`. The default value is `false` when the key is absent. Set `layout_locked = true` to lock the whole instrument.
 
+<!-- fragment: Supply the rest of the blueprint with its version, layout, and panels. -->
 ```toml
 [instrument]
 title = "MNIST Probe"

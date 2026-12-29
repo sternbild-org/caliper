@@ -13,8 +13,10 @@
 // callers are sequential handles, never raw retained pointers (§5.4).
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
+#include "runtime/renderer/frame_statistics.h"
 #include "runtime/renderer/host_renderer.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "runtime/renderer/tensor_extent.h"
+#include "gpu/colormaps/colormap_ref.h"
 #include "protocol/env_gen.h"
 #include "compute/gfx/gfx.h"
 #include "compute/device/device_adapter.h"
@@ -42,21 +44,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace caliper_host {
-
-// Resolve a colormap id to its 256-entry RGBA8 LUT (tensor_bridge.cpp, present
-// in every exe/test link scope that pulls this backend). Unlike
-// tex_update_from_device — where the bridge hands the renderer a resolved
-// lut256 — the v1.2 imported path receives the raw colormap id (the texture's
-// pinned mapping), so the renderer resolves it here.
-const uint32_t* colormap_lut(int32_t colormap);
 
 namespace {
 
@@ -65,7 +58,7 @@ namespace {
 //   idx = clamp((v - vmin)/(vmax - vmin), 0, 1) * 255 + 0.5  (floor)
 // to the staged path. LUT is 256 RGBA8 entries packed little-endian as
 // r | g<<8 | b<<16 | a<<24; RGBA8Unorm store rounds byte/255 back to byte.
-static const char* kColormapShaderSrc = R"metal(
+static const char* kTensorShaderSrc = R"metal(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -97,11 +90,39 @@ kernel void cmap_f32(device const float*  src  [[buffer(0)]],
                       float((packed >> 24) & 0xffu)) / 255.0f;
     dst.write(c, gid);
 }
+
+struct ExpandParams {
+    uint  w;
+    uint  h;
+    uint  sx;    // byte stride along x
+    uint  sy;    // byte stride along y
+    uint  sc;    // byte stride along the channels
+    uint  channels;
+};
+
+// Bytes with 1 to 3 channels to the bytes of expand_u8_to_rgba8: one channel is gray, a missing
+// blue is 0 and alpha is 255.
+kernel void expand_u8(device const uchar*    src  [[buffer(0)]],
+                      constant ExpandParams& p    [[buffer(2)]],
+                      texture2d<float, access::write> dst [[texture(0)]],
+                      uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= p.w || gid.y >= p.h) return;
+    device const uchar* px = src + gid.y * p.sy + gid.x * p.sx;
+    uint r = px[0];
+    uint g = p.channels > 1 ? px[p.sc] : r;
+    uint b = p.channels > 2 ? px[2 * p.sc] : p.channels > 1 ? 0 : r;
+    dst.write(float4(float(r), float(g), float(b), 255.0f) / 255.0f, gid);
+}
 )metal";
 
 struct CmapParams {
     uint32_t w, h, sx, sy;
     float    vmin, vmax;
+};
+
+struct ExpandParams {
+    uint32_t w, h, sx, sy, sc, channels;
 };
 
 class MetalRenderer final : public HostRenderer {
@@ -268,7 +289,7 @@ public:
                 if (canvas_mode_ == CANVAS_WINDOW && canvas_drawable_ != nil)
                     [canvas_cmd_ presentDrawable:canvas_drawable_];
                 log_frame_errors(canvas_cmd_, "canvas frame", frame_error_logs_);
-                stats_gpu_time(canvas_cmd_, kGpuFrame);
+                stats_gpu_time(canvas_cmd_, FrameStatistics::GpuKind::frame);
                 [canvas_cmd_ commit];
                 // Offscreen readback must observe THIS frame, so drain it (no
                 // swapchain to pace us). Window mode bounds in-flight command
@@ -283,7 +304,7 @@ public:
             canvas_enc_ = nil;
             canvas_cmd_ = nil;
             canvas_drawable_ = nil;
-            stats_frame();
+            stats_.end_frame();
         }
     }
 
@@ -323,7 +344,7 @@ public:
         for (auto command : canvas_inflight_cmds_) [command waitUntilCompleted];
         [last_update_cb_ waitUntilCompleted];
         end_texture_frame();
-        stats_print();
+        stats_.print(name(), copy_count());
         gfx_.reset();   // waits for its last submit; nothing of it may outlive the queue
         caliper_ui::list_owned_textures();   // the list of the last frame can name freed atlas pages
         ImGui_ImplMetal_Shutdown();
@@ -333,6 +354,7 @@ public:
         imported_.clear();
         last_update_cb_ = nil;
         cmap_pipeline_ = nil;
+        expand_pipeline_ = nil;
         pass_desc_ = nil;
         canvas_tex_ = nil;
         canvas_layer_ = nil;
@@ -468,7 +490,7 @@ public:
                     log_frame_errors(frame_cmd_, "window frame", frame_error_logs_);
                 }
                 if (drawable_ != nil) [frame_cmd_ presentDrawable:drawable_];
-                stats_gpu_time(frame_cmd_, kGpuFrame);
+                stats_gpu_time(frame_cmd_, FrameStatistics::GpuKind::frame);
                 [frame_cmd_ commit];
                 inflight_cmds_[inflight_slot_] = frame_cmd_;
                 inflight_slot_ = (inflight_slot_ + 1) % kMaxFramesInFlight;
@@ -480,7 +502,7 @@ public:
             frame_cmd_ = nil;
             drawable_ = nil;
             frame_tex_ = nil;
-            stats_frame();
+            stats_.end_frame();
         }
     }
 
@@ -699,7 +721,7 @@ public:
         [last_update_cb_ waitUntilCompleted];
         end_texture_frame();
         if (trace_writes_) dispatch_group_wait(trace_writes_, DISPATCH_TIME_FOREVER);
-        stats_print();
+        stats_.print(name(), copy_count());
         gfx_.reset();   // waits for its last submit; nothing of it may outlive the queue
         cap_buf_ = nil;
         cap_->state.store(kCapNone);
@@ -719,6 +741,7 @@ public:
         frame_cmd_ = nil;
         drawable_ = nil;
         cmap_pipeline_ = nil;
+        expand_pipeline_ = nil;
         pass_desc_ = nil;
         queue_ = nil;
         layer_ = nil;
@@ -754,7 +777,7 @@ public:
              mipmapLevel:0
                withBytes:data
              bytesPerRow:(NSUInteger)w * 4];
-        stats_update("cpu-staged");   // the copy is counted by the caller that staged it
+        stats_.update("cpu-staged");   // the copy is counted by the caller that staged it
         return true;
     }
 
@@ -787,7 +810,7 @@ public:
             return colormap_compute_from(tex, dst, src, 0, t, lut256, vmin, vmax,
                                          /*imported=*/false);
         if (t.dtype == CALIPER_DT_U8)
-            return blit_u8_from(tex, dst, src, 0, t, /*imported=*/false);
+            return image_from(tex, dst, src, 0, t, /*imported=*/false);
         return false;
     }
 
@@ -854,23 +877,24 @@ public:
     }
     // Colormap/blit a texture FROM an imported buffer at a byte offset, with NO
     // data copy (the instrument's kernels already wrote the bytes). Guards mirror
-    // tex_update_from_device; the byte offset rides setBuffer:offset: (f32) or
-    // sourceOffset: (u8). Colormap/vmin/vmax are the texture's pinned mapping.
+    // tex_update_from_device; the byte offset rides setBuffer:offset: (a compute
+    // pass) or sourceOffset: (a blit). Colormap/vmin/vmax are the texture's pinned
+    // mapping.
     bool tex_update_from_imported(uint64_t tex, uint64_t alloc, uint64_t offset_bytes,
                                   const CaliperTensor& desc, int32_t colormap,
                                   float vmin, float vmax) override {
         id<MTLTexture> dst = lookup(tex);
         id<MTLBuffer>  src = lookup_import(alloc);
         if (dst == nil || src == nil) return false;
-        if (offset_bytes % 4 != 0) return false;
         if (desc.dtype == CALIPER_DT_F32) {
+            if (offset_bytes % sizeof(float) != 0) return false;
             const uint32_t* lut = colormap_lut(colormap);
             if (lut == nullptr) return false;
             return colormap_compute_from(tex, dst, src, offset_bytes, desc,
                                          lut, vmin, vmax, /*imported=*/true);
         }
         if (desc.dtype == CALIPER_DT_U8)
-            return blit_u8_from(tex, dst, src, offset_bytes, desc, /*imported=*/true);
+            return image_from(tex, dst, src, offset_bytes, desc, /*imported=*/true);
         return false;
     }
 
@@ -917,35 +941,11 @@ public:
     // CALIPER_METAL_STATS: the window's frame times, GPU times and updates by
     // path (HostRenderer::FrameStats). false while the variable is unset.
     bool frame_stats(FrameStats* out, bool reset_window) override {
-        if (!stats_on_ || out == nullptr) return false;
-        StatSamples gpu;
-        {
-            std::lock_guard<std::mutex> lk(gpu_times_->mu);
-            gpu = gpu_times_->window;
-            if (reset_window) gpu_times_->window = StatSamples{};
-        }
-        *out = FrameStats{};
-        out->frames = stats_window_.frames;
-        stats_fill(stats_window_.frame_ms, &out->frame_ms_p50, &out->frame_ms_p99, &out->frame_ms_max);
-        out->update_gpu_n = stats_fill(gpu.update_gpu_ms, &out->update_gpu_ms_p50, &out->update_gpu_ms_p99,
-                                       &out->update_gpu_ms_max);
-        out->draw_gpu_n = stats_fill(gpu.draw_gpu_ms, &out->draw_gpu_ms_p50, &out->draw_gpu_ms_p99,
-                                     &out->draw_gpu_ms_max);
-        out->frame_gpu_n = stats_fill(gpu.frame_gpu_ms, &out->frame_gpu_ms_p50, &out->frame_gpu_ms_p99,
-                                      &out->frame_gpu_ms_max);
-        for (const auto& kv : stats_window_.updates) out->updates.emplace_back(kv.first, kv.second);
-        if (reset_window) stats_window_ = StatSamples{};
-        return true;
+        return stats_.snapshot(out, reset_window);
     }
 
     void note_draw_gpu_ms(double ms, uint32_t submits) override {
-        if (!stats_on_ || !(ms > 0.0) || submits == 0) return;
-        const float each = (float)(ms / (double)submits);
-        std::lock_guard<std::mutex> lk(gpu_times_->mu);
-        for (uint32_t k = 0; k < submits; ++k) {
-            gpu_times_->window.draw_gpu_ms.push_back(each);
-            if (gpu_times_->run.draw_gpu_ms.size() < kStatsRunCap) gpu_times_->run.draw_gpu_ms.push_back(each);
-        }
+        stats_.draw(ms, submits);
     }
 
 private:
@@ -1027,104 +1027,19 @@ private:
         }];
     }
 
-    // ---- CALIPER_METAL_STATS (docs/instruments/rendering.md, "Copy Counters
-    // and Frame Statistics"): frame times, GPU times from the command buffers'
-    // GPUStartTime and GPUEndTime, and updates by path, over a window that
-    // frame_stats() resets and over the whole run, which shutdown prints in one
-    // line beside the renderer's copy count. Read once at construction; while
-    // unset nothing is recorded and no completion handler is added. ----
-    struct StatSamples {
-        std::vector<float> frame_ms, update_gpu_ms, draw_gpu_ms, frame_gpu_ms;
-        std::map<std::string, uint64_t> updates;
-        uint64_t frames = 0;
-    };
-    // GPU times arrive on Metal's completion threads: guarded, and shared with
-    // the handlers so that a late one never touches a destroyed renderer.
-    struct GpuTimes {
-        std::mutex mu;
-        StatSamples window, run;   // only the *_gpu_ms vectors are used
-    };
-    enum GpuKind { kGpuUpdate, kGpuDraw, kGpuFrame };
-    static constexpr size_t kStatsRunCap = size_t(1) << 20;   // samples kept per series for the run
+    // At 60 Hz the run summary retains about 4.8 hours of frame intervals.
+    static constexpr size_t kStatsRunCap = size_t(1) << 20;
+    FrameStatistics stats_{std::getenv(caliper_env::kMetalStats) != nullptr, kStatsRunCap};
 
-    static std::vector<float>& gpu_series(StatSamples& s, GpuKind kind) {
-        return kind == kGpuUpdate ? s.update_gpu_ms : kind == kGpuDraw ? s.draw_gpu_ms : s.frame_gpu_ms;
-    }
-    // Before the command buffer is committed.
-    void stats_gpu_time(id<MTLCommandBuffer> cb, GpuKind kind) {
-        if (!stats_on_ || cb == nil) return;
-        std::shared_ptr<GpuTimes> g = gpu_times_;
+    void stats_gpu_time(id<MTLCommandBuffer> cb, FrameStatistics::GpuKind kind) {
+        auto times = stats_.gpu_times();
+        if (!times || cb == nil) return;
         [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
             caliper_gfx::metal_tsan_acquire((__bridge void*)done);
-            const double ms = (done.GPUEndTime - done.GPUStartTime) * 1000.0;
-            if (!(ms > 0.0)) return;   // unknown (0) or failed
-            std::lock_guard<std::mutex> lk(g->mu);
-            gpu_series(g->window, kind).push_back((float)ms);
-            std::vector<float>& run = gpu_series(g->run, kind);
-            if (run.size() < kStatsRunCap) run.push_back((float)ms);
+            times->record(kind, (done.GPUEndTime - done.GPUStartTime) * 1000.0);
         }];
         caliper_gfx::metal_tsan_release((__bridge void*)cb);
     }
-    void stats_update(const char* path) {
-        if (!stats_on_ || path == nullptr) return;
-        ++stats_window_.updates[path];
-        ++stats_run_.updates[path];
-    }
-    // At the end of every frame (render, canvas_render).
-    void stats_frame() {
-        if (!stats_on_) return;
-        const auto now = std::chrono::steady_clock::now();
-        if (stats_last_frame_ != std::chrono::steady_clock::time_point{}) {
-            const float ms = std::chrono::duration<float, std::milli>(now - stats_last_frame_).count();
-            stats_window_.frame_ms.push_back(ms);
-            if (stats_run_.frame_ms.size() < kStatsRunCap) stats_run_.frame_ms.push_back(ms);
-        }
-        stats_last_frame_ = now;
-        ++stats_window_.frames;
-        ++stats_run_.frames;
-    }
-    // Nearest-rank p50, p99 and maximum of v (as CALIPER_VULKAN_STATS); the count.
-    static uint64_t stats_fill(std::vector<float> v, double* p50, double* p99, double* mx) {
-        if (v.empty()) { *p50 = *p99 = *mx = 0.0; return 0; }
-        std::sort(v.begin(), v.end());
-        const auto at = [&](double q) { return (double)v[(size_t)(q * (double)(v.size() - 1))]; };
-        *p50 = at(0.5);
-        *p99 = at(0.99);
-        *mx = v.back();
-        return v.size();
-    }
-    // The run's summary, once, at shutdown.
-    void stats_print() {
-        if (!stats_on_ || stats_printed_) return;
-        stats_printed_ = true;
-        StatSamples gpu;
-        {
-            std::lock_guard<std::mutex> lk(gpu_times_->mu);
-            gpu = gpu_times_->run;
-        }
-        double f50, f99, fmx, u50, u99, umx, d50, d99, dmx, g50, g99, gmx;
-        stats_fill(stats_run_.frame_ms, &f50, &f99, &fmx);
-        const uint64_t un = stats_fill(gpu.update_gpu_ms, &u50, &u99, &umx);
-        const uint64_t dn = stats_fill(gpu.draw_gpu_ms, &d50, &d99, &dmx);
-        const uint64_t gn = stats_fill(gpu.frame_gpu_ms, &g50, &g99, &gmx);
-        std::string upd;
-        for (const auto& kv : stats_run_.updates)
-            upd += " " + kv.first + " " + std::to_string(kv.second);
-        const CopyCount c = copy_count();
-        std::fprintf(stderr,
-                     "[metal] stats: %llu frames, ms p50 %.2f p99 %.2f max %.2f; updates%s; "
-                     "gpu ms update p50 %.3f p99 %.3f max %.3f (%llu), view draw p50 %.3f p99 %.3f "
-                     "max %.3f (%llu), frame p50 %.3f p99 %.3f max %.3f (%llu); copies %llu (%llu bytes)\n",
-                     (unsigned long long)stats_run_.frames, f50, f99, fmx, upd.empty() ? " none" : upd.c_str(),
-                     u50, u99, umx, (unsigned long long)un, d50, d99, dmx, (unsigned long long)dn, g50, g99,
-                     gmx, (unsigned long long)gn, (unsigned long long)c.copies, (unsigned long long)c.bytes);
-    }
-
-    const bool stats_on_ = std::getenv(caliper_env::kMetalStats) != nullptr;
-    bool stats_printed_ = false;
-    StatSamples stats_window_, stats_run_;   // frame thread: frame times, updates, frames
-    std::shared_ptr<GpuTimes> gpu_times_ = std::make_shared<GpuTimes>();
-    std::chrono::steady_clock::time_point stats_last_frame_{};
 
     // Offscreen canvas target: renderable AND host-readable (unified memory).
     // RGBA8 so canvas_read_pixels hands back RGBA with no swizzle. Rebuilt on
@@ -1151,18 +1066,19 @@ private:
         return it == imported_.end() ? nil : it->second;
     }
 
-    bool ensure_pipeline() {
-        if (cmap_pipeline_ != nil) return true;
+    // Make the pipeline of one kernel of kTensorShaderSrc at its first use.
+    bool ensure_pipeline(id<MTLComputePipelineState> __strong& pipeline, NSString* kernel) {
+        if (pipeline != nil) return true;
         NSError* err = nil;
         id<MTLLibrary> lib =
-            [device_ newLibraryWithSource:[NSString stringWithUTF8String:kColormapShaderSrc]
+            [device_ newLibraryWithSource:[NSString stringWithUTF8String:kTensorShaderSrc]
                                   options:nil
                                     error:&err];
         if (lib == nil) return false;
-        id<MTLFunction> fn = [lib newFunctionWithName:@"cmap_f32"];
+        id<MTLFunction> fn = [lib newFunctionWithName:kernel];
         if (fn == nil) return false;
-        cmap_pipeline_ = [device_ newComputePipelineStateWithFunction:fn error:&err];
-        return cmap_pipeline_ != nil;
+        pipeline = [device_ newComputePipelineStateWithFunction:fn error:&err];
+        return pipeline != nil;
     }
 
     // M2b (spec §4): GPU-order this texture's update after the producer
@@ -1198,7 +1114,7 @@ private:
                                uint64_t src_offset, const CaliperTensor& t,
                                const uint32_t* lut256, float vmin, float vmax,
                                bool imported) {
-        if (!ensure_pipeline()) return false;
+        if (!ensure_pipeline(cmap_pipeline_, @"cmap_f32")) return false;
 
         CmapParams p{};
         p.w = (uint32_t)dst.width;
@@ -1217,44 +1133,68 @@ private:
         id<MTLCommandBuffer> cb = [queue_ commandBuffer];
         if (t.stream != nullptr) order_after_producer(tex, cb, t.stream);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        [enc setComputePipelineState:cmap_pipeline_];
-        [enc setBuffer:src offset:(NSUInteger)src_offset atIndex:0];
         [enc setBuffer:lutbuf offset:0 atIndex:1];
         [enc setBytes:&p length:sizeof(p) atIndex:2];
-        [enc setTexture:dst atIndex:0];
-
-        MTLSize tg = MTLSizeMake(16, 16, 1);
-        MTLSize groups = MTLSizeMake((p.w + 15) / 16, (p.h + 15) / 16, 1);
-        [enc dispatchThreadgroups:groups threadsPerThreadgroup:tg];
-        [enc endEncoding];
-        // No CPU wait: the frame's command buffer commits AFTER this
-        // one on the same queue_, so draw ordering is free by commit order; cb
-        // retains src, lutbuf, and dst until the GPU retires it (default,
-        // non-`unretained` encoding), so lifetime is free too. Test readbacks
-        // retire the queue themselves (debug_readback_rgba8).
-        stats_gpu_time(cb, kGpuUpdate);
-        [cb commit];
-        last_update_cb_ = cb;   // device_update_wait() target (never waited here)
-
-        last_device_path_ = imported ? "compute-imported" : "compute";
-        stats_update(last_device_path_);
+        run_kernel(enc, cmap_pipeline_, src, src_offset, dst);
+        commit_update(cb, imported ? "compute-imported" : "compute");
         return true;
     }
 
-    // u8 HWC (RGBA8) -> blit straight into the texture. Sources from src at
-    // src_offset bytes (0 on the direct path). Records "blit" (direct) or
-    // "blit-imported" (v1.2 imported path).
-    bool blit_u8_from(uint64_t tex, id<MTLTexture> dst, id<MTLBuffer> src,
-                      uint64_t src_offset, const CaliperTensor& t, bool imported) {
-        if (t.ndim < 2) return false;
+    // Dispatch a kernel over every texel of dst and end the pass. The kernel reads
+    // src in place from src_offset bytes.
+    void run_kernel(id<MTLComputeCommandEncoder> enc, id<MTLComputePipelineState> pipeline,
+                    id<MTLBuffer> src, uint64_t src_offset, id<MTLTexture> dst) {
+        [enc setComputePipelineState:pipeline];
+        [enc setBuffer:src offset:(NSUInteger)src_offset atIndex:0];
+        [enc setTexture:dst atIndex:0];
+        MTLSize tg = MTLSizeMake(16, 16, 1);
+        MTLSize groups = MTLSizeMake((dst.width + 15) / 16, (dst.height + 15) / 16, 1);
+        [enc dispatchThreadgroups:groups threadsPerThreadgroup:tg];
+        [enc endEncoding];
+    }
+
+    // Commit the command buffer of a texture update and record its path. No CPU
+    // wait: the frame's command buffer commits AFTER this one on the same queue_,
+    // so draw ordering is free by commit order; cb retains the buffers and the
+    // texture until the GPU retires it (default, non-`unretained` encoding), so
+    // lifetime is free too. Test readbacks retire the queue themselves
+    // (debug_readback_rgba8).
+    void commit_update(id<MTLCommandBuffer> cb, const char* path) {
+        stats_gpu_time(cb, FrameStatistics::GpuKind::update);
+        [cb commit];
+        last_update_cb_ = cb;   // device_update_wait() target (never waited here)
+        last_device_path_ = path;
+        stats_.update(path);
+    }
+
+    // u8 HWC with 1 to 4 channels. Four channels are the bytes of the texture, and
+    // a blit copies them ("blit", "blit-imported"). Fewer channels go through the
+    // expand_u8 kernel ("compute", "compute-imported"). Sources from src at
+    // src_offset bytes (0 on the direct path).
+    bool image_from(uint64_t tex, id<MTLTexture> dst, id<MTLBuffer> src,
+                    uint64_t src_offset, const CaliperTensor& t, bool imported) {
+        if (t.ndim != 3) return false;
         NSUInteger h = (NSUInteger)t.shape[0];
         NSUInteger w = (NSUInteger)t.shape[1];
-        NSUInteger c = (t.ndim >= 3) ? (NSUInteger)t.shape[2] : 1;
-        if (c != 4 || w != dst.width || h != dst.height) return false;  // RGBA8 only
+        NSUInteger c = (NSUInteger)t.shape[2];
+        if (c < 1 || c > 4 || w != dst.width || h != dst.height) return false;
 
-        NSUInteger bytesPerRow = w * 4;
+        const bool texels = c == 4;
+        // A blit starts at a whole texel, and the kernel can start at any byte.
+        if (texels ? src_offset % 4 != 0 : !ensure_pipeline(expand_pipeline_, @"expand_u8")) return false;
+
         id<MTLCommandBuffer> cb = [queue_ commandBuffer];
         if (t.stream != nullptr) order_after_producer(tex, cb, t.stream);
+        if (!texels) {
+            const ExpandParams p{(uint32_t)w, (uint32_t)h, (uint32_t)t.strides[1],
+                                 (uint32_t)t.strides[0], (uint32_t)t.strides[2], (uint32_t)c};
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            [enc setBytes:&p length:sizeof(p) atIndex:2];
+            run_kernel(enc, expand_pipeline_, src, src_offset, dst);
+            commit_update(cb, imported ? "compute-imported" : "compute");
+            return true;
+        }
+        NSUInteger bytesPerRow = w * 4;
         id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
         [blit copyFromBuffer:src
                 sourceOffset:(NSUInteger)src_offset
@@ -1266,12 +1206,7 @@ private:
             destinationLevel:0
            destinationOrigin:MTLOriginMake(0, 0, 0)];
         [blit endEncoding];
-        stats_gpu_time(cb, kGpuUpdate);
-        [cb commit];   // no CPU wait: same-queue commit order + retention
-        last_update_cb_ = cb;   // device_update_wait() target (never waited here)
-
-        last_device_path_ = imported ? "blit-imported" : "blit";
-        stats_update(last_device_path_);
+        commit_update(cb, imported ? "blit-imported" : "blit");
         return true;
     }
 
@@ -1288,7 +1223,8 @@ private:
     id<MTLTexture>              offscreen_tex_ = nil;   // the frames of a hidden or occluded window
     id<MTLTexture>              frame_tex_ = nil;       // the target of the current frame
     MTLRenderPassDescriptor*    pass_desc_ = nil;
-    id<MTLComputePipelineState> cmap_pipeline_ = nil;
+    id<MTLComputePipelineState> cmap_pipeline_ = nil;     // cmap_f32
+    id<MTLComputePipelineState> expand_pipeline_ = nil;   // expand_u8
 
     // Window capture (window_capture_*). The state is shared with the copy's
     // completion handler, which may run after a frame and on another thread:

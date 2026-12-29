@@ -17,7 +17,7 @@ class GoesOn(Exception):
 
 
 class Driver(AppWaits):
-    """Each round of the script gives the new fields of the run, the events and the lost kinds."""
+    """Each round of the script gives the new fields of the run, the programs, the events and the lost kinds."""
 
     failure = Failed
 
@@ -27,19 +27,24 @@ class Driver(AppWaits):
         self.app_run = {"id": "mnist", "state": "running", "step": 3}
         self.run = "mnist"
         self.lost = ()
+        self.programs = []
 
     def read(self, tool, args):
         if tool == "run_list":
             answer = {"runs": [dict(self.app_run)]}
+        elif tool == "program_status":
+            answer = {"programs": self.programs}
         elif "kinds" in args:
-            answer = {"lost": int(args["kinds"][0] in self.lost)}
+            answer = {"session": "fixture-session", "lost": int(args["kinds"][0] in self.lost)}
         else:
             script = next(self.rounds, None)
             if script is None:
                 raise GoesOn
             self.app_run.update(script.get("run", {}))
+            self.programs = script.get("programs", self.programs)
             self.lost = script.get("lost", ())
-            answer = {"cursor": args["cursor"] + 1, "events": script.get("events", []), "lost": len(self.lost)}
+            answer = {"cursor": args.get("cursor", 0) + 1, "session": "fixture-session",
+                      "events": script.get("events", []), "lost": len(self.lost)}
         self.mcp.last_answer = tool, {"structuredContent": answer}
         return answer
 
@@ -119,6 +124,19 @@ def test_program_that_cannot_run_ends_the_wait_for_its_event(change, half):
         driver.event("bars compiled", COMPILED)
 
 
+@pytest.mark.parametrize("state", ["refused", "stopped"])
+@pytest.mark.parametrize("half", ["derive", "draw"])
+def test_program_that_cannot_run_ends_each_wait_that_needs_programs(state, half):
+    running = {"id": "bank", "state": "running", "error": None}
+    ended = {"state": state, "error": {"code": "program.import_refused", "message": "no importable storage"}}
+    ended = {"id": "meta", **ended} if half == "derive" else {**running, "id": "meta", "draw": ended}
+    driver = Driver({"programs": [dict(running, state="waiting")]}, {"programs": [running, ended]})
+    driver.needs_programs = True
+    with pytest.raises(Failed, match=f"the data of the panel: the program meta is {state}: "
+                                     "program.import_refused: no importable storage"):
+        driver.until("the data of the panel", lambda: None)
+
+
 def test_program_continues_after_a_failed_pass():
     driver = Driver({"events": [dict(COMPILED, change="failed")]}, {"events": [COMPILED]})
     assert driver.event("bars compiled", COMPILED) == COMPILED
@@ -145,3 +163,33 @@ def test_waits_after_the_exit_need_no_run():
     driver.until_exited("mnist")
     values = iter((None, None, "gone"))
     assert driver.until("no child process is left", lambda: next(values)) == "gone"
+
+
+def test_session_change_starts_a_new_event_history():
+    driver = Driver({"events": [COMPILED], "lost": ("program",)}, {}, {"events": [{**COMPILED, "seq": 1}]})
+    driver.pace()
+    driver.event_session = "previous-session"
+    driver.pace()
+    assert driver.event("bars compiled", COMPILED)["seq"] == 1
+
+
+def test_approval_wait_reads_one_snapshot_when_the_session_changes():
+    from approval import command_answer
+
+    pages = iter([
+        {"structuredContent": {"session": "first", "cursor": 1, "events": [{"approval": "a"}]}},
+        {"isError": True, "content": [{"text": '{"error":{"code":"events.other_session"}}'}]},
+        {"structuredContent": {"session": "next", "cursor": 0, "events": []}},
+    ])
+    queries = []
+
+    def request(method, params):
+        if params["name"] == "approval_result":
+            return {"result": {"structuredContent": {"response": {"ok": True, "result": {}}}}}
+        queries.append(params["arguments"])
+        return {"result": next(pages)}
+
+    reply = {"isError": True, "content": [{"text": '{"error":{"code":"command.needs_approval","approval":"a"}}'}]}
+    command_answer(request, reply, "run_start", {})
+    snapshot = {"snapshot": True, "kinds": ["approval"]}
+    assert queries == [snapshot, {"cursor": 1, "session": "first", "kinds": ["approval"], "follow": True}, snapshot]

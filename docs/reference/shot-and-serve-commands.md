@@ -16,8 +16,13 @@ The strip appears after half a second of job activity. At 60 frames per second, 
 
 `shot` finds the instrument in [the search order](cli.md#search-order), with the `--instruments` folders first. It launches a library instrument in process, draws the frames at about 60 a second, and writes the last one:
 
+<!-- recipe -->
 ```text
 caliper shot --instruments build --launch com.example.my-viewer --out page.png
+```
+
+<!-- output: caliper shot. -->
+```text
 wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 frames
 ```
 
@@ -63,8 +68,13 @@ For an instrument written as a blueprint, `shot` draws the blueprint page. The i
 
 Once the workspace is open and any command script finishes, `shot` opens the instrument. It uses `instrument.open` for a workspace instrument and the file path otherwise. Then it draws at least 10 more frames to fit the plots to their data, and writes the last frame. Thus a command script can build and save the instrument in the same run. When the workspace lacks that instrument, `shot` exits with 1. Any `instrument.open` from the command script or the HTTP interface switches `shot` to the blueprint page from then on.
 
+<!-- recipe -->
 ```text
 CALIPER_COMMAND_SCRIPT=build.jsonl caliper shot --workspace ws --launch run42-dashboard --size 2560x1440 --out board.png
+```
+
+<!-- output: caliper shot. -->
+```text
 wrote /home/me/board.png: Run 42 at 2560x1440 after 60 frames
 ```
 
@@ -103,6 +113,7 @@ The options with a value also take the form `--port=<n>`. They apply only to `se
 
 `serve` prints the viewer link and the producer address. Then it prints one line for each session that starts, resumes, ends or is forgotten:
 
+<!-- output: caliper serve. -->
 ```text
 viewers   http://127.0.0.1:7340/?token=<token>
 producers ws://127.0.0.1:7340/v3/stream (address and token in <hub file>)
@@ -115,6 +126,7 @@ If the name of a script holds the control token of the hub, the line reads `sess
 
 Other tools can read this output. Thus the viewer link has a watch token and not the control token. The hub makes both tokens at random, and each connection keeps the right of its token:
 
+<!-- by hand: No declaration maps each token of the hub to its place and its right. -->
 | Token | Place | Right |
 |---|---|---|
 | Watch token | The printed viewer link | A viewer receives the views and can select. The hub answers its controls as without `--allow-control`, also when the hub started with that option. It refuses a producer. |
@@ -122,6 +134,7 @@ Other tools can read this output. Thus the viewer link has a watch token and not
 
 With `--allow-control`, the third line names the file of the link that can control:
 
+<!-- output: Caliper CLI at hub startup with control enabled. -->
 ```text
 controls from the link in <hub file> are forwarded to the scripts (--allow-control)
 ```
@@ -132,6 +145,7 @@ With `--assets <dir>`, the startup output includes `serving the viewer page from
 
 With `--token-file`, no token goes to standard output. The `viewers` line then gives the address and names the hub file, which holds the viewer link:
 
+<!-- output: caliper serve with --token-file. -->
 ```text
 viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 ```

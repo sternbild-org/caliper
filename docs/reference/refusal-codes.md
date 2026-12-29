@@ -291,7 +291,7 @@ Codes under `chat.*` originate from `src/app/builder/side_chat_agents.cpp`.
 |---|---|---|
 | `chat.no_agent` | `src/app/builder/side_chat_agents.cpp` | Caliper App finds no configured or `PATH` ACP agent executable for side chat. |
 | `chat.no_api` | `src/app/builder/side_chat_agents.cpp` | The side chat or an inline chat cannot start because Caliper API does not run or fails to start. |
-| `chat.no_api_file` | `src/app/application/workspace.cpp` | An inline chat cannot start because Caliper App cannot make the API file of its agent. |
+| `chat.no_api_file` | `src/app/application/workspace.cpp` | The side chat or an inline chat cannot start because Caliper App cannot make the API file of its agent. |
 | `chat.no_mcp` | `src/app/builder/side_chat_agents.cpp` | This build of Caliper App lacks the `caliper-mcp` executable needed for side chat. |
 | `chat.no_provider` | `src/app/builder/inline_chat_app.cpp` | An inline chat cannot start because the settings hold no usable model provider. |
 | `chat.no_workspace` | `src/app/builder/side_chat_agents.cpp` | Side chat requires an open workspace with an absolute directory path. |
@@ -385,6 +385,7 @@ Codes under `events.*` originate from `src/core/session/events.h`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `events.other_session` | `src/core/session/event_ring.cpp` | An `events.wait` cursor lacks the current session ID. `error.session` gives that ID. |
 | `events.too_many_waits` | `src/core/session/events.h` | Too many concurrent `events.wait` calls already wait on the session event ring. |
 
 ### Undo and Redo History
@@ -440,7 +441,7 @@ Codes under `interpret.*` originate from `sdk/python/caliper/interp/_service.py`
 
 | Code | Source | Summary |
 |---|---|---|
-| `interpret.bad_request` | `sdk/python/caliper/interp/_service.py` | The interpretability service rejects an unknown or malformed RPC request. |
+| `interpret.bad_request` | `sdk/python/caliper/interp/_service.py` | The interpretability service rejects an unknown or malformed RPC request, or a node outside the trace graph. |
 | `interpret.baseline_required` | `sdk/python/caliper/interp/_service.py` | A patch sweep request runs without a prior baseline run. |
 | `interpret.busy` | `sdk/python/caliper/interp/_service.py` | Too many interpretability requests or a trace already wait on the run connection. |
 | `interpret.closed` | `sdk/python/caliper/interp/_service.py` | The interpretability service already closed and accepts no more requests. |
@@ -450,7 +451,7 @@ Codes under `interpret.*` originate from `sdk/python/caliper/interp/_service.py`
 | `interpret.missing_model` | `sdk/python/caliper/interp/_service.py` | The hosted run attaches no model or tokenizer to the interpretability service. |
 | `interpret.missing_trace` | `sdk/python/caliper/interp/_service.py` | No completed attribution trace is available for the requested lookup. |
 | `interpret.missing_tracer` | `sdk/python/caliper/interp/_service.py` | The hosted run attaches no attribution tracer to the interpretability service. |
-| `interpret.not_feature` | `sdk/python/caliper/interp/_service.py` | The selected trace graph node is not a feature node. |
+| `interpret.not_feature` | `sdk/python/caliper/interp/_graph.py` | The selected trace graph node is not a feature node. |
 | `interpret.refused` | `sdk/python/caliper/interp/_service.py` | The attached run or hub refuses the interpretability request or closes before it answers. |
 | `interpret.resource_mismatch` | `sdk/python/caliper/interp/_service.py` | The interpretability service binds to a different resource registry than expected. |
 | `interpret.result_limit` | `sdk/python/caliper/interp/_service.py` | The interpretability reply exceeds the maximum result size limit. |
@@ -548,7 +549,7 @@ Codes under `loader.*` originate from `src/core/loaders/loader.cpp`.
 | `loader.python_not_available` | `src/core/loaders/python_loader.cpp` | Caliper App finds no runnable Python interpreter for the Python loader. |
 | `loader.python_timeout` | `src/core/loaders/python_loader.cpp` | Caliper App terminates the Python loader after the execution timeout elapses. |
 | `loader.reader_mismatch` | `src/core/loaders/inference.cpp` | The file magic bytes disagree with the filename extension or configured reader. |
-| `loader.refused` | `src/app/builder/builder_pane.cpp` | The builder pane uses this fallback code when a refused `data.import` item omits `code`. |
+| `loader.refused` | `src/app/builder/builder_import.cpp` | The builder pane uses this fallback code when a refused `data.import` item omits `code`. |
 | `loader.source_exists` | `src/core/loaders/store.cpp` | A DuckDB table or view with that output name already belongs to another loader. |
 | `loader.sql` | `src/core/loaders/db.cpp` | DuckDB fails to execute an internal SQL statement in the loader store. |
 | `loader.sql_not_select` | `src/core/loaders/db.cpp` | A read-only query in the DuckDB loader store is not a single `SELECT` statement. |
@@ -711,7 +712,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | Code | Source | Summary |
 |---|---|---|
 | `program.bad_layout` | `src/compute/programs/pieces.h` | A piece buffer declares an invalid element type, struct name, field list, or storage stride. |
-| `program.bad_pass` | `src/compute/programs/pieces.h` | A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. |
+| `program.bad_pass` | `src/compute/programs/pieces.h` | A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. The manifest check returns this code when a pass names `main` as an entry point. |
 | `program.bad_pick` | `src/compute/programs/pieces.h` | The `draw.pick` map declares invalid fields or lacks a pick pass or required resource. |
 | `program.bad_resource` | `src/compute/programs/pieces.h` | A piece resource declares an invalid kind, dimension, format, count, byte size, or duplicate ID. |
 | `program.bad_target` | `src/compute/programs/sandbox.h` | A GPU program or piece targets an absent panel, non-scene panel, or invalid output target. |
@@ -727,7 +728,7 @@ Codes under `program.*` originate from `src/compute/programs/sandbox.h`.
 | `program.draw_over_memory` | `src/compute/programs/pieces.h` | The draw half of a piece exceeds the declared `draw.memory_mb` GPU memory limit. |
 | `program.draw_over_time` | `src/compute/programs/pieces.h` | The draw half exceeds `draw.frame_ms` for 30 consecutive frames or stays late. |
 | `program.draw_timeout` | `src/compute/programs/pieces.h` | A piece draw frame times out or hits the GPU driver hang guard. |
-| `program.entry_stage` | `src/compute/programs/pieces.h` | A piece entry point is absent, uses the reserved name `main`, or mismatches the shader stage. |
+| `program.entry_stage` | `src/compute/programs/pieces.h` | A required piece entry point is missing or has the wrong shader stage. The shader reflection check also refuses any entry point with the reserved name `main`. |
 | `program.exists` | `src/compute/programs/sandbox.h` | The open blueprint already declares a program with the requested ID. |
 | `program.form_mixed` | `src/compute/programs/pieces.h` | A blueprint `[[program]]` mixes piece-pin keys with legacy one-pass WGSL keys. |
 | `program.import_refused` | `src/compute/programs/sandbox.h` | The producer cannot read the tensor in place because of its device, layout, element type or address. |

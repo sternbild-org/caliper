@@ -24,41 +24,13 @@ import traceback
 from typing import Iterable
 
 from .._env_gen import CALIPER_MODEL_API_KEY
+from .presets import OVERRIDE_ENV
 
 # The variable the Claude API SDK reads, and the only way the Claude key enters
 # the sidecar.
 KEY_ENV = "ANTHROPIC_API_KEY"
 # The key of an OpenAI-compatible server, when it needs one (openai_compat.py).
 MODEL_KEY_ENV = CALIPER_MODEL_API_KEY
-
-# Variables that would let the SDK pick another credential, send requests to
-# another host, add headers or log requests. They are removed at start so that
-# only the key the app passed is ever used, and only against the Claude API.
-OVERRIDE_ENV = (
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_CUSTOM_HEADERS",
-    "ANTHROPIC_PROFILE",
-    "ANTHROPIC_CONFIG_DIR",
-    "ANTHROPIC_IDENTITY_TOKEN",
-    "ANTHROPIC_IDENTITY_TOKEN_FILE",
-    "ANTHROPIC_FEDERATION_RULE_ID",
-    "ANTHROPIC_ORGANIZATION_ID",
-    "ANTHROPIC_SERVICE_ACCOUNT_ID",
-    "ANTHROPIC_WORKSPACE_ID",
-    "ANTHROPIC_LOG",
-    "ANTHROPIC_WEBHOOK_SIGNING_KEY",
-    # The OpenAI SDK, which Pydantic AI uses for OpenAI-compatible servers.
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-    "OPENAI_ORG_ID",
-    "OPENAI_PROJECT_ID",
-    "OPENAI_WEBHOOK_SECRET",
-    "OPENAI_LOG",
-    # Pydantic AI's own gateway and telemetry switches.
-    "PYDANTIC_AI_GATEWAY_API_KEY",
-    "LOGFIRE_TOKEN",
-)
 
 MAX_KEY_LENGTH = 1024
 REDACTED = "[redacted]"

@@ -92,6 +92,7 @@ export const LIMITS = {
   pongTimeoutMs: 20000,
   idleTimeoutMs: 30000, // Legacy default for callers.
   seriesRetainMin: 4096,
+  seriesMaxValues: 262144,
 } as const;
 
 /** Capabilities in HELLO and WELCOME. */
@@ -934,7 +935,7 @@ export interface ResourceMsg {
   element?: 'u8' | 'u16';
   /** The exact count of narrow elements, with `element`. */
   elements?: number;
-  /** A part of a version in parts: the sender's counter of such versions, this part's number from 0, the number of parts (2 to MAX_PIECES), and the first element that `data` holds. */
+  /** A part of a version in parts: the sender's counter of such versions, this part's number from 0, the number of parts (2 to RESOURCE_MAX_PARTS), and the first element that `data` holds. */
   split?: ResourceSplit;
 }
 

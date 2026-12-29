@@ -6,6 +6,7 @@ import math
 
 from .._controls_types import intervention_key
 from .._intervention_protocol import internal_forward
+from ._graph import feature_node
 from ._output import bounded_text
 from ._prompt import prompt_inputs
 
@@ -206,11 +207,9 @@ class _HostedControlsMixin:
             if node == -1:
                 self._refresh_examples()
                 return
-            if graph is None or node >= len(graph.nodes):
+            if graph is None:
                 raise ValueError("selected_node requires a completed trace")
-            record = graph.nodes[node]
-            if record["kind"] != "feature":
-                raise ValueError("selected_node must identify a feature")
+            record = feature_node(graph.nodes, node)
             self.selection = {k: record[k] for k in ("layer", "feature", "position")}
             self._refresh_examples()
 

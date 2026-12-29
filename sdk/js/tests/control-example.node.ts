@@ -1,3 +1,4 @@
+// Checks that the live page example waits for the final control reply.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -7,8 +8,8 @@ import { sendControl } from '../controls/run.js';
 import type { ControlReplyMsg } from '../protocol/messages.js';
 
 test('Live Page Example Waits for the Final Action Reply', async () => {
-  const guide = readFileSync(new URL('../../../docs/web/live-page-embed.md', import.meta.url), 'utf8');
-  const example = guide.match(/^```js\r?\n(async function saveCheckpoint\b[^]*?)^```/m);
+  const source = readFileSync(new URL('../../../examples/documentation/browser/checkpoint.js', import.meta.url), 'utf8');
+  const example = source.match(/^(async function saveCheckpoint\b[^]*)$/);
   assert.ok(example, 'The live page needs an executable checkpoint example.');
   const saveCheckpoint = runInNewContext(`(${example[1]})`);
 

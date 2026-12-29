@@ -36,6 +36,12 @@
 # an insertion changes the tools of each agent that runs.
 schema_version = 1
 
+# The read command names the page sizes in its help. Keep them out of the
+# public schema defaults because the backend selects the page when a key is absent.
+[defaults]
+trace_node_limit = 128
+trace_edge_limit = 256
+
 # Text that a rule of the table adds to a row.
 [texts]
 # A job returns its ID before the worker has a value.
@@ -3102,13 +3108,16 @@ summary = """\
     open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor \
     moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, \
     allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events \
-    wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the \
-    next call. Each kind has its own history. The lost count counts those that were dropped before you read them. \
+    wait, and otherwise holds the call until one comes or timeout_s ends. Pass the session and the cursor of each \
+    result to the next call. A cursor with a missing or different session ID gets events.other_session. The field error.session \
+    is the present session. Then read events again without a cursor. Each kind has its own history. The lost count \
+    counts those that were dropped before you read them. \
     Hovers are not events. It changes nothing."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {
-    "cursor": {"type": "integer", "minimum": 0, "default": 0, "description": "The cursor of the previous result; 0, the default, returns the oldest events the app still keeps."},
+    "session": {"type": "string", "description": "The session of the previous result. A cursor needs it."},
+    "cursor": {"type": "integer", "minimum": 0, "description": "The cursor of the previous result. Omit for the oldest events the app still keeps."},
     "job": {"type":"integer","minimum":1,"description":"Positive ID from the command receipt. Omit for all jobs."},
     "snapshot": {"type": "boolean", "description": "Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor."},
     "follow": {"type": "boolean", "description": "Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately."},
@@ -3117,13 +3126,14 @@ args = '''
     "timeout_s": {"type": "number", "minimum": 0, "maximum": 60, "default": 10, "description": "How long to wait for a first event, in seconds, at most 60; 10 when absent, 0 to answer at once."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64, "description": "The most events returned; 64 when absent."}}}'''
 result = '''
-{"type": "object", "additionalProperties": false, "required": ["events", "cursor", "lost", "more"],
+{"type": "object", "additionalProperties": false, "required": ["session", "events", "cursor", "lost", "more"],
   "properties": {
+    "session": {"type": "string", "description": "The session that the events belong to, to pass to the next call with the cursor."},
     "events": {"type": "array", "items": {"$use": "event"}, "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete."},
     "cursor": {"type": "integer", "minimum": 0, "description": "The cursor to pass to the next call: past every event this call looked at, matching or not."},
     "lost": {"type": "integer", "minimum": 0, "description": "Number of discarded sequence positions after the cursor through the last eviction of a requested kind. Zero means no history loss."},
     "more": {"type": "boolean", "description": "Whether more matching events wait after cursor, beyond limit."}}}'''
-examples = ['''{"cursor": 0, "kinds": ["pick"], "panels": ["world"], "timeout_s": 30}''']
+examples = ['''{"kinds": ["pick"], "panels": ["world"], "timeout_s": 30}''']
 
 # programs (design/gpu-programs.md)
 [[commands]]
@@ -3261,7 +3271,7 @@ summary = """\
     stays legal. Follow docs/agents/instrument-design.md and docs/reference/ui-call-card.md. Check every piece \
     before blueprint.check with gestures, sizes, and bad-data probes. Returns messages with file, line, column, \
     hash, and generated headers. It changes nothing."""
-args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"piece": {"$use": "piece", "description": "The piece, as piece.update takes it."}, "headers": {"type": "boolean", "description": "Whether the result carries the generated headers; true when absent."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"piece": {"$use": "piece", "description": "The piece, as piece.update takes it."}, "headers": {"type": "boolean", "default": true, "description": "Whether the result carries the generated headers; true when absent."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["ok", "hash", "messages", "passes", "headers"], "properties": {"ok": {"type": "boolean", "description": "Whether the manifest and every pass pass the checks."}, "hash": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's hash, or null when the manifest or an import is refused."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}, "passes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["half", "index", "ok"], "properties": {"half": {"type": "string", "enum": ["derive", "draw"], "description": "The half of the pass."}, "index": {"type": "integer", "minimum": 0, "description": "The pass's index in its half."}, "ok": {"type": "boolean", "description": "Whether the pass compiled and passed its checks."}}}, "description": "One item for each pass, the derive passes first."}, "headers": {"type": "object", "additionalProperties": false, "required": ["derive", "draw"], "properties": {"derive": {"type": "string", "description": "The derive half's generated header."}, "draw": {"type": "string", "description": "The draw half's generated header for its first pass."}}, "description": "The generated headers, or empty texts when headers is false."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']
 
@@ -3280,7 +3290,7 @@ summary = """\
     inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs \
     of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns \
     usage_warning."""
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Only the pieces of this source; every source when absent."}, "match": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Only the pieces whose names match this glob, such as glow_*; every piece when absent."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Only the pieces of this source; every source when absent."}, "match": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["pieces", "modules"], "properties": {"usage_warning": {"type": "string", "description": "Why saved instrument usage is incomplete. Absent after a complete scan."}, "modules": {"type": "array", "items": {"type": "string"}, "description": "The lib modules that a piece imports, as <name>@<version>, such as colormap@1."}, "pieces": {"type": "array", "items": {"$use": "piece_summary"}, "description": "The pieces, library first, then workspace and inline, by name and version."}}}'''
 examples = ['''{"from": "library"}''']
 
@@ -3301,14 +3311,14 @@ examples = ['''{"name": "points"}''']
 
 [[commands]]
 name = "piece.save"
-effect = "change"
+effect = "edit"
 mutates = true
 destructive = false
 frame_thread = true
 # A file write excludes each other use of the workspace files.
 # The command publishes its files in its own drain turn, with no job.
 claims = { workspace_files = "exclusive" }
-brief = "Extracts an inline piece from the active blueprint into a versioned workspace piece."
+brief = "Extracts an inline piece into the workspace."
 summary = """\
     Extracts an inline piece of the open blueprint into the workspace as pieces/<name>/<version>/ and pins the \
     programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is \
@@ -3334,18 +3344,19 @@ examples = ['''{"name": "points", "as": "glow_points"}''']
 
 [[commands]]
 name = "piece.update"
-effect = "change"
+effect = "edit"
 mutates = true
 destructive = false
 frame_thread = false
 # A file write excludes each other use of the workspace files.
 # The command publishes its files in its own drain turn, with no job.
 claims = { workspace_files = "exclusive" }
-brief = "Writes a new checked version of a workspace piece and optionally updates blueprint pins."
+brief = "Writes a new version of a workspace piece."
 summary = """\
     Writes a new version of a workspace piece after it passes the checks: the version must be above every saved \
     one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to \
-    the new version in one undo step."""
+    the new version in one undo step. A call without base_version changes no open instrument and needs no review: \
+    write each draft that way, and move the pin once."""
 args = '''{"type": "object", "additionalProperties": false, "required": ["piece"], "properties": {"base_version": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Move open blueprint pins from this workspace version and inherit its matching samples. Omit to write the piece alone."}, "piece": {"$use": "piece", "description": "The piece, with its manifest and files."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["name", "version", "hash", "path", "messages"], "properties": {"name": {"type": "string", "description": "The piece's name."}, "version": {"type": "integer", "description": "The version written."}, "hash": {"type": "string", "description": "Its hash."}, "path": {"anyOf": [{"type": "string"}, {"type": "null"}], "description": "The piece's folder relative to the workspace, pieces/<name>/<version>; null for a library or inline piece."}, "messages": {"type": "array", "items": {"$use": "compiler_message"}, "description": "The messages, errors first; each names the file in its message, and line and column are in that file."}}}'''
 examples = ['''{"piece": {"name": "uv_field", "draw": {"camera": "none", "passes": [{"kind": "render", "fragment": "fs"}]}, "files": {"draw": "@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"}}}''']
@@ -3451,9 +3462,9 @@ destructive = false
 frame_thread = true
 brief = "Reads a page of nodes and edges from the completed circuit attribution graph."
 summary = "Reads a bounded page from the completed graph."
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"node_offset": {"type": "integer", "minimum": 0, "maximum": 8192, "description": "The first node."}, "node_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The node page size. The default is 128."}, "edge_offset": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The first edge."}, "edge_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The edge page size. The default is 256."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"node_offset": {"type": "integer", "minimum": 0, "maximum": 8192, "description": "The first node."}, "node_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The node page size. The default is ${defaults.trace_node_limit}."}, "edge_offset": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "The first edge."}, "edge_limit": {"type": "integer", "minimum": 0, "maximum": 256, "description": "The edge page size. The default is ${defaults.trace_edge_limit}."}, "request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Poll a prior request of this command without another model operation."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["request_id", "pending", "result"], "properties": {"request_id": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The transport request ID."}, "pending": {"type": "boolean", "description": "True until the deferred reply arrives."}, "result": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}], "description": "The bounded structured result, or null while pending."}}}'''
-examples = ['''{"node_limit": 128}''']
+examples = ['''{"node_limit": ${defaults.trace_node_limit}}''']
 
 [[commands]]
 name = "patch.sweep"

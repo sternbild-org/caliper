@@ -19,6 +19,8 @@ bool write_png(const std::string& path, const uint8_t* rgba, int width, int heig
 
 `api_version()` and `colormap_lut()` run on any thread without a live `Core`. `encode_png()` and `write_png()` encode tightly packed or strided 8-bit RGBA pixels into standard PNG bytes with zero external libraries.
 
+The header `<caliper/rgba_image.hpp>` defines `RgbaImage`. The header `<caliper/embed.hpp>` includes it.
+
 `RgbaImage` stores `int width`, `int height`, and `std::vector<uint8_t> pixels`, with helpers `empty()`, `stride_bytes()`, `pixel_count()`, `data()`, and `save_png(const std::string& path)`.
 
 ## Option Structs
@@ -101,7 +103,7 @@ When a live stream attaches, `frame()` calls `caliper_core_live_poll()` automati
 ## Live Stream Attachment
 
 ```cpp
-bool attach_session(const std::string& session_name);
+bool attach_session(const std::string& session_name, const std::string& data_root = "");
 bool attach_pid(int32_t pid, const std::string& data_root = "");
 bool attach_url(const std::string& url);
 bool attach(const caliper::Session& session);
@@ -111,7 +113,7 @@ bool live_attached() const noexcept;
 CaliperLiveStatus live_status(bool reset_window = false);
 ```
 
-`attach(session)` attaches to the stream of `session` with the right to control when `session.serving()` is `true`, or to `session.local_session()` when `session.local_open()` is `true`. It returns `false` with `last_error()` set if neither route is open. Live stream attachment runs on macOS and returns `false` on Windows.
+`attach(session)` attaches to the stream of `session` with the right to control when `session.serving()` is `true`, or to `session.local_session()` when `session.local_open()` is `true`. It returns `false` with `last_error()` set if neither route is open. `data_root` is the data folder of the session, or empty for the default one. Live stream attachment runs on macOS and returns `false` on Windows.
 
 ## Direct Views, Readback, and PNG Export
 

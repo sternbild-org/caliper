@@ -180,6 +180,7 @@ MAX_FRAME_BYTES = 64 << 20
 MAX_META_BYTES = 1 << 20
 MAX_SECTIONS = 8
 MAX_JSON_DEPTH = 16
+_METADATA_TOO_DEEP = f"metadata nested deeper than {MAX_JSON_DEPTH}"
 NAME_MAX = 63
 SESSION_ID_MAX = 63
 TOKEN_MIN = 22
@@ -416,7 +417,7 @@ def decode_frame(buf) -> Frame:
         raise WireError("malformed", f"layout ends at {pos}, frame_len {frame_len}")
     raw = bytes(mv[table_end:meta_end])
     if json_depth(raw) > MAX_JSON_DEPTH:
-        raise WireError("malformed", f"metadata nested deeper than {MAX_JSON_DEPTH}")
+        raise WireError("malformed", _METADATA_TOO_DEEP)
     try:
         meta = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
     except (UnicodeDecodeError, ValueError, RecursionError) as e:
@@ -424,7 +425,7 @@ def decode_frame(buf) -> Frame:
     if not isinstance(meta, dict):
         raise WireError("malformed", "metadata is not a JSON object")
     if _depth(meta) > MAX_JSON_DEPTH:
-        raise WireError("malformed", f"metadata nested deeper than {MAX_JSON_DEPTH}")
+        raise WireError("malformed", _METADATA_TOO_DEEP)
     sections = []
     descs = meta.get("sections")
     if count:

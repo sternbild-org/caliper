@@ -47,6 +47,7 @@ An **entity path** is 0 to 16 segments of `[A-Za-z0-9_.-]{1,63}` joined by `/`, 
 
 A subscription to a scene takes the default data view only: `data_view` absent, `{}`, or the resolved default itself. It resolves to:
 
+<!-- output: Caliper Net scene data view resolver -->
 ```json
 {"budget":{"max_extent":1024,"max_items":100000,"max_points":100000,"max_vertices":1000000},"entities":{"exclude":[],"include":["**"]}}
 ```
@@ -196,7 +197,7 @@ Lines also carry bounded `source_*` buffers for the arrays listed in the update.
 
 Points and boxes retain `source_class_ids` beside explicit colors. Depth pixels hold f32 values in scene units, with `scale` set to 1. This canonical form needs no duplicate source texture. The fourth size word in depth `info` is 4.
 
-In segmentation `info`, that word records the original pixel width in bytes. The viewer validates these host resources and excludes them from draw inputs.
+In segmentation `info`, that word records the width of a class ID in bytes: 1 for a `u8` mask and 2 for each other mask, which the producer converts to `u16`. The viewer validates these host resources and excludes them from draw inputs.
 
 Encoded PNG and JPEG calls become `image@1` texture resources after bounded decode on the producer network thread. The update then has `form` `color`. Malformed or oversized images produce a warning and no drawable update.
 
@@ -235,7 +236,7 @@ A clear removes the parts it names from its entity, or its subtree, and leaves s
 |---|---|---|
 | `classes` | array of objects | At most 4,096 entries in ascending `id` order without repeats: `id` 0 to 65,535, `label` of at most 63 bytes, `color` `[r, g, b, a]` |
 
-The table replaces the scene's table whole; an empty list empties it.
+A scene has one class table. The table of a message replaces it whole, and an empty list empties it. A static table and a table without `static` replace each other.
 
 ## Scene State for a New Subscription
 
@@ -743,6 +744,7 @@ Each codec decodes each frame to the values in its `.json` file and encodes it b
 
 This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four vertices, colored by their values through viridis on the fixed range −4 to 2.
 
+<!-- output: Hex dump of the golden fixture tests/support/fixtures/wire_v3/v3_2/scene_update_mesh.bin. -->
 ```text
 0000  43 41 4c 57 03 00 02 00 70 00 00 00 c8 01 00 00
 0010  48 01 00 00 03 00 00 00 30 00 00 00 18 00 00 00
@@ -796,6 +798,7 @@ This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four ver
 
 The metadata, in canonical form:
 
+<!-- output: Caliper Net 3.2 decoder, SCENE_UPDATE mesh frame metadata -->
 ```json
 {"colormap":0,"flags":0,"part":"mesh","path":"surface","sections":[{"dtype":0,"name":"positions","shape":[4,3]},{"dtype":4,"name":"indices","shape":[2,3]},{"dtype":0,"name":"values","shape":[4]}],"seq":39,"stamp_ns":81234567893623,"stats":[-1.5,1.0,-1.0,1.0,-1.0,1.0,-0.75,0.5],"sub":2,"view":"landscape","vmax":2.0,"vmin":-4.0}
 ```

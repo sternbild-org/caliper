@@ -9,6 +9,8 @@
 #include <expand_u8_ptx.h>
 
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
 
 namespace caliper::device {
 namespace {
@@ -23,10 +25,26 @@ struct Primary {
     }
 };
 
+// While a model captures a graph in the mode global, an unsafe call of another thread fails and ends the
+// capture. An import or a release here takes no part in that graph, thus it runs in the mode relaxed.
+class RelaxedCapture final {
+public:
+    RelaxedCapture() { exchange(); }
+    RelaxedCapture(const RelaxedCapture&) = delete;
+    ~RelaxedCapture() { exchange(); }
+
+private:
+    void exchange() {
+        if (const auto* api = cu::direct_api()) api->cuThreadExchangeStreamCaptureMode(&mode_);
+    }
+    unsigned int mode_ = cu::kCaptureModeRelaxed;
+};
+
 struct Event final : SharedEvent {
     std::shared_ptr<Primary> device;
     cu::CUexternalSemaphore semaphore{};
     ~Event() override {
+        RelaxedCapture relaxed;
         if (semaphore && device->current()) cu::api()->cuDestroyExternalSemaphore(semaphore);
     }
     bool signal(uint64_t value, void* stream) override {
@@ -46,6 +64,7 @@ struct Buffer final : SharedBuffer {
     cu::CUexternalMemory memory{};
     cu::CUdeviceptr pointer{};
     ~Buffer() override {
+        RelaxedCapture relaxed;
         if (!device->current()) return;
         if (pointer) cu::api()->cuMemFree(pointer);
         if (memory) cu::api()->cuDestroyExternalMemory(memory);
@@ -64,12 +83,14 @@ class ImageKernels final {
 public:
     std::shared_ptr<Primary> device;
     ~ImageKernels() {
+        RelaxedCapture relaxed;
         if (!device->current()) return;
         if (direct_) cu::direct_api()->cuModuleUnload(direct_);
         if (bytes_) cu::direct_api()->cuModuleUnload(bytes_);
     }
 
     bool load() {
+        RelaxedCapture relaxed;
         const auto* api = cu::direct_api();
         return api && !api->cuModuleLoadData(&direct_, kCmapDirectPtx) &&
                !api->cuModuleGetFunction(&map_, direct_, "caliper_cmap_f32") &&
@@ -109,6 +130,21 @@ private:
     cu::CUfunction map_ = nullptr, blit_ = nullptr, expand_ = nullptr;
 };
 
+// The kernels of a device, or null. CUDA waits for each stream of the context when it loads a module. Thus the
+// kernels load with the first pair of the process, before a frame, and each later pair takes the same ones.
+std::shared_ptr<ImageKernels> image_kernels(const std::shared_ptr<Primary>& device) {
+    static std::mutex mutex;
+    static std::unordered_map<cu::CUdevice, std::weak_ptr<ImageKernels>> loaded;
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& known = loaded[device->ordinal];
+    if (auto kernels = known.lock()) return kernels;
+    auto kernels = std::make_shared<ImageKernels>();
+    kernels->device = device;
+    if (!device->current() || !kernels->load()) return {};
+    known = kernels;
+    return kernels;
+}
+
 struct Image final : SharedImage {
     std::shared_ptr<ImageKernels> kernels;
     cu::CUexternalMemory memory = nullptr;
@@ -118,6 +154,7 @@ struct Image final : SharedImage {
         return kernels->device->current() && kernels->write_image(tensor, surface, lut, lo, hi, error);
     }
     ~Image() override {
+        RelaxedCapture relaxed;
         if (!kernels->device->current()) return;
         if (surface) cu::direct_api()->cuSurfObjectDestroy(surface);
         if (mip) cu::direct_api()->cuMipmappedArrayDestroy(mip);
@@ -128,13 +165,14 @@ struct Image final : SharedImage {
 class Pair final : public Interop {
 public:
     std::shared_ptr<Primary> device = std::make_shared<Primary>();
-    std::shared_ptr<ImageKernels> kernels;
+    std::shared_ptr<ImageKernels> kernels;  // null: the pair takes no image
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
     bool current() override { return device->current(); }
     bool supports_events() const override { return cu::api()->cuImportExternalSemaphore != nullptr; }
-    bool supports_images() const override { return cu::direct_api() != nullptr; }
+    bool supports_images() const override { return kernels != nullptr; }
 
     std::shared_ptr<SharedEvent> import_event(void* handle) override {
+        RelaxedCapture relaxed;
         auto event = std::make_shared<Event>();
         event->device = device;
         if (!current() || !import_timeline(handle, &event->semaphore)) return {};
@@ -142,6 +180,7 @@ public:
     }
 
     std::shared_ptr<SharedBuffer> import_buffer(void* handle, uint64_t size) override {
+        RelaxedCapture relaxed;
         cu::ExternalMemoryHandleDesc d{};
         d.size = size;
         auto buffer = std::make_shared<Buffer>();
@@ -154,13 +193,8 @@ public:
     }
 
     std::shared_ptr<SharedImage> import_image(void* handle, uint64_t size, int w, int h) override {
-        if (!current()) return {};
-        if (!kernels) {
-            auto loaded = std::make_shared<ImageKernels>();
-            loaded->device = device;
-            if (!loaded->load()) return {};
-            kernels = std::move(loaded);
-        }
+        RelaxedCapture relaxed;
+        if (!current() || !kernels) return {};
         auto image = std::make_shared<Image>();
         image->kernels = kernels;
         cu::ExternalMemoryHandleDesc d{};
@@ -199,6 +233,7 @@ std::unique_ptr<Interop> pair_device(const uint8_t* uuid) {
         auto result = std::make_unique<Pair>();
         result->device->ordinal = index;
         if (api->cuDevicePrimaryCtxRetain(&result->device->context, index)) return {};
+        result->kernels = image_kernels(result->device);
         return result;
     }
     return {};

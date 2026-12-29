@@ -113,8 +113,7 @@ class SceneState:
     def retain_camera(self, path, static, params) -> Batch:
         self.admit(path, _wire.PART_CAMERA)
         b = Batch(self.name, path, _wire.PART_CAMERA, self.next_seq(), time.monotonic_ns(), static,
-                  params, {}, None)
-        b.arrays = {}
+                  params, {}, None, arrays={})
         self.cameras[path] = b
         return b
 

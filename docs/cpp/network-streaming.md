@@ -33,6 +33,10 @@ During the handshake, the session and each viewer exchange `HELLO` and `WELCOME`
 
 The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session has one control setting for both, and a call of `serve()` or `connect()` changes it only when its option `control` has a value. A new setting counts at once for each open connection. The session has one setting for GPU programs, which permits them at the start. The option `programs` of `serve()` and `connect()` changes it only when it has a value, and `enable_programs()` changes it directly. The session advertises `programs` while the setting permits them, and each open connection learns a new setting. A setting that permits no programs also removes the installed ones. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
 
+## Program Outputs
+
+The session publishes the output of a GPU program at `step()`. A tensor or pixels output is the view `program.<id>`, and a geometry output is a batch of its scene. A 2-D scene takes the first two columns of the positions. When a program writes colors and values, the scene takes the colors. When a view cannot take an output, the step continues and the program stays installed. The session then writes the reason to the standard error, one time for each program.
+
 ## Latest-Wins Snapshots and Data Views
 
 Each network subscription tracks its own data view JSON, such as slices, dimension reductions, mosaic tiles, or extent budgets. Subscriptions that resolve to the same data view share one group. Thus the session computes each distinct snapshot once.
@@ -53,6 +57,7 @@ Each series message carries an absolute start index and a bounded chunk of retai
 
 On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. In a network-only session, `update_source()` and `trigger_source()` synchronize `<caliper/torch.hpp>` CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize them on the caller thread even without viewers. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
 
+<!-- recipe -->
 ```sh
 ssh -L <port>:127.0.0.1:<port> <user>@<host>
 ```

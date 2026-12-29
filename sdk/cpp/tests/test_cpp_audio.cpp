@@ -1,3 +1,4 @@
+// Tests Caliper C++ audio validation and the disabled audio path.
 #include "audio_support.h"
 
 TEST_SUITE("audio") {

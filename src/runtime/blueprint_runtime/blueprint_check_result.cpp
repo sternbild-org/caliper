@@ -1,5 +1,6 @@
 // Blueprint check results collect the findings and measurements for each fixture.
 #include "runtime/blueprint_runtime/blueprint_check_result.h"
+#include "core/command_keys.gen.h"
 
 #include "core/blueprint/frame_diagnostics.h"
 #include "protocol/caliper_codes.gen.h"
@@ -11,6 +12,8 @@
 #include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace blueprint = caliper_builder::blueprint;
 
@@ -231,88 +234,93 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
     auto guard_usage_to_json = [](const std::map<std::string, caliper_ui::UiGuardEntry>& usage) {
         nlohmann::json obj = nlohmann::json::object();
         for (const auto& [k, v] : usage) {
-            obj[k] = {{"used", v.used}, {"limit", v.limit}, {"ratio", v.ratio}};
+            obj[k] = {{cmd::GuardEntry::kUsed, v.used},
+                      {cmd::GuardEntry::kLimit, v.limit},
+                      {cmd::GuardEntry::kRatio, v.ratio}};
         }
         return obj;
     };
     nlohmann::json checks = nlohmann::json::array();
     for (const auto& check : result.checks) {
         auto payload = blueprint_check_output(check).result;
-        payload.erase("checks");
-        payload.erase("guard_usage");
-        for (auto& panel : payload["panels"]) {
-            panel = {{"id", panel["id"]}, {"width", panel["width"]}, {"height", panel["height"]},
-                     {"png_base64", panel["png_base64"]}};
+        payload.erase(cmd::BlueprintCheckResult::kChecks);
+        payload.erase(cmd::BlueprintCheckResult::kGuardUsage);
+        for (auto& panel : payload[cmd::BlueprintCheckResult::kPanels]) {
+            panel = {{cmd::BlueprintCheckResult::kId, panel[cmd::BlueprintCheckResult::kId]},
+                     {cmd::BlueprintCheckResult::kWidth, panel[cmd::BlueprintCheckResult::kWidth]},
+                     {cmd::BlueprintCheckResult::kHeight, panel[cmd::BlueprintCheckResult::kHeight]},
+                     {cmd::BlueprintCheckResult::kPngBase64, panel[cmd::BlueprintCheckResult::kPngBase64]}};
         }
         checks.push_back(std::move(payload));
     }
     nlohmann::json panels = nlohmann::json::array();
     for (const PanelCheckResult& p : result.panels) {
         panels.push_back({
-            {"id", p.id},
-            {"primitive", p.primitive},
-            {"width", p.width},
-            {"height", p.height},
-            {"png_base64", caliper_net::base64_encode(p.png.data(), p.png.size())},
-            {"frame_ms", p.frame_ms},
-            {"peak_heap_bytes", p.peak_heap_bytes},
-            {"heap_growth_bytes", p.heap_growth_bytes},
-            {"guard_usage", guard_usage_to_json(p.guard_usage)},
-            {"runtime_error", p.runtime_error},
-            {"sources_ready", p.source_gate.ready},
-            {"sources_bound", p.source_gate.total},
-            {"loading", p.loading},
-            {"empty_state", p.empty_state},
-            {"partial_frame", p.partial_frame},
-            {"shown_step", p.shown_step ? nlohmann::json(*p.shown_step) : nlohmann::json(nullptr)},
-            {"missing_sources", p.missing_sources},
-            {"empty_sources", p.empty_sources},
-            {"nan_sources", p.nan_sources},
-            {"clipped_text", p.clipped_text},
-            {"overlapping_text", p.overlapping_text},
+            {cmd::BlueprintCheckResult::kId, p.id},
+            {cmd::BlueprintCheckResult::kPrimitive, p.primitive},
+            {cmd::BlueprintCheckResult::kWidth, p.width},
+            {cmd::BlueprintCheckResult::kHeight, p.height},
+            {cmd::BlueprintCheckResult::kPngBase64, caliper_net::base64_encode(p.png.data(), p.png.size())},
+            {cmd::BlueprintCheckResult::kFrameMs, p.frame_ms},
+            {cmd::BlueprintCheckResult::kPeakHeapBytes, p.peak_heap_bytes},
+            {cmd::BlueprintCheckResult::kHeapGrowthBytes, p.heap_growth_bytes},
+            {cmd::BlueprintCheckResult::kGuardUsage, guard_usage_to_json(p.guard_usage)},
+            {cmd::BlueprintCheckResult::kRuntimeError, p.runtime_error},
+            {cmd::BlueprintCheckResult::kSourcesReady, p.source_gate.ready},
+            {cmd::BlueprintCheckResult::kSourcesBound, p.source_gate.total},
+            {cmd::BlueprintCheckResult::kLoading, p.loading},
+            {cmd::BlueprintCheckResult::kEmptyState, p.empty_state},
+            {cmd::BlueprintCheckResult::kPartialFrame, p.partial_frame},
+            {cmd::BlueprintCheckResult::kShownStep,
+             p.shown_step ? nlohmann::json(*p.shown_step) : nlohmann::json(nullptr)},
+            {cmd::BlueprintCheckResult::kMissingSources, p.missing_sources},
+            {cmd::BlueprintCheckResult::kEmptySources, p.empty_sources},
+            {cmd::BlueprintCheckResult::kNanSources, p.nan_sources},
+            {cmd::BlueprintCheckResult::kClippedText, p.clipped_text},
+            {cmd::BlueprintCheckResult::kOverlappingText, p.overlapping_text},
         });
     }
     nlohmann::json replay = nlohmann::json::array();
     for (const GestureReplayStepResult& r : result.replay) {
         replay.push_back({
-            {"step", r.step},
-            {"op", r.op},
-            {"png_base64", caliper_net::base64_encode(r.png.data(), r.png.size())},
-            {"changed_panels", r.changed_panels},
-            {"mutated_links", r.mutated_links},
-            {"linked_changed", r.linked_changed},
-            {"anim_settled", r.anim_settled},
+            {cmd::BlueprintCheckResult::kStep, r.step},
+            {cmd::BlueprintCheckResult::kOp, r.op},
+            {cmd::BlueprintCheckResult::kPngBase64, caliper_net::base64_encode(r.png.data(), r.png.size())},
+            {cmd::BlueprintCheckResult::kChangedPanels, r.changed_panels},
+            {cmd::BlueprintCheckResult::kMutatedLinks, r.mutated_links},
+            {cmd::BlueprintCheckResult::kLinkedChanged, r.linked_changed},
+            {cmd::BlueprintCheckResult::kAnimSettled, r.anim_settled},
         });
     }
     nlohmann::json lint = nlohmann::json::array();
     for (const BlueprintCheckLint& l : result.lint) {
         lint.push_back({
-            {"severity", l.severity == "warning" ? "warning" : "error"},
-            {"code", l.code},
-            {"message", l.message},
-            {"where", l.where},
-            {"line", l.line},
-            {"column", l.column},
+            {cmd::BlueprintCheckResult::kSeverity, l.severity == "warning" ? "warning" : "error"},
+            {cmd::BlueprintCheckResult::kCode, l.code},
+            {cmd::BlueprintCheckResult::kMessage, l.message},
+            {cmd::BlueprintCheckResult::kWhere, l.where},
+            {cmd::BlueprintCheckResult::kLine, l.line},
+            {cmd::BlueprintCheckResult::kColumn, l.column},
         });
     }
     return caliper_builder::CommandOutput::ok({
-        {"fixture", result.fixture},
-        {"width", result.width},
-        {"height", result.height},
-        {"checks", std::move(checks)},
-        {"total_frame_ms", result.total_frame_ms},
-        {"peak_heap_bytes", result.peak_heap_bytes},
-        {"heap_growth_bytes", result.heap_growth_bytes},
-        {"guard_usage", guard_usage_to_json(result.guard_usage)},
-        {"panels", std::move(panels)},
-        {"replay", std::move(replay)},
-        {"runtime_errors", result.runtime_errors},
-        {"missing_sources", result.missing_sources},
-        {"empty_sources", result.empty_sources},
-        {"nan_values", result.nan_values},
-        {"clipped_text", result.clipped_text},
-        {"overlapping_text", result.overlapping_text},
-        {"lint", std::move(lint)},
+        {cmd::BlueprintCheckResult::kFixture, result.fixture},
+        {cmd::BlueprintCheckResult::kWidth, result.width},
+        {cmd::BlueprintCheckResult::kHeight, result.height},
+        {cmd::BlueprintCheckResult::kChecks, std::move(checks)},
+        {cmd::BlueprintCheckResult::kTotalFrameMs, result.total_frame_ms},
+        {cmd::BlueprintCheckResult::kPeakHeapBytes, result.peak_heap_bytes},
+        {cmd::BlueprintCheckResult::kHeapGrowthBytes, result.heap_growth_bytes},
+        {cmd::BlueprintCheckResult::kGuardUsage, guard_usage_to_json(result.guard_usage)},
+        {cmd::BlueprintCheckResult::kPanels, std::move(panels)},
+        {cmd::BlueprintCheckResult::kReplay, std::move(replay)},
+        {cmd::BlueprintCheckResult::kRuntimeErrors, result.runtime_errors},
+        {cmd::BlueprintCheckResult::kMissingSources, result.missing_sources},
+        {cmd::BlueprintCheckResult::kEmptySources, result.empty_sources},
+        {cmd::BlueprintCheckResult::kNanValues, result.nan_values},
+        {cmd::BlueprintCheckResult::kClippedText, result.clipped_text},
+        {cmd::BlueprintCheckResult::kOverlappingText, result.overlapping_text},
+        {cmd::BlueprintCheckResult::kLint, std::move(lint)},
     });
 }
 

@@ -6,8 +6,10 @@ nav:
       - Source File Structure: source-file-structure.md
       - Testing: testing.md
       - Development Practices: development-practices.md
+      - Project Tools: project-tools.md
       - UI Principles: ui-principles.md
   - Setup and Build: setup-and-build.md
+  - Caliper JS Package: caliper-js-package.md
   - Subsystems:
       - Module Map: module-map.md
       - Data Flow and Threads: data-flow-and-threads.md

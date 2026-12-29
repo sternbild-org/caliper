@@ -359,88 +359,12 @@ A buffer input makes the programs of a blueprint a graph. Only the draw half rea
 This example is the piece `confusion_grid` of `tests/acceptance/programmable_graphics/pieces/`. It draws a 10x10 row-normalized MNIST confusion matrix with one cell for each true and predicted digit pair. Its derive half computes the matrix from live probe logits and labels. It also places one label anchor for each true-digit row along the left margin. Its draw half has one full-screen pass, and its text table holds the ten row labels.
 
 ```toml
-name = "confusion_grid"
-version = 1
-description = "Row-normalized 10x10 MNIST confusion matrix with selected-digit highlight and row labels"
-imports = ["colormap@1"]
-
-[[inputs]]
-name = "logits"
-kind = "tensor"
-dtype = "f32"
-rank_min = 2
-rank_max = 2
-title = "Probe Logits (N, 10)"
-
-[[inputs]]
-name = "targets"
-kind = "tensor"
-dtype = "i32"
-rank_min = 1
-rank_max = 1
-title = "Probe Labels (N)"
-
-[[params]]
-name = "digit"
-type = "i32"
-default = 0
-min = 0
-max = 9
-title = "Selected Digit"
-
-[[params]]
-name = "picked"
-type = "i32"
-default = 0
-min = 0
-max = 9
-title = "Picked Digit"
-
-[[params]]
-name = "gain"
-type = "f32"
-default = 1.0
-min = 0.1
-max = 4.0
-title = "Gain"
-
-[[resources]]
-id = "matrix"
-kind = "buffer"
-element = "f32"
-count = 100
-
-[[resources]]
-id = "labels"
-kind = "buffer"
-struct = "Label"
-fields = ["position: vec4<f32>", "string: u32"]
-count = 10
-
-[[derive.passes]]
-entry = "compute_confusion"
-workgroups = [10, 1, 1]
-writes = ["matrix"]
-
-[[derive.passes]]
-entry = "place_labels"
-workgroups = [1, 1, 1]
-writes = ["labels"]
-
-[draw]
-camera = "none"
-
-[draw.text]
-anchors = "labels"
-strings = ["True 0", "True 1", "True 2", "True 3", "True 4", "True 5", "True 6", "True 7", "True 8", "True 9"]
-
-[[draw.passes]]
-kind = "render"
-fragment = "grid"
+--8<-- "tests/acceptance/programmable_graphics/pieces/confusion_grid/piece.toml"
 ```
 
 A program then places the piece in the panel `matrix`, and it follows the digit that a pick selects through a state variable and selection reference.
 
+<!-- fragment: Supply the blueprint, matrix panel, referenced sources and state, and the actual hash of the workspace piece. -->
 ```toml
 [[program]]
 id = "confusion_view"
@@ -498,6 +422,8 @@ Edit the returned piece, omit its hash and version, and send it to `piece.update
 The command checks the new piece and its program bindings before it writes the version.
 All matching programs in the open copy take the new version and hash in one undo step.
 Undo restores their previous pins. The new version stays in the workspace.
+
+`piece.save`, and `piece.update` with a `base_version` that a program pins, change the open blueprint. When an agent sends one, the [mode and the rules](http-api.md#command-origin) decide on it as they decide on each other blueprint edit. In Ask mode, the card shows the new pins and the changed files of the piece, and Caliper writes the version only after your approval. If the open blueprint or the saved versions change that edit while the card waits, the command gives `history.conflict` and writes nothing. A `piece.update` that moves no pin needs no card, thus an agent writes its drafts without `base_version` and moves the pin once.
 
 `piece.remove` is destructive. When an agent sends it, it asks for the card of the person unless a [mode or a rule](http-api.md#command-origin) permits it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
 
