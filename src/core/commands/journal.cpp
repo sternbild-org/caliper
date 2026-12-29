@@ -243,7 +243,7 @@ JournalEventParse journal_event_from_json(const json& v) {
     e.ts = v["ts"].get<std::string>();
     if (!v["origin"].is_string()) return fail("origin is a string.", "origin");
     const auto origin = command_origin_from_name(v["origin"].get_ref<const std::string&>());
-    if (!origin) return fail("origin is ui, builder, agent, mcp or api.", "origin");
+    if (!origin) return fail("origin is " + command_origin_names() + ".", "origin");
     e.origin = *origin;
     if (!v["name"].is_string()) return fail("name is a string.", "name");
     // A journal written before a rename names the command by its former name, and the replay reads names.

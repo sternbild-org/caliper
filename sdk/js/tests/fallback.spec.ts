@@ -5,18 +5,15 @@
 // there is an adapter, with no error on the page.
 
 import { expect, test } from '@playwright/test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { HAVE_PYTHON, startProducer } from './producer.js';
+import { open, STREAMS } from './pages.js';
+import { HAVE_PYTHON, startProducer } from '../../../tests/support/browser/producer.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 
 type El = HTMLElement & { debugState(): Record<string, unknown> };
 
 test('auto draws every view with the TypeScript views when the WebAssembly views are missing', async ({ page }) => {
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'caliper-no-views-'));
-  const prod = await startProducer([], empty);
+  const prod = await startProducer([], { wasm: null });
   try {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -24,7 +21,7 @@ test('auto draws every view with the TypeScript views when the WebAssembly views
     page.on('response', (r) => {
       if (new URL(r.url()).pathname === '/caliper-views-loader.js') loader.push(r.status());
     });
-    await page.goto(prod.url);
+    await open(page, prod, STREAMS);
     await page.waitForFunction(() => {
       const els = [...document.querySelectorAll('caliper-view')] as El[];
       return els.length > 0 && els.every((e) => e.debugState().status === 'connected' && e.debugState().renderer);
@@ -49,6 +46,5 @@ test('auto draws every view with the TypeScript views when the WebAssembly views
     expect(errors).toEqual([]);
   } finally {
     prod.stop();
-    fs.rmSync(empty, { recursive: true, force: true });
   }
 });

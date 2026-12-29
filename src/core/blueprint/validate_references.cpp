@@ -219,12 +219,8 @@ private:
                     g.type = VT::pick;
                     return g;
                 }
-                static const std::map<std::string, VT> fields = {
-                    {"entity", VT::text},   {"index", VT::integer}, {"row_id", VT::integer}, {"row", VT::integer},
-                    {"column", VT::integer}, {"x", VT::number},      {"y", VT::number},       {"z", VT::number},
-                    {"value", VT::number},  {"step", VT::integer},  {"annotation", VT::text}};
-                const auto it = fields.find(*r.field);
-                if (it == fields.end()) {
+                const PickField* field = find_pick_field(*r.field);
+                if (!field) {
                     // A field of the item map of a program that draws in the
                     // panel (design/programmable-graphics.md, Picking): a number.
                     for (const auto& prog : c_.blueprint.programs)
@@ -232,14 +228,10 @@ private:
                             g.type = VT::number;
                             return g;
                         }
-                    c_.sink.error(caliper_codes::kBlueprintUnknownField,
-                                  quote(*r.field) + " is not a pick field; the fields are entity, index, row_id, row, "
-                                                    "column, x, y, z, value and step, and the item map's fields of a "
-                                                    "program that draws in the panel.",
-                                  path + ".field");
+                    c_.sink.error(caliper_codes::kBlueprintUnknownField, unknown_pick_field(*r.field), path + ".field");
                     return std::nullopt;
                 }
-                g.type = it->second;
+                g.type = state_vt(field->type);
                 return g;
             }
         }

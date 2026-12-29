@@ -852,7 +852,7 @@ int main(int argc, char** argv) {
             // The output of a managed run is a log, thus the link stays in the
             // link file that Session::serve() writes.
             std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
-                      << "): in Caliper, press F4 (Attach to process) and open this script's row"
+                      << "): in Caliper, press F4 (Attach Session) and open this script's row"
                       << (managed_run() ? std::string() : ", or open " + sess.url()) << std::endl;
             if (!wait_for_viewer(args.wait)) {
                 std::cerr << "Caliper did not attach within " << std::fixed << std::setprecision(0)

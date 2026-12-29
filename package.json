@@ -16,7 +16,6 @@
     "unused": "knip",
     "build": "npm run build --workspaces",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm test --workspaces",
-    "build:test": "npm run build -w sdk/js && npm run build -w web -- --test"
+    "test": "npm test --workspaces"
   }
 }

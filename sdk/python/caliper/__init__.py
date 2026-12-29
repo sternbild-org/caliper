@@ -1115,7 +1115,7 @@ def session(auto_launch: bool = False, viewer_path: str | None = None,
             script_name: str | None = None):
     """Open the live session, or return the open one.
 
-    Attach to the session from Caliper App (F4 Attach to process) or from
+    Attach to the session from Caliper App (F4) or from
     `caliper-viewer`. The first view call of a script opens it implicitly with
     `auto_launch=False`, unless `CALIPER_SESSION=0`.
 
@@ -1737,7 +1737,7 @@ def serve(port: int = 0, *, control: bool = True):
     the port, the stream link with the right to control, `control` and the view names. The server
     rewrites the file when the views change.
 
-    Caliper App lists the stream from this file in `F4 Attach to process`, so it attaches with
+    Caliper App lists the stream from this file when you press F4, so it attaches with
     control and without a pasted link. `close()` removes the file, and the next listing of the app
     removes the file of a killed script. A file that cannot be written leaves the server running, and
     the printed link still attaches to watch.

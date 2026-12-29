@@ -18,25 +18,15 @@ struct RegisteredDeviceState {
     bool lost = false;
 };
 
-struct RegisteredThreadStates {
-    std::vector<std::shared_ptr<RegisteredDeviceState>> devices;
-
-    ~RegisteredThreadStates() {
-        for (const auto& state : devices) {
-            std::string error;
-            state->storage->collect(&error);
-            state->storage->close(&error);  // storage refuses closure while a capsule holds a lease
-        }
-    }
-};
-
-RegisteredThreadStates& device_states() {
-    thread_local RegisteredThreadStates states;
+// The script can move its passes to another thread, thus the states belong to the process. The lock of
+// the facade orders each use. They have no end, because the driver can end before a static destructor.
+std::vector<std::shared_ptr<RegisteredDeviceState>>& device_states() {
+    static auto& states = *new std::vector<std::shared_ptr<RegisteredDeviceState>>;
     return states;
 }
 
 void collect_stream() {
-    for (const auto& state : device_states().devices) {
+    for (const auto& state : device_states()) {
         std::string error;
         if (!state->lost && !state->storage->collect(&error))
             raise(CALIPER_PRODUCER_REFUSED, caliper_codes::kProgramUnavailable, error);
@@ -70,7 +60,7 @@ std::shared_ptr<RegisteredDeviceState> device_state(int ordinal, DeviceAdapter* 
     if (!adapter) adapter = kernel_adapter(error);
     if (!adapter) raise(CALIPER_PRODUCER_UNSUPPORTED, caliper_codes::kProgramUnavailable, error);
     collect_stream();
-    auto& devices = device_states().devices;
+    auto& devices = device_states();
     for (const auto& state : devices) {
         if (state->adapter != adapter || state->storage->device_ordinal() != ordinal) continue;
         // The context of the script does not come back in this process.
@@ -212,7 +202,6 @@ struct Output {
 struct BindingDevice {
     caliper_producer* rt_ = nullptr;
     std::shared_ptr<RegisteredDeviceState> runtime_;
-    void collect() { collect_stream(); }
     void lost() { if (runtime_) runtime_->lost = true; }
     void release_device() {
         if (runtime_) {
@@ -228,7 +217,6 @@ struct BindingDevice {
                 (ordinal >= 0 && runtime_->storage->device_ordinal() != ordinal))
                 raise(CALIPER_PRODUCER_IMPORT_REFUSED, caliper_codes::kProgramImportRefused,
                       "The tensor is on another device than the runtime.");
-            collect_stream();
             return;
         }
         runtime_ = device_state(ordinal >= 0 ? ordinal : 0, adapter);
@@ -269,14 +257,14 @@ struct BindingDevice {
 };
 
 const char* define_device(nb::module_& m) {
-    // The runtime works in the context of the framework. One thread owns it, and a lost context stays lost.
+    // The runtime works in the context of the framework, on the thread of the model. A lost context stays lost.
     m.attr("SHARES_CONTEXT") = true;
     m.def("set_compiler", [](const std::string& library, int major) {
         std::lock_guard<std::mutex> lock(compiler().mutex);
         compiler().value = {library, major};
     }, nb::arg("library"), nb::arg("major"),
           "Name the run-time compiler of the framework: its file, or '' for the one of the system, and its major version.");
-    m.def("collect_stream", &collect_stream, "Drain and release retired allocations on their owner thread.");
+    m.def("collect_stream", &collect_stream, "Wait for the device, then release the retired allocations. Call it on the thread of the model.");
     return "";  // The first tensor selects the producer device.
 }
 }  // namespace
