@@ -216,6 +216,18 @@ class Includes(SourceCases, unittest.TestCase):
             (source, "app/pages/landing_screen.h"),
         ]))
 
+    def test_product_code_uses_no_tests_and_no_examples(self):
+        support, rule = "tests/support/probe.h", "examples/mnist/probe.hpp"
+        self.write(support, "")
+        self.write(rule, "")
+        product = "src/core/session/probe.cpp"
+        # A path from the root, a relative path and a path from an include folder of the target.
+        self.write(product, f'#include "{support}"\n#include "../../../{rule}"\n#include "support/probe.h"\n')
+        module_test = "sdk/cpp/tests/probe.cpp"
+        self.write(module_test, '#include "support/probe.h"\n#include "mnist/probe.hpp"\n')
+        self.write("examples/mnist/train.cpp", '#include "probe.hpp"\n')
+        self.assertEqual(self.findings(), Counter({(product, support): 2, (product, rule): 1, (module_test, rule): 1}))
+
 
 class PythonImports(SourceCases, unittest.TestCase):
     tool = python_imports

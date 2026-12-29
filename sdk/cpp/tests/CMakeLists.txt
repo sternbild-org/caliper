@@ -38,14 +38,10 @@ get_target_property(_cpp_host caliper_cpp CALIPER_CPP_HOST)
 set(_host_tests "${CMAKE_CURRENT_SOURCE_DIR}/platform")
 target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_system)
 target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
-target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
+if(EXISTS "${_host_tests}/test_sending_${_cpp_host}.cpp")
+    target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
+endif()
 if(UNIX)
-    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
-    if(APPLE)
-        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_mac.cpp")
-    else()
-        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_other.cpp")
-    endif()
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
         "${_host_tests}/test_sending_data_views_posix.cpp"
         "${_host_tests}/test_sending_local_views_posix.cpp"

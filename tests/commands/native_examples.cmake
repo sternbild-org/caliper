@@ -26,3 +26,17 @@ if(TARGET caliper_cpp_embed_tests)
     caliper_embed_example(caliper_cpp_embed_tests "examples/offscreen_png" my_viewer)
     target_sources(caliper_cpp_embed_tests PRIVATE "${CMAKE_SOURCE_DIR}/sdk/cpp/tests/test_png_example.cpp")
 endif()
+
+# The attach rule of mnist_train needs no LibTorch. The suite of the sender has the viewer that the case needs.
+if(UNIX AND TARGET caliper_cpp_sending_tests)
+    if(APPLE)
+        set(_rule mac)
+        set(_example mac)
+    else()
+        set(_rule linux)
+        set(_example other)
+    endif()
+    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    target_sources(caliper_cpp_sending_tests PRIVATE commands/platform/test_mnist_attach_posix.cpp
+        "commands/platform/mnist_attach_${_rule}.cpp" "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_${_example}.cpp")
+endif()

@@ -1,7 +1,6 @@
 // The POSIX sender tests cover session lifetime, run controls and step reports.
 #include "sending_support.h"
 #include "test_viewer_helper.h"
-#include "mnist/attach_rule.hpp"
 #include "protocol/net/hub.h"
 #include "protocol/net/net_sender.h"
 #include "support/live_viewer.h"
@@ -97,8 +96,6 @@ std::string set_program(caliper_test::TestViewer& viewer, uint32_t request_id) {
 }
 
 }  // namespace
-
-bool network_viewer_starts_training();
 
 void check_link_access(const std::filesystem::path& link_file) {
     struct stat st {};
@@ -215,29 +212,6 @@ TEST_CASE("open_local: a viewer gets a later view and sees a close as a close") 
     CHECK(memory.connection->ended());
     CHECK(memory.control->state == CALIPER_LIVE_SESSION_CLOSED);
     CHECK(shown_value(frame.get()) == 2.5f);
-}
-
-TEST_CASE("mnist_train attach mode starts for any macOS viewer and for a Linux local reader") {
-    Run sess;
-    caliper::LocalOptions lo;
-    lo.write_session_file = false;
-    sess.open_local(lo);
-    caliper::ServeOptions so;
-    so.port = 0;
-    so.script = "attach_rule_test";
-    sess.serve(so);
-    CHECK_FALSE(mnist::attach_ready(sess));
-
-    // VIEWS with a session confirms the attachment of a WebSocket viewer.
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
-    wire::Views views;
-    REQUIRE(viewer.wait_for<wire::Views>(&views, [](const wire::Views& v) { return v.session.has_value(); }));
-    REQUIRE(sess.attached() > 0);
-    CHECK_FALSE(sess.local_attached());
-    CHECK(mnist::attach_ready(sess) == network_viewer_starts_training());
-    viewer.close();
-    sess.close();
 }
 
 TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub") {
