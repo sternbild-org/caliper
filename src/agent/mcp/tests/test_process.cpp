@@ -6,7 +6,7 @@
 #include "agent/mcp/codec.h"
 #include "core/commands/tests/agent_exposure.h"
 #include "agent/mcp/tests/fake_http.h"
-#include "agent/mcp/tests/mcp_child.h"
+#include "../../../../tests/support/mcp_child.h"
 #include "agent/mcp/tests/schema_sample.h"
 
 #include <core/platform/subprocess.h>

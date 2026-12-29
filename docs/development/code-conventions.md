@@ -1,6 +1,6 @@
 # Code Conventions
 
-These rules state how production code is written in every language of Caliper. They apply to new and changed code. [System Architecture](system-architecture.md) gives the structure that the rules follow, [Source File Structure](source-file-structure.md) gives the rules for one file, [Testing](testing.md) gives the rules for tests, and [UI Principles](ui-principles.md) gives the rules for the interface.
+These rules state how production code is written in every language of Caliper. They apply to new and changed code. [System Architecture](system-architecture.md) gives the structure that the rules follow. [Source File Structure](source-file-structure.md) gives the rules for one file. [Testing](testing.md) gives the rules for tests, and [UI Principles](ui-principles.md) gives the rules for the interface.
 
 ## Naming
 
@@ -37,7 +37,7 @@ Keep `caliper_host::FeedStore` and `caliper_draw::DrawFeed` distinct despite the
 The layers of [System Architecture](system-architecture.md#layers) decide where a file goes and what it can include. Each of the eight layers has a folder under `src/`. [Migration State](system-architecture.md#migration-state) gives the current state of each architecture property. [Extension Rules](system-architecture.md#extension-rules) give the place of a new file, a generated table and an OS file. [Test Structure](testing.md#test-structure) gives the folders of tests. These rules apply to new and changed code:
 
 - **OS conditions.** New shared code adds no OS conditions, and every change builds on macOS and on Windows.
-- **C++ includes.** [Header and Source](source-file-structure.md#header-and-source) gives the include rules of a file: the order, the path of a project header, forward declarations and the headers that a layer allows.
+- **C++ includes.** [Header and Source](source-file-structure.md#header-and-source) gives the include rules of a file. They cover the order, the path of a project header, forward declarations and the headers that a layer allows.
 - **Python imports.** Only modules in `caliper.agent` can import that package or its modules. The interpretation package `caliper.interp` sits above the base modules of Caliper Py. It can import them, but they cannot import it. The base includes `caliper/__init__.py` and all modules outside these two packages. These rules keep optional dependencies out of base imports.
 - **TypeScript imports.** Caliper Web can import Caliper JS. The restriction applies to all of `sdk/js/` because the elements also run in notebooks and standalone pages. No module there can import from `web/`, even for types.
 
@@ -71,7 +71,7 @@ Property 9 of [System Architecture](system-architecture.md#architecture-properti
 
 - **File shape.** [Unit of a File](source-file-structure.md#unit-of-a-file) decides what one file holds, and [Split of a File](source-file-structure.md#split-of-a-file) gives the findings that start a split. The reviewer checks each file against both.
 - **Unused code.** Vulture checks Python and knip checks TypeScript for the unused code of property 9. A check confirms that every source file under `src/` belongs to a CMake target.
-- **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides each block: it moves to one shared place, or it stays with a stated reason, such as two tests that read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
+- **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides whether each block moves to one shared place or stays with a stated reason. For example, two tests can read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
 - **Reach of checks.** A check builds or runs each part that the repository declares. Each CMake preset builds in a CI job. Each test belongs to the [Merge Run](testing.md#merge-run) or to the local real-model gate. Each build output names every input file that it copies or reads, thus a changed input builds it again. Each link of the site and the docs resolves in a check. A part that no check reaches gets a check or goes, because nobody knows whether it works.
 
 [CI](ci.md#unused-code) checks for unused code. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change adds no unused file and copies no existing code.
@@ -113,12 +113,12 @@ Every limit, threshold, default and rule in the repository has a stated reason. 
 - **Reason.** A reason is a measurement, a published reference or a real constraint. A measurement names its run or its data. A published reference is a platform guideline, a standard or a named production application. A real constraint is a fact of a platform, a machine or a cost, such as the job limit of the CI service.
 - **No reason.** Existing code is not a reason, and a second file that does the same is not a reason. The age of a rule, an earlier choice with no record and the words "to be safe" are not reasons.
 - **Purpose.** A limit serves one stated purpose, and the purpose decides its form. A guard against a job that never ends is not a bar for speed, and one value does not serve both.
-- **Place.** The reason stands beside the value. An entry of `registry/limits.toml` names it in its `source` field, a workflow or a build file names it in a comment, and a reference page states it in a sentence.
+- **Place.** The reason stands beside the value. An entry of `registry/limits.toml` names it in its `source` field. A workflow or build file names the reason in a comment, and a reference page states it in a sentence.
 - **One rule.** One kind of value follows one rule in every place. When two places need different values, each value has its own reason.
 - **Removal.** A value or a rule with no reason goes. A pull request that changes a file removes each such value in the part that it changes, or it records the reason. The [Plan](../roadmap/plan.md) gives the items that remove the others.
 - **Conflict.** A measurement overrules a reference, and a reference overrules a habit. When a reference conflicts with a measurement or with the product, the pull request states the conflict before code works around it.
 
-A limit, a default, a timeout or a visible behavior in the product copies a named production reference, such as a platform guideline or a well-known application. The `source` field of each entry in `registry/limits.toml` names that reference or the measurement behind the value. Code invents no number, folder or timeout.
+A limit, a default, a timeout or a visible behavior in the product copies a named production reference. Examples include a platform guideline and a well-known application. The `source` field of each entry in `registry/limits.toml` names that reference or the measurement behind the value. Code invents no number, folder or timeout.
 
 Protocol and interface code has no time threshold. A wait ends on the event that it waits for, and a slow computer gives a slow result, not a failure. A new protocol message or interface element adds no deadline, countdown or expiry. Older code still has some of these waits, and a change to such code removes them.
 
@@ -136,13 +136,19 @@ A comment such as "guarded by `mu_`" is a rule that no tool checks. Clang Thread
 - **`CALIPER_ASSERT_CAPABILITY(role)`:** On a function that checks at run time that its caller has the role.
 - **`CALIPER_NO_THREAD_SAFETY_ANALYSIS`:** On a function that the analysis cannot follow.
 
-A member that belongs to one thread with no mutex depends on a thread role, the type `ThreadRole` of `src/protocol/base/thread_role.h`. The owner of the members holds one role. Each public operation of the owner calls `check`. The first call binds the role to its thread, and a later call on another thread throws the code `thread.not_owner`. A private function has `CALIPER_REQUIRES` and makes no check, thus a function that runs for each vertex has no cost. A destructor makes no check, because an exception there ends the process. A public accessor of an owner returns a value, because its caller could read a reference later with no check.
+A member that belongs to one thread with no mutex depends on a thread role, the type `ThreadRole` of `src/protocol/base/thread_role.h`. The owner of the members holds one role. Each public operation of the owner calls `check`. The first call binds the role to its thread, and a later call on another thread throws the code `thread.not_owner`.
+
+A private function has `CALIPER_REQUIRES` and makes no check, thus a function that runs for each vertex has no cost. A destructor makes no check, because an exception there ends the process. A public accessor of an owner returns a value, because its caller could read a reference later with no check.
 
 A source in `CALIPER_THREAD_SAFETY_SOURCES` of the top `CMakeLists.txt` compiles with `-Werror=thread-safety` on macOS. An access to a guarded member outside its mutex then fails the build, with the limits below.
 
-The analysis follows `std::mutex` with `std::lock_guard`. It does not follow `std::unique_lock`, the predicate of a condition variable, or a lambda that runs under its caller's lock. Give such a lambda `CALIPER_REQUIRES`. Mark a function that waits with `std::unique_lock` with `CALIPER_NO_THREAD_SAFETY_ANALYSIS` and a comment that names the mutex. The analysis does not check constructors, destructors, functions with that mark, or a pointer to a guarded member after the unlock. It checks the locks in the code of one process. It does not see an order between two atomic words, a member that belongs to one thread and has no role, or shared memory between processes.
+The analysis follows `std::mutex` with `std::lock_guard`. It does not follow `std::unique_lock`, the predicate of a condition variable, or a lambda that runs under its caller's lock. Give such a lambda `CALIPER_REQUIRES`. Mark a function that waits with `std::unique_lock` with `CALIPER_NO_THREAD_SAFETY_ANALYSIS` and a comment that names the mutex.
 
-The network receiver (`src/runtime/live/live_net_source.mm`) is the first annotated source. The vector surface (`src/runtime/interface_engine/ui_vector.h`) is the first owner of a thread role. Its target `caliper_ui_vector` compiles with `-Werror=thread-safety` where Clang builds it. To add a module, annotate the members that its comments already name as guarded. Then add the source to the list and resolve each report. The list reaches the sources of targets that the top `CMakeLists.txt` creates. A source of a target in a subdirectory needs the same properties in that directory's `CMakeLists.txt`.
+The analysis does not check constructors, destructors, functions with that mark, or a pointer to a guarded member after the unlock. It checks the locks in the code of one process. It does not see the order between two atomic words or shared memory between processes. The analysis also misses a member that belongs to one thread and has no role.
+
+The network receiver (`src/runtime/live/live_net_source.mm`) is the first annotated source. The vector surface (`src/runtime/interface_engine/ui_vector.h`) is the first owner of a thread role. Its target `caliper_ui_vector` compiles with `-Werror=thread-safety` where Clang builds it.
+
+To add a module, annotate the members that its comments already name as guarded. Then add the source to the list and resolve each report. The list reaches the sources of targets that the top `CMakeLists.txt` creates. A source of a target in a subdirectory needs the same properties in that directory's `CMakeLists.txt`.
 
 ## Source Comments and Hygiene
 
@@ -263,7 +269,7 @@ In a C or C++ header, read declarations at file, namespace or class scope. Use e
 
 In Python and TypeScript, use module declarations for literal assignments, signatures and class fields. Use the syntax tree for Python. In CMake, read only top-level `option()` and cache variable declarations. Exclude computed values and commands inside conditions, functions and loops.
 
-Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. The [Module Map](module-map.md) reader alone uses the top comment or the module docstring as the only source of the purpose and the contract of a component.
+Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. Only the [Module Map](module-map.md) reader uses the top comment or the module docstring. That text is its only source for the purpose and contract of a component.
 
 Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 

@@ -659,7 +659,7 @@ The build makes the `hello_world` instrument and `throwing_instrument` first, be
 
 ## Fixture Host
 
-`sdk/instrument/testing/caliper/fixture_host.h` is a headless fake `CaliperHost`. It serves `caliper.log.v1` and returns `NULL` for every other service. A test can inject a table for any other service with `provide`. The fixture lets an instrument's logic and the sugar run without the UI. Only one fixture exists per process. The CMake target is `caliper::sdk_testing`. See [C++ Sugar](../instruments/cpp-sugar.md) for its use in an instrument's own tests.
+`sdk/instrument/testing/caliper/fixture_host.h` is a headless fake `CaliperHost`. By default, it serves `caliper.log.v1` and a [`caliper.ui.v1_1`](../instruments/services/caliper-ui-v1-1.md) table for dock hints and returns `NULL` for every other service. A test can inject a table for any service except `caliper.log.v1` with `provide`. The fixture lets an instrument's logic and the sugar run without the UI. Only one fixture exists per process. The CMake target is `caliper::sdk_testing`. See [C++ Sugar](../instruments/cpp-sugar.md) for its use in an instrument's own tests.
 
 ## Pixel-Exact Graphics Suite
 
