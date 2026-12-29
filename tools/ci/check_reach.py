@@ -209,6 +209,7 @@ def unit_cases(suite):
             # A class also runs the tests of its mixins.
             for owner in [cls, *(classes[base] for base in bases if base in classes)]:
                 for item in owner.body:
+                    # TestLoader.testMethodPrefix defaults to "test" for both ordinary and async methods.
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                         yield f"{path}::{name}.{item.name}"
 
