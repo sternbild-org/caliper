@@ -1,3 +1,4 @@
+// Checks the offline installation, update, and removal of demos through Caliper CLI.
 #include "cli/tests/demo_support.h"
 #include "support/platform/test_proc_posix.h"
 #include <unistd.h>
