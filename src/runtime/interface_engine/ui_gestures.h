@@ -1,3 +1,4 @@
+// Tracks drag, brush and lasso gestures for a UI piece.
 #pragma once
 
 #include "runtime/interface_engine/ui_limits.h"

@@ -1,4 +1,5 @@
 --!strict
+-- Reads typed UI state values with defaults and bounds.
 local function is_finite(v: number): boolean
     return v == v and math.abs(v) < math.huge
 end

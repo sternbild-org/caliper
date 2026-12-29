@@ -1,3 +1,4 @@
+// Provides blueprint snapshots with inline UI pieces for browser tests.
 import { createHash } from 'node:crypto';
 import type { Json } from './blueprint-mock.js';
 

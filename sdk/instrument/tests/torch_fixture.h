@@ -1,3 +1,4 @@
+// Provides shared LibTorch adapter imports for the instrument tests.
 #pragma once
 #include <caliper/adapters/torch.hpp>
 #include <caliper/adapters/exportable_pool.hpp>

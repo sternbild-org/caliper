@@ -1,3 +1,4 @@
+// Checks that setup finds the CLI inside a Linux package prefix.
 #include "cli/tests/setup_support.h"
 
 TEST_CASE("cli setup: probe_setup_environment finds the CLI of a Linux package prefix") {

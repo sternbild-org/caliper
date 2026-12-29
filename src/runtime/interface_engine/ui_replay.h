@@ -1,3 +1,4 @@
+// Captures the draw data of a UI piece for replay in another context.
 #pragma once
 
 #include <imgui_internal.h>
