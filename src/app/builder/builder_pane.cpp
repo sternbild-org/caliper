@@ -488,7 +488,7 @@ bool BuilderPane::set_source_id(const std::string& id) {
         return refuse(Error(caliper_codes::kBlueprintBadId, "The id " + id + " is not an id.", ""));
     }
     if (open_ && open_->blueprint.find_source(id))
-        return refuse(Error(caliper_codes::kSourceExists, "The blueprint already has a source " + id + "; choose another id.", ""));
+        return refuse(Error(caliper_codes::kSourceExists, cb::duplicate_source_id(id), ""));
     selection_.propose(r->key, id);
     drop_.clear_primitives();
     inputs_.set_error({});

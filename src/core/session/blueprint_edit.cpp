@@ -172,7 +172,7 @@ BlueprintEdit source_add(const LuauChecks& checks, const blueprint::Blueprint& s
     const std::string id = str_arg(args, "id");
     if (s.find_source(id))
         return refuse(fail(caliper_codes::kSourceExists,
-                           "The blueprint already has a source " + id + "; choose another id.", "args.id"));
+                           duplicate_source_id(id), "args.id"));
     auto decoded = blueprint::source_from_json(args, index_path("source", s.sources.size()));
     if (!decoded.ok()) return refuse(first_blueprint_error(decoded.diagnostics));
     blueprint::Blueprint next = s;

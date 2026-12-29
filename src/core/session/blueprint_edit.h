@@ -33,6 +33,10 @@
 
 namespace caliper_builder {
 
+inline std::string duplicate_source_id(const std::string& id) {
+    return "The blueprint already has a source " + id + "; choose another id.";
+}
+
 inline constexpr char kSamePanelPlacement[] = "A panel cannot be placed next to itself.";
 
 Error layout_locked_error(const char* what);
