@@ -1093,9 +1093,9 @@ if(TARGET caliper_process_services)
         ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
     set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
-    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
-        RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+    caliper_headless_test(caliper_instrument_process_tests)
 endif()
 
 # A host program can end with a live core. The test starts one and reads its exit code.
