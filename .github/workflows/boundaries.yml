@@ -59,11 +59,22 @@ jobs:
           path: ${{ steps.checkdeps.outputs.path }}
       - name: Check Includes
         run: python -m tools.boundaries.check includes
+      - name: Install Ruff
+        # The docs extra pins Ruff. Both the import and test design checks need that version.
+        run: |
+          python - <<'PY'
+          import subprocess, sys, tomllib
+          with open("pyproject.toml", "rb") as project:
+              docs = tomllib.load(project)["project"]["optional-dependencies"]["docs"]
+          ruff, = (dep for dep in docs if dep.startswith("ruff=="))
+          subprocess.check_call([sys.executable, "-m", "pip", "install", ruff])
+          PY
       - name: Check Caliper Py Imports
         run: |
           python -m pip install -r tools/boundaries/python/requirements.txt
           python -m tools.boundaries.check python
-          # Check new files until the repository-wide import sort.
+          # Check only additions until the repository-wide import sort. NUL delimiters preserve arbitrary file names.
+          # With no new files, xargs -r prevents Ruff from scanning the entire checkout.
           git diff --name-only --diff-filter=A -z "${BASE:?}" HEAD -- "*.py" | xargs -0 -r ruff check --select I --
       - uses: actions/setup-node@v7
         with:
@@ -75,19 +86,13 @@ jobs:
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
       - name: Check Acceptance Calls
+        # The test project checks calls to the helpers in all platform branches of the drivers.
         run: tools/boundaries/web/node_modules/.bin/pyright --project tests/pyright.json
       - name: Check Platform Conditions
+        # Every shared source must pass the platform check, regardless of the event base.
         run: python -m tools.boundaries.check platform
       - name: Check Test Design
-        # The docs extra pins Ruff. Only the linter is needed for the scans.
         run: |
-          python - <<'PY'
-          import subprocess, sys, tomllib
-          with open("pyproject.toml", "rb") as project:
-              docs = tomllib.load(project)["project"]["optional-dependencies"]["docs"]
-          ruff, = (dep for dep in docs if dep.startswith("ruff=="))
-          subprocess.check_call([sys.executable, "-m", "pip", "install", ruff])
-          PY
           python -m tools.boundaries.check_test_design --base "${BASE:?}"
       - name: Check Boundary Fixtures
         run: python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py

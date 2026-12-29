@@ -22,6 +22,7 @@ def expansion_rows(expansions: dict) -> list[tuple[str, str, str]]:
 
 def read(name: str, root: Path) -> Table:
     if name == "scores reply":
+        # The run.eval argument schema declares the available score expansions and their keys.
         args = commands.arguments(root, "run.eval")
         if "run.eval" not in args:
             raise ValueError(f"{SOURCE_REL}: missing run.eval")
