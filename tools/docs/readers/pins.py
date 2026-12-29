@@ -1,11 +1,10 @@
-"""List dependency declarations and their updaters without copying versions."""
+"""Identify files that declare dependencies and the scope of automatic updates."""
 
 from __future__ import annotations
 
 import configparser
 import json
 import tomllib
-from collections import Counter
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -16,145 +15,118 @@ from tools.boundaries.git_base import tree_files
 from tools.docs.readers import Table
 
 
-def updater(rules, kind, name):
-    """Use the root update rules, including exclusions for individual packages."""
-    if kind not in rules:
-        return "Manual"
-    for rule in rules[kind].get("ignore", []):
-        if fnmatchcase(name, rule["dependency-name"]):
-            return "Dependabot outside the excluded versions" if "versions" in rule else "Manual"
-    return "Dependabot"
-
-
-def job_pins(data, rules):
-    """Read action references, images and literal tool selectors from YAML fields."""
-    jobs = data.get("jobs", {"runs": data.get("runs", {})})
-    for job, body in [("workflow", data), *jobs.items()]:
-        for index, step in enumerate([body, *body.get("steps", [])]):
-            site = f"{job} step {index}" if index else job
-            action, _, ref = step.get("uses", "").partition("@")
-            if ref:
-                yield f"{site} {action}", updater(rules, "github-actions", action)
+def job_pins(data):
+    """Read action references and tool choices, never the commands in a step."""
+    for body in [data, data.get("runs", {}), *data.get("jobs", {}).values()]:
+        if "runs-on" in body or "container" in body:
+            return True
+        for step in [body, *body.get("steps", [])]:
+            if "@" in step.get("uses", ""):
+                return True
             for field in ("env", "with"):
-                for key, value in step.get(field, {}).items():
-                    selector = (key in ("CC", "CXX", "version", "toolchain")
-                                or key.endswith(("_VERSION", "-version")))
+                values = step.get(field, {})
+                if not isinstance(values, dict):
+                    continue
+                for key, value in values.items():
+                    selector = key in ("CC", "CXX", "version", "toolchain") or key.endswith(("_VERSION", "-version"))
                     if selector and "${{" not in str(value):
-                        yield f"{site} {key}", "Manual"
-        if "runs-on" in body and "${{" not in str(body["runs-on"]):
-            yield f"{job} runs-on", "Manual"
-        if "container" in body:
-            yield f"{job} container", "Manual"
-        matrix = body.get("strategy", {}).get("matrix", {})
-        if isinstance(matrix, dict):
-            for key, values in matrix.items():
-                if key == "os" or key.endswith("-version"):
-                    for index, _ in enumerate(values, 1):
-                        yield f"{job} matrix {key} {index}", "Manual"
-            for index, item in enumerate(matrix.get("include", []), 1):
-                for key in item:
-                    if key == "os" or key.endswith("-version"):
-                        yield f"{job} matrix include {index} {key}", "Manual"
+                        return True
+    return False
 
 
-def python_pins(data, rules):
-    project = data.get("project", {})
-    if "requires-python" in project:
-        yield "requires-python", "Manual"
-    groups = {
-        "build": data.get("build-system", {}).get("requires", []),
-        "project": project.get("dependencies", []),
-        **{f"extra {key}": value for key, value in project.get("optional-dependencies", {}).items()},
-        **{f"group {key}": value for key, value in data.get("dependency-groups", {}).items()},
-    }
-    for group, entries in groups.items():
-        for entry in entries:
-            if isinstance(entry, str):
-                req = Requirement(entry)
-                if req.specifier or req.url:
-                    tool = "Manual" if req.url else updater(rules, "uv", req.name)
-                    yield f"{group} {req.name}", tool
-
-
-def declarations(path, root, rules):
-    source = root / path
+def pin_kind(path: str, source: Path) -> str | None:
+    """A lock or manifest contributes one row, regardless of the package count."""
     name = source.name
-    if path == ".gitmodules":
-        config = configparser.ConfigParser(interpolation=None)
-        config.read(source, encoding="utf-8")
-        for section in config.sections():
-            module = config[section]["path"]
-            yield module, updater(rules, "gitsubmodule", module)
-    elif (path.startswith(".github/workflows/") and source.suffix in (".yml", ".yaml")
-          or name in ("action.yml", "action.yaml")):
-        yield from job_pins(yaml.load(source.read_text(encoding="utf-8"), Loader=yaml.BaseLoader), rules)
+    if (source.parent.name == "workflows" and path.startswith(".github/workflows/")
+            and source.suffix in (".yml", ".yaml")) or name in ("action.yml", "action.yaml"):
+        if job_pins(yaml.load(source.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)):
+            return "Workflow" if path.startswith(".github/workflows/") else "Action"
     elif name == "CMakePresets.json":
-        # Only a literal compiler choice belongs to this file. CMake resolves inheritance.
         for preset in json.loads(source.read_text(encoding="utf-8")).get("configurePresets", []):
             for key, value in preset.get("environment", {}).items():
                 if key in ("CC", "CXX") and isinstance(value, str) and "$" not in value:
-                    yield f"{preset['name']} {key}", "Manual"
+                    return "Compiler"
+    elif name == "package-lock.json":
+        lock = json.loads(source.read_text(encoding="utf-8"))
+        # A fixture can contain only its own project record.
+        if any(lock.get("packages", {})) or lock.get("dependencies"):
+            return "Lock file"
+    elif name in ("Cargo.lock", "uv.lock"):
+        return "Lock file"
     elif name == "pyproject.toml":
-        yield from python_pins(tomllib.loads(source.read_text(encoding="utf-8")), rules if path == name else {})
+        data = tomllib.loads(source.read_text(encoding="utf-8"))
+        project = data.get("project", {})
+        if (data.get("build-system", {}).get("requires") or data.get("dependency-groups")
+                or any(project.get(key) for key in ("requires-python", "dependencies", "optional-dependencies"))):
+            return "Python"
     elif name.startswith(("requirements", "constraints")) and source.suffix in (".txt", ".lock", ".in"):
         for line in source.read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
             entry = line.split(" --hash", 1)[0].split(" #", 1)[0].strip()
             if entry and not entry.startswith(("#", "-")):
                 req = Requirement(entry)
                 if req.specifier or req.url:
-                    yield req.name, "uv export" if name == "requirements.lock" else "Manual"
-    elif name in ("Cargo.lock", "uv.lock"):
-        for package in tomllib.loads(source.read_text(encoding="utf-8"))["package"]:
-            if "source" not in package or "virtual" in package["source"]:
-                yield package["name"], "Local project manifest"
-            else:
-                yield package["name"], "cargo update" if name == "Cargo.lock" else "uv lock --upgrade"
+                    return "Lock file" if source.suffix == ".lock" else "Python"
     elif name == "Cargo.toml":
         cargo = tomllib.loads(source.read_text(encoding="utf-8"))
-        for section, body in [("", cargo), ("workspace ", cargo.get("workspace", {})),
-                              *[(f"{key} ", value) for key, value in cargo.get("target", {}).items()]]:
-            for group in ("dependencies", "dev-dependencies", "build-dependencies"):
-                for crate in body.get(group, {}):
-                    yield f"{section}{group} {crate}", "cargo add"
+        sections = [cargo, cargo.get("workspace", {}), *cargo.get("target", {}).values()]
+        if any(s.get(key) for s in sections for key in ("dependencies", "dev-dependencies", "build-dependencies")):
+            return "Rust"
     elif name == "package.json":
         data = json.loads(source.read_text(encoding="utf-8"))
-        for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
-                      "overrides", "engines"):
-            for package in data.get(group, {}):
-                yield f"{group} {package}", "Manual" if group in ("overrides", "engines") else "npm install"
-        if "packageManager" in data:
-            yield "packageManager", "Manual"
-    elif name == "package-lock.json":
-        for key, item in json.loads(source.read_text(encoding="utf-8"))["packages"].items():
-            if key and "version" in item:
-                tool = "npm update" if "node_modules/" in key else "Local project manifest"
-                yield key.removeprefix("node_modules/"), tool
+        if any(data.get(key) for key in ("dependencies", "devDependencies", "optionalDependencies",
+                                         "peerDependencies", "overrides", "engines", "packageManager")):
+            return "npm"
     elif name.endswith("-version.txt") or name in (".python-version", ".node-version", "rust-toolchain.toml"):
-        yield name.split("-version")[0].lstrip("."), "Manual"
+        return "Toolchain"
     elif path in ("registry/demos.toml", "registry/examples.toml", "registry/versions.toml"):
-        for key, entry in tomllib.loads(source.read_text(encoding="utf-8"))["entries"].items():
-            if path == "registry/versions.toml" and key in ("arrow_ipc_library", "libtorch", "luau"):
-                yield key, "Manual with the archive hash"
-            for field in ("commit", "python_version"):
-                if field in entry:
-                    yield f"{key} {field}", "Manual"
+        entries = tomllib.loads(source.read_text(encoding="utf-8"))["entries"]
+        if any("commit" in entry or "python_version" in entry for entry in entries.values()):
+            return "Example"
+        if {"arrow_ipc_library", "libtorch", "luau"}.intersection(entries):
+            return "Archive versions"
+    return None
 
 
 def read(name: str, root: Path) -> Table:
-    if name != "versions":
-        raise ValueError(f"unknown pin table {name!r}")
     policy = ".github/dependabot.yml"
     rules = {item["package-ecosystem"]: item for item in yaml.safe_load((root / policy).read_text())["updates"]
              if item.get("directory") == "/"}
-    rows = []
+    if name == "exceptions":
+        rows = [(kind, item["dependency-name"], "Selected versions" if "versions" in item else "All versions")
+                for kind, rule in sorted(rules.items()) if kind != "gitsubmodule"
+                for item in rule.get("ignore", [])]
+        return Table(("Ecosystem", "Dependency", "Exclusion"), rows, [policy], code=("Ecosystem", "Dependency"))
+    if name == "submodules":
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(root / ".gitmodules", encoding="utf-8")
+        rule = rules.get("gitsubmodule")
+        rows = []
+        for module in sorted(config[section]["path"] for section in config.sections()):
+            automatic = rule is not None and not any(fnmatchcase(module, item["dependency-name"])
+                                                     for item in rule.get("ignore", []))
+            rows.append((module, "Dependabot" if automatic else "Manual"))
+        return Table(("Submodule", "Updater"), rows, [policy, ".gitmodules"], code=("Submodule",))
+    if name != "files":
+        raise ValueError(f"unknown pin table {name!r}")
+    rows = set()
     sources = [policy]
     for path in tree_files(root):
-        if (root / path).is_symlink():
+        source = root / path
+        if source.is_symlink() or not (kind := pin_kind(path, source)):
             continue
-        pins = Counter(declarations(path, root, rules))
-        if pins:
-            sources.append(path)
-        for (pin, tool), count in sorted(pins.items()):
-            for index in range(1, count + 1):
-                rows.append((path, pin if count == 1 else f"{pin} ({index})", tool))
-    return Table(("Source File", "Pin", "Updater"), rows, sources, code=("Source File", "Pin"))
+        sources.append(path)
+        if kind == "Workflow":
+            path = f".github/workflows/*{source.suffix}"
+        updater = "Manual"
+        if kind in ("Workflow", "Action") and "github-actions" in rules:
+            updater = "Dependabot"
+        elif path == "pyproject.toml" and "uv" in rules:
+            updater = "Dependabot"
+        elif kind == "npm" or source.name == "package-lock.json":
+            updater = "npm"
+        elif kind == "Rust" or source.name == "Cargo.lock":
+            updater = "Cargo"
+        elif source.name in ("uv.lock", "requirements.lock"):
+            updater = "uv"
+        rows.add((path, kind, updater))
+    return Table(("Source File", "Kind", "Updater"), sorted(rows), sources, code=("Source File",))
