@@ -77,7 +77,9 @@ The macOS app cannot time a call inside another process from its own frame loop.
 
 The worker threads get the same protection as the frame thread. The instrument host runs every job function submitted through `caliper.jobs.v1` inside the crash guard, on its worker thread. A null dereference, a bad tensor operation or an escaping exception inside a job fails that job with the reason of the guard. The jobs tray shows the reason.
 
-A failed job also quarantines the instrument that submitted it, when the loader can identify the submitter. The loader tracks the submitter by thread. Around each call into an instrument, it marks that instrument as the owner of any job submitted during the call. A job passes its owner on to the jobs that it submits. When an owned job faults, the loader quarantines the instrument before it calls the instrument again. A job that a thread of the instrument itself submits has no owner. That job fails, and the instrument keeps running.
+A failed job also quarantines the instrument that submitted it, when the loader can identify the submitter. The loader tracks the submitter by thread. Around each call into an instrument, it marks that instrument as the owner of any job submitted during the call. A job passes its owner on to the jobs that it submits. When an owned job faults, the loader quarantines the instrument before it calls the instrument again.
+
+A job that a thread of the instrument itself submits has no owner. That job fails, and the instrument keeps running.
 
 On macOS, the instrument host exits after it reports an owned job fault. The app offers Restart for the new process. An in-process host permits restart after a C++ exception, but not after a signal. The Event Log records a `job failed` row before the `QUARANTINED` row of the instrument.
 
@@ -91,7 +93,9 @@ Follow these rules in every host:
 
 ## Blueprint-Based Instruments
 
-An [instrument written as a blueprint](manifest.md#blueprint-based-instruments) is a folder with a manifest and a blueprint. The blueprint is a text file of sources, panels, controls, state and a layout. The folder has no library. The loader lists the instrument without a native library. Blueprint pieces can run WGSL and Luau code. There is no `dlopen`, no descriptor call and no instrument entry point. Thus the crash guard and the frame watchdog have nothing to guard, and Caliper App never quarantines an instrument written as a blueprint. The app draws it as a page with its own code, from the data that the blueprint names.
+An [instrument written as a blueprint](manifest.md#blueprint-based-instruments) is a folder with a manifest and a blueprint. The blueprint is a text file of sources, panels, controls, state and a layout. The folder has no library. The loader lists the instrument without a native library.
+
+Blueprint pieces can run WGSL and Luau code. There is no `dlopen`, no descriptor call and no instrument entry point. Thus the crash guard and the frame watchdog have nothing to guard, and Caliper App never quarantines an instrument written as a blueprint. The app draws it as a page with its own code, from the data that the blueprint names.
 
 The loader checks that the data stays in place and stays small. The manifest names the blueprint by a plain file name, so the blueprint is a file in the folder of the instrument. It must be a regular file and not a symbolic link, wherever the link points. It may hold at most 512 KiB. The loader reads only the first lines of the blueprint, for its format version, when it lists the instrument. The blueprint library of the builder parses and validates the whole blueprint, and it bounds its own work on hostile text.
 
