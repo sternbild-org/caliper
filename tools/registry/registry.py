@@ -3168,7 +3168,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
-            FullTarget(rel="web/test/env.gen.ts", render=render_env_web),
+            FullTarget(rel="web/env.gen.ts", render=render_env_web),
             FullTarget(rel="tools/sanitizers/env.gen.zsh", render=render_env_shell),
             FullTarget(rel="tools/registry/env_gen.py", render=render_env_tools),
             FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),

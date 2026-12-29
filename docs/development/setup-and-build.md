@@ -319,7 +319,7 @@ This removes personal links from package metadata and keeps the integrity data f
 
 The root npm workspace builds Caliper JS before Caliper Web.
 The pages use the [package entry points](caliper-js-package.md#entry-points) and the viewer loads the element bundle beside `index.html`.
-The registry supplies the environment names for the Web tests in `web/test/env.gen.ts`.
+The registry supplies the environment names for the Web tests in `web/env.gen.ts`.
 Add `web` to the `bindings` list in `registry/env.toml` for each name that these tests need.
 Run `npm ci` at the repository root to install the shared tools from one lock file.
 Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.

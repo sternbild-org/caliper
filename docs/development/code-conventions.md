@@ -174,7 +174,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/env.toml` | `src/protocol/env_gen.h` |
 | `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
 | `registry/env.toml` | `sdk/js/env.gen.ts` |
-| `registry/env.toml` | `web/test/env.gen.ts` |
+| `registry/env.toml` | `web/env.gen.ts` |
 | `registry/env.toml` | `cmake/caliper_env.gen.cmake` |
 | `registry/env.toml` | `tools/registry/env_gen.py` |
 | `registry/env.toml` | `tools/sanitizers/env.gen.zsh` |
