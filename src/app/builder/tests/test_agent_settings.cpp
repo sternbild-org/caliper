@@ -230,10 +230,11 @@ std::string fake_probe_python(const std::string& dir, const std::string& python)
     return wrapper.string();
 }
 
-// Waits until `ready()` is true, at most `limit`.
+// Wait for the state. Existing callers can also supply a limit.
 template <class F>
-bool wait_until(F ready, std::chrono::seconds limit) {
-    const auto deadline = std::chrono::steady_clock::now() + caliper_test::scaled_wait(limit);
+bool wait_until(F ready, std::optional<std::chrono::seconds> limit = std::nullopt) {
+    const auto deadline = limit ? std::chrono::steady_clock::now() + caliper_test::scaled_wait(*limit)
+                                : std::chrono::steady_clock::time_point::max();
     while (!ready()) {
         if (std::chrono::steady_clock::now() >= deadline) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -1423,6 +1424,44 @@ static void install_child(const fs::path& program, const fs::path& pipe) {
         "trap \"printf stopped > '" + pipe.string() + ".end'; exit 0\" TERM\n"
         "printf '%s\\n' \"$$\" > '" + pipe.string() + "'\n"
         "read line <> '" + pipe.string() + ".wait'\n");
+}
+
+TEST_CASE("agent settings: installer output and exit can finish separately") {
+    const std::string dir = tmp_dir("install-exit");
+    const std::string ready = dir + "/ready";
+    const std::string finish = dir + "/finish";
+    REQUIRE(::mkfifo(ready.c_str(), 0600) == 0);
+    REQUIRE(::mkfifo(finish.c_str(), 0600) == 0);
+    write_executable_script(dir + "/venv/bin/python", "#!/bin/sh\necho '{\"caliper\":true,\"torch\":false}'\n");
+    write_executable_script(dir + "/bin/uv",
+        "#!/bin/sh\n"
+        "echo output > '" + ready + "'\n"
+        "read line <> '" + finish + "'\n"
+        "exec 1>&- 2>&-\n"
+        "echo exit > '" + ready + "'\n"
+        "read line <> '" + finish + "'\n"
+        "exit 0\n");
+
+    agent::MemoryKeyStore keys;
+    auto options = options_in(dir, &keys);
+    options.setup_runtime_dir = dir;
+    options.setup_home_dir = dir;
+    AgentSettings settings;
+    settings.start(options);
+    REQUIRE(wait_until([&] { return !settings.features_busy(); }));
+    settings.frame();
+    REQUIRE(settings.install_feature("torch"));
+    for (const auto* stage : {"output", "exit"}) {
+        REQUIRE(caliper_test::read_line(ready) == stage);
+        settings.frame();
+        CHECK(settings.features_busy());
+        CHECK(settings.installing_feature() == "torch");
+        write_text(finish, "continue\n");
+    }
+    REQUIRE(wait_until([&] { return !settings.features_busy(); }));
+    settings.frame();
+    CHECK(settings.installing_feature().empty());
+    CHECK(settings.feature_note().empty());
 }
 
 TEST_CASE("agent settings: shutdown asks the feature install to stop") {

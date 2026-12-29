@@ -1140,7 +1140,6 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
 }
 
 constexpr const char* kUvMissingNote = "uv was not found in the managed runtime or on PATH";
-constexpr int kFeatureInstallTimeoutMs = 30 * 60 * 1000;
 
 std::string trim_ascii(const std::string& s) {
     size_t a = 0;
@@ -1330,8 +1329,6 @@ struct AgentSettings::FeatureInstallShared {
                 r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
             } else {
                 p->close_stdin();
-                const auto deadline =
-                    std::chrono::steady_clock::now() + std::chrono::milliseconds(kFeatureInstallTimeoutMs);
                 bool out_open = true, err_open = true;
                 std::vector<char> buf(16 * 1024);
                 auto take = [&](acp::IoStatus st, std::size_t got, std::string* sink, bool* truncated, bool* open) {
@@ -1344,10 +1341,6 @@ struct AgentSettings::FeatureInstallShared {
                     }
                 };
                 while (!cancelled && (out_open || err_open)) {
-                    if (std::chrono::steady_clock::now() >= deadline) {
-                        r.timed_out = true;
-                        break;
-                    }
                     if (out_open) {
                         std::size_t got = 0;
                         acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, 50);
@@ -1371,7 +1364,7 @@ struct AgentSettings::FeatureInstallShared {
                     cancelled = shared->cancel.load();
                 }
                 cancelled = cancelled || shared->cancel.load();
-                if (cancelled || r.timed_out) {
+                if (cancelled) {
                     r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
                 } else {
                     const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);

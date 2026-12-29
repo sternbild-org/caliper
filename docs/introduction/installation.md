@@ -95,6 +95,8 @@ To start another run without installation, use the private interpreter in the Sp
 
 The base install stays small and adds optional Python stacks on demand into the private environment. Install features from Caliper CLI or open Caliper App Settings with **⌘,**. Choose **Command Line & Python** in the bundled app or **Python Features** without the installer. Select **Install**.
 
+Caliper App reads both output streams until the installer closes them. If you quit the app during installation, it stops the installer.
+
 <!-- recipe -->
 ```sh
 caliper setup examples
