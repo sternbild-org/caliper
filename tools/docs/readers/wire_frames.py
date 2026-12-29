@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from tools.docs.readers import Table, messages
+from tools.docs.readers import Table
 
 HEADER = "sdk/c/include/caliper/live_net.h"
 PYTHON = "sdk/python/caliper/_wire_frame.py"
@@ -123,11 +123,6 @@ def series_example(header: str, root: Path) -> Table:
 
 
 def read(name: str, root: Path) -> Table:
-    if name == "descriptor":
-        module = ast.parse((root / PYTHON).read_text(encoding="utf-8"), filename=PYTHON)
-        keys = messages.declared_fields(module, "Section")
-        keys.remove("data")  # The payload follows the metadata.
-        return Table(("Key",), [(key,) for key in keys], [PYTHON], code={"Key"})
     header = re.sub(r"/\*.*?\*/|//[^\n]*", "", (root / HEADER).read_text(encoding="utf-8"), flags=re.S)
     if name == "header":
         return header_fields(header)

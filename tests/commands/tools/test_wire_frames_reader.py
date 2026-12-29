@@ -15,12 +15,6 @@ class WireFramesReader(unittest.TestCase):
         self.header = self.root / "sdk/c/include/caliper/live_net.h"
         self.header.parent.mkdir(parents=True)
 
-    def test_descriptor_excludes_the_section_payload(self):
-        module = self.root / wire_frames.PYTHON
-        module.parent.mkdir(parents=True)
-        module.write_text("class Section:\n    name: str\n    data: bytes\n    encoding: int = 0\n")
-        self.assertEqual(wire_frames.read("descriptor", self.root).rows, [("name",), ("encoding",)])
-
     def test_offsets_follow_field_order_and_width(self):
         self.header.write_text("""
 #define CALIPER_NET_HEADER_BYTES 8u
