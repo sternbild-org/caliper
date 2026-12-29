@@ -1,3 +1,4 @@
+// Matches stroke input to model evaluations and synchronized panel frames.
 #pragma once
 
 #include "runtime/interface_engine/ui_live.h"

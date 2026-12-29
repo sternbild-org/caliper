@@ -84,6 +84,8 @@ The [local real-model gate](testing.md#local-real-model-gate) of Testing runs ou
 
 The `macos-long` job uploads the parity metrics. On failure it also uploads the available captures.
 
+An upload fails a required check only if a package or the site needs the artifact. The action `.github/actions/upload-report` does each other upload. If the upload fails, the job gets a warning and keeps the result of its tests. The `reach` job then fails and names the absent inventory. Only the `views` job fails if the upload of its WebAssembly files fails, because the wheel and Deploy Pages use these files.
+
 ## Reach of Checks
 
 The [bound tables](code-conventions.md#bound-tables) show the preset and test selections. The Docs check compares each row with the declarations. A selection does not prove a pass. The Build summary gives the results for the current revision.
@@ -111,7 +113,7 @@ The reader takes the preset names from `CMakePresets.json` and the job names fro
 
 [CTest Selection](testing.md#ctest-selection) lists the registrations and the commands that update the lists. The Linux jobs compare the lists with the configured trees before the report. Each new registration needs a row. Update the list and its table in the same change.
 
-The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
+The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. It also saves them for each example that the job builds against the installed SDK. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
 
 The `macos-release` job asks pytest and Playwright for their cases. It reads the unittest cases without imports because some tools need packages from other jobs. It also checks the browser projects, Node inputs, WebAssembly scripts, Rust tests and commands in local actions.
 
@@ -237,7 +239,7 @@ The `GPU suites` step passes `--require-gpu` with the job's part (`blueprint` or
 
 An absent report directory fails the job. Under ASan, the checker classifies only deliberate zero-page signals in `test_crash_guard.cpp` as expected crash-guard signals. Each unexpected report keeps its full stack trace and first Caliper frame in the job summary. `tools/sanitizers/sanitize-summary.py` also lists each distinct report with its first Caliper frame in the job summary.
 
-Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. On the Mac, an upload failure raises a warning and leaves the shard result unchanged because the checks already read the local files.
+Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. A failed upload gives a warning and does not change the result, because the checks already read the local files.
 
 [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the suites that the `stress` shard repeats. The shard runs one pass and one repeat. This gives the threads another chance to change order without a time budget. A failed pass or a report fails the shard.
 
@@ -320,6 +322,7 @@ Run the commands from the repository root in a Python environment.
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
+| Acceptance calls | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `tools/boundaries/web/node_modules/.bin/pyright --project tests/pyright.json` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 | Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.boundaries.check_test_design` |
 
@@ -341,6 +344,12 @@ Ruff checks the import order of new Python files with rule group `I`.
 The ESLint rule `import/no-restricted-paths` checks [TypeScript imports](code-conventions.md#file-placement-and-includes) across the entire Caliper JS package.
 The linter has a separate lock file because the parser needs TypeScript 5 and the web build uses TypeScript 7.
 The import plugin supports ESLint through version 9.
+
+Pyright reads `tests/acceptance` and `tests/support`. It compares each call with the signature of the function, and it finds names without a definition.
+The hosted jobs skip the drivers that need a supported GPU. Thus only this check finds a call that a change of a helper breaks there.
+A driver adds folders to its import path at run time, and `tests/pyright.json` names the same folders.
+The job does not install the packages of the drivers, such as PyTorch and Playwright. Pyright gives a warning for each absent package and does not check the calls into it.
+The check does not find an import of a name that a helper does not define.
 
 The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
 It counts each directive once, even when a condition spans lines or names more than one platform.
@@ -497,9 +506,9 @@ The summary at the end of a job counts all compiles of the job, because `SCCACHE
 
 The action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to one folder for all configure steps of the job. The function `caliper_declare_archive` in `cmake/Dependencies.cmake` checks each required archive against its hash and gives `FetchContent` the local file.
 
-The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system.
+The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system. The checkout of the `sender` job has no `arrow.cmake`, thus its pin hash never matches and it always takes the newest cache for its system.
 
-Only a successful job that adds an archive can supply the full folder for a save. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
+Only a successful job that adds an archive to the shared set can supply the full folder for a save. All archives from the old prefix are additions, thus a job that restores them can supply the first shared cache of its system. The `sender` job saves none, because the `linux` job follows it and uses the same archives. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
 
 Two parallel jobs can each add a different archive to a copy of the same folder. A restore takes only the newest match. If a later job needs the other archive, it downloads that archive and keeps the first one. The next save from that job includes both archives. A change of pins or [cache eviction](#caches) can also require a download.
 

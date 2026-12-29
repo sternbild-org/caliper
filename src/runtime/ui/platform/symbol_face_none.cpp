@@ -1,3 +1,4 @@
+// This implementation selects text labels for shortcut keys.
 #include "runtime/ui/platform/symbol_face.h"
 
 namespace sternbild {

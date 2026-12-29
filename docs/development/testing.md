@@ -147,7 +147,7 @@ Run `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate
 Run `npm ci` and `npm run typecheck` at the repository root.
 The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
 Use `npm run typecheck -w sdk/js` for Caliper JS alone.
-Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build:test` to prepare the shared harness.
+Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build`. The tests of Caliper JS use only its own bundles, and `npm run build -w sdk/js` is sufficient for them.
 Both suites use the fixtures in `tests/support/browser/`.
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
@@ -525,7 +525,9 @@ On the Mac, configure the release preset with the same Python options and `CALIP
 python tools/ci/check_reach.py inventory cmake-build-release --profile macos --write
 ```
 
-Run the commands below from the repository root on Linux. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. For a test driver, the command arguments identify the executable and its CTest registration. Without `--write`, it compares the configured tree with the saved list. For `macos` and `release`, it then checks the [system differences](#system-differences). The `linux` and `sender` profiles cover only the CPU jobs.
+Run the commands below from the repository root on Linux. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify the test sources that need a local gate. The CPU build omits such a source, or it compiles the source and registers no test of its target. The comparison reads the CPU registrations from the saved list, thus update that list first. For a test driver, the command arguments identify the executable and its CTest registration.
+
+Without `--write`, it compares the configured tree with the saved list. For `macos` and `release`, it then checks the [system differences](#system-differences). The `linux` and `sender` profiles cover only the CPU jobs.
 
 <!-- recipe -->
 ```sh
@@ -541,6 +543,8 @@ python tools/docs/bound_tables.py --check --base origin/main
 The [CTest table](#ctest-selection) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
 
 On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
+
+The file `web/test/blueprint-e2e.spec.ts` drives the hidden app and its browser page. The `macos-release` job runs it. No hosted Linux job runs it, because the app on Linux does not start without a CUDA device. On a Linux machine with the NVIDIA driver, copy the WebAssembly views into `sdk/python/caliper/_web/` and run `npm run build:test`. Set `CALIPER_BIN` to the built app and `CALIPER_PYTHON` to a Python with PyArrow. Then run `npx playwright test --project=swiftshader test/blueprint-e2e.spec.ts` in `web/`.
 
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
@@ -1168,6 +1172,10 @@ Each driver reads the state from the last complete draw because a command can en
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.
 
+In the blueprint driver, the pointer of a `drag` step follows its target, because a command of another client can move a panel or a pin during the drag.
+The step reads the place of the target in each frame, releases the button there and logs the point. If the target disappears after the press, the script stops.
+Do not use a target that moves with the pointer, because the step then does not end. A point of the dragged item itself is allowed, because the step keeps its place from the press.
+
 A test that starts the app reads the end of a step from the output of the app. Both drivers print a line with the prefix `[ui]` after each step. If the script stops, the last line starts with `[ui] stopped`. The app also prints a line after it writes each of these files:
 
 - The API file: `[api] Instruments in a browser: ` on standard output.
@@ -1271,7 +1279,7 @@ For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphic
 `caliper_wgsl_host` proves the CUDA output of the WGSL library without a GPU. The script `tests/commands/wgsl_host/host.py` translates each compute program of `programs.toml`. It compiles the texts for the processor with the address sanitizer and the undefined-behavior sanitizer. The prelude has no condition on the compiler, and the header `tests/commands/wgsl_host/host_cuda.h` supplies its CUDA names on the processor. One thread stands for each invocation, and each buffer ends where memory without access starts. The test has four parts:
 
 - **Text:** the generated part of each kernel holds only the functions, types and names of the prelude interface. A pointer, a cast or an intrinsic function fails the test.
-- **Defined results:** `expected.json` holds the words that `defined.wgsl`, `bounds.wgsl` and `row_norms.wgsl` must write. Each value comes from the rules of WGSL and not from a run. A number with a decimal point permits the largest error that WGSL permits for these functions.
+- **Defined results:** `expected.json` holds the words that `defined.wgsl`, `bounds.wgsl` and `row_norms.wgsl` must write. Each value comes from the rules of WGSL and not from a run. A number with a decimal point is one `f32`, and the result must have its bits. Three numbers are the smallest, the expected and the largest `f32` that WGSL permits for the operation. The script `tests/commands/wgsl_host/expected_f32.py` calculates them with mpmath from [Floating Point Accuracy](https://www.w3.org/TR/WGSL/#floating-point-accuracy) in the WGSL specification. When you change an `f32` case, change the script and run it. The test `tests/commands/tools/test_wgsl_devices.py` fails if `expected.json` differs from the calculation.
 - **Runs:** each program runs with three sets of inputs. One set has only very short buffers. A report of a sanitizer or a changed input fails the test.
 - **Control:** the same texts run without the bounds check. A sanitizer must report each program in the list `controls` of `expected.json`. If one of them gives no report, the inputs no longer reach beyond its buffers, and the clean run proves nothing.
 
@@ -1287,7 +1295,7 @@ The Linux suite also generates one program for each ordered pair of six integer 
 
 `caliper_wgsl_devices` runs the same programs and inputs on a GPU, once as CUDA kernels and once through Vulkan. The script is `tests/commands/wgsl_host/devices.py`, and the program `devices.cpp` in the same folder uses the graphics layer for both backends. The program writes a pattern to 64 bytes behind each buffer and checks it after each run. Both backends must also give the results of `expected.json`, and the kernels must not change an input.
 
-Integers must have equal bytes. The script reads the type of each word from the SPIR-V of the program, and the list `F32_BITS` names the buffers that hold the bits of an `f32` in integer words. Numbers of the type `f32` follow the accuracy that WGSL permits:
+The comparison between the two backends has one rule for all programs. Integers must have equal bytes. The script reads the type of each word from the SPIR-V of the program, and the list `F32_BITS` names the buffers that hold the bits of an `f32` in integer words. Numbers of the type `f32` follow the accuracy that WGSL permits:
 
 - Two values can differ by five units in the last place, because WGSL permits an error of 2.5 units in each division.
 - Two values can differ by 2^-11, the permitted error of `sin` and `cos`.

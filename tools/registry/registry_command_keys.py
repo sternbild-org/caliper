@@ -24,7 +24,7 @@ ARGUMENTS = (
     "annotation.pick", "annotation.remove", "blueprint.check", "blueprint.new", "blueprint.set_text",
     "camera.save", "chat.send", "data.import", "data.query",
     "entity.remove", "instrument.copy", "instrument.list", "instrument.rename", "instrument.save",
-    "intervene.points", "layout.place", "loader.create", "loader.update", "panel.render",
+    "intervene.points", "layout.place", "loader.create", "loader.update", "panel.render", "piece.check",
     "program.read", "program.status", "run.action", "run.logs", "run.pause", "run.set_param",
     "run.start", "run.stop", "selection.input", "selection.set", "session.close",
     "catalog.list", "catalog.sample",
@@ -61,6 +61,7 @@ VALUES = {
     "LayoutPlaceArgs": ("where",),
     "PageSave": ("state",),
     "PanelDataResult": ("kind",),
+    "PieceCheckArgs": ("headers",),
     "RunLogsArgs": ("lines",),
     "RunPauseArgs": ("op",),
     "RunStartArgs": ("kind",),
@@ -105,7 +106,7 @@ def _keys(name: str, fields: dict[str, Any]) -> list[str]:
                 elif isinstance(value, str):
                     lines.append(f"    static constexpr char {key}{suffix}[] = {json.dumps(value)};")
                 else:
-                    lines.append(f"    static constexpr auto {key}{suffix} = {value};")
+                    lines.append(f"    static constexpr auto {key}{suffix} = {json.dumps(value)};")
     return [*lines, "};", ""]
 
 

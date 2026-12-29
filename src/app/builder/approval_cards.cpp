@@ -71,13 +71,21 @@ std::vector<WidgetDiffLine> approval_diff_from_unified(const std::string& diff, 
     std::vector<WidgetDiffLine> out;
     std::map<std::string, size_t> removed;   // key to its line in `out`, waiting for its added line
     size_t start = 0;
-    int line_no = 0;
     while (start < diff.size()) {
         size_t end = diff.find('\n', start);
         if (end == std::string::npos) end = diff.size();
         const std::string l = diff.substr(start, end - start);
         start = end + 1;
-        if (++line_no <= 2 || l.empty() || l.rfind("@@", 0) == 0) continue;
+        // Each file of the diff starts with its two labels and a hunk. A line pairs only inside its file.
+        if (l.rfind("--- ", 0) == 0 && diff.compare(start, 4, "+++ ") == 0) {
+            const size_t labels = diff.find('\n', start);
+            if (labels != std::string::npos && diff.compare(labels + 1, 2, "@@") == 0) {
+                start = labels + 1;
+                removed.clear();
+                continue;
+            }
+        }
+        if (l.empty() || l.rfind("@@", 0) == 0) continue;
         if (l[0] != '-' && l[0] != '+') continue;
         std::string key, value;
         split(l.substr(1), &key, &value);
@@ -88,7 +96,7 @@ std::vector<WidgetDiffLine> approval_diff_from_unified(const std::string& diff, 
             continue;
         }
         const auto it = removed.find(key);
-        if (it != removed.end()) {
+        if (it != removed.end() && !value.empty()) {
             WidgetDiffLine& r = out[it->second];
             r.kind = WidgetDiffLine::Kind::changed;
             r.after = value;

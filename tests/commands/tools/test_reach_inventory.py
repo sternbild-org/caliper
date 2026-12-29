@@ -94,6 +94,36 @@ class ReachInventoryTests(unittest.TestCase):
             "tests/reader.cpp": ["wrapped"], "tests/direct.cpp": ["direct"],
         })
 
+    def test_a_target_without_a_registration_in_the_cpu_build_keeps_its_local_gate(self):
+        listing = json.dumps({"tests": [{"name": "local"}, {"name": "hosted"}]})
+        units = [("tests/local.cpp", "local"), ("tests/hosted.cpp", "hosted")]
+        with (patch.object(check_reach.subprocess, "check_output", return_value=listing),
+              patch.object(check_reach, "compilation_units", side_effect=[units, units]),
+              patch.object(check_reach, "tracked", return_value=[src for src, _ in units]),
+              patch.object(Path, "read_text", return_value=json.dumps({"tests": ["hosted"]})),
+              patch.object(Path, "write_text") as save):
+            check_reach.inventory(Path("release"), "release", True, Path("cpu"))
+        self.assertEqual(json.loads(save.call_args.args[0])["native"], {"tests/local.cpp": ["local"]})
+
+    def test_the_record_maps_a_source_of_an_example_project_to_its_registration(self):
+        source = "examples/hello_world/tests/test_hello_world.cpp"
+        with tempfile.TemporaryDirectory() as folder:
+            temp = Path(folder).resolve()
+            build, project = temp / "build", temp / "instruments/build/hello_world"
+            listings = {}
+            for tree, name, file in ((build, "core", "src/core/probe.cpp"), (project, "hello_world_tests", source)):
+                tree.mkdir(parents=True)
+                (tree / "compile_commands.json").write_text(json.dumps([
+                    {"file": str(Path(file).resolve()), "command": f"cc -o CMakeFiles/{name}.dir/probe.o"}]))
+                listings[tree] = json.dumps({"tests": [{"name": name, "command": [str(tree / name)]}]})
+            environment = {"GITHUB_JOB": "windows", "RUNNER_TEMP": folder}
+            with (patch.dict(check_reach.os.environ, environment),
+                  patch.object(check_reach, "read_results", return_value={"core": ("passed", "")}),
+                  patch.object(check_reach.subprocess, "check_output", side_effect=lambda command: listings[command[2]])):
+                check_reach.record(build)
+            saved = json.loads((temp / "windows.json").read_text())
+        self.assertEqual(saved["native"], {"src/core/probe.cpp": ["core"], source: ["hello_world_tests"]})
+
     def test_a_disabled_test_cannot_have_a_lane(self):
         test = {"name": "absent", "properties": [{"name": "DISABLED", "value": True}]}
         with self.assertRaisesRegex(ValueError, "absent"):

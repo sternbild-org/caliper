@@ -16,23 +16,21 @@ import {
   KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
   type Message, type ViewEntry,
 } from '../protocol/messages.js';
-import { decodePng, REPO, shotPath, WEB } from '../../../tests/support/browser/util.js';
+import { decodePng, JS_DIST, REPO, shotPath, VIEW_FILE } from '../../../tests/support/browser/util.js';
 
 const WASM_DIR = process.env[CALIPER_WASM_DIR] ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
 const WASM_FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 const MNIST_RECORDING = path.join(REPO, 'examples', 'mnist', 'recording', 'recording.calrec');
-const MNIST_FALLBACK = path.join(WEB, 'docs-embed', 'mnist-fallback.png');
-const EMBED_BUNDLE = path.join(WEB, 'docs-embed', 'caliper-replay.js');
+const EMBED_BUNDLE = path.join(JS_DIST, 'caliper-replay.js');
 const VIEW_TAG = 'caliper-view';
-const VIEW_FILE = `${VIEW_TAG}.js`;
-const VIEW_BUNDLE = path.join(WEB, 'dist', VIEW_FILE);
+const VIEW_BUNDLE = path.join(JS_DIST, VIEW_FILE);
 const EXTRA_SHOTS = process.env[CALIPER_REPLAY_SHOTS] ?? '';
 // The views of the MNIST docs pages, in their order, two a row: the activations and the 3-D
 // embedding, then the curves, then the filters and the weight histogram. No lr, which is
 // constant in the recorded epoch.
 const MNIST_DOCS_VIEWS = ['conv1.act', 'embedding', 'loss', 'accuracy', 'conv1.filters', 'fc1.weight.hist'];
 
-/** Builds a valid non-blank RGBA PNG buffer for fallback image tests when no file is on disk yet. */
+/** Builds a valid non-blank RGBA PNG for the fallback image of a replay. */
 function makeFallbackPng(width = 640, height = 360): Buffer {
   const rgba = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -289,7 +287,7 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
 
   const hasMnist = fs.existsSync(MNIST_RECORDING);
   const recBytes = hasMnist ? fs.readFileSync(MNIST_RECORDING) : syntheticRecording([0, 20, 60, 120]);
-  const fallbackBytes = fs.existsSync(MNIST_FALLBACK) ? fs.readFileSync(MNIST_FALLBACK) : makeFallbackPng();
+  const fallbackBytes = makeFallbackPng();
 
   // Serve from a nested docs path so every asset URL is strictly relative to the page.
   const html = `<!doctype html>
