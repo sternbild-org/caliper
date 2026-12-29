@@ -316,13 +316,35 @@ TEST_CASE("the reader skips hostile and malformed lines and reports each") {
     CHECK(read.problems[0] == "commands.jsonl:2: the line is longer than 1000 bytes.");
     CHECK(read.problems[1] == "commands.jsonl:3: the line is not JSON.");
     CHECK(read.problems[2] == "commands.jsonl:4: An event is a JSON object.");
-    CHECK(read.problems[3] == "commands.jsonl:5: origin is ui, builder, agent, mcp or api. (origin)");
+    CHECK(read.problems[3] == "commands.jsonl:5: origin is ui, builder, agent, mcp, api or viewer. (origin)");
     CHECK(read.problems[4] == "commands.jsonl:6: Only an undo or redo event lists seqs. (seqs)");
     CHECK(read.problems[5] == "commands.jsonl:7: args is nested too deeply or too large. (args)");
     CHECK(read.problems[6] == "commands.jsonl:8: seq jumps from 1 to 3.");
     CHECK(read.problems[7] == "commands.jsonl:9: seq 2 does not increase; the event is skipped.");
 
     CHECK(cb::read_journal(fresh_dir("missing") + "/commands.jsonl").error.code == "journal.not_found");
+}
+
+TEST_CASE("the reader accepts each origin that a refusal of an unknown origin lists") {
+    const auto read = [](const std::string& origin) {
+        const std::string path = fresh_dir("origin_" + origin) + "/commands.jsonl";
+        append_raw(path, R"({"seq":1,"ts":"t","origin":")" + origin +
+                             R"(","name":"a.b","args":{},"ok":true,"group":null,"event":"do"})" "\n");
+        return cb::read_journal(path);
+    };
+    const auto refused = read("root");
+    CHECK(refused.events.empty());
+    REQUIRE(refused.problems.size() == 1);
+    for (const CommandOrigin origin : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::agent,
+                                       CommandOrigin::mcp, CommandOrigin::api, CommandOrigin::viewer}) {
+        const std::string name = cb::command_origin_name(origin);
+        CAPTURE(name);
+        CHECK(refused.problems[0].find(name) != std::string::npos);
+        const auto accepted = read(name);
+        CHECK(accepted.problems.empty());
+        REQUIRE(accepted.events.size() == 1);
+        CHECK(accepted.events[0].origin == origin);
+    }
 }
 
 TEST_CASE("a line over 1 MiB is refused by default without holding it") {

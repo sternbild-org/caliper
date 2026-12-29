@@ -1158,6 +1158,6 @@ def test_audio_views_and_snapshot_validation():
         snap_frame(arr=np.zeros((4,), dtype=np.float32)),
         snap_frame(arr=np.zeros((0, 1), dtype=np.float32)),
         snap_frame(arr=np.zeros((4, 3), dtype=np.float32)),
-        snap_frame(encoding=w.Encoding.ARROW_IPC),
     ):
         _refused(bad_frame)
+    _refused(snap_frame(encoding=w.Encoding.ARROW_IPC), match="audio 'data' must use RAW encoding")

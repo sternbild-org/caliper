@@ -1,6 +1,6 @@
 #include "core/commands/platform/command_files.h"
+#include "protocol/base/write_file.h"
 #include <cstring>
-#include <fstream>
 
 namespace caliper_builder {
 namespace fs = std::filesystem;
@@ -18,9 +18,7 @@ long current_owner() { return -1; }
 Access check_access(const fs::path&, long) { return Access::allowed; }
 
 std::string write_temp(const fs::path& tmp, const std::string& text, AgentPermissionsStamp&) {
-    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-    f << text;
-    if (!f) return "the temporary file cannot be written";
+    if (!caliper::write_complete_file(tmp, text)) return "the temporary file cannot be written";
     return {};
 }
 

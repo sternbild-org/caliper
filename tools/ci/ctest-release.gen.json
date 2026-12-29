@@ -1,0 +1,380 @@
+{
+  "native": {
+    "sdk/cpp/tests/platform/mapped_slot_cuda_linux.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/platform/test_slot_reader_linux.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/platform/test_torch_linux.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/platform/test_torch_posix.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/platform/torch_audio_linux.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/platform/torch_audio_posix.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/platform/torch_main_linux.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/test_cpp_audio.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/cpp/tests/test_cpp_torch.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
+    "sdk/instrument/tests/platform/test_adapter_cuda.cpp": [
+      "caliper_torch_tests"
+    ],
+    "sdk/instrument/tests/test_torch_adapter.cpp": [
+      "caliper_torch_tests"
+    ],
+    "src/compute/gfx/tests/test_vulkan.cpp": [
+      "caliper_gfx_vulkan_tests"
+    ],
+    "src/compute/live/tests/platform/test_live_cuda_linux.cpp": [
+      "caliper_live_posix_tests"
+    ],
+    "src/compute/producer/tests/test_producer_cuda.cpp": [
+      "caliper_producer_tests"
+    ],
+    "tests/acceptance/gfx/vulkan_slot.cpp": [
+      "caliper_vulkan_slot_acceptance"
+    ],
+    "tests/commands/wgsl_host/devices.cpp": [
+      "caliper_wgsl_devices"
+    ],
+    "tests/interface/gfx/platform/test_vulkan_tensors_linux.cpp": [
+      "caliper_gfx_tests"
+    ],
+    "tests/interface/gfx/vulkan_graphics.cpp": [
+      "caliper_vulkan_graphics_tests"
+    ],
+    "tests/interface/test_instrument_start.cpp": [
+      "caliper_instrument_start_tests"
+    ],
+    "tests/interface/test_instrument_surface_linux.cpp": [
+      "caliper_instrument_surface_tests"
+    ],
+    "tests/interface/test_occluded_window_linux.cpp": [
+      "caliper_no_image_tests"
+    ],
+    "tests/support/test_main.cpp": [
+      "caliper_instrument_surface_tests",
+      "caliper_no_image_tests"
+    ]
+  },
+  "tests": {
+    "builder_acp": [],
+    "builder_acp_harness": [],
+    "builder_agent": [],
+    "builder_agent_e2e": [],
+    "builder_agent_py": [],
+    "builder_agent_secret_service": [],
+    "builder_agent_widget": [],
+    "builder_blueprint": [],
+    "builder_catalog": [],
+    "builder_command_server": [],
+    "builder_commands": [],
+    "builder_former_names": [],
+    "builder_loaders": [],
+    "builder_loaders_python": [],
+    "builder_loaders_python_host": [],
+    "builder_mcp": [],
+    "builder_mcp_acceptance": [],
+    "builder_mcp_app": [],
+    "builder_offline_switch": [],
+    "builder_operators": [],
+    "builder_piece_layouts": [],
+    "builder_programs": [],
+    "builder_session": [],
+    "builder_subprocess": [],
+    "builder_text": [],
+    "caliper_agent_settings": [],
+    "caliper_agent_settings_agent": [],
+    "caliper_agent_settings_app": [],
+    "caliper_agent_settings_gpu": [],
+    "caliper_alive": [],
+    "caliper_alive_hub_restart": [],
+    "caliper_alive_run_step": [],
+    "caliper_alive_shot": [],
+    "caliper_api_commands": [],
+    "caliper_api_tests": [],
+    "caliper_app_launch_agent": [],
+    "caliper_app_launch_reply": [],
+    "caliper_app_live_capture": [],
+    "caliper_app_live_controls": [],
+    "caliper_app_live_drop": [],
+    "caliper_app_live_entropy": [],
+    "caliper_app_live_home_keeps": [],
+    "caliper_app_live_second_stream": [],
+    "caliper_app_restore": [],
+    "caliper_app_route": [],
+    "caliper_app_save_close": [],
+    "caliper_app_save_dialog": [],
+    "caliper_app_save_open": [],
+    "caliper_app_session": [],
+    "caliper_app_session_hidden": [],
+    "caliper_approval_cards": [],
+    "caliper_approval_cards_app": [],
+    "caliper_artifact_service_tests": [],
+    "caliper_audio_wire_tests": [],
+    "caliper_audio_wire_tests_gpu": [],
+    "caliper_automatic_launch_acceptance": [
+      "acceptance"
+    ],
+    "caliper_blueprint_instrument_session": [],
+    "caliper_blueprint_runtime": [],
+    "caliper_blueprint_runtime_gpu": [],
+    "caliper_blueprint_runtime_gpu_exemplars": [],
+    "caliper_blueprint_runtime_gpu_gallery": [],
+    "caliper_blueprint_runtime_gpu_long": [],
+    "caliper_browser_run_again_acceptance": [
+      "acceptance"
+    ],
+    "caliper_browser_session_acceptance": [
+      "acceptance"
+    ],
+    "caliper_builder_app": [],
+    "caliper_builder_components": [],
+    "caliper_builder_pane": [],
+    "caliper_builder_pane_gpu": [],
+    "caliper_catalog_providers_tests": [],
+    "caliper_chart_history_acceptance": [
+      "acceptance"
+    ],
+    "caliper_chat_pane": [],
+    "caliper_chat_tests": [],
+    "caliper_class_separation_acceptance": [
+      "acceptance"
+    ],
+    "caliper_cli_api": [],
+    "caliper_cli_api_elsewhere": [],
+    "caliper_cli_app_hidden": [],
+    "caliper_cli_app_no_renderer": [],
+    "caliper_cli_app_renderer_gl": [],
+    "caliper_cli_bad_option": [],
+    "caliper_cli_build": [],
+    "caliper_cli_build_instruments": [],
+    "caliper_cli_build_operand": [],
+    "caliper_cli_check": [],
+    "caliper_cli_check_build_folder": [],
+    "caliper_cli_check_missing": [],
+    "caliper_cli_demo": [],
+    "caliper_cli_demo_bad_action": [],
+    "caliper_cli_help": [],
+    "caliper_cli_hidden_elsewhere": [],
+    "caliper_cli_info": [],
+    "caliper_cli_install": [],
+    "caliper_cli_install_default": [],
+    "caliper_cli_instruments_needs_folder": [],
+    "caliper_cli_list": [],
+    "caliper_cli_new": [],
+    "caliper_cli_new_builds": [],
+    "caliper_cli_new_reserved": [],
+    "caliper_cli_serve": [],
+    "caliper_cli_serve_operand": [],
+    "caliper_cli_serve_option_elsewhere": [],
+    "caliper_cli_setup_remove_needs_feature": [],
+    "caliper_cli_shot_bad_size": [],
+    "caliper_cli_shot_data_dir": [],
+    "caliper_cli_shot_needs_launch": [],
+    "caliper_cli_shot_no_renderer": [],
+    "caliper_cli_shot_option_elsewhere": [],
+    "caliper_cli_shot_renderer_gl": [],
+    "caliper_cli_shot_temp": [],
+    "caliper_cli_shot_unknown_instrument": [],
+    "caliper_cli_tests": [],
+    "caliper_cli_url_stdin": [],
+    "caliper_cli_workspace_elsewhere": [],
+    "caliper_colormap_exhaustive": [],
+    "caliper_colormaps_tests": [],
+    "caliper_core_exit_tests": [],
+    "caliper_cpp_audio_tests": [],
+    "caliper_cpp_controls_tests": [],
+    "caliper_cpp_install": [],
+    "caliper_cpp_sending_tests": [],
+    "caliper_cpp_tensor_views": [],
+    "caliper_cpp_torch_tests": [
+      "spark"
+    ],
+    "caliper_cpp_wire_tests": [],
+    "caliper_crash_guard_tests": [],
+    "caliper_dashboard_viewer_acceptance": [
+      "acceptance"
+    ],
+    "caliper_demo_run_again_acceptance": [
+      "acceptance"
+    ],
+    "caliper_demo_workspace_tests": [],
+    "caliper_device_cuda": [
+      "device"
+    ],
+    "caliper_device_cuda_tests": [
+      "spark"
+    ],
+    "caliper_device_host": [
+      "device"
+    ],
+    "caliper_device_names": [],
+    "caliper_device_names_script": [],
+    "caliper_device_refusal_tests": [
+      "device"
+    ],
+    "caliper_device_test_adapter": [
+      "device"
+    ],
+    "caliper_draw_parity_tests": [],
+    "caliper_embed_tests": [],
+    "caliper_embed_version_example": [],
+    "caliper_export_tests": [],
+    "caliper_finished_stock_acceptance": [
+      "acceptance"
+    ],
+    "caliper_finished_stock_early_acceptance": [
+      "acceptance"
+    ],
+    "caliper_gfx_cuda_tests": [],
+    "caliper_gfx_draw_tests": [],
+    "caliper_gfx_tests": [],
+    "caliper_gfx_vulkan_tests": [
+      "spark"
+    ],
+    "caliper_gpu_programs_acceptance": [
+      "acceptance"
+    ],
+    "caliper_gpu_skip_tests": [],
+    "caliper_held_locks": [],
+    "caliper_host_names_no_instrument": [],
+    "caliper_hosted_runs_acceptance": [
+      "acceptance"
+    ],
+    "caliper_hub_tests": [],
+    "caliper_hub_tests_long": [],
+    "caliper_instrument_acceptance": [
+      "acceptance"
+    ],
+    "caliper_instrument_building_acceptance": [
+      "acceptance"
+    ],
+    "caliper_instrument_example": [],
+    "caliper_instrument_host_tests": [],
+    "caliper_instrument_process_tests": [],
+    "caliper_instrument_start_tests": [
+      "spark"
+    ],
+    "caliper_instrument_surface_tests": [
+      "spark"
+    ],
+    "caliper_instrument_tests": [],
+    "caliper_interp_hover_tests": [],
+    "caliper_interp_piece_contracts": [],
+    "caliper_intervention_limit": [],
+    "caliper_job_events": [],
+    "caliper_jobs_tests": [],
+    "caliper_jobs_tests_long": [],
+    "caliper_launch_stages_py": [],
+    "caliper_layout_tests": [],
+    "caliper_live_camera_tests": [],
+    "caliper_live_catalog_audio_tests": [],
+    "caliper_live_components_tests": [],
+    "caliper_live_net_values_tests": [],
+    "caliper_live_panels_tests": [],
+    "caliper_live_posix_tests": [
+      "spark"
+    ],
+    "caliper_live_wire_tests": [],
+    "caliper_loader_noblueprint": [],
+    "caliper_loading_tests": [],
+    "caliper_login_shell": [],
+    "caliper_m17_demo_acceptance": [
+      "acceptance"
+    ],
+    "caliper_machine_budget_tests": [],
+    "caliper_mnist_agent_acceptance": [
+      "acceptance"
+    ],
+    "caliper_mnist_cpp_smoke": [],
+    "caliper_mnist_ui_piece_acceptance": [
+      "acceptance"
+    ],
+    "caliper_net_tests": [],
+    "caliper_no_image_tests": [
+      "spark"
+    ],
+    "caliper_node_editor": [],
+    "caliper_node_editor_mnist_acceptance": [
+      "acceptance"
+    ],
+    "caliper_pages_tests": [],
+    "caliper_piece_commands_tests": [],
+    "caliper_piece_path_acceptance": [
+      "acceptance"
+    ],
+    "caliper_platform_tests": [],
+    "caliper_platform_tests_gpu": [],
+    "caliper_producer_tests": [
+      "spark"
+    ],
+    "caliper_programmable_graphics_acceptance": [
+      "acceptance"
+    ],
+    "caliper_protocol_base_tests": [],
+    "caliper_python_host_services": [],
+    "caliper_recording_tests": [],
+    "caliper_registry": [],
+    "caliper_registry_script": [],
+    "caliper_renderer_tests": [],
+    "caliper_run_controls": [],
+    "caliper_runner": [],
+    "caliper_runs_panel": [],
+    "caliper_runs_panel_shot": [],
+    "caliper_scene_tests": [],
+    "caliper_sdk_install": [],
+    "caliper_sdk_mnist_install": [],
+    "caliper_shell_tests": [],
+    "caliper_shown_programs_tests": [],
+    "caliper_side_by_side_runs": [],
+    "caliper_side_chat": [],
+    "caliper_side_chat_app": [],
+    "caliper_side_chat_gpu": [],
+    "caliper_stores_tests": [],
+    "caliper_system_tests": [],
+    "caliper_tensor_bridge_tests": [],
+    "caliper_test_data_guard": [],
+    "caliper_theme_colors": [],
+    "caliper_theme_colors_script": [],
+    "caliper_thread_stacks": [],
+    "caliper_torch_tests": [
+      "spark"
+    ],
+    "caliper_ui_sliced_tests": [],
+    "caliper_ui_soak_tests": [],
+    "caliper_ui_soak_tests_long": [],
+    "caliper_ui_tests": [],
+    "caliper_ui_tests_long": [],
+    "caliper_ui_vector_tests": [],
+    "caliper_vulkan_graphics_tests": [
+      "spark"
+    ],
+    "caliper_vulkan_slot_acceptance": [
+      "acceptance",
+      "spark"
+    ],
+    "caliper_wgsl_devices": [
+      "spark"
+    ],
+    "caliper_wgsl_host": [],
+    "caliper_wgsl_tests": [],
+    "caliper_widget_app": [],
+    "caliper_widget_surface": [],
+    "caliper_widget_surface_agent": [],
+    "caliper_widget_surface_gpu": [],
+    "test_audio_engine": [],
+    "test_ui_audio": []
+  }
+}

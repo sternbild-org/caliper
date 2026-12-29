@@ -3,36 +3,24 @@
 // with a session token; the viewer page and the anywidget module connect to
 // it in headless Chromium.
 
-import { test as base, type Page } from '@playwright/test';
-import { spawn, type ChildProcess } from 'node:child_process';
-import fs from 'node:fs';
+import { test as base, type Page, type WebSocketRoute } from '@playwright/test';
 import path from 'node:path';
-import readline from 'node:readline';
-import { drawn, expect, REPO, serve, shotPath, WEB, wireModule } from '../../tests/support/browser/util.js';
+import { CLOSE, STREAM_PATH } from '../../sdk/js/protocol/messages.js';
+import { HAVE_PYTHON, startProducer, type Producer } from '../../tests/support/browser/producer.js';
+import { drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 
-const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');
+/** Starts mock_server.py with the viewer page and these options, without the WebAssembly views. */
+const viewerPage = (args: string[] = []) => startProducer(args, { dist: path.join(WEB, 'dist'), wasm: null });
 
-interface Server { url: string; ws: string; origin: string; events: Record<string, unknown>[]; proc: ChildProcess }
-
-const test = base.extend<{ producer: Server }>({
+const test = base.extend<{ producer: Producer }>({
   producer: async ({}, use) => {
-    const proc = spawn(PYTHON, [path.join(WEB, 'test', 'mock_server.py'), '--wire', wireModule()], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const events: Record<string, unknown>[] = [];
-    const lines = readline.createInterface({ input: proc.stdout! });
-    const url = await new Promise<string>((ok, fail) => {
-      proc.once('exit', (code) => fail(new Error(`mock_server.py exited with ${code}`)));
-      lines.on('line', (line) => {
-        if (line.startsWith('http://')) ok(line.trim());
-        else if (line.startsWith('{')) events.push(JSON.parse(line).event);
-      });
-    });
-    const u = new URL(url);
-    await use({ url, ws: `ws://${u.host}/v3/stream?token=${u.searchParams.get('token')}`, origin: u.origin, events, proc });
-    proc.kill();
+    const p = await viewerPage();
+    await use(p);
+    p.stop();
   },
 });
 
-test.skip(!fs.existsSync(PYTHON), 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
+test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 
 async function plates(page: Page, n: number) {
   await page.waitForFunction((n) => {
@@ -69,6 +57,48 @@ test('the viewer page shows every view of the stream', async ({ page, producer }
   await drawn(page);
   await page.screenshot({ path: shotPath(info, 'page'), fullPage: true });
   expect(errors).toEqual([]);
+});
+
+test('the viewer page links its views and shows the controls panel only for a stream with controls', async ({ page }) => {
+  // The page names the session of its own address to the hub.
+  const hub = await viewerPage(['--controls', '--hub']);
+  const old = await viewerPage(['--v30']);
+  try {
+    await page.goto(`${hub.url}&session=refuses`);
+    await plates(page, 6);
+    await expect(page.locator('caliper-view[link][details]')).toHaveCount(6);
+    await expect(page.locator('#controls .run-toggle')).toBeVisible();
+    await expect(page.locator('#controls .run-toggle')).toHaveAttribute('title', 'The script does not let viewers control the run');
+    await page.goto(old.url);
+    await plates(page, 6);
+    await expect(page.locator('#controls')).toBeHidden();
+  } finally {
+    hub.stop();
+    old.stop();
+  }
+});
+
+test('the viewer page shows a lost connection, and its Retry button connects again', async ({ page, producer }) => {
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket((url) => url.pathname === STREAM_PATH, (ws) => {
+    sockets.push(ws);
+    ws.connectToServer();
+  });
+  // The clock of the page stands still, and thus only the button can open a second socket.
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1);
+  await page.goto(producer.url);
+  const text = page.locator('#state .text'), retry = page.locator('#retry');
+  await expect(text).toHaveText('connected');
+  await expect(retry).toBeHidden();
+  await sockets[0].close({ code: CLOSE.goingAway });
+  await expect(text).toHaveText('reconnecting');
+  await expect(page.locator('#state')).toHaveAttribute('data-state', 'reconnecting');
+  await expect(page.locator('#empty')).toHaveText('Reconnecting to the stream.');
+  await retry.click();
+  await expect(text).toHaveText('connected');
+  await expect(retry).toBeHidden();
+  expect(sockets).toHaveLength(2);
 });
 
 test('a data view picked in the page travels over the socket and comes back resolved', async ({ page, producer }) => {
@@ -125,7 +155,7 @@ test('a selection in the page reaches the producer as an event', async ({ page, 
 
 test('the anywidget module draws a view from the stream and writes its traits back', async ({ page, producer }) => {
   // A blank page on another loopback origin, as a notebook front end is.
-  const front = await serve(path.join(WEB, 'test'), (name) => (name === '/' ? path.join(WEB, 'test', 'blank.html') : null));
+  const front = await serve(WEB);
   test.info().attach('front end', { body: front.origin });
   await page.goto(`http://localhost:${new URL(front.origin).port}/`);
   await page.evaluate(async ({ origin, ws }) => {

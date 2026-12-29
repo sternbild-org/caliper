@@ -7,6 +7,7 @@ from unittest.mock import Mock, call
 import numpy as np
 import pytest
 
+from agent_instrument import Session
 from finished_stock import Fail, before_app_exit, check_digit_trace, stock_app_log, wait_stock_run
 
 
@@ -77,12 +78,12 @@ def test_stock_setup_failure_stops_the_wait_while_the_app_is_open(tmp_path):
 def test_spatial_pass_ends_when_the_held_model_changes():
     from finished_stock import wait_spatial_measurements
 
-    session = Mock(cursor=0, event_session=None)
-    session.call.side_effect = [
+    session = Session(Mock(last_answer=None), None, None, None)
+    session.call = Mock(side_effect=[
         {"states": []}, {"attached": True, "state": "paused", "step": 1},
         {"cursor": 1, "session": "fixture-session", "events": [{"kind": "run"}]},
         {"states": []}, {"attached": True, "state": "running", "step": 2},
-    ]
+    ])
     with pytest.raises(Fail, match="lost the held model"):
         wait_spatial_measurements(session, 1)
     assert session.cursor == 1
