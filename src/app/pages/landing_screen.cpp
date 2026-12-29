@@ -33,6 +33,7 @@
 #include "app/pages/host_status_items.h"
 #include "app/pages/landing_command_editor.h"
 #include "app/pages/landing_event_log.h"
+#include "app/pages/landing_navigation.h"
 #include "app/pages/landing_filter.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
@@ -543,30 +544,6 @@ bool LandingScreen::choose_folder(const std::string& folder) {
     if (folder_for_ == FolderFor::none || folder.empty()) return false;
     chosen_folder_ = folder;
     return true;
-}
-
-void LandingNavigation::enter_command() {
-    enter_requested_ = true;
-    enter_from_command_ = true;
-}
-
-void LandingNavigation::clear_enter() {
-    enter_requested_ = enter_from_command_ = false;
-}
-
-bool LandingNavigation::open_sessions() {
-    if (!open_sessions_) return false;
-    open_sessions_ = false;
-    section_ = Section::sessions;
-    return true;
-}
-
-bool LandingNavigation::take_live_request() {
-    return std::exchange(pending_show_live_, false);
-}
-
-bool LandingNavigation::take_run_request() {
-    return std::exchange(pending_run_action_, false);
 }
 
 // ↑ ↓ in the shown list: the recent projects, the demos, or the instruments.
