@@ -431,10 +431,12 @@ struct PageCursor {
 Session::Impl::PageRun Session::Impl::page_run(const RunState& attached_run) {
     PageRun out;
     out.state = attached_run.state;
+    const auto* retained = sources.frame_history();
+    const auto run = (retained ? *retained : history).run();
     std::lock_guard<std::mutex> lock(page_run_mutex);
     if (ModelRunner* runner = model_runner.load()) {
         if (auto fresh = runner->try_list()) page_run_entries = std::move(*fresh);
-        if (const RunEntry* entry = awaited_run(out.state, attached_run.attached, history.run(), page_run_entries)) {
+        if (const RunEntry* entry = awaited_run(out.state, attached_run.attached, run, page_run_entries)) {
             out.state = entry->state;
             if (out.state == "failed") out.failure = run_failure(*entry).shared;
         }
@@ -595,7 +597,9 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     std::optional<ShownValues> shown_values;
     if (state) shown_values.emplace(*state, *bp);
     const ValueStore* const values = state ? &shown_values->get() : nullptr;
-    const InstrumentHistory* const steps = state ? shown.history : nullptr;
+    std::optional<InstrumentHistory> part;
+    if (state) part.emplace(*sources.frame_history(), shown.history->key());
+    const InstrumentHistory* const steps = part ? &*part : nullptr;
     CursorSteps now = steps ? steps->cursor_steps() : CursorSteps{};
     const CursorState& cursor = now.cursor;
     const KeptSteps& kept = now.kept;
@@ -605,8 +609,6 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     const ChainContext chain{values, steps, page_step.value_or(page_live ? cursor.latest : cursor.step),
                              page_live || (!page_step && cursor.live), &c.windows};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
-    // Resolve each panel against the same publication as its generation.
-    const DataSources::Frame frame(sources);
     const std::uint64_t revision = catalog->revision();
     Mix retained;
     if (steps && !chain.cursor_live) {
@@ -616,7 +618,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             const std::string& id = source.evaluation_catalog;
             if (id.empty() || !seen.insert(id).second) continue;
             retained.str(id);
-            const auto evaluation = sources.read_evaluation(history, id, chain.cursor_step);
+            const auto evaluation = sources.read_evaluation(*steps, id, chain.cursor_step);
             retained.u64(evaluation ? evaluation->rank : 0);
             if (evaluation) retained.str(evaluation_frame_id(evaluation->frame));
         }
@@ -627,7 +629,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.str(pb.instrument);
     m.u64(d->id);
     m.u64(revision);
-    const std::string run = steps ? history.run() : std::string();
+    const std::string run = steps ? steps->run() : std::string();
     Mix input_scope = m;
     input_scope.str(run);
     auto& inputs = PageInputs::select(slots, input_scope);
@@ -1028,6 +1030,7 @@ bool same_graph(const FrameGraph& a, const FrameGraph& b) {
 // The evaluations that the sources of one page name.
 std::shared_ptr<const EvaluationFrame> Session::Impl::evaluations_of(const PageRead& page) {
     if (!page.blueprint) return nullptr;
+    const auto& retained = *sources.frame_history();
     std::shared_ptr<EvaluationFrame> next;
     for (const auto& source : page.blueprint->resolved.sources) {
         const auto& id = source.evaluation_catalog;
@@ -1036,22 +1039,27 @@ std::shared_ptr<const EvaluationFrame> Session::Impl::evaluations_of(const PageR
         const auto [it, inserted] = next->lanes.try_emplace(id);
         if (!inserted) continue;
         auto& lane = it->second;
-        lane.history = AcceptedEvaluations::snapshot(history, id);
-        if (auto live = sources.get(CatalogKind::live)) lane.served = live->observed_tensor(id);
+        lane.history = AcceptedEvaluations::snapshot(retained, id);
+        if (auto root = retained.retained_root(id)) lane.served = std::move(root->value);
+        else if (auto live = sources.get(CatalogKind::live)) lane.served = live->observed_tensor(id);
         if (id.rfind(kOwnedSingleEvalPrefix, 0) == 0)
             lane.route = evaluation_route(&sources, id.substr(kOwnedSingleEvalPrefix.size()));
     }
     if (!next) return nullptr;
     next->page = page.frame;
-    next->epoch = history.epoch();
+    next->epoch = retained.epoch();
     return next;
 }
 
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     end_closed_windows();
+    // A receiver can append during a provider call. Take the history first, and keep
+    // one set of provider copies across the graph, all pages, the draft and the preview.
+    const DataSources::Frame inputs(sources, history);
+    auto& retained = *sources.frame_history();
     FrameGraph graph;
-    graph.run = history.run();
-    graph.sources = working->open_history().kept(&graph.latest);
+    graph.run = retained.run();
+    graph.sources = InstrumentHistory(retained, working->open_history().key()).kept(&graph.latest);
     if (auto* host = program_host.load()) graph.programs = host->status();
     if (auto* draw = draw_host.load()) graph.draws = draw->status();
     const ShownDocument shown = shown_document();
@@ -1103,7 +1111,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     if (editor.page) {
         record_steps(editor.page->cursor, editor.page->kept_steps);
     } else {
-        const CursorSteps now = history.cursor_steps();
+        const CursorSteps now = retained.cursor_steps();
         record_steps(now.cursor, now.kept);
     }
     graph.evaluations = evaluations_of(read);
@@ -1412,12 +1420,14 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         if (Error e = load_saved(wanted, &saved_doc)) return CommandOutput::fail(e);
         if (!saved_pages) saved_pages = std::make_shared<PageSnapshotCache>();
         const ShownDocument saved{saved_doc, &saved_doc->blueprint, wanted};
+        const DataSources::Frame inputs(sources);
         return request.answer(read_page(*saved_pages, saved, page, saved_inputs), false, head());
     }
     if (page.own) {
         // A page with its own cursor shows another frame than a window of the person.
         auto& own = shown.state->own_pages;
         if (!own) own = std::make_shared<PageSnapshotCache>();
+        const DataSources::Frame inputs(sources, history);
         return request.answer(read_page(*own, shown, page, shown.state->inputs), true, head());
     }
     // The snapshot that the window draws, brought up to this place in the queue order.

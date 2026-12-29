@@ -137,6 +137,13 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
         active = status == "ACTIVE";
         if (!active) {
             CAPTURE(instrument_rows.dump());
+            // The instrument process names the first failed operation of its service sockets on the standard error.
+            p.read_some(0);
+            std::string faults;
+            std::istringstream log(p.text);
+            for (std::string line; std::getline(log, line);)
+                if (line.rfind("[instrument] ", 0) == 0) faults += line + "\n";
+            CAPTURE(faults);
             // The script launched the instrument, so only PENDING can still become ACTIVE.
             REQUIRE_MESSAGE(status == "PENDING", "ai.caliperapp.hello-world is " << status);
             // The app is gone, so the status cannot change any more.

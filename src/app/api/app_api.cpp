@@ -26,7 +26,7 @@ namespace caliper_host {
 namespace {
 
 // The folder of the WebAssembly files that draw the instrument page
-// (api_server.h, kBlueprintAssets): CALIPER_WEB_DIR
+// (api_server.h, kBlueprintAssets): CALIPER_WEB_DIR alone
 // when set, else web/ in the app bundle's Resources or beside the executable,
 // else, for a build folder inside the source tree (as the CMake presets make
 // it), the Python package's _web folder of that tree, where
@@ -35,9 +35,9 @@ namespace {
 std::string find_blueprint_assets_dir() {
     namespace fs = std::filesystem;
     std::vector<fs::path> tries;
-    if (const char* env = std::getenv(caliper_env::kWebDir); env && *env) tries.emplace_back(fs::path(env));
-    const std::string exe = caliper::executable_dir();
-    if (!exe.empty()) {
+    if (const char* env = std::getenv(caliper_env::kWebDir); env && *env) {
+        tries.emplace_back(env);
+    } else if (const std::string exe = caliper::executable_dir(); !exe.empty()) {
         tries.push_back(fs::path(exe) / ".." / "Resources" / "web");
         tries.push_back(fs::path(exe) / "web");
         tries.push_back(fs::path(exe) / ".." / "sdk" / "python" / "caliper" / "_web");
@@ -193,6 +193,10 @@ bool AppApi::viewer_link_possible(const std::string& instrument, std::string* wh
     if (caliper_api::blueprint_page_html().empty())
         return refuse(std::string("this build has no ") + std::string(caliper_names::kProductWebTitle));
     if (!viewer_instrument_id(instrument)) return refuse("the instrument's id cannot be a link");
+    // Without these files the page draws no instrument and cannot name the cause.
+    if (find_blueprint_assets_dir().empty())
+        return refuse("the app found no WebAssembly views. Run python3 tools/package/build_wasm.py, "
+                      "then build the app again");
     return true;
 }
 

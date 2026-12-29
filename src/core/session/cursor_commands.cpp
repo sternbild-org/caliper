@@ -61,8 +61,9 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
     const json& args = ctx.invocation.args;
     InstrumentHistory& history = ic.history;
     if (name == "cursor.get") {
-        const CursorState c = history.cursor();
-        return CommandOutput::ok({{"cursor", cursor_json(c)}, {"sources", sources_json(history)}});
+        const auto retained = history.history().read_view();
+        const InstrumentHistory view(*retained, history.key());
+        return CommandOutput::ok({{"cursor", cursor_json(view.cursor())}, {"sources", sources_json(view)}});
     }
     if (name == "cursor.step") {
         const json count = args.value("count", json());

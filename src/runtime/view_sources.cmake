@@ -16,6 +16,7 @@ set(CALIPER_SCENE_VIEW_SOURCES
     ${_runtime_dir}/live/scene_legacy.cpp
     ${_runtime_dir}/live/scene_piece_form.cpp)
 set(CALIPER_UI_SCENE_SOURCES
+    ${_runtime_dir}/live/source_texture_cache.cpp
     ${_runtime_dir}/live/scene_source_snapshot.cpp
     ${_runtime_dir}/live/viewport_picks.cpp
     ${_runtime_dir}/live/staged_marks.cpp
@@ -43,6 +44,8 @@ set(CALIPER_VIEW_SOURCES
     ${_runtime_dir}/live/live_snapshot_check.cpp
     ${_runtime_dir}/live/live_panel_store.cpp
     ${_runtime_dir}/live/live_panel_grid.cpp
+    ${_runtime_dir}/live/live_panel_chrome.cpp
+    ${_runtime_dir}/live/live_images.cpp
     ${_runtime_dir}/live/live_views_draw.cpp
     ${_runtime_dir}/live/live_views_scene.cpp
     ${_runtime_dir}/live/scene_overlays.cpp)

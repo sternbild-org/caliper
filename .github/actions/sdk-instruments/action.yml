@@ -5,8 +5,9 @@ runs:
   steps:
     - shell: bash
       env:
-        # Both hosted toolchains use the Ninja generator and the job's compiler cache.
+        # The default generator on Windows ignores the compiler launchers below.
         CMAKE_GENERATOR: Ninja
+        # The SDK script passes no launcher options. CMake reads the launchers from the environment.
         CMAKE_C_COMPILER_LAUNCHER: sccache
         CMAKE_CXX_COMPILER_LAUNCHER: sccache
         # check_reach.py reads the sources of each project from its compilation database.
@@ -15,4 +16,5 @@ runs:
         set -euo pipefail
         # Native Windows tools need a drive letter when Git Bash passes a path.
         root="${RUNNER_TEMP//\\//}"
+        # Require the starter because the local script permits an absent CLI or starter fixture.
         tools/package/build_instruments_against_sdk.sh cmake-build-release "$root/instruments" --require-starter

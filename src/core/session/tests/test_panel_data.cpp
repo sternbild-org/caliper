@@ -3,13 +3,20 @@
 // the open blueprint, the version and `known`, the native runtime's bounds on each
 // primitive, the states and errors, blueprint.get of a saved instrument, and the viewer
 // origin, which runs reads only.
+#include <core/blueprint/format.h>
+#include <core/session/frame_snapshot.h>
+#include <core/session/page_snapshot.h>
 #include <core/session/panel_data.h>
+#include <core/session/run_control.h>
 #include <core/session/session.h>
 
 #include <doctest/doctest.h>
 
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <thread>
+#include <utility>
 
 #include "core/session/tests/helpers.h"
 #include "core/session/tests/parquet_writer.h"
@@ -455,4 +462,144 @@ TEST_CASE("panel.data exposes scalar history snapshots as one-sample UI series")
     CHECK(numbers(series["x"], "f64", {1}) == std::vector<double>{88});
     CHECK(numbers(series["y"], "f64", {1}) == std::vector<double>{0.25});
     CHECK(encoded["data"]["tensors"]["lr"]["shape"].empty());
+}
+
+TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces a sample") {
+    struct Live final : CatalogDataSource {
+        ServedData sample;
+        std::uint64_t generation(const std::string&) override { return sample.generation; }
+        ServedData read(const std::string&, const ServedRequest&) override { return sample; }
+    };
+    struct Run final : RunControl {
+        std::function<void()> after_cursor;
+        RunState state() override {
+            if (auto action = std::exchange(after_cursor, {})) action();
+            RunState result;
+            result.attached = true;
+            result.state = "running";
+            return result;
+        }
+        Error set_param(const std::string&, const json&) override { return {}; }
+        Error run_action(const std::string&) override { return {}; }
+        Error pause(RunPauseOp, std::int64_t) override { return {}; }
+    } run;
+    auto s = open_session(fresh_dir("one-history-view") + "/workspace");
+    auto live = std::make_shared<Live>();
+    REQUIRE(s->data_sources().set(CatalogKind::live, live));
+    ok(*s, "blueprint.new");
+    blueprint::Blueprint page;
+    blueprint::Source input;
+    input.id = "act";
+    input.catalog = "live:act";
+    input.history = 1;
+    page.sources.push_back(input);
+    blueprint::Panel panel{"view", blueprint::Primitive::ui};
+    panel.bind["values"].bindings = {"act"};
+    page.panels.push_back(panel);
+    ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(page)}});
+    const auto sample = [](float value) {
+        auto result = TensorData::allocate(DType::f32, {1});
+        REQUIRE(result.error.ok());
+        *reinterpret_cast<float*>(result.tensor.mutable_data()) = value;
+        return result.tensor;
+    };
+    const auto publish = [&](std::int64_t step, const TensorData& value) {
+        ++live->sample.generation;
+        live->sample.step = step;
+        live->sample.tensor = value;
+        s->history().append_view("live:act", step, value);
+    };
+    const auto first = sample(10), next = sample(20);
+    s->set_run_control(&run);
+    SUBCASE("the first publication after the cursor waits for the next page") {
+        run.after_cursor = [&] { std::thread([&] { publish(20, next); }).join(); };
+        const auto page = s->publish_frame()->page;
+        REQUIRE(page);
+        REQUIRE(page->shown.size() == 1);
+        CHECK(page->shown.front()->phase() == ShownPanel::Phase::loading);
+        CHECK(page->panels.front()->slots.empty());
+        const auto later = s->publish_frame()->page;
+        REQUIRE(later);
+        REQUIRE(later->shown.size() == 1);
+        CHECK(later->shown.front()->phase() == ShownPanel::Phase::settled);
+    }
+    const auto replace_during_read = [&] {
+        publish(10, first);
+        run.after_cursor = [&] {
+            // The command waits until the receiver evicts 10 from the depth-one source.
+            std::thread receiver([&] { publish(20, next); });
+            receiver.join();
+        };
+    };
+
+    SUBCASE("page.snapshot") {
+        replace_during_read();
+        const auto check = [&](std::int64_t step, double value) {
+            const auto decoded = page_snapshot_from_json(ok(*s, "page.snapshot"));
+            REQUIRE_MESSAGE(decoded.ok(), decoded.why);
+            REQUIRE(decoded.snapshot.frame);
+            const auto& page = *decoded.snapshot.frame;
+            CHECK(page.cursor.latest == step);
+            CHECK(page.kept_steps == std::vector<std::int64_t>{step});
+            REQUIRE(page.panels.size() == 1);
+            REQUIRE(page.panels.front()->slots.size() == 1);
+            const auto& slot = page.panels.front()->slots.front();
+            CHECK(slot.snapshot_step == step);
+            CHECK(slot.tensor.element(0) == value);
+        };
+        check(10, 10);
+        REQUIRE_FALSE(run.after_cursor);
+        check(20, 20);
+        const auto owner = next.storage_owner();
+        const auto before = owner.use_count();
+        // A copy of either the source ring or the raw ring adds an owner of this tensor.
+        run.after_cursor = [&] { CHECK(owner.use_count() - before == 0); };
+        check(20, 20);
+        REQUIRE_FALSE(run.after_cursor);
+        s->history().append_view("live:act", 20, sample(21));
+        check(20, 21);
+    }
+    SUBCASE("panel.data and known") {
+        replace_during_read();
+        const auto check = [&](std::int64_t step, double value, const std::string& known = "") {
+            json args = {{"panel", "view"}};
+            if (!known.empty()) args["known"] = known;
+            const auto reply = panel_data(*s, args);
+            REQUIRE(reply.at("unchanged") == false);
+            const auto& data = reply.at("data");
+            CHECK(data.at("cursor_info").at("latest") == step);
+            CHECK(data.at("cursor_info").at("steps") == json::array({step}));
+            REQUIRE(data.at("bound_sources").size() == 1);
+            CHECK(data.at("bound_sources").at(0).at("step") == step);
+            const auto& tensor = data.at("tensors").at("values").at("values");
+            CHECK(numbers(tensor, "f64", {1}) == std::vector<double>{value});
+            return reply.at("version").get<std::string>();
+        };
+        const auto at10 = check(10, 10);
+        REQUIRE_FALSE(run.after_cursor);
+        const auto at20 = check(20, 20, at10);
+        CHECK(panel_data(*s, {{"panel", "view"}, {"known", at20}}).at("unchanged") == true);
+        s->history().append_view("live:act", 20, sample(21));
+        check(20, 21, at20);
+    }
+    SUBCASE("cursor.get keeps the ranges of the cursor through eviction") {
+        publish(10, first);
+        const auto reply = ok(*s, "cursor.get");
+        auto view = s->history().read_view();
+        const auto cursor = view->cursor();
+        std::thread receiver([&] { publish(20, next); });
+        receiver.join();
+        const auto ranges = view->kept();
+        REQUIRE(ranges.size() == 1);
+        CHECK(cursor.latest == 10);
+        CHECK(reply.at("cursor").at("latest") == cursor.latest);
+        CHECK(ranges.front().first == cursor.latest);
+        CHECK(ranges.front().last == cursor.latest);
+        CHECK(reply.at("sources").at(0).at("first") == ranges.front().first);
+        CHECK(reply.at("sources").at(0).at("last") == ranges.front().last);
+        const auto later = ok(*s, "cursor.get");
+        CHECK(later.at("cursor").at("latest") == 20);
+        CHECK(later.at("sources").at(0).at("first") == 20);
+        CHECK(later.at("sources").at(0).at("last") == 20);
+    }
 }

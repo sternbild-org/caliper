@@ -49,6 +49,7 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
+#include "runtime/blueprint_runtime/scene_layer.h"
 #include <core/error.h>
 #include <core/session/page_tab.h>
 
@@ -282,6 +283,8 @@ public:
     // body and published no new one. `marked_other_step` says that the panel marks its frame, kept or published,
     // as one of another step than the step of the cursor.
     std::string source_frame_json() const;
+    // The visible UI panels whose pixels use earlier inputs in this draw.
+    const std::vector<std::string>& changed_ui_inputs() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;
     bool audio_playing() const;
@@ -364,8 +367,10 @@ public:
     // without the builder. With the app's builder session, a panel's
     // annotations, cursor line and bound texts read its values.
     // `session` gives the adopted session on the frame thread, or null.
+    // A scene of entities draws on `scene_layer`; without one, it draws on
+    // the device of an offscreen canvas of the renderer.
     static std::shared_ptr<PanelRenderSeam> make_panel_renderer(
-        std::function<caliper_builder::Session*()> session = nullptr);
+        std::function<caliper_builder::Session*()> session = nullptr, SceneLayer scene_layer = nullptr);
 
     struct Impl;
 

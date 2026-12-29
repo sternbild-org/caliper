@@ -92,6 +92,8 @@ struct UiPanelDrawOutput {
     bool anim_settled = true;
     bool slow_frame = false;
     bool kept_last_good_frame = false;
+    // Only a replay that put pixels from earlier inputs on this frame sets this flag.
+    bool input_changed = false;
     bool running = false;
     bool stopped = false;
     bool published = false;

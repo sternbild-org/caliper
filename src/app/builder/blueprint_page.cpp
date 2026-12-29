@@ -85,10 +85,11 @@ constexpr const char* kBrowserNote = "the browser also shows the unsaved changes
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
 // scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
-// the device of an offscreen canvas of its own.
+// the given layer, or on the device of an offscreen canvas of its own.
 class PanelRenderOffscreen final : public PanelRenderSeam {
 public:
-    explicit PanelRenderOffscreen(std::function<cb::Session*()> session) : session_(std::move(session)) {}
+    PanelRenderOffscreen(std::function<cb::Session*()> session, SceneLayer scene_layer)
+        : session_(std::move(session)), scene_layer_(std::move(scene_layer)) {}
     cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                    int height) override {
         cb::Session* s = session_ ? session_() : nullptr;
@@ -120,10 +121,12 @@ private:
             return cb::CommandOutput::fail(cb::Error(caliper_codes::kPanelRenderFailed, why));
         };
         std::string why;
-        if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
-        if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        auto open = canvas_->scene_layer();
-        if (!open) return refuse("The renderer has no offscreen scene backend.");
+        if (!scene_layer_ && !canvas_) {
+            canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
+            if (!canvas_) return refuse(scene_shot_refusal(SceneShotError::setup, "The scene", why));
+            scene_layer_ = canvas_->scene_layer();
+        }
+        if (!scene_layer_) return refuse("The renderer has no offscreen scene backend.");
         auto annotations = [&] {
             BlueprintLiveHost host;
             cb::Session* s = session_ ? session_() : nullptr;
@@ -131,9 +134,8 @@ private:
             host.history = s ? &s->open_history() : nullptr;
             return host;
         };
-        const auto shot = draw_entity_scene(open, panel, data, width, height, SceneShotMode::panel, annotations, why);
-        if (shot.error == SceneShotError::setup) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        if (shot.error != SceneShotError::none) return refuse("The scene could not be drawn: " + why + ".");
+        const auto shot = draw_entity_scene(scene_layer_, panel, data, width, height, SceneShotMode::panel, annotations, why);
+        if (shot.error != SceneShotError::none) return refuse(scene_shot_refusal(shot.error, "The scene", why));
         PanelPng png;
         png.width = width;
         png.height = height;
@@ -144,7 +146,8 @@ private:
 
     std::function<cb::Session*()> session_;
     OffscreenPanelRenderer renderer_;
-    std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities
+    std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities without a given layer
+    SceneLayer scene_layer_;
 };
 
 }  // namespace
@@ -275,6 +278,7 @@ struct BlueprintPage::Impl {
     // last frame drew them: "panel:<id>", "remove:<id>" (the × on a panel's
     // strip) and "menu:remove" (Remove panel in a panel's menu).
     std::map<std::string, ImRect> items;
+    std::vector<std::string> changed_inputs;
     bool layout_settled = false;
     std::string remove_request;   // the × clicked this frame, removed after drawing
     std::string menu_request;     // a panel right-clicked this frame
@@ -1260,6 +1264,7 @@ struct BlueprintPage::Impl {
         for (const auto& lp : runtime->layout().panels) {
             items["panel:" + lp.id] = ImRect(ImVec2(lp.rect.x, lp.rect.y), ImVec2(lp.rect.right(), lp.rect.bottom()));
             if (const auto uo = runtime->ui_panel_output(lp.id)) {
+                if (uo->input_changed) changed_inputs.push_back(lp.id);
                 for (const auto& w : uo->widgets) {
                     if (!w.label.empty()) {
                         const ImRect wr(ImVec2(w.rect[0], w.rect[1]),
@@ -1525,6 +1530,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     // The hidden driver must not see an old popup, bar or skipped pane.
     im.layout_settled = false;
     im.items.clear();
+    im.changed_inputs.clear();
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
@@ -1743,6 +1749,8 @@ std::optional<cb::PageInk> BlueprintPage::page_ink() const {
 }
 
 bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
+
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const { return impl_->changed_inputs; }
 
 std::string BlueprintPage::source_frame_json() const {
     nlohmann::json out = nlohmann::json::object();
@@ -1969,8 +1977,9 @@ void BlueprintPage::shutdown() {
     impl_->textures.reset();
 }
 
-std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<cb::Session*()> session) {
-    return std::make_shared<PanelRenderOffscreen>(std::move(session));
+std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<cb::Session*()> session,
+                                                                    SceneLayer scene_layer) {
+    return std::make_shared<PanelRenderOffscreen>(std::move(session), std::move(scene_layer));
 }
 
 #else  // !CALIPER_WITH_BUILDER
@@ -2032,6 +2041,10 @@ std::string BlueprintPage::scene_panel_at(float, float) const { return {}; }
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return nullptr; }
 std::optional<caliper_builder::PageInk> BlueprintPage::page_ink() const { return std::nullopt; }
 std::string BlueprintPage::source_frame_json() const { return "{}"; }
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const {
+    static const std::vector<std::string> empty;
+    return empty;
+}
 bool BlueprintPage::item_rect(const std::string&, float*) const { return false; }
 bool BlueprintPage::layout_settled(const SavePrompt*) const { return false; }
 bool BlueprintPage::panel_rect(const std::string&, float*) const { return false; }
@@ -2051,7 +2064,7 @@ bool BlueprintPage::enter_file(AppSession&, const std::string&, std::string* err
 }
 bool BlueprintPage::facts(const std::string&, BlueprintInstrumentFacts*) { return false; }
 void BlueprintPage::shutdown() {}
-std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<caliper_builder::Session*()>) {
+std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<caliper_builder::Session*()>, SceneLayer) {
     return nullptr;
 }
 

@@ -139,6 +139,19 @@ private:
         std::set<std::string> key_space_reads;
         std::set<std::string> mutated_mask_spaces;
         std::uint64_t dismissal = 0;
+        std::optional<UiStagedScan> scan;
+
+        bool input_changed(const UiFrameInput& now, const caliper::SourceGate& gate) const {
+            const auto& before = *sources;
+            // The worker can draw the same inputs again for an animation. Its frame
+            // number, progress and completion time say nothing about these pixels.
+            if (before.panel_id != now.panel_id || before.run_state != now.run_state ||
+                before.width != now.width || before.height != now.height ||
+                before.source_revision != now.source_revision || ui_cursor_step(before) != ui_cursor_step(now) ||
+                before.step != (gate.step ? gate.step : now.step) || !gate.complete()) return true;
+            return scan_stage_stale(make_dispatch_snapshot(before, display_states), make_dispatch_snapshot(now),
+                                    scan ? &*scan : nullptr, state_reads, param_reads, key_space_reads, {});
+        }
     };
     struct PendingScan {
         caliper::LoadStage stage{caliper::LoadStageId::scan, {}};
@@ -728,6 +741,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
     }
     if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
     worker_->context->slider_edits.present(input_.sliders, candidate_.output, filter.dropped_effects);
+    if (scan_.active()) candidate_.scan.emplace(std::move(scan_));
     shown_ = std::move(candidate_);
     candidate_ = {};
     std::vector<UiPieceOverlay> overlays;
@@ -802,6 +816,8 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
         if (frame_count) *frame_count = out.frames;
     }
     anchor.move_slider(panel->input_.sliders.motion());
+    const auto gate = caliper::source_gate(now.bound_sources, cursor_step(now));
+    out.input_changed = mark_previous || panel->shown_.input_changed(now, gate);
     // A new draw can publish pixels that still belong to the previous evaluation.
     if (mark_previous) {
         if (!publish) {
@@ -1138,6 +1154,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         if (placement->uploaded) out.loading = out.running = false;
     } else if (!hidden && !out.error_card && shown_.pixels.valid()) {
         if (shown_.pixels.replay(anchor, min, clip, surface, input_.sliders.motion())) {
+            out.input_changed = shown_.input_changed(input, window_gate);
             out.kept_last_good_frame = !out.published;
             if (!stopped) {
                 project(shown_.pixels, min, surface, true);

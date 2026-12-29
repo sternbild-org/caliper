@@ -2680,7 +2680,7 @@ The reply supplies the result directly.
 | `$.png_base64` | Required | string | The PNG image, base64-encoded. |
 | `$.width` | Required | integer | The image width in pixels. |
 | `$.height` | Required | integer | The image height in pixels. |
-| `$.unsettled` | Required | list of string | IDs of panels that need data or show an earlier result. |
+| `$.unsettled` | Required | list of string | The list names panels that need data or show an earlier result. It includes visible UI panels whose picture uses earlier inputs. |
 
 ## Blueprint Control Commands
 

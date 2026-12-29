@@ -2,6 +2,7 @@
 // test thread. Each pass of a loop is a frame of the window.
 #include "embed_fixture.h"
 #include "../support/net_hub.h"
+#include "protocol/net/ws_server.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_net_source.h"

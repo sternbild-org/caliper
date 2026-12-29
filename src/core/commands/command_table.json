@@ -11460,7 +11460,7 @@
             "type": "string"
           },
           "unsettled": {
-            "description": "IDs of panels that need data or show an earlier result.",
+            "description": "The list names panels that need data or show an earlier result. It includes visible UI panels whose picture uses earlier inputs.",
             "items": {
               "type": "string"
             },

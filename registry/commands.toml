@@ -2273,7 +2273,7 @@ result = '''
     "png_base64": {"type": "string", "description": "The PNG image, base64-encoded."},
     "width": {"type": "integer", "description": "The image width in pixels."},
     "height": {"type": "integer", "description": "The image height in pixels."},
-    "unsettled": {"type": "array", "items": {"type": "string"}, "description": "IDs of panels that need data or show an earlier result."}}}'''
+    "unsettled": {"type": "array", "items": {"type": "string"}, "description": "The list names panels that need data or show an earlier result. It includes visible UI panels whose picture uses earlier inputs."}}}'''
 examples = ['''{}''']
 
 # control (design/instruments.md)

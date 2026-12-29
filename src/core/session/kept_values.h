@@ -50,6 +50,8 @@ public:
     bool empty() const { return items_.empty(); }
     std::size_t size() const { return items_.size(); }
     std::uint64_t bytes() const { return bytes_; }
+    // The generation of a retained root also changes at a replacement at the same step.
+    std::uint64_t revision() const { return revision_; }
     const_iterator lower_bound(std::int64_t step) const {
         return std::lower_bound(begin(), end(), step, [](const auto& item, std::int64_t s) { return item.first < s; });
     }
@@ -93,6 +95,7 @@ public:
     }
     void erase(const_iterator at) {
         if (at != begin()) note(at->first);
+        else revision_ = next_ring();
         bytes_ -= at->second.nbytes();
         items_.erase(at);
     }
@@ -143,6 +146,7 @@ private:
 
     // Comes before each change. A step after all steps that the ring ever had is no change for a reader.
     void note(std::int64_t step) {
+        revision_ = next_ring();
         if (!last_ || step > *last_) {
             last_ = step;
             return;
@@ -162,6 +166,7 @@ private:
         changes_.swap(other.changes_);
         std::swap(bytes_, other.bytes_);
         std::swap(ring_, other.ring_);
+        std::swap(revision_, other.revision_);
         std::swap(change_, other.change_);
         std::swap(last_, other.last_);
     }
@@ -169,6 +174,7 @@ private:
     Items items_;
     std::uint64_t bytes_ = 0;
     std::uint64_t ring_ = next_ring();
+    std::uint64_t revision_ = ring_;
     std::uint64_t change_ = 0;
     std::optional<std::int64_t> last_;   // the newest step that the ring ever had
     std::deque<Change> changes_;
