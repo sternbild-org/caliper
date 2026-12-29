@@ -242,6 +242,8 @@ The [reach table](ci.md#reach-of-checks) names the local gate for each test that
 
 On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIPER_ACCEPTANCE_PYTHON` to the test Python. Run `ctest --test-dir BUILD -L '^(spark|device)$' --no-tests=error --output-on-failure`. This gate includes the live reader, producer, [kernel comparison](#kernel-comparison-on-the-gpu), instrument surface, Vulkan and [device adapter](#device-adapter-conformance) suites. With CUDA LibTorch, it also checks the instrument adapter, C++ streams and slot reader. On the Mac, set `CALIPER_PACKAGED_STAGED` to the staged app folder and use `-L '^packaged$'` for the package tests.
 
+The file `web/test/blueprint-e2e.spec.ts` drives the hidden app and its browser page. The `macos-release` job runs it. No hosted Linux job runs it, because the app on Linux does not start without a CUDA device. On a Linux machine with the NVIDIA driver, copy the WebAssembly views into `sdk/python/caliper/_web/` and run `npm run build:test`. Set `CALIPER_BIN` to the built app and `CALIPER_PYTHON` to a Python with PyArrow. Then run `npx playwright test --project=swiftshader test/blueprint-e2e.spec.ts` in `web/`.
+
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
 
 ## Local Real-Model Gate
