@@ -2,6 +2,14 @@
 
 Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal and on NVIDIA Vulkan for Windows and Linux. It also streams local snapshots over POSIX shared memory and enforces strict host and model memory caps. This page covers platform renderers, Windows hardware verification, shared-memory layout, runtime call costs, DuckDB sizing, and interpretability memory guards.
 
+## Telemetry Interfaces
+
+A platform provider selects the sensors that it can read. The descriptions in `src/core/platform/system_feed.h` give each shared channel its identifier, name and unit. The provider registers the channels in the [feed store](../instruments/services/caliper-feed-v1.md) before it starts its sampler.
+
+The mouse recorder associates GLFW callbacks with ImGui events by event ID. It records when ImGui consumes an event and when the camera first changes. The platform adapter supplies the clock and any native event data.
+
+The renderer uses `FrameStatistics` for frame intervals, update counts and GPU times. The frame thread owns the counters. A completion handler keeps a reference to the GPU samples until the work ends. A reset starts a new measurement window and keeps the totals for the run.
+
 ## Metal Unified Memory
 
 Apple Silicon shares physical memory between the CPU and GPU. The Metal adapter checks each tensor range and retains its `MTLBuffer`. The buffer can have a byte offset. The renderer reads the same bytes for a colormap pass, an expansion of `u8` channels or a blit. The adapter gives the CPU an address only for CPU-visible storage.
@@ -107,6 +115,8 @@ On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`
 ### Direct Images
 
 A CUDA kernel reads the tensor in place and writes an `RGBA8` image in memory of its own. The kernels of `cmap_direct.ptx` map `f32` values and copy `u8` pixels with four channels. The kernel of `src/compute/device/cuda/kernels/expand_u8.cu` expands `u8` pixels with one to three channels. The renderer first checks the shape, the strides, the alignment and the range of the tensor, because a bad read stops the CUDA context of the model.
+
+CUDA waits for each stream of its context when it loads a kernel. Thus the kernels load when the first renderer of a process pairs with the device, and each later renderer takes the same kernels. If the model already works, the start of the first renderer waits for it. No texture and no frame waits for this load.
 
 Each texture has at most two such images beside the texture of the graphics layer. When a frame drew the front image after its last write, the next update writes the other image and brings it to the front. The `ImTextureID` stays the same, and the draw replaces it with the descriptor of the front image. A CPU upload or an imported update brings the texture of the graphics layer to the front again.
 
@@ -330,7 +340,7 @@ Client calls run from one thread at a time per client and serialize under the Py
 | Snapshot Ring | `SnapshotRing` | `sdk/python/caliper/_ring.py` |
 | Session Transport | `SessionTransport` | `sdk/python/caliper/live.py` |
 | Window Transport | `WindowTransport` | `sdk/python/caliper/_inproc.py` |
-| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.h` |
+| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.cpp` |
 | Viewer Core | `live_core` | `src/runtime/live/live_core.cpp` |
 | Hosted Viewer | Hosted Caliper C++ view part | `src/runtime/live/live_attach.h` |
 | Caliper C++ | `caliper_core_live_apply()` | `sdk/c/include/caliper/live_views.h` |

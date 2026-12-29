@@ -1,3 +1,4 @@
+// Checks UI area layout, input isolation and recovery from nested scope faults.
 #include "../../../../tests/support/interface_engine/test_clock.h"
 #include <doctest/doctest.h>
 

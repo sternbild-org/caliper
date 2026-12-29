@@ -2,6 +2,7 @@
 name: Build
 on:
   push:
+    # Verify the queue result on the destination branch. A direct push must build and populate its caches.
     branches: [main]
     # The native targets do not consume site or documentation inputs.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
@@ -49,7 +50,8 @@ jobs:
       contents: read
       actions: read  # Download the PR views from the Browser views run.
     needs: scope
-    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
+    # Only a draft or an explicit exclusion can omit a build. Each consumer of this condition
+    # checks the scope result first because a failed scope can leave its output empty.
     if: &native-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: macos-15  # Run 50759850279 drew Metal fixtures on this Apple Silicon image.
     steps:
@@ -89,6 +91,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-release/caliper-wgsl/source/cargo-target
+          # Hash the locked dependencies and isolate the objects of each CMake configuration.
           key: caliper-wgsl-source-macos-arm64-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # The Metal backend is Objective-C++, so the OBJC/OBJCXX launchers are set as well.
       # The core build compiles no instruments. The caliper_sdk_install test installs
@@ -97,6 +100,8 @@ jobs:
       # package and builds a copy of examples/embed_host against it in
       # CALIPER_EMBED_PROBE_DIR, outside the checkout, then runs the copy in its
       # offscreen mode (Skipped when the runner has no usable GPU).
+      # Use the optimized LibTorch archive. Set both test interpreters and the app at configure time
+      # because CMake registers the test commands with those paths.
       - &release-configure
         run: >-
           cmake --preset release
@@ -109,10 +114,11 @@ jobs:
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
           -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$RUNNER_TEMP/agent-py/bin/python"
+      # Leave the worker count to Ninja because hosted images have different CPU counts.
       # The checks use the release binaries. Each check runs after this build, also when an earlier check fails.
       - &release-build
         id: build
-        run: cmake --build --preset release --parallel
+        run: cmake --build --preset release
       # Every binary must say macOS 14.0 as its minimum (cmake/CaliperMacOSTarget.cmake).
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
@@ -127,20 +133,22 @@ jobs:
       # job lists them as not run, never as passed; a lane
       # that must have a GPU sets CALIPER_REQUIRE_GPU=1 to turn them into
       # failures. builder_agent_py and the acceptance tests below run in their own steps.
+      # The hub measures resident memory over fixed intervals. Only the local real-model gate runs it.
       # The job macos-long runs the entries with the label long.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Run CTest in parallel
         run: |
+          # Match the available logical CPUs. Verbose output includes notices, and the summary
+          # needs complete JUnit output for case counts and failure details. Reject an empty selection.
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(long|manual)$' \
-            -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" -V -LE '^(long|manual)$' \
+            -E '^(builder_agent_py|caliper_(instrument|hub|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-cpp-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       # These external projects build against the installed packages.
       - uses: ./.github/actions/sdk-instruments
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -156,11 +164,12 @@ jobs:
           "$RUNNER_TEMP/cpp-probe/sending_only-build/sending_only"
           "$RUNNER_TEMP/cpp-probe/with_embed-build/with_embed"
       # The agent group. Its ctest run comes before the Python modules go into sdk/python/caliper.
-      # The browser cases need the native interpretation fixtures.
+      # CMake makes this target only with the session host and DuckDB, and its tests skip without it. A missing
+      # target fails here.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        name: Build Agent Targets
-        run: cmake --build --preset release --parallel --target caliper-agent-conformance caliper-acp-harness caliper_interp_piece_gpu
-      # Check the light Python after the build so an import failure affects only the agent tests.
+        name: Check the Agent Conformance Program
+        run: cmake --build --preset release --target caliper-agent-conformance
+      # Check the agent interpreter in isolation. A package from the user site or checkout could hide a missing dependency.
       - name: Check the agent Python for builder_agent_py
         id: agent_python_check
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -169,29 +178,30 @@ jobs:
           "import numpy, pydantic_ai, anthropic, openai, pytest, acp.schema, xdist"
       # The caliper-agent pytest suite (src/agent/sidecar/tests/), including conformance and ACP
       # schema validation. A skip here means CI did not select the agent Python.
+      # Keep the full JUnit output for the summary and the verbose log for the skip check.
       # With pytest-xdist installed above, CMake wires -n auto --dist worksteal into builder_agent_py.
       - name: Builder agent Python tests
         if: ${{ !cancelled() && steps.agent_python_check.outcome == 'success' }}
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/builder-agent-py.log"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(long|manual)$' --output-on-failure -V | tee "$log"
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(long|manual)$' -V | tee "$log"
           if grep -q "builder_agent_py skipped" "$log"; then
             echo "::error::Builder agent Python tests: SKIPPED (CI setup error)"
             exit 1
           fi
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-agent-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       # The Python group. The native sender and the three extension modules go into sdk/python/caliper here,
       # after the C++ tests and builder_agent_py ran without them, as they did in separate jobs.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Build the native sender
         id: netio
         env:
+          # build_netio.py passes no compiler launcher, thus CMake reads it from the environment.
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" tools/package/build_netio.py
@@ -207,13 +217,14 @@ jobs:
         id: pymods
         run: |
           set -e
-          cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF \
+          # This separate build needs optimized modules in a single output directory. BUILD_TESTS defaults to OFF.
+          cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCALIPER_WITH_TORCH=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache \
             -DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a" \
             -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python"
-          cmake --build cmake-build-python --target _producer _native _live --parallel
+          cmake --build cmake-build-python --target _producer _native _live
           for mod in _producer _native _live; do
             built=$(find cmake-build-python/sdk/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
             if [ -z "$built" ]; then
@@ -248,6 +259,7 @@ jobs:
         name: Python tests of Caliper Py
         env:
           PYTHONPATH: sdk/python
+          # The tests use local fixtures and must make no calls to a model service.
           CALIPER_AGENT_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
           CALIPER_TEST_CALIPER_EXE: ${{ github.workspace }}/cmake-build-release/caliper
@@ -259,6 +271,7 @@ jobs:
       # Two default probe intervals (10 steps each) exercise an initial update and its successor.
       # The seeded ten-class example must produce finite losses and
       # improves over 10-class uniform random chance (loss < ln(10), accuracy > 10%).
+      # Use the same prerequisites as the dataset cache. Earlier test failures do not invalidate the data.
       - if: *python-ready
         name: Canonical MNIST example
         env:
@@ -291,6 +304,7 @@ jobs:
           assert math.isfinite(test_acc) and test_acc > 10.0, f"test_acc {test_acc}% did not beat 10% chance"
           print(f"MNIST CI check passed: steps={steps}, test_loss={test_loss:.4f}, test_acc={test_acc:.2f}%")
           PY
+      # Both interpretation checks need the native sender. A successful module build includes that prerequisite.
       - if: *python-ready
         name: Native Interpretation Capability
         env:
@@ -302,12 +316,13 @@ jobs:
           PYTHONPATH: sdk/python
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._netio"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_native_capability.py
+          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -p no:cacheprovider tests/commands/interp/test_native_capability.py
       - if: *python-ready
         name: Interpretation Command Sidecar
         env:
+          # The tests use local fixtures and must make no calls to a model service.
           CALIPER_AGENT_OFFLINE: '1'
-          CALIPER_TEST_RUN: '1'
+          # Keep the sidecar on local model files.
           HF_HUB_OFFLINE: '1'
           TRANSFORMERS_OFFLINE: '1'
           TOKENIZERS_PARALLELISM: 'false'
@@ -320,7 +335,7 @@ jobs:
           mkdir -p "$TMPDIR" "$CALIPER_DATA_DIR"
           test -x "$CALIPER_INTERPRET_HOST"
           test -x "$CALIPER_MCP_EXE"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
+          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
       # Separate named results for the cases that need only the native extensions.
       - name: Native acceptance
         if: *python-ready
@@ -369,7 +384,7 @@ jobs:
         if: ${{ !cancelled() && steps.restore-pr-views.outcome == 'success' && steps.restore-pr-views.outputs.found == 'true' }}
         continue-on-error: true
         run: |
-          PYTHONPATH=tools/package python3 -B - <<'PY'
+          PYTHONPATH=tools/package python3 - <<'PY'
           import hashlib
           import json
           import os
@@ -409,6 +424,7 @@ jobs:
           # The C++ CTest run wrote this folder, so a stale file must not satisfy the test -s check below.
           rm -rf cmake-build-release/tests/interp_pieces/out
           set +e
+          # This direct invocation needs the data guard that CTest normally sets.
           CALIPER_TEST_RUN=1 CALIPER_DATA_DIR="$RUNNER_TEMP/interp-piece-gpu-data" \
             cmake-build-release/caliper_interp_piece_gpu | tee "$RUNNER_TEMP/interp-piece-gpu.log"
           iapp=$?
@@ -432,6 +448,7 @@ jobs:
           npm run build
           npx playwright install chromium-headless-shell
       - if: ${{ !cancelled() && steps.pymods.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        # The browser suites need both the Python modules and the WebAssembly bundle.
         name: Stage browser acceptance assets
         id: browser-assets
         run: |
@@ -442,24 +459,37 @@ jobs:
       - uses: ./.github/actions/acceptance
         if: ${{ !cancelled() && steps.browser-assets.outcome == 'success' }}
         with:
+          # The main CTest pass excludes these cases until the browser assets exist.
           suites: caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance caliper_browser_run_again_acceptance
-      # The end-to-end fixture needs the native binary and PyArrow.
+      # The scene server needs Torch and the staged WebAssembly views in the Python package.
+      - name: Browser Scene
+        working-directory: web/wasm/test
+        env:
+          CALIPER_TEST_RUN: '1'
+          CALIPER_DATA_DIR: ${{ runner.temp }}/scene-data
+          PYTHONPATH: ${{ github.workspace }}/sdk/python
+          CALIPER_PYTHON: ${{ runner.temp }}/acceptance-py/bin/python
+        run: node scene.mjs --adapter swiftshader --out "$RUNNER_TEMP/scene.png"
+      # The app fixture needs Chromium, the native executable and PyArrow.
+      # The spec requires SwiftShader. The results reporter rejects a run with no passing case.
       - name: Browser Instrument From Caliper App
         working-directory: web
         env:
           CALIPER_BIN: ${{ github.workspace }}/cmake-build-release/caliper
           CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
         run: npx playwright test --project=swiftshader --reporter=list,./check-results.mjs test/blueprint-e2e.spec.ts
+      # Compare the native fixtures with the WebGPU output. The long job owns the @long cases.
       - name: Browser Layout and Selection
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' }}
         working-directory: web
         env:
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
+          # Missing native fixtures must fail the comparison.
           CALIPER_REQUIRE_PARITY_APP: '1'
           PLAYWRIGHT_HTML_OPEN: never
         run: npx playwright test --project=swiftshader --grep-invert @long --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
       # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
-      # never as passed. The job's result does not change.
+      # never as passed. The summary fails when no test ran.
       - &mac-ctest-summary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
@@ -472,12 +502,13 @@ jobs:
           HF_HUB_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
         run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/check_reach.py record cmake-build-release'
+      # Only the job reach reads the inventory. It is no required check, and it names each inventory that is absent.
       - &inventory
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: inventory-${{ github.job }}
           path: ${{ runner.temp }}/${{ github.job }}.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 1  # Consumed within this run.
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.libtorch.outputs.handoff-key != ''
@@ -519,7 +550,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'  # The generators of the build run with the version of macos-release.
+          python-version: '3.12'  # Exercise the generators at the project minimum in pyproject.toml.
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
@@ -538,6 +569,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             cmake-build-debug/caliper-wgsl/source/cargo-target
+          # Hash the locked dependencies and isolate the objects of each CMake configuration.
           key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('src/compute/wgsl/Cargo.lock') }}
       # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
@@ -591,16 +623,17 @@ jobs:
         env:
           CALIPER_SLOW_TESTS: '1'  # The full colormap comparisons need this opt-in.
         run: |
+          # Match the available logical CPUs. Verbose output includes notices, and the summary
+          # needs complete JUnit output for case counts and failure details. Reject an empty selection.
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^long$' \
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" -V -L '^long$' \
             -E '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$'
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-long-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       - *browser-node
       - *emscripten-pin
       - *restore-pr-views
@@ -679,9 +712,10 @@ jobs:
           cd ..
           dash="$GITHUB_WORKSPACE/cmake-build-release/tests/draw_parity/dashboard_out"
           uipar="$GITHUB_WORKSPACE/cmake-build-release/tests/ui_parity/out"
+          # The summary needs the entire JUnit record. The checks below read the verbose output.
           native_log="$RUNNER_TEMP/instrument-page-parity-native.log"
           ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 \
-            --output-junit "$RUNNER_TEMP/ctest-junit/instrument-page-parity.xml" --output-on-failure -V \
+            --output-junit "$RUNNER_TEMP/ctest-junit/instrument-page-parity.xml" -V \
             -R '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$' | tee "$native_log"
           if [[ -e "$dash/skipped.txt" || -e "$uipar/skipped.txt" ]]; then
             echo "::error::Instrument page parity: at least one native fixture skipped (exit 77)"
@@ -737,13 +771,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() && steps.pixel-parity.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-parity-metrics
           path: ${{ runner.temp }}/draw-parity-captures/parity-metrics-*.json
-          if-no-files-found: ignore
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: macos-draw-parity
           path: |
@@ -757,7 +790,6 @@ jobs:
             ${{ runner.temp }}/instrument-page-parity-native.log
             ${{ runner.temp }}/dashboard-parity-browser.log
             ${{ runner.temp }}/ui-parity-browser.log
-          if-no-files-found: ignore
       # These cases need only the module. The GPU lasso and the fixed heatmaps draw on SwiftShader, and the
       # retained-memory soak and the same heatmaps draw on the GPU of the machine.
       - name: Long Browser Cases on SwiftShader
@@ -783,7 +815,7 @@ jobs:
   macos-package:
     needs: scope
     if: *native-check
-    runs-on: macos-15
+    runs-on: macos-15  # The package and its installation check need Apple Silicon and Metal.
     steps:
       - if: needs.scope.result != 'success'
         run: exit 1
@@ -855,7 +887,9 @@ jobs:
         run: exit 1
       # Test the merge commit on both platforms.
       - uses: actions/checkout@v7
+      # Ninja needs the MSVC developer environment.
       - uses: ilammy/msvc-dev-cmd@v1
+      # Accept the unattended install and omit progress updates from the job log.
       - run: choco install ninja -y --no-progress
       - uses: ./.github/actions/native-sources
         with:
@@ -879,18 +913,18 @@ jobs:
           -DCALIPER_SDK_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/cpp-probe"
-      - run: cmake --build --preset release --parallel
+      # Leave the worker count to Ninja because hosted images have different CPU counts.
+      - run: cmake --build --preset release
         id: build
       - name: Run CTest Lane
         # The entries with the label long run on the Mac (macos-long).
         run: >-
-          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(long|manual)$'
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" -V -LE '^(long|manual)$'
       - if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: windows-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
       - uses: ./.github/actions/sdk-instruments
         id: starter
       # The starter project adds the last objects.
@@ -898,18 +932,14 @@ jobs:
         if: ${{ !cancelled() && steps.starter.outcome == 'success' }}
         with:
           key: ${{ steps.sccache.outputs.save-key }}
+      # Report the JUnit results even after a test failure. Only a successful build can supply them.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python tools/ci/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
         run: python tools/ci/check_reach.py record cmake-build-release
-      - uses: actions/upload-artifact@v7
-        with:
-          name: inventory-${{ github.job }}
-          path: ${{ runner.temp }}/${{ github.job }}.json
-          if-no-files-found: error
-          retention-days: 1  # Consumed within this run.
+      - *inventory
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.libtorch.outputs.handoff-key != ''
         uses: ./.github/actions/save-cache
@@ -932,9 +962,11 @@ jobs:
       # upper layers absent even from the compiler's include search path.
       # The compute fixture reads registry/devices.toml to add its test device,
       # and it imports the device generator from tools/registry.
+      # A local action must be in the checkout.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
+            .github/actions/upload-report
             cmake
             registry
             src/protocol
@@ -944,12 +976,19 @@ jobs:
             tests/install
             examples/mnist
             tools/registry
+            tools/ci
             tools/shaders
             third_party/imgui
             third_party/implot
             third_party/implot3d
+            .github/actions/source-cache
       # The instrument wrappers use all three UI contexts, even headless.
       - run: git submodule update --init third_party/imgui third_party/implot third_party/implot3d
+      # The checkout has no src/runtime/instrument_process/arrow.cmake, thus the pin hash in the key differs.
+      # The restore then takes the newest cache of this system. The linux job saves the full folder.
+      - uses: ./.github/actions/source-cache
+        with:
+          mode: restore
       - name: Sender Dependencies
         run: |
           # The preset uses Ninja. The wheel build requirements in
@@ -970,10 +1009,16 @@ jobs:
           . .venv/bin/activate
           cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
           cmake --build --preset release-notorch
-          ctest --preset release-notorch --no-tests=error
+          # The reach job needs both the registered names and the result of each sender test.
+          python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender
+          mkdir -p "$RUNNER_TEMP/ctest-junit"
+          # An empty test selection cannot verify the sender.
+          ctest --preset release-notorch --no-tests=error --output-junit "$RUNNER_TEMP/ctest-junit/sender.xml"
+          python tools/ci/check_reach.py record cmake-build-notorch
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
           PYTHONPATH=cmake-build-notorch/sdk/python python -c 'import _live, _netio, _producer'
+      - *inventory
 
   linux:
     needs: [scope, sender]
@@ -984,6 +1029,7 @@ jobs:
     env:
       BUILD_DIR: build/linux
     steps:
+      # The Linux result must include the isolated sender build even if scope succeeded.
       - if: needs.scope.result != 'success' || needs.sender.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
@@ -1013,8 +1059,11 @@ jobs:
           cmake --preset release-notorch -B "$BUILD_DIR" \
             -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          # Catch new registrations before the job selects its CPU subset.
+          python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
       # The app link, the module suites, and the builder and Caliper C++ test binaries of the selections below.
+      # The renderer test without images only compiles here, because its suite needs Vulkan and CUDA.
       - name: Build
         id: build
         env: *offline
@@ -1043,6 +1092,7 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
+          # Each named selection must register tests.
           # Only Linux builds the setup, sensor, pressure and pipe cases in these suites, and the
           # CUDA backend cases, which use a recording adapter and need no device.
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|system|gfx_cuda)_tests|builder_subprocess)$'
@@ -1078,22 +1128,21 @@ jobs:
       # Keep the native job name in the file so all jobs can share one artifact directory.
       - shell: bash
         run: python3 tools/ci/check_reach.py record build/linux
-      - uses: actions/upload-artifact@v7
-        with:
-          name: inventory-${{ github.job }}
-          path: ${{ runner.temp }}/${{ github.job }}.json
-          if-no-files-found: error
-          retention-days: 1  # Consumed within this run.
+      - *inventory
 
   reach:
-    # A shared run ties all three CTest inventories to the same revision.
+    # Linux requires sender. All five inventories must describe the same revision.
+    # The report needs successful results from all three platforms.
     needs: [macos, windows, linux]
     if: ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The summary uses the same Markdown renderer as the bound tables in Docs.
+      - uses: ./.github/actions/pip-cache
       - uses: actions/download-artifact@v8
         with:
+          # The report reads the job files directly from the inventory directory.
           pattern: inventory-*
           merge-multiple: true
           path: ${{ runner.temp }}/inventories

@@ -126,7 +126,7 @@ caliper_producer_status shader_of(ProducerDevice& device, caliper_wgsl_module* m
 
 extern "C" {
 caliper_producer_status caliper_producer_create(void* device, caliper_producer** out, caliper_producer_error* error) {
-    if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The out pointer is NULL.");
+    if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, kNoOutPointer);
     *out = nullptr;
     if (device) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "Use the private producer device interface on Linux.");
     auto rt = std::make_unique<caliper_producer>();
@@ -145,10 +145,8 @@ caliper_producer_status caliper_producer_import(caliper_producer* rt, const cali
 
 caliper_producer_status caliper_producer_prepare(void* device, const char* wgsl, size_t wgsl_size, const char* entry,
                                                  caliper_producer_error* error) {
-    if (!wgsl) return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "The program has no WGSL source.");
-    if (wgsl_size > kSourceBytes)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
-                    "The source is " + std::to_string(wgsl_size) + " bytes, above the limit of 65536.");
+    if (!wgsl) return source_missing(error);
+    if (wgsl_size > kSourceBytes) return source_too_large(wgsl_size, error);
     (void)device;
     (void)entry;
     return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, "Use the private producer device interface on Linux.");
@@ -178,7 +176,7 @@ namespace caliper_producer_linux {
 caliper_producer_status create(std::shared_ptr<caliper::device::Storage> storage,
                                std::shared_ptr<caliper::device::Kernels> kernels,
                                caliper_producer** out, caliper_producer_error* error) {
-    if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The out pointer is NULL.");
+    if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, kNoOutPointer);
     *out = nullptr;
     if (!storage || !kernels)
         return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The producer needs storage and kernels of one device.");
@@ -193,9 +191,7 @@ caliper_producer_status create(std::shared_ptr<caliper::device::Storage> storage
 
 caliper_producer_status prepare(std::shared_ptr<caliper::device::Kernels> kernels, const std::string& wgsl,
                                 const char* entry, caliper_producer_error* error) {
-    if (wgsl.size() > kSourceBytes)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
-                    "The source is " + std::to_string(wgsl.size()) + " bytes, above the limit of 65536.");
+    if (wgsl.size() > kSourceBytes) return source_too_large(wgsl.size(), error);
     ModuleOwner owner(nullptr, &caliper_wgsl_module_destroy);
     std::string name;
     uint32_t wg[3] = {1, 1, 1};

@@ -4,19 +4,20 @@
 
 namespace caliper_builder::acp {
 
+// The adapters are named without a version, so a person runs the release
+// its makers ship; a custom command pins one when that matters.
+const std::vector<AgentPreset> presets = {
+    {"claude", "Claude Code", {"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
+     "Log in once with `claude` and its /login command."},
+    {"codex", "Codex", {"npx", "-y", "@agentclientprotocol/codex-acp"},
+     "Log in once with `codex login`."},
+    {"antigravity", "Antigravity", {"agy", "acp"},
+     "Log in once with `agy acp --login`."},
+    {"opencode", "opencode", {"opencode", "acp"},
+     "Log in once with `opencode auth login`; a local model needs none."},
+};
+
 const std::vector<AgentPreset>& known_agents() {
-    // The adapters are named without a version, so a person runs the release
-    // its makers ship; a custom command pins one when that matters.
-    static const std::vector<AgentPreset> presets = {
-        {"claude", "Claude Code", {"npx", "-y", "@agentclientprotocol/claude-agent-acp"},
-         "Log in once with `claude` and its /login command."},
-        {"codex", "Codex", {"npx", "-y", "@agentclientprotocol/codex-acp"},
-         "Log in once with `codex login`."},
-        {"antigravity", "Antigravity", {"agy", "acp"},
-         "Log in once with `agy acp --login`."},
-        {"opencode", "opencode", {"opencode", "acp"},
-         "Log in once with `opencode auth login`; a local model needs none."},
-    };
     return presets;
 }
 
