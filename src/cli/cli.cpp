@@ -293,13 +293,13 @@ int run_check(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
     return failing == 0 ? 0 : 1;
 }
 
-// ---- caliper install <folder> ----------------------------------------------
+// ---- caliper install <folder|manifest> -------------------------------------
 int run_install(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
                        std::ostream& err) {
     namespace fs = std::filesystem;
     const std::string& target = cl.operands[0];
     if (target.find("://") != std::string::npos) {
-        err << "caliper: install takes a local folder, not " << target << "\n";
+        err << "caliper: install takes a local folder or manifest file, not " << target << "\n";
         return 2;
     }
     if (ctx.user_dir.empty()) {

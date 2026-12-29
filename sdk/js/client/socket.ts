@@ -13,6 +13,11 @@ import {
 import { isStreamUrl, ReplaySource, resolvePageUrl } from './replay.js';
 
 const VERSION = '0.1.0';
+/** The start of each console message of the browser element. */
+export const LOG_PREFIX = 'caliper-view:';
+/** What the client and the control panel say about a run that no control can reach. */
+export const NOT_CONNECTED = 'Not connected';
+export const NO_CONTROLS = 'The script has no controls';
 type ControlRequest = Omit<ControlMsg, 'type' | 'request_id'>;
 const INTERPRETATION_READS = new Set<string>([
   'feature.dictionary', 'feature.show', 'feature.examples', 'trace.status', 'trace.read',
@@ -204,14 +209,14 @@ export class SocketClient implements StreamClient {
     const session = this.session;
     const sessionCaps = this.hub ? session?.capabilities ?? [] : this.capabilities;
     const shown = this.capabilities.includes(CAP.controls) && sessionCaps.includes(CAP.controls) && this.controls !== null;
-    if (!shown) return { shown: false, allowed: false, reason: 'The script has no controls' };
+    if (!shown) return { shown: false, allowed: false, reason: NO_CONTROLS };
     if (session?.state === 'lost') return { shown, allowed: false, reason: 'Producer connection lost' };
     if (this.state === 'ended' || session?.state === 'ended') return { shown, allowed: false, reason: 'The session has ended' };
     if (!this.controlFlag) {
       return { shown, allowed: false, reason: this.hub ? 'The hub does not allow control (it runs without --allow-control)' : 'This viewer may not control the run' };
     }
     if (this.controls?.control === false) return { shown, allowed: false, reason: 'The script does not let viewers control the run' };
-    if (!this.ready) return { shown, allowed: false, reason: 'Not connected' };
+    if (!this.ready) return { shown, allowed: false, reason: NOT_CONNECTED };
     return { shown, allowed: true, reason: '' };
   }
 
@@ -346,7 +351,7 @@ export class SocketClient implements StreamClient {
     try {
       ws = new WebSocket(this.address());
     } catch (e) {
-      console.error('caliper-view: cannot open', e);
+      console.error(`${LOG_PREFIX} cannot open`, e);
       this.ended = true;
       this.setState('ended');
       return;
@@ -390,7 +395,7 @@ export class SocketClient implements StreamClient {
       this.ready = false;
       this.stopTimers();
       if (this.closedByUs) return;
-      if (this.localFailure) console.warn('caliper-view:', this.localFailure, `WebSocket close code ${ev.code}`);
+      if (this.localFailure) console.warn(LOG_PREFIX, this.localFailure, `WebSocket close code ${ev.code}`);
       const complete = (this.goodbye === 'normal' && ev.code === CLOSE.normal) ||
         ((this.goodbye === 'cancelled' || this.goodbye === 'error') && ev.code === CLOSE.goingAway);
       this.goodbye = null;
@@ -509,10 +514,10 @@ export class SocketClient implements StreamClient {
       msg = decode(buf);
     } catch (e) {
       if (e instanceof WireError) {
-        console.error('caliper-view:', e.message);
+        console.error(LOG_PREFIX, e.message);
         this.#ws?.close(e.closeCode);
       } else if (e instanceof MessageError) {
-        console.warn('caliper-view:', e.message);
+        console.warn(LOG_PREFIX, e.message);
         this.send({ type: 'error', code: e.code, message: e.message, fatal: false, in_reply_to: e.messageType || undefined });
       } else {
         throw e;

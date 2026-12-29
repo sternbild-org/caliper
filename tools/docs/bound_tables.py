@@ -136,8 +136,8 @@ def process_page(root: Path, path: str, text: str, parser: TableProcessor | None
                  *, write=False, base=False, issues: list[str] | None = None):
     """Return table counts and the generated blocks that match their sources.
 
-    The retired word scan runs before CI installs Markdown. It needs only the
-    exact comparison, without table counts or the parser for checked columns.
+    The retired word comparison and report need only exact matches for
+    generated blocks. They omit table counts and checks of individual columns.
     """
     lines = dict(outside_fences(text))
     spans = list(blocks(lines, {"generated", "checked"}))
