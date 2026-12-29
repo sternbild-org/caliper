@@ -155,3 +155,20 @@ TEST_CASE("cursor playback advances one step per tick past the precision of a do
         CHECK(cursor.live == (expected == last));
     }
 }
+
+TEST_CASE("forward cursor steps stop at the last kept step for the largest signed count") {
+    Fixture f;
+    for (int step : {10, 20}) f.history.append("live:act", step, one(1));
+    constexpr auto count = std::numeric_limits<std::int64_t>::max();
+
+    // The cursor.step schema in registry/commands.toml permits at most 1,000 steps in either direction.
+    REQUIRE(f.run("cursor.step", {{"count", 1000}}).ok);
+    CHECK(f.run("cursor.step", {{"count", 1001}}).error.code == "command.invalid_args");
+    CHECK(f.run("cursor.step", {{"count", count}}).error.code == "command.invalid_args");
+    REQUIRE(f.run("cursor.step", {{"count", -1000}}).ok);
+    REQUIRE(f.history.cursor().step == 10);
+
+    // The first call starts at 10, and the second call starts at the last kept step.
+    REQUIRE(f.history.step_cursor(count).step == 20);
+    CHECK(f.history.step_cursor(count).step == 20);
+}

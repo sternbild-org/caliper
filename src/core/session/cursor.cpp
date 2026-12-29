@@ -40,15 +40,15 @@ void cursor_step(const KeptSteps& all, std::int64_t count, CursorState* cursor, 
     CursorState& c = *cursor;
     if (all.empty() || count == 0) return;
     const std::int64_t n = (std::int64_t)all.size();
-    std::int64_t target = 0;
+    std::int64_t target;
     if (count < 0) {
         const std::int64_t lo = std::lower_bound(all.begin(), all.end(), c.step) - all.begin();
-        target = lo + count;
+        target = std::max<std::int64_t>(0, lo + count);
     } else {
         const std::int64_t up = std::upper_bound(all.begin(), all.end(), c.step) - all.begin();
-        target = up + count - 1;
+        // Limit the count before the sum because a direct history call can pass INT64_MAX.
+        target = up + std::min(count, n - up) - 1;
     }
-    target = std::clamp<std::int64_t>(target, 0, n - 1);
     c.live = false;
     c.playing = false;
     *play = 0;
