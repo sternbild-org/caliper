@@ -223,6 +223,9 @@ class Window:
         self._closed = False
 
     # -- the synchronous mode -----------------------------------------------------
+    def mark_frame(self, now: float) -> None:
+        self._last_frame = now
+
     def complete(self, name: str) -> None:
         """Wait for the update of view ``name`` and request a frame if one is due."""
         self.ring.flush(name)
