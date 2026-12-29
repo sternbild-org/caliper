@@ -7,6 +7,7 @@
 #include "protocol/base/thread_safety.h"
 #include "protocol/base/load_log.h"
 #include "runtime/live/live_net_control_decode.h"
+#include "runtime/live/live_net_outbox.h"
 #include "runtime/live/live_net_publication.h"
 #include "runtime/live/live_net_resource_inbox.h"
 #include "runtime/live/live_net_scene_inbox.h"
@@ -72,50 +73,6 @@ Controls parse_controls(const wire::Controls& c) {
     out.refuses_control = !c.control.value_or(true);
     return out;
 }
-
-// What the frame thread asks the network thread to send (the network thread
-// owns the socket and the subscriptions, and fills in what only it knows).
-struct Outgoing {
-    enum class Kind { Control, Event, ViewRequest, Unsubscribe, Program } kind = Kind::Control;
-    wire::Control control;
-    uint64_t connection = 0;
-    std::string eval_id, eval_view;
-    std::weak_ptr<EvaluationControl> watch;
-    std::shared_ptr<const Bytes> encoded_control;  // pre-encoded once on the caller thread
-    wire::Program program;     // Program
-    uint64_t key = 0;          // Event, ViewRequest: the view
-    std::string type;          // Event
-    Json body;                 // Event: detail; ViewRequest: the data view
-};
-
-// Controls and programs share one sequence. Zero signals a failed request.
-class NetOutbox {
-public:
-    uint32_t next_request_id() {
-        const uint32_t id = next_control_id_++;
-        return id == 0 ? next_control_id_++ : id;
-    }
-
-    bool push(Outgoing&& request) {
-        std::lock_guard<std::mutex> g(out_mu_);
-        if (outbox_.size() >= kMaxOutgoing) return false;
-        outbox_.push_back(std::move(request));
-        return true;
-    }
-
-    std::deque<Outgoing> take() {
-        std::deque<Outgoing> out;
-        std::lock_guard<std::mutex> g(out_mu_);
-        out.swap(outbox_);
-        return out;
-    }
-
-private:
-    static constexpr size_t kMaxOutgoing = 1024;   // queued for the network thread
-    std::mutex out_mu_;
-    std::deque<Outgoing> outbox_ CALIPER_GUARDED_BY(out_mu_);
-    std::atomic<uint32_t> next_control_id_{1};
-};
 
 bool single_evaluation(const std::string& name) {
     return name.rfind("eval.own1.", 0) == 0;

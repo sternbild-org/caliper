@@ -5006,12 +5006,12 @@ copies = [
 
 [limit.live_net_max_outgoing]
 summary = "Maximum outbound control messages queued from the UI thread to the network thread."
-source = "1,024-message outbox bound in src/runtime/live/live_net_source.mm."
+source = "1,024-message outbox bound in src/runtime/live/live_net_outbox.h."
 status = "active"
 class = "tuning"
 value = 1024
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_outbox.h", pattern = 'static constexpr size_t kMaxOutgoing = (?P<value>\d+);' },
 ]
 
 [limit.live_net_max_replies]
