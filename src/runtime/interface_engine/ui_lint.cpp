@@ -2125,13 +2125,21 @@ struct ManualDragVisitor : Luau::AstVisitor {
     }
 };
 
+// True when a value of `type` can be a text.
+bool holds_text(Luau::TypeId type) {
+    type = Luau::follow(type);
+    const auto* any_of = Luau::get<Luau::UnionType>(type);
+    return any_of ? std::any_of(any_of->options.begin(), any_of->options.end(), holds_text) : Luau::isString(type);
+}
+
 // The keys and the list items that the declared types of one table take.
 struct TableKeys {
     std::map<std::string, std::vector<Luau::TypeId>> declared;
     std::vector<Luau::TypeId> items;
 };
 
-// Compares the tables of a piece with the types of `definitions`. The type check accepts a key that a type does not declare.
+// Compares the tables of a piece with the types of `definitions`. The type check accepts a key that a type does not
+// declare, and a text in place of a table whose fields are all optional.
 struct OptionsVisitor : Luau::AstVisitor {
     struct Field {
         Luau::AstExprIndexName* name;
@@ -2220,10 +2228,16 @@ struct OptionsVisitor : Luau::AstVisitor {
         const auto* local = expr ? expr->as<Luau::AstExprLocal>() : nullptr;
         const auto made = local ? tables.find(local->local) : tables.end();
         auto* table = made != tables.end() ? made->second : expr ? expr->as<Luau::AstExprTable>() : nullptr;
+        const std::optional<Luau::TypeId> given = value_type(module, expr);
+        const bool text = !table && given && holds_text(*given) && std::none_of(types.begin(), types.end(), holds_text);
         TableKeys keys;
-        if (!table || types.empty() ||
+        if ((!table && !text) || types.empty() ||
             !std::all_of(types.begin(), types.end(), [&](Luau::TypeId type) { return collect(type, keys); }))
             return;
+        if (!table) {
+            if (!keys.declared.empty()) add(keys, expr->location, "The value is a text in place of a table");
+            return;
+        }
         checked.insert(table);
         for (const auto& item : table->items) {
             if (const auto name = extract_const_string(item.key)) {
@@ -2262,9 +2276,29 @@ struct OptionsVisitor : Luau::AstVisitor {
             check({*expected}, table);
         return true;
     }
+
+    // The checker also records a type for an operand, thus only a whole value stands for a text in place of a table.
+    void check_values(const Luau::AstArray<Luau::AstExpr*>& values) {
+        for (Luau::AstExpr* value : values)
+            if (const Luau::TypeId* expected = module.astExpectedTypes.find(value)) check({*expected}, value);
+    }
+    bool visit(Luau::AstStatLocal* node) override {
+        check_values(node->values);
+        return true;
+    }
+    bool visit(Luau::AstStatReturn* node) override {
+        check_values(node->list);
+        return true;
+    }
 };
 
 }  // namespace
+
+std::optional<Luau::TypeId> value_type(const Luau::Module& module, const Luau::AstExpr* expr) {
+    if (const Luau::TypeId* type = module.astTypes.find(expr)) return *type;
+    const Luau::TypePackId* results = module.astTypePacks.find(expr);
+    return results ? Luau::first(*results) : std::nullopt;
+}
 
 UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root) {
     UiPieceAnalysis out;

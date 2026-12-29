@@ -3415,7 +3415,7 @@ copies = [
 ]
 
 [entries."piece.ui_lint_invalid_options"]
-summary = "A table in ui.luau has a key that its declared type does not have, or a value without a key."
+summary = "A table in ui.luau has a key that its declared type does not have, or a value without a key. A text in place of the table also gives this code."
 source = "src/runtime/interface_engine/ui_lint.cpp"
 status = "active"
 copies = [

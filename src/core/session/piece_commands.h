@@ -109,8 +109,8 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 // composed and compiled when the composer and the compiler are in this
 // build. The result has the keys of piece.check; `piece` gets the decoded
 // piece. A composer that is not built yet gives a warning and no pass. An
-// unknown key in ui.luau is a warning here, because a saved piece with one
-// draws. piece.check, piece.update and piece.save refuse it.
+// unknown key or a text in place of a table in ui.luau is a warning here,
+// because a saved piece with one can draw. piece.check, piece.update and piece.save refuse it.
 nlohmann::json check_piece_json(const LuauChecks& checks, const nlohmann::json& piece_json, bool headers, blueprint::Piece* piece);
 
 // The workspace edit of piece.save: the inline piece `name` at `version`

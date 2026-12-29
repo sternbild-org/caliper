@@ -198,3 +198,61 @@ TEST_CASE("ui_piece: a key that the type of a table does not declare is a findin
          })
         CHECK(places(body) == std::vector<Place>{});
 }
+
+TEST_CASE("ui_piece: a text in place of an option table is a finding at its place") {
+    using Place = std::pair<int, int>;
+    const auto places = [](const std::string& body) {
+        const auto checked = caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n" + body + "\nend }\n");
+        CHECK_MESSAGE(checked.ok(), checked.diagnostic.message);
+        std::vector<Place> found;
+        for (const auto& finding : checked.lint)
+            if (finding.code == "piece.ui_lint_invalid_options") found.push_back({finding.line, finding.column});
+        return found;
+    };
+    for (const std::string call : {
+             "canvas.fill(1, TEXT)",
+             "canvas.stroke(1, 1, TEXT)",
+             "canvas.text(0, 0, 'a', 1, TEXT)",
+             "canvas.mark(1, 0, 0, TEXT)",
+             "local _hit = canvas.mark(0, 0, 9, 9, TEXT)",
+             "canvas.image(0, 0, 9, 9, 'source', TEXT)",
+             "local _input = ui.image('i', 'source', TEXT)",
+             "local _input = ui.image('i', { 1 }, 1, 1, TEXT)",
+             "plot.line('p', { 1 }, TEXT)",
+             "plot.scatter('p', { 1 }, { 1 }, TEXT)",
+             "plot.scatter('p', 'source', TEXT)",
+             "plot.bars('p', { 1 }, TEXT)",
+             "plot.shaded('p', { 1 }, { 1 }, TEXT)",
+             "plot.vline('p', 1, TEXT)",
+             "plot.heatmap('p', 'source', TEXT)",
+             "scene.points('p', TEXT)",
+             "scene.lines('p', TEXT)",
+             "axis.draw_x(0, 0, 9, 0, 1, TEXT)",
+             "colorbar.draw(0, 0, 9, 9, 'greys', 0, 1, TEXT)",
+             "local _key = legend.draw(0, 0, 9, { { label = 'a' } }, TEXT)",
+             "local _bar = class_bars.draw(0, 0, 9, 9, { 1 }, TEXT)",
+             "local _view = tensor_view.draw('v', 0, 0, 9, 9, { 1 }, TEXT)",
+         }) {
+        CAPTURE(call);
+        const std::size_t at = call.find("TEXT");
+        CHECK(places(std::string(call).replace(at, 4, "'pixels'")) == std::vector<Place>{{2, static_cast<int>(at) + 1}});
+    }
+    CHECK(places("local space = tostring(1)\ncanvas.fill(1, space)") == std::vector<Place>{{3, 16}});
+    CHECK(places("canvas.fill(1, tostring(1))") == std::vector<Place>{{2, 16}});
+    CHECK(places("local options: FillOpts = 'pixels'\ncanvas.fill(1, options)") == std::vector<Place>{{2, 27}});
+    CHECK(places("local function options(): FillOpts return 'pixels' end\ncanvas.fill(1, options())") ==
+          std::vector<Place>{{2, 43}});
+
+    for (const char* body : {
+             "canvas.text(0, 0, 'a', 1, true)",
+             "plot.bars('p', 'source')",
+             "plot.scatter('p', 'source', { size = 2 })",
+             "local name = tostring(1)\nplot.vline('p', 1, name and { color = 1 } or nil)",
+             "local name = tostring(1)\nlocal options: PlotSpec = name and { color = 1 } or {}\nplot.vline('p', 1, options)",
+             "local name = tostring(1)\ncanvas.fill(1, if name == 'a' then { space = 'plot' } else nil)",
+             "local options: any = 'pixels'\ncanvas.fill(1, options)",
+             "type Own = { read a: number? }\nlocal function draw(own: Own) ui.text(tostring(own.a)) end\ndraw('a')",
+         })
+        CHECK(places(body) == std::vector<Place>{});
+}
