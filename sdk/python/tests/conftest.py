@@ -38,11 +38,10 @@ _GPU_SUITES = frozenset({
     "test_show_cpu.py",
     "test_show_mps.py",
     "test_window_transport.py",
-    # Hidden-app scene suites that require a Metal renderer in the caliper binary.
+    # The hidden app uses Metal or Vulkan.
     "test_scene_app.py",
     "test_scene_events.py",
     "test_scene_pieces_app.py",
-    # A hidden-app suite for each renderer of the app.
     "test_stream_list_app.py",
 })
 _GPU_CASES = frozenset({
