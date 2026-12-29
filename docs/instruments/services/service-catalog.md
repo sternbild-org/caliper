@@ -4,7 +4,9 @@ The service headers declare the IDs of services and their additive revisions. An
 
 ## Revisions
 
-A revision of a service is a new id with a `_N` suffix after the version, for example `caliper.tensor_bridge.v1_2`. A revision is additive. Its table begins with a byte-identical copy of the previous table and appends entries. Caliper App still serves the older ids unchanged. An instrument built against `caliper.tensor_bridge.v1` still works when the app also serves `v1_2`. No service has an incompatible `.v2`. For the full rule, see [Compatibility and Epochs](../../development/compatibility-and-epochs.md).
+A revision of a service is a new id with a `_N` suffix after the version, for example `caliper.tensor_bridge.v1_2`. A revision is additive. Its table begins with a byte-identical copy of the previous table and appends entries.
+
+Caliper App still serves the older ids unchanged. An instrument built against `caliper.tensor_bridge.v1` still works when the app also serves `v1_2`. No service has an incompatible `.v2`. For the full rule, see [Compatibility and Epochs](../../development/compatibility-and-epochs.md).
 
 ## Service IDs
 

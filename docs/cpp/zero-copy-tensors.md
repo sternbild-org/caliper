@@ -47,7 +47,11 @@ Use the [LibTorch adapter](torch-calls.md) with a [local session](live-streaming
 
 The POSIX client reserves space before it maps a segment. The CPU touches each data page once. LibTorch imports the payload, labels and statistics as CUDA tensors through DLPack. These tensors use the mapped addresses directly. The model keeps its own storage. A GPU copy into a snapshot slot can appear as a transfer to pageable memory in a trace.
 
-Use plain heatmaps or named tiles that fit the data view budget. For example, the MNIST trainer tiles `conv1.filters` by filter and `conv1.act` by channel. Empty tiles contain NaN. Points accept two or three coordinates and optional labels. LibTorch labels on the point device stay on the device. The caller thread copies other labels to a private host copy, and the sender uploads that copy. The sender appends a zero Z coordinate to two-dimensional points. Histograms support automatic bounds or two fixed bounds. The GPU excludes nonfinite samples from ranges and bin counts.
+Use plain heatmaps or named tiles that fit the data view budget. For example, the MNIST trainer tiles `conv1.filters` by filter and `conv1.act` by channel. Empty tiles contain NaN.
+
+Points accept two or three coordinates and optional labels. LibTorch labels on the point device stay on the device. The caller thread copies other labels to a private host copy, and the sender uploads that copy. The sender appends a zero Z coordinate to two-dimensional points.
+
+Histograms support automatic bounds or two fixed bounds. The GPU excludes nonfinite samples from ranges and bin counts.
 
 Images, indexing, reductions, adaptive pooling and histograms with one fixed bound use a transform in host memory. A series uses the single CPU ring. A CUDA series value requires a host copy. GPU programs and the embedded display have separate paths.
 

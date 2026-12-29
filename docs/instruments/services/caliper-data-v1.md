@@ -12,7 +12,11 @@ The service runs SQL over the embedded analytical store of Caliper App. Datasets
 
 ## Semantics
 
-The query engine is the embedded DuckDB of Caliper App. Results cross the contract as [**Arrow C streams**](../tensor-and-arrow-headers.md#arrow-header), so no DuckDB or Arrow C++ type appears in the frozen header. The service has four entry points, and a **job thread** can call all of them. A statement with no result rows succeeds with an empty stream. An `INSERT` can return a count or rows. The app wraps a registered `uri` in a view, and it splices the dataset `name` into SQL. A name that is not a SQL identifier (`[A-Za-z_][A-Za-z0-9_]*`) is thus refused, which also guards against injection.
+The query engine is the embedded DuckDB of Caliper App. Results cross the contract as [**Arrow C streams**](../tensor-and-arrow-headers.md#arrow-header), so no DuckDB or Arrow C++ type appears in the frozen header.
+
+The service has four entry points, and a **job thread** can call all of them. A statement with no result rows succeeds with an empty stream. An `INSERT` can return a count or rows.
+
+The app wraps a registered `uri` in a view, and it splices the dataset `name` into SQL. A name that is not a SQL identifier (`[A-Za-z_][A-Za-z0-9_]*`) is thus refused, which also guards against injection.
 
 ### Stream Ownership Protocol
 
@@ -54,7 +58,9 @@ Caliper App runs three DuckDB stores: `data.duckdb` for this service, `metrics.d
 | metrics | 2% of RAM, between 512 MB and 4 GB | cores ÷ 4, between 1 and 4 |
 | artifacts | 1% of RAM, between 256 MB and 2 GB | cores ÷ 16, between 1 and 2 |
 
-MB and GB are DuckDB's decimal units (10⁶ and 10⁹ bytes), and the core division rounds down. If the app cannot read the RAM or the core count, the lower bound applies. On a 64 GiB, 18-core Mac, the data store gets 17179MB and 9 threads, metrics gets 1374MB and 4 threads, and artifacts gets 687MB and 1 thread. Without a RAM override, the Linux capacity estimate uses the smallest known limit from physical RAM and the cgroup v2 hierarchy. It uses the hardware thread count for CPU capacity. In a constrained container, set the overrides below.
+MB and GB are DuckDB's decimal units (10⁶ and 10⁹ bytes), and the core division rounds down. If the app cannot read the RAM or the core count, the lower bound applies. On a 64 GiB, 18-core Mac, the data store gets 17179MB and 9 threads. On that Mac, metrics gets 1374MB and 4 threads, and artifacts gets 687MB and 1 thread.
+
+Without a RAM override, the Linux capacity estimate uses the smallest known limit from physical RAM and the cgroup v2 hierarchy. It uses the hardware thread count for CPU capacity. In a constrained container, set the overrides below.
 
 The memory limit caps DuckDB's buffer manager and reserves nothing up front. A query that needs more memory than the limit spills to DuckDB's temporary directory beside the database file.
 
@@ -104,7 +110,9 @@ if (data.query("SELECT label, AVG(x), AVG(y), AVG(z) FROM embed_points GROUP BY 
 
 A job thread sends SQL or a dataset name to the app. The app owns the database and the dataset registry. It returns the schema and record batches in an Arrow IPC stream. A query returns `app.instrument_process_result_limit` in `last_error` if its conversion buffers or encoded result exceed the message limit.
 
-The app interrupts an active query when the child disconnects or the call times out. A service call times out after 10 seconds, and the instrument process then stops with a process fault. This also applies to a valid slow query and to a wait for a store lock that another instrument holds. Keep each query from an instrument process short. Local file reads and writes from an instrument process require regular files, thus a `COPY TO '/dev/null'` is refused as a pipe read is. This rule also applies to files behind views and dataset names. An instrument process refuses SQL text over 64 KiB before it sends the query. The caller releases the Arrow C stream after use.
+The app interrupts an active query when the child disconnects or the call times out. A service call times out after 10 seconds, and the instrument process then stops with a process fault. This also applies to a valid slow query and to a wait for a store lock that another instrument holds. Keep each query from an instrument process short.
+
+Local file reads and writes from an instrument process require regular files, thus a `COPY TO '/dev/null'` is refused as a pipe read is. This rule also applies to files behind views and dataset names. An instrument process refuses SQL text over 64 KiB before it sends the query. The caller releases the Arrow C stream after use.
 
 Each instrument process uses its own connection to the app database. Committed tables and datasets are available to other connections. Temporary tables and their datasets stay on the connection that created them. If the process exits with an open transaction, the app rolls it back. If the app cannot encode the result of an insert, update, or delete, it rolls back the transaction. If the connection ends after commit, check the stored data before you retry a write.
 

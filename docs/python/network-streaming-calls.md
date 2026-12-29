@@ -45,7 +45,7 @@ The server keeps the last 1,048,576 values of each series whether or not a viewe
 
 Producer state broadcasts for views, sessions, controls, selections per item space, and unrequested program states coalesce in place per connection. Slow viewers thus wait on socket drain without a close code 1008 disconnect. The server limits peer-provoked replies and errors per connection to 65,536 messages and 0.1 percent of physical RAM, with a 16 MiB floor. `CALIPER_CONTROL_QUEUE_BYTES` overrides the byte bound, and the server keeps one PONG for the latest PING. Only a peer that floods inbound requests or pings and does not read replies reaches that limit and closes with code 1008. The sender works outside the training loop, but a CUDA transfer can delay a view call.
 
-Scene messages travel in the same queue, in order with the replies, but the server counts them apart. It hands a connection at most two of them at a time, each at most a frame of 64 MiB, so they are bounded by 128 MiB and never close a connection that the protocol allows. These are limits of the server in Caliper Py, not rules of the protocol.
+Scene messages travel in the same queue, in order with the replies, but the server counts them apart. The server hands a connection at most two scene messages at a time. Each message fits in one frame of at most 64 MiB. Thus the messages total at most 128 MiB and never close a connection that the protocol allows. These are limits of the server in Caliper Py, not rules of the protocol.
 
 [](){#caliper.connect}
 ### `connect`

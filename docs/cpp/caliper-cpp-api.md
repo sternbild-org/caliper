@@ -89,6 +89,8 @@ TensorView::from_vector(vec, shape = {});  // float, int32_t, or uint8_t
 
 ## Thread Rules
 
-The session and its handles use locks for shared state. Finish calls on an object before you move or destroy it. Call `Session::step()` from your worker thread. Actions and pause waits then stay aligned with loop iterations. Viewer selections call `ItemSpaceOptions::on_select` on the network pump thread. The `select()` and `clear()` methods call it on the caller's thread. A helper thread runs `details_json`.
+The session and its handles use locks for shared state. Finish calls on an object before you move or destroy it. Call `Session::step()` from your worker thread. Actions and pause waits then stay aligned with loop iterations.
+
+Viewer selections call `ItemSpaceOptions::on_select` on the network pump thread. The `select()` and `clear()` methods call it on the caller's thread. A helper thread runs `details_json`.
 
 `caliper::embed::Core` follows the Caliper C++ view part C thread contract ([Threading](embedding-api.md#threading)). Call every `Core` member on one frame thread. The free functions `caliper::embed::api_version()` and `caliper::embed::colormap_lut()` run on any thread. Any-thread service tables from `get_service()` also run on any thread.

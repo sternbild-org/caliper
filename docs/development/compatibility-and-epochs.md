@@ -108,7 +108,9 @@ The file `registry/versions.toml` records each active contract epoch, package ve
 
 The Instrument ABI epoch is an integer that versions the contract. The contract covers the entry points in [Instrument ABI](../instruments/instrument-contract.md) (`abi.h`), the `CaliperHost` layout, and the UI-stack pin. A host speaks exactly one epoch, and the epoch check is exact equality. Before Caliper App opens an instrument library, it compares `[compat].abi_epoch` with its own epoch. It refuses an instrument built for an older or newer epoch, thus an epoch change requires a rebuild of every library instrument. After the app opens the library, it checks that the descriptor carries the same epoch.
 
-Within an epoch, the ID of a service carries its version. `caliper.tensor_bridge.v1` is the first version of a table. The IDs `caliper.tensor_bridge.v1_1` and `caliper.tensor_bridge.v1_2` are revisions that append to it. A major ID such as `caliper.metrics.v2` is reserved for an incompatible change. Epoch 3 removed the geometry service (`caliper.geometry.v1` to `v1_3`) and export service (`caliper.export.v1` and `caliper.export.v1_1`). Epoch 4 renamed the Instrument ABI structs, descriptor export (`caliper_instrument_descriptor`), and host data-directory field (`instrument_data_dir`) under the unified contract. The app refuses an instrument built for an earlier epoch before its library opens.
+Within an epoch, the ID of a service carries its version. `caliper.tensor_bridge.v1` is the first version of a table. The IDs `caliper.tensor_bridge.v1_1` and `caliper.tensor_bridge.v1_2` are revisions that append to it. A major ID such as `caliper.metrics.v2` is reserved for an incompatible change.
+
+Epoch 3 removed the geometry service (`caliper.geometry.v1` to `v1_3`) and export service (`caliper.export.v1` and `caliper.export.v1_1`). Epoch 4 renamed the Instrument ABI structs, descriptor export (`caliper_instrument_descriptor`), and host data-directory field (`instrument_data_dir`) under the unified contract. The app refuses an instrument built for an earlier epoch before its library opens.
 
 !!! note "Epochs Instead of a Rolling Contract"
     Library instruments write raw ImGui against the headers of Caliper App and share its ImGui context. Thus the UI-stack pin is part of the epoch. The pin is the exact ImGui, ImPlot, ImPlot3D and ImGuiFileDialog versions and the `imconfig`. A change of the pin costs an instrument rebuild instead of a silent break. See [Architecture](../introduction/architecture.md).
@@ -139,7 +141,7 @@ The package version file uses the CMake `SameMajorVersion` rule. The call `find_
 The build records how it built an instrument. `caliper_add_instrument()` copies the manifest that the author writes to the folder beside the built library and adds a `[build]` table to the copy ([Stamped Manifest](../instruments/sdk-package.md#stamped-manifest)). Nobody writes the `[build]` table by hand. It holds two keys:
 
 - `[build].sdk` is the Caliper SDK version that built the instrument. It is a record for diagnosis, and Caliper App never compares it. The epoch, the UI-stack hash, and service negotiation decide compatibility.
-- `[build].ui_stack` is a hash of the ImGui version number, the checked-out commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog, the `imconfig.h` and the UI-stack definitions that the instrument used ([UI-Stack Hash](../instruments/sdk-package.md#ui-stack-hash)). Uncommitted edits to those sources do not change it. The epoch number does not catch a mismatch such as a changed `imconfig`, and such a mismatch crashes the shared ImGui context. If the key is present and differs from the hash of the app, the app refuses the instrument before it opens the library. A manifest without the key, or a host built without a hash, is not checked.
+- `[build].ui_stack` is a hash of the ImGui version number and the checked-out commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog. The hash also covers the `imconfig.h` and UI-stack definitions that the instrument used ([UI-Stack Hash](../instruments/sdk-package.md#ui-stack-hash)). Uncommitted edits to those sources do not change it. The epoch number does not catch a mismatch such as a changed `imconfig`, and such a mismatch crashes the shared ImGui context. If the key is present and differs from the hash of the app, the app refuses the instrument before it opens the library. A manifest without the key, or a host built without a hash, is not checked.
 
 ### Instrument Versions and Requirements
 
@@ -190,7 +192,7 @@ An author raises the schema when a change to the stored data makes it unreadable
 
 [Instrument ABI Epochs and UI Tokens](code-conventions.md#instrument-abi-epochs-and-ui-tokens) in Code Conventions gives the rule for when a feature moves into the core. A published table cannot be taken back, so a service comes from working code.
 
-A promoted feature arrives as a new service id or as a new revision of an existing service, never as a change to a published table (see [Growth Rules](#growth-rules)). From then on:
+A promoted feature arrives as a new service id or as a new revision of an existing service. It never changes a published table (see [Growth Rules](#growth-rules)). From then on:
 
 - An instrument that needs the feature declares the new service id. A host that lacks the service refuses the instrument when the id is in `[services].required`. The instrument falls back when the id is in `[services].optional`.
 - An instrument that bundles its own copy of the feature keeps working unchanged, because nothing it depends on changed. It can move to the service in a later release of its own.

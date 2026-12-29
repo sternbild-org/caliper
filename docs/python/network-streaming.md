@@ -36,7 +36,7 @@ Multiple producers can stream to one hub, and multiple viewers can watch that hu
 
 A script calls `show()`, `points()`, `series()`, `histogram()`, `scene()`, and `watch()` once, regardless of which viewers attach. Routes can skip snapshots when no viewer watches, the interval has not elapsed or space is short. The server can still collect series values, and a scene can retain static data for later viewers. Local sessions write to shared memory and in-process windows use a local render thread ([Live Sessions](live-streaming.md)). The network route sends copies over a loopback WebSocket.
 
-The view calls use the same names and arguments. A network subscription can further limit the update rate. On a system with all three viewers, the same training script can display in Caliper App, a notebook widget, and Caliper JS at the same time.
+The view calls use the same names and arguments. A network subscription can further limit the update rate. With all three viewers on one system, a single training script can display in Caliper App, a notebook widget, and Caliper JS simultaneously.
 
 Local transports share physical tensor pages with zero copies ([Zero-Copy Tensors](zero-copy-tensors.md)). The network route uses host memory to encode each snapshot as a binary wire frame.
 

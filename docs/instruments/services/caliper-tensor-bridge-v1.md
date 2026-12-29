@@ -92,7 +92,9 @@ the device once at the handoff. The instrument calls `torch::mps::synchronize()`
 adapter's `synced_to_tensor`, and then calls `update_texture`. That drain is a full-device barrier, and v1_1 replaces it
 with stream ordering where Caliper App honors it.
 
-When the app vends `caliper.tensor_bridge.v1_1`, the `caps()` query reports what it honors. Metal supports stream order. Vulkan requires device pairing, timeline support and event support in the device adapter. Without the stream order flag, the adapter calls `synced_to_tensor`. With the flag, it passes the current CUDA stream or the Metal queue in `CaliperTensor.stream`. A missing Metal queue triggers a drain. The default CUDA stream can have a null handle. The
+When the app vends `caliper.tensor_bridge.v1_1`, the `caps()` query reports what it honors. Metal supports stream order. Vulkan requires device pairing, timeline support and event support in the device adapter.
+
+Without the stream order flag, the adapter calls `synced_to_tensor`. With the flag, it passes the current CUDA stream or the Metal queue in `CaliperTensor.stream`. A missing Metal queue triggers a drain. The default CUDA stream can have a null handle. The
 adapter side and the reasons are in [Adapters](../adapters.md) and
 [Zero-Copy Tensors](../../python/zero-copy-tensors.md#sync-ladder).
 

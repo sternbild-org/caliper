@@ -103,7 +103,7 @@ The call also publishes these names:
 | `lr` | Series | The learning rate of group 0 that each step used |
 | `model` | Scene | One entity, `modules`, with one box for each watched module along +y |
 
-The size of a box shows the parameter count of its module, and its color shows the mean absolute value of the last output of the module. The label is the module name. The row id of a box is the index of its module in `WatchHandle.modules`, thus a pick on a box names the module. The hook prepares the layout at registration and updates the colors when a viewer watches the scene. The argument `scene=False` leaves it out.
+The size of a box shows the parameter count of its module. The box color shows the mean absolute value of the last output of that module. The label is the module name. The row id of a box is the index of its module in `WatchHandle.modules`, thus a pick on a box names the module. The hook prepares the layout at registration and updates the colors when a viewer watches the scene. The argument `scene=False` leaves it out.
 
 Without a scheduler, the new rates stay in `optimizer.param_groups`. Under a torch learning rate scheduler, a new `lr` scales the schedule from the step where it applies. The hook multiplies the scheduled rates by a factor before each step and takes it off after the step. The scheduler thus neither undoes the change nor compounds it. `param_groups` and `get_last_lr()` show the scheduled rates, and the series `lr` shows the rate that the step used. `WatchHandle.remove()` also removes `lr` and the loss tap, and it leaves the series and the scene.
 
@@ -111,7 +111,7 @@ On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter
 
 ## Programs in the Script
 
-With `caliper.watch(model)` or `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script without an active `caliper.watch()` announces neither capability. A viewer with an open connection learns both changes: it can send a program after the first watch starts, and the app states that the script takes no programs after the last watch ends.
+With `caliper.watch(model)` or `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script without an active `caliper.watch()` announces neither capability. A viewer with an open connection learns of both changes. After the first watch starts, the viewer can send a program. After the last watch ends, the app states that the script takes no programs.
 
 `caliper._producer` runs programs on Metal on macOS and as CUDA kernels on Linux. It checks each program in the sandbox and reads each input tensor in place. At a checkpoint, `caliper.step()` skips due programs if the output queue holds earlier results or a transfer of those results is in progress. That output can still refer to the program buffers. The optimizer hook calls it before the update. The panel shows a refusal or a stopped program, and the script can continue.
 
@@ -126,7 +126,7 @@ The script lists named modules as intervention points. It also lists individual 
 The app's model runner starts a script as a managed run and sets `CALIPER_RUN_DIR`, with the other variables of [Managed Runs](../agents/managed-runs.md). When that variable is set, `caliper.watch(model, optimizer)` and `caliper.watch(model)` also do the following, and the script needs no other line.
 
 1. It starts the server when none runs.
-2. It loads the checkpoint that `CALIPER_RUN_RESUME` names into the model and the optimizer. The file has the state of its step, thus the run goes on with that step and its own parameters. A file of another version ends the run before any state loads, and the message names the file, its version and the version that this Caliper reads.
+2. It loads the checkpoint that `CALIPER_RUN_RESUME` names into the model and the optimizer. The file has the state of its step, thus the run goes on with that step and its own parameters. A file of another version ends the run before any state loads. The message names the file, its version and the version that this Caliper reads.
 3. It applies the parameter values of the checkpoint, and then those of `CALIPER_RUN_PARAMS`, when each parameter is registered. A value of the wrong type causes a warning, and a number out of range is clamped.
 4. It registers the actions `caliper.checkpoint` and `caliper.stop`. The run bar of the live page shows them as **Save Checkpoint** and **Stop Run**.
 5. It writes the link file that `CALIPER_RUN_LINK_FILE` names, with the control link of the stream and no newline. The file comes last, thus the app that attaches finds the parameters and the actions. The link goes only to this file, and `caliper.serve()` does not print it.

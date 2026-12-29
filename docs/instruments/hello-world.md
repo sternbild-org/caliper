@@ -218,13 +218,19 @@ The rail shows the Caliper icon, the CALIPER wordmark, and the version. Below th
 
 A project is a folder that Caliper App opens as its workspace, and any folder opens. The list shows the recent projects, newest first. Each row shows the folder name, and under it the full path of the folder. **Open** at the right of a row marks the open project, which stays open while the landing screen shows. A row whose folder is missing is muted, shows **Not found**, and does not open.
 
-Double-click a row, or select it and press Enter, to open its project. The project opens in its workspace, on the instrument that was open in it ([Project Tabs](../builder/workspace.md#project-tabs)). The open project shows its workspace again. Right-click a row for **Open**, **Show in Finder**, and **Remove from Recent Projects**. **Show in Finder** shows the folder in a Finder window. Removal takes the project off the list and keeps its files. For a missing folder, **Open** and **Show in Finder** are disabled.
+Double-click a row, or select it and press Enter, to open its project. The project opens in its workspace, on the instrument that was open in it ([Project Tabs](../builder/workspace.md#project-tabs)). The open project shows its workspace again.
+
+Right-click a row for **Open**, **Show in Finder**, and **Remove from Recent Projects**. **Show in Finder** shows the folder in a Finder window. Removal takes the project off the list and keeps its files. For a missing folder, **Open** and **Show in Finder** are disabled.
 
 Type in the command bar to search the projects as you type. Every space-separated term must match the folder name or the path, in any case. During a search, the heading gives the number of rows that match, such as "2 of 8 projects". When no row matches, the list says so.
 
 With no recent project, the section shows "No recent projects." and the **New Project** and **Open Project** buttons.
 
-`New Project` asks for a name and a location. **Browse** opens the folder panel of macOS for the location, where you can also make a folder. **Create** makes the folder `<Location>/<Name>`, adds it to the list, and opens it. **Create** refuses a name that is already a folder in the location. Click **Open Project** and choose a folder. On macOS, the app uses the system folder panel. On Windows and Linux, the app uses its own folder dialog. When the open instrument has unsaved changes, the app asks to save them before it opens another project. For `New Project`, the app asks before it makes the folder, so **Cancel** makes no folder.
+`New Project` asks for a name and a location. **Browse** opens the folder panel of macOS for the location, where you can also make a folder. **Create** makes the folder `<Location>/<Name>`, adds it to the list, and opens it. **Create** refuses a name that is already a folder in the location.
+
+Click **Open Project** and choose a folder. On macOS, the app uses the system folder panel. On Windows and Linux, the app uses its own folder dialog.
+
+When the open instrument has unsaved changes, the app asks to save them before it opens another project. For `New Project`, the app asks before it makes the folder, so **Cancel** makes no folder.
 
 The list is the file `recent-projects.json` in the app-data folder, with the path and the last time that the app opened each project. The app adds a project when it opens the project from the landing screen, from `--workspace`, or at start. It also adds the default workspace when it first opens that folder. A demo keeps its own workspace and does not go on the list.
 

@@ -18,9 +18,9 @@ The first save of an instrument that was never saved opens the **Save Instrument
 
 Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. If you press Return while the app still reads the list of instruments, the dialog saves when the list is ready. If you change the name or the ID before that, press Return again. Esc or **Cancel** saves nothing.
 
-The Save of "Save changes to <name>?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Preview](#browser-preview)).
+The Save of "Save changes to &lt;name&gt;?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Preview](#browser-preview)).
 
-The open blueprint stays open, with its unsaved changes, when you go Home. If the blueprint has unsaved changes, the app asks "Save changes to <name>?" before New Instrument, before you open another instrument or another project, and before you close the window or quit with ⌘Q. The name is the blueprint's title. Click **Save** or press Enter to save and continue. **Don't Save** continues without a save. Click **Cancel** or press Esc to keep the current instrument.
+The open blueprint stays open, with its unsaved changes, when you go Home. If the blueprint has unsaved changes, the app asks "Save changes to &lt;name&gt;?" before New Instrument, before you open another instrument or another project, and before you close the window or quit with ⌘Q. The name is the blueprint's title. Click **Save** or press Enter to save and continue. **Don't Save** continues without a save. Click **Cancel** or press Esc to keep the current instrument.
 
 If the workspace must open before the app can check the blueprint, the prompt immediately shows "Waiting for the workspace to open". Click **Cancel** or press Esc to cancel the action. When the workspace opens, the app asks about any unsaved changes.
 

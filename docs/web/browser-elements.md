@@ -14,7 +14,9 @@ See [Live View Pages](live-page-embed.md), [Recording Replay](recording-replay.m
 
 ## `<caliper-view>`
 
-One live view of the stream. It has a header and a drawing area. The header shows the name of the view, its data view picker, a line about the view, the run state, its toggles and a status dot. Two renderers draw the area: Caliper's own views compiled to WebAssembly, which draw with WebGPU and are the only WebGPU drawing in the page, and the views of the element itself, written in TypeScript, which draw with Canvas 2D. [Renderer Selection](#renderer-selection) says which one draws a view. The header, the gestures, the events and the highlights are the same with both.
+The element shows one live view of the stream. It has a header and a drawing area. The header shows the name of the view, its data view picker and a line about the view. It also shows the run state, its toggles and a status dot.
+
+Two renderers can draw the area. Caliper's own views, compiled to WebAssembly, draw with WebGPU. Only these views draw with WebGPU on the page. The element's own TypeScript views draw with Canvas 2D. [Renderer Selection](#renderer-selection) says which one draws a view. The header, the gestures, the events and the highlights are the same with both.
 
 ### Attributes
 
@@ -38,7 +40,11 @@ A linked selection draws the selected points over the other points, which are di
 
 The header has three toggles: `log` for a series or a histogram, `follow` for a series, and `rotate` for 3-D points. `rotate` is off until the user presses it. It turns the view slowly about its vertical axis, and any drag in the view stops it.
 
-Both renderers draw 3-D points inside a box around the data. The edges of the box are a wireframe with tick labels. One edge of each axis also shows the name of the axis. A faint grid lies on the floor, the face across the vertical axis that is behind the data. The renderer draws the back edges and the grid behind the points, and the other edges and the labels in front of them. Nearer points look larger, within a factor of 0.5 to 2 of their size at the target of the camera. Points behind the target look dimmer in proportion to their distance, down to half their brightness at the far side of the data, and keep their hue. Selected points keep their full color. The camera starts at the same three-quarter view in both renderers, fitted to the data, and a double click returns to it. 2-D points have no box, cues or `rotate`.
+Both renderers draw 3-D points inside a box around the data. The edges of the box are a wireframe with tick labels. One edge of each axis also shows the name of the axis. A faint grid lies on the floor, the face across the vertical axis that is behind the data. The renderer draws the back edges and the grid behind the points, and the other edges and the labels in front of them.
+
+Nearer points look larger, within a factor of 0.5 to 2 of their size at the target of the camera. Points behind the target keep their hue but look dimmer in proportion to their distance. Their brightness drops to half at the far side of the data. Selected points keep their full color.
+
+The camera starts at the same three-quarter view in both renderers, fitted to the data, and a double click returns to it. 2-D points have no box, cues or `rotate`.
 
 ### Renderer Selection
 
@@ -83,7 +89,9 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 
 ## `<caliper-controls>`
 
-The controls of the session: the run state with Pause or Resume and Step, every parameter the script registered and every action. A `number` or `integer` parameter with a range shows a slider and field, but linear `integer` spans above 10,000 show only the field. The slider uses a log scale if the parameter says so. A parameter without a range shows the field only. A `boolean` shows a toggle, a `choice` shows a menu, and a `text` parameter shows a text area (up to 4,096 UTF-8 bytes, where Return submits and Shift+Return inserts a new line).
+The controls of the session: the run state with Pause or Resume and Step, every parameter the script registered and every action. A `number` or `integer` parameter with a range shows a slider and field, but linear `integer` spans above 10,000 show only the field. The slider uses a log scale if the parameter says so. A parameter without a range shows the field only.
+
+A `boolean` shows a toggle, a `choice` shows a menu, and a `text` parameter shows a text area of up to 4,096 UTF-8 bytes. In the text area, Return submits and Shift+Return inserts a new line.
 
 An action shows a button and its last result. The button is marked busy while the action is queued or running. The controls travel on the WebSocket of the stream, so they work while a notebook cell runs.
 

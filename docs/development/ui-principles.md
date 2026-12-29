@@ -26,7 +26,7 @@ These rules apply to the text of the interface. [Documentation](code-conventions
 - **Panes are shares of the window, not fixed pixel sizes.** Each pane has a minimum that grows with the text scale and has no maximum. A larger window thus gives every pane more room.
 - **A view's content fills its view.** A 3-D or 2-D view fits its content when it opens, when the window resizes and after the data changes. The fit does not jump.
 - **Different questions get different tabs** and not more panes.
-- **Caliper App chrome takes its own space.** The page bar, the status bar and the jobs tray are strips at the window edges. The panes fill only the space the strips leave. Nothing the app shows covers a pane unless the user opens it, as with a popup. A strip that comes and goes waits a moment before it takes its space and before it gives the space back, so the panes do not jump.
+- **Caliper App chrome takes its own space.** The page bar, the status bar and the jobs tray are strips at the window edges. The panes fill only the space the strips leave. Nothing the app shows covers a pane unless the user opens it, as with a popup. A strip that comes and goes waits a moment before it takes its space and before it gives the space back, so the panes do not jump. If the user clears the finished jobs and no job runs, the jobs tray closes immediately.
 
 ## Window Regions
 
@@ -59,11 +59,13 @@ In a narrow window, each item of the status bar shows whole or not at all, becau
 
 Home has another form. Its status bar shows the newest event at the left and the facts of the machine at the right.
 
-The step of a run is the step that its newest data carries. A checkpoint holds the run at that step, and the step goes up only when the script goes on. A script that runs reports its step at most one time each second, thus the app raises that report to the newest step of the data that it received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history.
+The step of a run is the step that its newest data carries. A checkpoint holds the run at that step, and the step goes up only when the script goes on. A script that runs reports its step at most one time each second. Thus the app raises that report to the newest step of the data that it received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history.
 
-The app also counts the rate of the steps one time for each frame, from the newest arrivals of this step. The page bar and the status bar of the browser page use the code of the app window in `src/runtime/ui/window_bars.h`. The status bar of the page gets the device, the connection with the script and the agent from the app window as text, and only the page of the person gets them. It reads the rate from the snapshot, because the page gets the steps at another time and would show another rate. Data can arrive between two frames, thus each published frame raises the step to the newest kept step that it holds, and both windows show the step of the frame.
+The app also counts the rate of the steps one time for each frame, from the newest arrivals of this step. The page bar and the status bar of the browser page use the code of the app window in `src/runtime/ui/window_bars.h`. The status bar of the page gets the device, the connection with the script and the agent from the app window as text, and only the page of the person gets them. It reads the rate from the snapshot, because the page gets the steps at another time and would show another rate.
 
-The title of a panel and a reading in the run bar show the step of their own data. The step that ends in a hold takes one snapshot of each view that the script calls in it. Thus a paused run, its newest loss and those views have the same step. The step of a finished run is the number of its updates, and its newest loss has a step that is one lower, because no batch measured the final model.
+Data can arrive between two frames. Thus each published frame raises the step to the newest kept step that it holds. Both windows show the step of that frame.
+
+The title of a panel and a reading in the run bar show the step of their own data. The step that ends in a hold takes one snapshot of each view that the script calls in it. Thus a paused run, its newest loss and those views have the same step. The step of a finished run is the number of its updates. Its newest loss has a step that is one lower because no batch measured the final model.
 
 ## Behavior
 

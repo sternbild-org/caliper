@@ -59,7 +59,7 @@ The resolved data view is the full dictionary that the producer returns after it
 
 A producer exposes interactive controls when it names tensor dimensions with `dims=`, such as `("layer", "sequence", "head", "query", "key")`, or offers multiple named sources through `caliper.offer()` and `caliper.watch()`. The stream advertises every source, dimension name, and dimension size in `VIEWS`. Each viewer builds interactive source and dimension pickers from that metadata.
 
-A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer uses this order.
+A viewer request can select one source, slice or stride any dimension, and reduce dimensions away. It can also tile one extra dimension as a mosaic and adjust the extent or point budget. The producer uses this order.
 
 1. Select the source tensor.
 2. Apply integer and range indexing in source dimension order.
@@ -73,7 +73,7 @@ The producer keeps deterministic source order across all operations so hovered c
 
 Each network subscription owns an independent data view. Two viewers or two notebook widgets can inspect different layers, heads, or reductions of the same view at the same time. The producer deduplicates identical resolved data views and computes each distinct view once per snapshot. A source that no active route selects performs no tensor work.
 
-A script defines the default data view with the `data_view=` argument or with `caliper.set_data_view()`. Local shared-memory sessions and in-process windows draw that default, and every new network subscription starts from it. Even a plain view without explicit `dims=` exposes one default source named `data` over the network, which lets viewers zoom into a sub-range or request a smaller pooling budget.
+A script defines the default data view with the `data_view=` argument or with `caliper.set_data_view()`. Local shared-memory sessions and in-process windows draw that default, and every new network subscription starts from it. Even a plain view without explicit `dims=` exposes one default source named `data` over the network. This lets viewers zoom into a sub-range or request a smaller pooling budget.
 
 ## Rate and Budget
 

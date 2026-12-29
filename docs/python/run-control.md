@@ -33,15 +33,21 @@ When no control request waits, `caliper.step()` checks one `busy` flag, incremen
 
 While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. In the initial state (`RUN_NONE`), parameter changes take effect immediately and actions enter the queue. The script refuses remote pause and step requests in that state. A local pause can change the state before the first checkpoint.
 
-A finished managed run holds the weights from its last update, and its step is the number of its updates. No batch measured the final model, thus the newest value of `loss` has a step that is one lower. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
+A finished managed run holds the weights from its last update, and its step is the number of its updates. No batch measured the final model, thus the newest value of `loss` has a step that is one lower. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update.
 
-When a run pauses or finishes, a viewer gets the data of the held step before the new state. The checkpoint reads the sources that `caliper.offer` registered and runs the programs of the held step. Then it announces the state, thus a viewer that sees it reads their output for that step. A stopped run also sends the offered sources of its last step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from an earlier step, and the view shows the step of that frame. See [Views of a Held Run](tensor-views.md#views-of-a-held-run).
+The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
+
+When a run pauses or finishes, a viewer gets the data of the held step before the new state. The checkpoint reads the sources that `caliper.offer` registered and runs the programs of the held step. Then it announces the state, thus a viewer that sees it reads their output for that step.
+
+A stopped run also sends the offered sources of its last step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from an earlier step. The view shows the step of that frame. See [Views of a Held Run](tensor-views.md#views-of-a-held-run).
 
 ## Parameters and Actions
 
-`caliper.param()` registers up to 64 parameters per script. It accepts Boolean, integer, and floating-point values. A string with choices defines a `choice` parameter. A string without choices defines a `text` parameter. The control layer validates each new value. It sets `Param.value` in `RUN_NONE` and uses `Param._pending` in other states. If several updates arrive before the script applies them, the newest value wins. When the script services controls, it applies pending values to `Param.value` and can publish a new `CONTROLS` snapshot.
+`caliper.param()` registers up to 64 parameters per script. It accepts Boolean, integer, and floating-point values. A string with choices defines a `choice` parameter. A string without choices defines a `text` parameter.
 
-`caliper.action()` registers a zero-argument Python callable, up to 64 actions per script. Viewers trigger actions only by registered name and never send code or arguments. Duplicate requests for an action already waiting in the queue coalesce onto the same execution. Return values (truncated to 1,024 UTF-8 bytes) go back to every waiting viewer, while exceptions return an error reply and emit a `RuntimeWarning` without terminating the training loop. An unserviced action times out after 10 minutes.
+The control layer validates each new value. It sets `Param.value` in `RUN_NONE` and uses `Param._pending` in other states. If several updates arrive before the script applies them, the newest value wins. When the script services controls, it applies pending values to `Param.value` and can publish a new `CONTROLS` snapshot.
+
+`caliper.action()` registers a zero-argument Python callable, up to 64 actions per script. Viewers trigger actions only by registered name and never send code or arguments. Duplicate requests for an action already waiting in the queue coalesce onto the same execution. Return values (truncated to 1,024 UTF-8 bytes) go back to every waiting viewer. Exceptions return an error reply and emit a `RuntimeWarning`, but the training loop continues. An unserviced action times out after 10 minutes.
 
 ## Run State Machine
 

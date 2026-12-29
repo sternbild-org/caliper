@@ -1,6 +1,6 @@
 // The hub of wire protocol v3 (src/protocol/net/hub.h) in ONE process: a Hub runs
 // on its own thread on 127.0.0.1, and fake producers and fake viewers, built
-// from the WebSocket client of net/ws.h and the codec of net/wire.h, talk to
+// from the WebSocket client of net/ws_client.h and the codec of net/wire.h, talk to
 // it from the test thread. The fake producer behaves as caliper.serve() does
 // on a hub connection (sdk/python/caliper/_net.py): it answers SUBSCRIBE with a
 // resolved data view, sends series backfill, snapshots for open
@@ -11,6 +11,7 @@
 #include "app/api/api_server.h"
 #include "protocol/net/http_door.h"
 #include "protocol/net/hub_internal.h"
+#include "protocol/net/ws_client.h"
 #include "../../support/test_temp.h"
 
 #include <algorithm>
