@@ -2,6 +2,7 @@
 // snapshot's size, drawn with nearest sampling through the plot transform.
 
 import type { Plot2D } from './plot.js';
+import { NO_2D_CONTEXT } from './base.js';
 import { C } from './theme.js';
 import { lutIndexer } from '../colors/colormap.js';
 
@@ -26,7 +27,7 @@ export class Heatmap2D {
 
   constructor() {
     const ctx = this.canvas.getContext('2d', { alpha: false });
-    if (!ctx) throw new Error('no 2d context');
+    if (!ctx) throw new Error(NO_2D_CONTEXT);
     this.ctx = ctx;
   }
 

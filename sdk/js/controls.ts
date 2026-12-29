@@ -20,6 +20,8 @@ import type { ActionInfo, ControlReplyMsg, ControlsMsg, ParamInfo, ParamValue } 
 import { isParamText } from './protocol/param-text.js';
 import { C, FONT_MONO, FONT_TEXT, fmt } from './views/theme.js';
 
+const OBSERVED_ATTRIBUTES = ['src', 'height'] as const;
+
 const STYLE = `
 :host { display: block; color: ${C.parchment}; font: 13px/1.4 ${FONT_TEXT}; -webkit-font-smoothing: antialiased; }
 :host([hidden]) { display: none; }
@@ -65,7 +67,7 @@ interface TextDraft { value: string; submitted?: string }
 
 export class CaliperControls extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ['src', 'height'];
+    return [...OBSERVED_ATTRIBUTES];
   }
 
   private sourceProp: StreamClient | null = null;

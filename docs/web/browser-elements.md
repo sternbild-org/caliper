@@ -18,7 +18,7 @@ One live view of the stream. It has a header and a drawing area. The header show
 
 ### Attributes
 
-<!-- by hand: The observedAttributes getter of CaliperView in sdk/js/element.ts returns the attribute list. -->
+<!-- BEGIN checked browser attributes element -->
 | Attribute | Meaning |
 |---|---|
 | `src` | The stream's `ws://` URL with the session token (`session=<id>` selects a hub session), or a static `.calrec` recording URL |
@@ -31,6 +31,7 @@ One live view of the stream. It has a header and a drawing area. The header show
 | `details` | With `link`, the details of a selection made in this view show under it, with one row per item |
 | `wasm-base` | Folder URL that holds `caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`. Defaults to the stream origin or recording folder |
 | `no-scrubber` | Hides the built-in Play button and step slider when `src` or `source` points to a multi-step `.calrec` recording |
+<!-- END checked browser attributes element -->
 
 The header shows the run state, such as `running` or `paused at 1200`, when the producer announces a state other than `none`. This is true with or without `run-controls`. The header disables Pause, Resume, Stop, and Step when control is unavailable, a connection is not ready or drops, or the stream ends. It also disables those buttons when the run finishes or reaches no checkpoint. The tooltip shows the reason in those cases, and the header also disables them while a Stop request waits for a reply.
 
@@ -91,11 +92,12 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 
 ### Attributes
 
-<!-- by hand: The observedAttributes getter of CaliperControls in sdk/js/controls.ts returns the attribute list. -->
+<!-- BEGIN checked browser attributes controls -->
 | Attribute | Meaning |
 |---|---|
 | `src` | The stream's `ws://` URL with a token. The token must give the [right to control](../python/stream-links.md#rights-of-a-link), or every control is disabled |
 | `height` | The largest height of the panel in CSS pixels. The panel scrolls beyond it |
+<!-- END checked browser attributes controls -->
 
 ### Properties and Methods
 
@@ -134,7 +136,7 @@ A view can start before its first snapshot. The plate stays empty until the sele
 
 ### Replay Attributes
 
-<!-- by hand: The observedAttributes getter of CaliperReplay in sdk/js/docs-embed.ts returns the attribute list. -->
+<!-- BEGIN checked browser attributes docs-embed -->
 | Attribute | Meaning |
 |---|---|
 | `src` | Path to the `.calrec` recording file, resolved relative to the page |
@@ -145,6 +147,7 @@ A view can start before its first snapshot. The plate stays empty until the sele
 | `views` | Comma-separated list of view names to render in order. Without it, every supported view in the recording renders in recording order |
 | `height` | Height of each view plate in CSS pixels. Default `280`, minimum `160` |
 | `step` | Initial step shown on load: `first` (default), `last`, or a numeric step value |
+<!-- END checked browser attributes docs-embed -->
 
 ### Replay Properties and Methods
 

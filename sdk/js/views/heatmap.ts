@@ -6,7 +6,7 @@
 import { colormapLut, lutCss } from '../colors/colormap.js';
 import { Heatmap2D } from './heatmap-2d.js';
 import { COLORMAPS, snapshotRange, type PayloadAxis, type SnapshotMsg } from '../protocol/messages.js';
-import { linkedIn, type LinkAxis, type LiveView, type ViewHost } from './base.js';
+import { NO_2D_CONTEXT, linkedIn, type LinkAxis, type LiveView, type ViewHost } from './base.js';
 import { heatmapInfo, imageInfo } from './info.js';
 import { attachGestures } from './interact.js';
 import { drawAxes, fitCanvas, Plot2D } from './plot.js';
@@ -38,7 +38,7 @@ export class HeatmapView implements LiveView {
     this.r.canvas.className = 'data';
     host.body.prepend(this.r.canvas);
     const octx = host.overlay.getContext('2d');
-    if (!octx) throw new Error('no 2d context');
+    if (!octx) throw new Error(NO_2D_CONTEXT);
     this.octx = octx;
     this.plot.yDown = true;
     this.detach = attachGestures(host.overlay, {
