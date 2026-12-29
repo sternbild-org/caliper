@@ -5,9 +5,12 @@
 #include "cli/demo_catalog.h"
 #include "cli/demo_status.h"
 #include "cli/platform/tools.h"
+#include "core/workspace/workspace_files.h"
+#include "protocol/base/app_paths.h"
 #include "protocol/net/json.h"
 
 #include <filesystem>
+#include <map>
 #include <ostream>
 #include <string>
 #include <system_error>
@@ -70,6 +73,25 @@ int DemoFolder::remove(const DemoInstallOptions& opts, std::ostream& out, std::o
     if (!fs::exists(demo_dir, ec) && !fs::is_symlink(demo_dir, ec)) {
         err << "caliper: demo '" << demo.id << "' is not installed\n";
         return 1;
+    }
+
+    // The runtime and app data can share a workspace. Lock each existing
+    // checkpoint once and keep the handles until removal ends.
+    const auto app_workspace = fs::path(caliper::demo_workspaces_root()) / demo.id / "workspace";
+    std::map<fs::path, caliper_workspace::WorkspaceLock> locks;
+    for (const auto& workspace : {demo_dir, demo_dir / "workspace", app_workspace}) {
+        if (fs::exists(workspace / "session/.caliper-files.lock", ec)) {
+            const auto root = fs::canonical(workspace, ec);
+            if (!ec) locks.try_emplace(root, root, ec, "session", false);
+        }
+        if (ec == std::errc::resource_unavailable_try_again) {
+            err << "caliper: an app has demo '" << demo.id << "' open\n";
+            return 1;
+        }
+        if (ec) {
+            err << "caliper: could not check " << workspace.string() << ": " << ec.message() << "\n";
+            return 1;
+        }
     }
 
     emit_progress(opts, "Removing " + demo.title + "...");
