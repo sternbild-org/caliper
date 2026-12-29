@@ -298,7 +298,7 @@ The hub announces `scenes` to producers and viewers. It removes the views of kin
 | `CALIPER_NET_RECORDING_LINGER_MS` | 600,000 | How long an opened recording without viewers stays listed |
 <!-- END checked wire_protocol limits -->
 
-A scene batch can hold up to `CALIPER_NET_MAX_UPDATE_BYTES` (512 MiB), and Caliper Py refuses a larger batch at the call. In the piece form (`scene_pieces`), Caliper Py splits each resource above 8 MiB into RESOURCE parts. Each buffer resource holds up to 128 MiB (`CALIPER_NET_RESOURCE_VERSION_MAX_BYTES`), and each texture resource holds up to 256 MiB (`CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES`). For array-form SCENE_UPDATE messages above 64 MiB, `caliper._wire.split_update` splits an update into up to `CALIPER_NET_MAX_PIECES` (16) pieces.
+A scene batch can hold up to `CALIPER_NET_MAX_UPDATE_BYTES` (512 MiB), and Caliper Py refuses a larger batch at the call. In the piece form (`scene_pieces`), Caliper Py splits each resource above 8 MiB into RESOURCE parts. Each buffer resource holds up to 128 MiB (`CALIPER_NET_RESOURCE_VERSION_MAX_BYTES`), and each texture resource holds up to 256 MiB (`CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES`). Caliper Py and Caliper C++ refuse a batch with a larger resource at the call. For array-form SCENE_UPDATE messages above 64 MiB, `caliper._wire.split_update` splits an update into up to `CALIPER_NET_MAX_PIECES` (16) pieces.
 
 ## Error Codes and Check Order
 

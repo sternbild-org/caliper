@@ -352,6 +352,16 @@ TEST_CASE("a newer class table replaces the one that waits for a subscriber") {
     sess.close();
 }
 
+TEST_CASE("a scene refuses a batch that its resource cannot hold before a viewer subscribes") {
+    Run session;
+    caliper::Scene scene = session.scene("scene", true);
+    // A point takes 32 bytes in the resource, and a resource holds at most CALIPER_NET_RESOURCE_VERSION_MAX_BYTES.
+    const int64_t points = CALIPER_NET_RESOURCE_VERSION_MAX_BYTES / 32 + 1;
+    const std::vector<float> positions(static_cast<size_t>(points) * 3);
+    const auto view = caliper::TensorView::from_vector(positions, {points, 3});
+    CHECK_THROWS_AS(scene.points("cloud", view), std::invalid_argument);
+}
+
 TEST_CASE("run controls: disconnect releases the last upstream route and retains a listener pause") {
     bool keep_listener = false;
     SUBCASE("A connect-only session loses its last route") {}

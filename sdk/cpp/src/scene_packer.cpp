@@ -212,8 +212,7 @@ bool clear_removes(const SceneClearItem& c, const std::string& path, bool item_s
 
 }  // namespace
 
-std::vector<SharedBytes> encode_resource_frames(const std::string& program_id, const PackedResource& res,
-                                                uint64_t step, uint64_t* next_split_version) {
+void check_resource(const PackedResource& res) {
     if (res.stride == 0 || (res.stride % 4) != 0 || res.stride > CALIPER_NET_RESOURCE_STRIDE_MAX) {
         throw std::invalid_argument("resource '" + res.id + "' stride must be a positive multiple of 4 <= 256");
     }
@@ -228,7 +227,12 @@ std::vector<SharedBytes> encode_resource_frames(const std::string& program_id, c
     if (res.bytes.size() < expected_bytes) {
         throw std::invalid_argument("resource '" + res.id + "' byte buffer smaller than count * stride");
     }
+}
 
+std::vector<SharedBytes> encode_resource_frames(const std::string& program_id, const PackedResource& res,
+                                                uint64_t step, uint64_t* next_split_version) {
+    check_resource(res);
+    const size_t expected_bytes = static_cast<size_t>(res.count) * res.stride;
     std::vector<SharedBytes> out;
     if (expected_bytes <= kResourcePartBytes || res.count == 0) {
         wire::Resource m;

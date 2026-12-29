@@ -87,6 +87,9 @@ struct SceneSub {
     caliper_net::SharedBytes classes;  // the frame of the newest class table, in pending_state while it waits
 };
 
+// Throws std::invalid_argument when a resource cannot hold the bytes of `res`.
+void check_resource(const PackedResource& res);
+
 // Encodes one PackedResource as 1 or more RESOURCE wire frames (splitting at 8 MiB).
 std::vector<caliper_net::SharedBytes> encode_resource_frames(
     const std::string& program_id, const PackedResource& res, uint64_t step,

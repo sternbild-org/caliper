@@ -32,7 +32,7 @@ The fields of `SceneOptions` configure a scene.
 
 ## Geometry Primitives
 
-Each method logs one part at entity `path` (empty string targets the scene root) and packs 3.2 piece resources split at 8 MiB. It returns `true` when accepted, or `false` if dropped by rate limit or removed scene:
+Each method logs one part at entity `path` (empty string targets the scene root) and packs 3.2 piece resources split at 8 MiB. It returns `true` when accepted, or `false` if dropped by rate limit or removed scene. It throws `std::invalid_argument` when a resource of the part is above the byte limit of a resource ([Limits](../reference/wire-protocol-3-2.md#limits)):
 
 ```cpp
 bool Scene::boxes(const std::string& path, const TensorView& centers,

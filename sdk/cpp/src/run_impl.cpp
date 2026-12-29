@@ -2788,6 +2788,8 @@ bool SessionImpl::emit_scene_batch(
 
     const int64_t step_val = std::max<int64_t>(0, step.step);
     SceneBatch batch = builder(dims, prog_id, seq, now, static_cast<uint64_t>(step_val));
+    // A later subscription encodes the batch, where an error cannot reach the script.
+    for (const PackedResource& resource : batch.resources) check_resource(resource);
 
     std::lock_guard<std::mutex> lk(mu_);
     auto it = views_.find(scene_name);
