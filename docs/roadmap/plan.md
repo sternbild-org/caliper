@@ -1087,6 +1087,8 @@ A person asks the agent in the side chat for a new instrument on the running mod
 - **A Person Can.** A person asks the agent for a new instrument on the running model. The person approves its card in the app or the browser at any later time and sees the instrument with live data. Nothing expires.
 - **Source.** User walk, step 3.
 - **Done When.** The project owner asks for an instrument on the real MNIST run and approves it later from the browser. The instrument then shows live data in both windows. The check holds on the Mac and on the DGX Spark, with the request once from the app and once from the browser.
+- **Pull Requests.**
+    1. **Camera of a New Scene.** An agent reads and sets the camera of a scene panel before a person sees the new instrument. The commands `camera.get` and `camera.set` then answer for the same view that `panel.render` draws. Thus the agent checks its scene from each side. The camera is a state of the view, as the item Follow Switch and Own View of [Control from Any Window](#control-from-any-window) states. A test sets the camera, reads the same values and finds the change in the next picture ([issue 1006](https://github.com/sternbild-org/caliper/issues/1006)).
 
 ### Keep and Reuse
 
@@ -1136,6 +1138,9 @@ A later trajectory gets entries when the trajectory before it ends. The later tr
 1. **Language Model Bench.** The same walk runs on language models from Hugging Face model folders.
 2. **Hosted Sessions.** Sign-in and a relay let a person outside the local network use a session.
 3. **Run History.** A person records a run, scrubs through it, and restarts it from a checkpoint.
+4. **General 3D Scene.** A person and an agent draw general 3D scenes from the tensors of a running model: shapes, meshes, splats, volumes, and whole scenes with a hierarchy, materials and imported files. The work has two groups, each in this order:
+    1. **Draw Kinds for Tensors.** Instances of built-in shapes (box, ellipsoid and arrow) come first, with a pose for each instance. A mesh with one fixed light comes next. The same light then applies to `surface` and to instances, and a mesh can have instances. Gaussian splats follow, and then textures from tensors on a mesh and on a surface. Volumes come last, first as slices and then with ray marching.
+    2. **Scene System.** A transform hierarchy along the entity path comes first. Cameras and sensors then become objects of the scene, and a person can look through a scene camera. Materials, lights as objects and shadows follow. The import of scene files starts with glTF, and USD comes only for a real need. Skeletal animation has playback only. Large scenes come last, after a measurement shows the need.
 
 ## Outside the Plan
 
