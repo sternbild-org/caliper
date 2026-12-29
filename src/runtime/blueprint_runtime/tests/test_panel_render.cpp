@@ -1225,6 +1225,25 @@ return {
         "docs/agents/instrument-design.md#ui-lint-rules");
 
     check_single_warning(
+        "unknown_key",
+        make_ui_bp("warn_unknown_key", R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        canvas.begin("c", 220, 120)
+        local nx, _ny, drag = canvas.drag("h", 40, 40)
+        if drag.changed then state.set("v", math.floor(nx)) end
+        canvas.rect_filled(12, 12, 80, 50, theme.accent)
+        canvas.finish()
+        if plot.begin("p", { heigth = 90 }) then plot.finish() end
+    end,
+}
+)luau"),
+        "piece.ui_lint_invalid_options",
+        "Unknown key \"heigth\"",
+        "docs/development/piece-interfaces.md#option-and-record-types");
+
+    check_single_warning(
         "manual_drag",
         make_ui_bp("warn_manual_drag", R"luau(
 --!strict

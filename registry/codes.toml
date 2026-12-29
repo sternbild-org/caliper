@@ -3414,6 +3414,15 @@ copies = [
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintEmptyPanel\b' },
 ]
 
+[entries."piece.ui_lint_invalid_options"]
+summary = "A table in ui.luau has a key that its declared type does not have, or a value without a key."
+source = "src/runtime/interface_engine/ui_lint.cpp"
+status = "active"
+copies = [
+    { file = "src/runtime/interface_engine/ui_lint.cpp", pattern = '\bcaliper_codes::kPieceUiLintInvalidOptions\b' },
+    { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceUiLintInvalidOptions\b' },
+]
+
 [entries."piece.ui_lint_slow_frame"]
 summary = "A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws."
 source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
