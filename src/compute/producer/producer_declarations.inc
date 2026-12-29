@@ -7,18 +7,26 @@ bool is_array_name(const char* n) {
                  !std::strcmp(n, "radii"));
 }
 
+// The refusals of a program's source, for each call that takes one.
+caliper_producer_status source_missing(caliper_producer_error* error) {
+    return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "The program has no WGSL source.");
+}
+
+caliper_producer_status source_too_large(size_t size, caliper_producer_error* error) {
+    return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
+                "The source is " + std::to_string(size) + " bytes, above the limit of 65536.");
+}
+
 // 1. The declaration: counts, sizes and limits inside their maximums.
 caliper_producer_status check_desc(const caliper_producer_program_desc* d, caliper_producer_error* error) {
     if (!d->id || !*d->id) return fail(error, CALIPER_PRODUCER_ARGUMENT, kOverLimits, "The program has no id.");
-    if (!d->wgsl) return fail(error, CALIPER_PRODUCER_ARGUMENT, kCompileFailed, "The program has no WGSL source.");
+    if (!d->wgsl) return source_missing(error);
     if (d->input_count > kInputs || (d->input_count && !d->inputs))
         return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "A program has at most 8 inputs.");
     for (size_t i = 0; i < d->input_count; ++i)
         if (!d->inputs[i].var || !*d->inputs[i].var)
             return fail(error, CALIPER_PRODUCER_ARGUMENT, kOverLimits, "An input has no WGSL variable.");
-    if (d->wgsl_size > kSourceBytes)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
-                    "The source is " + std::to_string(d->wgsl_size) + " bytes, above the limit of 65536.");
+    if (d->wgsl_size > kSourceBytes) return source_too_large(d->wgsl_size, error);
     if (d->output_kind == CALIPER_PRODUCER_GEOMETRY) {
         if (d->part != CALIPER_PRODUCER_POINTS && d->part != CALIPER_PRODUCER_LINES)
             return fail(error, CALIPER_PRODUCER_REFUSED, kOutputMismatch, "A geometry output has the part points or lines.");
@@ -46,11 +54,11 @@ caliper_producer_status check_desc(const caliper_producer_program_desc* d, calip
             return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "A pixels output is 1 to 2048 pixels on each side.");
     } else if (d->output_kind == CALIPER_PRODUCER_TENSOR) {
         if (d->tensor_ndim < 1 || !d->tensor_shape)
-            return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "A tensor output needs at least 1 axis.");
+            return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, caliper_builder::blueprint::kTensorOutputNoAxis);
         uint64_t n = 1;
         for (uint32_t i = 0; i < d->tensor_ndim; ++i) {
             if (d->tensor_shape[i] < 1)
-                return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, "Each axis of a tensor output is at least 1.");
+                return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits, caliper_builder::blueprint::kTensorOutputEmptyAxis);
             const uint64_t axis = uint64_t(d->tensor_shape[i]);
             if (axis > UINT32_MAX / n)
                 return fail(error, CALIPER_PRODUCER_REFUSED, kOverLimits,
@@ -269,7 +277,7 @@ caliper_producer_status check_derive_desc(const caliper_producer_derive_desc* d,
             // kResourceCountMax words: four u8 or two u16 elements to a word.
             const uint64_t most = uint64_t(kResourceCountMax) * narrow_per_word(r);
             if (r.count == 0 || r.count > most)
-                return refuse(kBadResource, "The buffer " + id + " has a count outside 1 to " + std::to_string(most) + ".");
+                return refuse(kBadResource, caliper_builder::blueprint::buffer_count_outside(id, most));
             if (r.format || r.texels) return refuse(kBadResource, "The buffer " + id + " has no format or texels.");
         } else if (r.kind == CALIPER_PRODUCER_RESOURCE_TEXTURE) {
             if (r.width == 0 || r.height == 0 || r.width > kTextureSideMax || r.height > kTextureSideMax || r.counted)

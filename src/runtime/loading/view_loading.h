@@ -1,3 +1,4 @@
+// ViewLoading combines reports from views to identify the current load stage.
 #pragma once
 
 #include "runtime/loading/load_progress.h"
