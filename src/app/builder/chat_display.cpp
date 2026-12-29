@@ -1136,7 +1136,8 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         ImGui::SetNextWindowPos(v2(lay.faults.right(), lay.header.bottom() + 2.0f), ImGuiCond_Always, v2(1.0f, 0.0f));
         ImGui::SetNextWindowSize(v2(std::min(P.w - 2.0f * m.pad, std::round(420.0f * s)), 0.0f));
         if (ImGui::Begin("##chat.diagnostics", &diagnostics_open_,
-                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking)) {
             ImGui::PushFont(L.mono, L.mono_size);
             const size_t from = faults.size() > 12 ? faults.size() - 12 : 0;
             for (size_t i = from; i < faults.size(); ++i) {
