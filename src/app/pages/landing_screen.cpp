@@ -176,9 +176,6 @@ int natural_compare(const std::string& a, const std::string& b) {
     return 0;
 }
 
-// Instruments columns; the value is the TableSetupColumn user id.
-enum Column { kName = 0, kId = 1, kVersion = 2, kTag = 3, kStatus = 4 };
-
 int status_rank(InstrumentStatus s) {
     switch (s) {
         case InstrumentStatus::Closing:
@@ -214,16 +211,6 @@ ImU32 status_colour(InstrumentStatus s) {
         case InstrumentStatus::Active: return col::live_mark;
         default:                       return col::faint;
     }
-}
-
-bool launchable(const InstrumentEntry& e) { return e.status == InstrumentStatus::Ready; }
-
-// One of the open project's own instruments: a blueprint-based instrument of
-// the open workspace, which the project's workspace shows and the start screen
-// does not; every other entry is an installed instrument, listed in Instruments.
-bool project_instrument(const InstrumentLoader& loader, int i) {
-    return loader.at(i).manifest.kind == caliper_host::InstrumentKind::Blueprint && loader.in_workspace(i) &&
-           loader.at(i).manifest.tag != "Demo";
 }
 
 const LandingScreen::SavedRow* saved_row(const LandingScreen::Context& ctx, int index) {
@@ -510,13 +497,139 @@ double now_epoch() {
 // Frame
 // ============================================================================
 
+bool LandingInstrumentModel::launchable(const InstrumentEntry& e) { return e.status == InstrumentStatus::Ready; }
+
+// One of the open project's own instruments: a blueprint-based instrument of
+// the open workspace, which the project's workspace shows and the start screen
+// does not; every other entry is an installed instrument, listed in Instruments.
+bool LandingInstrumentModel::project_instrument(const InstrumentLoader& loader, int i) {
+    return loader.at(i).manifest.kind == caliper_host::InstrumentKind::Blueprint && loader.in_workspace(i) &&
+           loader.at(i).manifest.tag != "Demo";
+}
+
+int LandingInstrumentModel::selected_index() const {
+    if (pending_select_ >= 0) return pending_select_;
+    return sel_instrument_;
+}
+
+void LandingInstrumentModel::request_selection(int index) {
+    pending_select_ = index;
+    if (index < 0) sel_instrument_ = -1;
+}
+
+void LandingInstrumentModel::resolve_selection(const InstrumentLoader* loader) {
+    const int count = loader ? loader->count() : 0;
+    if (pending_select_ >= 0 && pending_select_ < count && !project_instrument(*loader, pending_select_))
+        sel_instrument_ = pending_select_;
+    pending_select_ = -2;
+    if (sel_instrument_ >= count) sel_instrument_ = -1;
+}
+
+bool LandingInstrumentModel::keep_selection(const InstrumentLoader* loader) {
+    const auto& rows = instrument_rows_;
+    if (rows.empty() || std::find(rows.begin(), rows.end(), sel_instrument_) != rows.end()) return false;
+    int pick = rows.front();
+    if (sel_instrument_ < 0 && loader) {
+        for (const int i : rows) {
+            if (launchable(loader->at(i))) {
+                pick = i;
+                break;
+            }
+        }
+    }
+    sel_instrument_ = pick;
+    return true;
+}
+
+void LandingInstrumentModel::activate(const InstrumentLoader* loader) {
+    const auto& rows = instrument_rows_;
+    const bool visible = std::find(rows.begin(), rows.end(), sel_instrument_) != rows.end();
+    const int target = visible ? sel_instrument_ : (rows.empty() ? -1 : rows.front());
+    if (target >= 0 && loader && launchable(loader->at(target))) {
+        sel_instrument_ = target;
+        pending_launch_ = target;
+    }
+}
+
+void LandingInstrumentModel::clear_rows() {
+    rows_.clear();
+    instrument_rows_.clear();
+    project_instruments_ = 0;
+}
+
+bool LandingInstrumentModel::set_sort(int column, bool descending) {
+    if (column == sort_column_ && descending == sort_descending_) return false;
+    sort_column_ = column;
+    sort_descending_ = descending;
+    return true;
+}
+
+void LandingInstrumentModel::rebuild(const InstrumentLoader& loader, const std::string& command,
+                                     const std::function<const std::string&(int)>& id_for) {
+    // Space-separated terms, all of which must appear (case-insensitive) in
+    // the name, id or tag: "embed train" narrows the way a terminal filter
+    // does; a single term is a plain substring match.
+    const std::vector<std::string> terms = split_filter_terms(command);
+
+    rows_.clear();
+    for (int i = 0; i < loader.count(); ++i) {
+        const auto& m = loader.at(i).manifest;
+        if (m.tag == "Demo" && loader.at(i).status == InstrumentStatus::Shadowed) continue;
+        if (!terms.empty()) {
+            const std::string fields = m.name + '\n' + m.id + '\n' + m.tag + '\n' +
+                                       id_for(i);
+            if (!matches_filter_terms(terms, fields)) continue;
+        }
+        rows_.push_back(i);
+    }
+
+    // The table's sort column first, then tag, then name; stable, so equal
+    // rows keep the loader's order and nothing reshuffles between frames.
+    const int column = sort_column_;
+    const bool descending = sort_descending_;
+    auto key_compare = [&](int ia, int ib) {
+        const auto& a = loader.at(ia);
+        const auto& b = loader.at(ib);
+        switch (column) {
+            case kName:    return natural_compare(a.manifest.name, b.manifest.name);
+            case kId:      return natural_compare(id_for(ia), id_for(ib));
+            case kVersion:
+                return natural_compare(a.manifest.version, b.manifest.version);
+            case kStatus:  return status_rank(a.status) - status_rank(b.status);
+            default:       return natural_compare(a.manifest.tag, b.manifest.tag);
+        }
+    };
+    std::stable_sort(rows_.begin(), rows_.end(), [&](int ia, int ib) {
+        const InstrumentEntry& a = loader.at(ia);
+        const InstrumentEntry& b = loader.at(ib);
+        if (int c = key_compare(ia, ib)) return descending ? c > 0 : c < 0;
+        if (int c = natural_compare(a.manifest.tag, b.manifest.tag)) return c < 0;
+        return natural_compare(a.manifest.name, b.manifest.name) < 0;
+    });
+
+    // The installed instruments (Instruments), without the open project's own,
+    // which its workspace shows.
+    instrument_rows_.clear();
+    for (const int i : rows_)
+        if (!project_instrument(loader, i)) instrument_rows_.push_back(i);
+    project_instruments_ = 0;
+    for (int i = 0; i < loader.count(); ++i) project_instruments_ += project_instrument(loader, i);
+}
+
+int LandingInstrumentModel::take_launch() {
+    return std::exchange(pending_launch_, -1);
+}
+
+int LandingInstrumentModel::take_restart() {
+    return std::exchange(pending_restart_, -1);
+}
+
 bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
     return observations_.item_rect(name, rect);
 }
 
 int LandingScreen::selected_index() const {
-    if (pending_select_ >= 0) return pending_select_;
-    return sel_instrument_;
+    return instruments_.selected_index();
 }
 
 bool LandingScreen::choose_folder(const std::string& folder) {
@@ -551,7 +664,12 @@ void LandingScreen::step_list(int step) {
             demos_.select(selected);
             break;
         }
-        case Section::instruments: move(instrument_rows_, sel_instrument_); break;
+        case Section::instruments: {
+            int selected = instruments_.selected();
+            move(instruments_.rows(), selected);
+            instruments_.select(selected);
+            break;
+        }
         case Section::sessions: return;   // draw_sessions() moves its own rows
     }
     navigation_.request_scroll();
@@ -560,14 +678,6 @@ void LandingScreen::step_list(int step) {
 // Enter: opens the selected row of the shown list, or its top row when nothing
 // is selected; a row that cannot open does nothing (its inspector says why).
 void LandingScreen::activate(const Context& ctx) {
-    auto launch = [&](const std::vector<int>& rows, int& sel) {
-        const bool visible = std::find(rows.begin(), rows.end(), sel) != rows.end();
-        const int target = visible ? sel : (rows.empty() ? -1 : rows.front());
-        if (target >= 0 && ctx.loader && launchable(ctx.loader->at(target))) {
-            sel = target;
-            pending_launch_ = target;
-        }
-    };
     switch (section()) {
         case Section::projects: {
             const LandingRecentModel::Row* row = nullptr;
@@ -581,7 +691,7 @@ void LandingScreen::activate(const Context& ctx) {
             if (const DemoEntry* demo = demos_.find_selected(ctx.demos)) activate_demo(*demo, ctx);
             else if (!demos_.rows().empty()) activate_demo(ctx.demos[demos_.rows().front()], ctx);
             break;
-        case Section::instruments: launch(instrument_rows_, sel_instrument_); break;
+        case Section::instruments: instruments_.activate(ctx.loader); break;
         case Section::sessions: break;   // draw_sessions() attaches
     }
 }
@@ -621,21 +731,7 @@ std::string LandingScreen::dialog_start() const {
 // selected yet, the first launchable row takes the selection; when typing
 // hides the selected row, the top match takes it, as in the VS Code palette.
 void LandingScreen::keep_selections(const Context& ctx) {
-    auto keep = [&](int& sel, const std::vector<int>& rows) {
-        if (rows.empty() || std::find(rows.begin(), rows.end(), sel) != rows.end()) return;
-        int pick = rows.front();
-        if (sel < 0 && ctx.loader) {
-            for (const int i : rows) {
-                if (launchable(ctx.loader->at(i))) {
-                    pick = i;
-                    break;
-                }
-            }
-        }
-        sel = pick;
-        navigation_.request_scroll();
-    };
-    keep(sel_instrument_, instrument_rows_);
+    if (instruments_.keep_selection(ctx.loader)) navigation_.request_scroll();
     demos_.keep_selection();
 
     projects_.keep_selection(ctx.open_project);
@@ -649,11 +745,7 @@ void LandingScreen::draw(const Context& ctx) {
     if (last_frame_ < 0 || frame - last_frame_ > 1) projects_.invalidate();
     last_frame_ = frame;
 
-    const int count = ctx.loader ? ctx.loader->count() : 0;
-    if (pending_select_ >= 0 && pending_select_ < count && !project_instrument(*ctx.loader, pending_select_))
-        sel_instrument_ = pending_select_;
-    pending_select_ = -2;
-    if (sel_instrument_ >= count) sel_instrument_ = -1;
+    instruments_.resolve_selection(ctx.loader);
     take_folder_answer();
 
     // Teal for selection and focus on this screen: the shared controls' focus
@@ -684,11 +776,7 @@ void LandingScreen::draw(const Context& ctx) {
     }
 
     if (ctx.loader) rebuild_rows(ctx);
-    else {
-        rows_.clear();
-        instrument_rows_.clear();
-        project_instruments_ = 0;
-    }
+    else instruments_.clear_rows();
     demos_.rebuild(ctx.demos, editor_.text());
     projects_.rebuild(ctx.recent, ctx.recent_revision, ctx.open_project, editor_.text());
     keep_selections(ctx);
@@ -742,16 +830,12 @@ void LandingScreen::draw(const Context& ctx) {
     if (const std::string demo_id = demos_.take_launch(); !demo_id.empty()) {
         if (ctx.launch_demo) ctx.launch_demo(demo_id);
     }
-    if (pending_launch_ >= 0) {
-        const int i = pending_launch_;
-        pending_launch_ = -1;
+    if (const int i = instruments_.take_launch(); i >= 0) {
         if (ctx.loader && ctx.launch && i < ctx.loader->count() &&
-            launchable(ctx.loader->at(i)) && !saved_unavailable(ctx, ctx.loader->at(i)))
+            LandingInstrumentModel::launchable(ctx.loader->at(i)) && !saved_unavailable(ctx, ctx.loader->at(i)))
             ctx.launch(i);
     }
-    if (pending_restart_ >= 0) {
-        const int i = pending_restart_;
-        pending_restart_ = -1;
+    if (const int i = instruments_.take_restart(); i >= 0) {
         if (ctx.loader && ctx.restart && ctx.loader->restartable(i))
             ctx.restart(i);
     }
@@ -1001,7 +1085,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     if (updown_fits) {
         const bool any = section() == Section::projects      ? !projects_.shown().empty()
                          : section() == Section::demos       ? !demos_.ids().empty()
-                         : section() == Section::instruments ? !instrument_rows_.empty()
+                         : section() == Section::instruments ? !instruments_.rows().empty()
                                                             : false;
         const char* none = "no rows to select";
         ImGui::SameLine(0.0f, metric::pad);
@@ -1033,55 +1117,9 @@ void LandingScreen::draw_command_bar(int running_jobs) {
 // ============================================================================
 
 void LandingScreen::rebuild_rows(const Context& ctx) {
-    const InstrumentLoader& loader = *ctx.loader;
-    // Space-separated terms, all of which must appear (case-insensitive) in
-    // the name, id or tag: "embed train" narrows the way a terminal filter
-    // does; a single term is a plain substring match.
-    const std::vector<std::string> terms = split_filter_terms(editor_.text());
-
-    rows_.clear();
-    for (int i = 0; i < loader.count(); ++i) {
-        const auto& m = loader.at(i).manifest;
-        if (m.tag == "Demo" && loader.at(i).status == InstrumentStatus::Shadowed) continue;
-        if (!terms.empty()) {
-            const std::string fields = m.name + '\n' + m.id + '\n' + m.tag + '\n' +
-                                       row_id(loader.at(i), saved_row(ctx, i));
-            if (!matches_filter_terms(terms, fields)) continue;
-        }
-        rows_.push_back(i);
-    }
-
-    // The table's sort column first, then tag, then name; stable, so equal
-    // rows keep the loader's order and nothing reshuffles between frames.
-    const int column = sort_column_;
-    const bool descending = sort_descending_;
-    auto key_compare = [&](int ia, int ib) {
-        const auto& a = loader.at(ia);
-        const auto& b = loader.at(ib);
-        switch (column) {
-            case kName:    return natural_compare(a.manifest.name, b.manifest.name);
-            case kId:      return natural_compare(row_id(a, saved_row(ctx, ia)), row_id(b, saved_row(ctx, ib)));
-            case kVersion:
-                return natural_compare(a.manifest.version, b.manifest.version);
-            case kStatus:  return status_rank(a.status) - status_rank(b.status);
-            default:       return natural_compare(a.manifest.tag, b.manifest.tag);
-        }
-    };
-    std::stable_sort(rows_.begin(), rows_.end(), [&](int ia, int ib) {
-        const InstrumentEntry& a = loader.at(ia);
-        const InstrumentEntry& b = loader.at(ib);
-        if (int c = key_compare(ia, ib)) return descending ? c > 0 : c < 0;
-        if (int c = natural_compare(a.manifest.tag, b.manifest.tag)) return c < 0;
-        return natural_compare(a.manifest.name, b.manifest.name) < 0;
+    instruments_.rebuild(*ctx.loader, editor_.text(), [&](int index) -> const std::string& {
+        return row_id(ctx.loader->at(index), saved_row(ctx, index));
     });
-
-    // The installed instruments (Instruments), without the open project's own,
-    // which its workspace shows.
-    instrument_rows_.clear();
-    for (const int i : rows_)
-        if (!project_instrument(loader, i)) instrument_rows_.push_back(i);
-    project_instruments_ = 0;
-    for (int i = 0; i < loader.count(); ++i) project_instruments_ += project_instrument(loader, i);
 }
 
 // ============================================================================
@@ -1844,11 +1882,11 @@ void LandingScreen::draw_instruments(const Context& ctx) {
     const InstrumentLoader* loader = ctx.loader;
     // The installed instruments: every entry but the open project's own, which
     // its workspace shows.
-    const int installed = (loader ? loader->count() : 0) - project_instruments_;
+    const int installed = (loader ? loader->count() : 0) - instruments_.project_count();
     {
         int unavailable = 0;
         for (int i = 0; loader && i < loader->count(); ++i)
-            unavailable += !project_instrument(*loader, i) && !launchable(loader->at(i)) &&
+            unavailable += !LandingInstrumentModel::project_instrument(*loader, i) && !LandingInstrumentModel::launchable(loader->at(i)) &&
                            loader->at(i).status != InstrumentStatus::Active;
         char subtitle[64];
         if (unavailable > 0)
@@ -1866,7 +1904,7 @@ void LandingScreen::draw_instruments(const Context& ctx) {
                    "into the instruments folder.");
         return;
     }
-    const std::vector<int>& shown = instrument_rows_;
+    const std::vector<int>& shown = instruments_.rows();
 
     // An empty result keeps the header (the columns stay legible) and says
     // so in the body, instead of a blank list.
@@ -1884,18 +1922,18 @@ void LandingScreen::draw_instruments(const Context& ctx) {
         ImGui::TableSetupColumn("Name",
                                 ImGuiTableColumnFlags_WidthFixed |
                                     ImGuiTableColumnFlags_NoHide,
-                                150.0f, kName);
-        ImGui::TableSetupColumn("Id", ImGuiTableColumnFlags_WidthFixed, 0.0f, kId);
+                                150.0f, LandingInstrumentModel::kName);
+        ImGui::TableSetupColumn("Id", ImGuiTableColumnFlags_WidthFixed, 0.0f, LandingInstrumentModel::kId);
         // '>' marks a numeric column: the theme right-aligns its head over
         // the right-aligned figures and does not draw the marker.
         ImGui::TableSetupColumn(">Version", ImGuiTableColumnFlags_WidthFixed, 64.0f,
-                                kVersion);
+                                LandingInstrumentModel::kVersion);
         ImGui::TableSetupColumn("Tag",
                                 ImGuiTableColumnFlags_WidthFixed |
                                     ImGuiTableColumnFlags_DefaultSort,
-                                80.0f, kTag);
+                                80.0f, LandingInstrumentModel::kTag);
         ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch, 1.0f,
-                                kStatus);
+                                LandingInstrumentModel::kStatus);
 
         // A header that looks sortable sorts: clicking a column re-sorts the
         // rows (tag, then name, break ties) for the session.
@@ -1905,11 +1943,7 @@ void LandingScreen::draw_instruments(const Context& ctx) {
                 const int column = (int)s.ColumnUserID;
                 const bool descending =
                     s.SortDirection == ImGuiSortDirection_Descending;
-                if (column != sort_column_ || descending != sort_descending_) {
-                    sort_column_ = column;
-                    sort_descending_ = descending;
-                    rebuild_rows(ctx);
-                }
+                if (instruments_.set_sort(column, descending)) rebuild_rows(ctx);
             }
             specs->SpecsDirty = false;
         }
@@ -1918,7 +1952,7 @@ void LandingScreen::draw_instruments(const Context& ctx) {
         for (const int idx : shown) {
             const InstrumentEntry& e = loader->at(idx);
             const auto* saved = saved_row(ctx, idx);
-            const bool selected = idx == sel_instrument_;
+            const bool selected = idx == instruments_.selected();
             ImGui::PushID(idx);
             ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
 
@@ -1926,9 +1960,9 @@ void LandingScreen::draw_instruments(const Context& ctx) {
             const float cell_x = ImGui::GetCursorPosX();
             bool double_clicked = false;
             if (teal_row("##row", selected, &double_clicked) ||
-                (saved && caliper_ui::pressed("instrument:" + saved->id, false))) sel_instrument_ = idx;
+                (saved && caliper_ui::pressed("instrument:" + saved->id, false))) instruments_.select(idx);
             if (saved) remember_item("instrument:" + saved->id);
-            if (double_clicked && launchable(e)) pending_launch_ = idx;
+            if (double_clicked && LandingInstrumentModel::launchable(e)) instruments_.request_launch(idx);
 
             // Keep a keyboard-moved selection in view. The cell clip rect of an
             // unfrozen row starts below the frozen header, so a row hidden
@@ -2036,8 +2070,8 @@ void LandingScreen::draw_file_actions(const SavedRow& row, const Context& ctx) {
 // the same place and never scrolled out of reach by a long summary).
 void LandingScreen::draw_inspector(const Context& ctx) {
     const InstrumentLoader* loader = ctx.loader;
-    const bool any = loader && sel_instrument_ >= 0 && sel_instrument_ < loader->count();
-    section_heading("Inspector", any ? loader->at(sel_instrument_).manifest.name.c_str() : "none selected");
+    const bool any = loader && instruments_.selected() >= 0 && instruments_.selected() < loader->count();
+    section_heading("Inspector", any ? loader->at(instruments_.selected()).manifest.name.c_str() : "none selected");
     if (loader && ctx.stop_instrument) {
         for (const auto& closing : loader->closing_catalog_entries()) {
             ImGui::PushID(closing->manifest.id.c_str());
@@ -2051,9 +2085,9 @@ void LandingScreen::draw_inspector(const Context& ctx) {
         faint_line("Select an instrument.");
         return;
     }
-    const InstrumentEntry& e = loader->at(sel_instrument_);
+    const InstrumentEntry& e = loader->at(instruments_.selected());
 
-    const auto* saved = saved_row(ctx, sel_instrument_);
+    const auto* saved = saved_row(ctx, instruments_.selected());
     if (saved && saved->read_only) faint_line("Original. Make a copy to rename or remove it.");
 
     // The footer is the plate and a padding above and below it; the list
@@ -2067,7 +2101,7 @@ void LandingScreen::draw_inspector(const Context& ctx) {
         sternbild::end_table();
     }
     ImGui::SetCursorPosY(table_y + table_h + metric::pad);
-    draw_launch_footer(sel_instrument_, ctx);
+    draw_launch_footer(instruments_.selected(), ctx);
 }
 
 // The Launch plate (Open for a saved instrument). Enter on the list or
@@ -2083,12 +2117,12 @@ void LandingScreen::draw_launch_footer(int index, const Context& ctx) {
     if (!loader || index < 0 || index >= loader->count()) return;
     const InstrumentEntry& e = loader->at(index);
     const auto* saved = saved_row(ctx, index);
-    const bool ready = launchable(e) && !saved_unavailable(ctx, e);
+    const bool ready = LandingInstrumentModel::launchable(e) && !saved_unavailable(ctx, e);
     const float button_y = ImGui::GetCursorPosY();
     ImGui::BeginDisabled(!ready);
     if (caliper_ui::pressed("inspector:primary",
             sternbild::primary_button(saved ? "Open" : "Launch", ImVec2(0.0f, kPlate), "Enter")))
-        pending_launch_ = index;
+        instruments_.request_launch(index);
     remember_rect("inspector:primary");
     ImGui::EndDisabled();
     if (saved && ctx.file_action) draw_file_actions(*saved, ctx);
@@ -2097,7 +2131,7 @@ void LandingScreen::draw_launch_footer(int index, const Context& ctx) {
         // line without any offset here.
         ImGui::SameLine(0.0f, metric::gap);
         if (sternbild::key_button("", "Restart"))
-            pending_restart_ = index;
+            instruments_.request_restart(index);
     } else if (e.process && ctx.stop_instrument && e.status != InstrumentStatus::Active) {
         ImGui::SameLine(0.0f, metric::gap);
         if (ImGui::Button("Stop")) ctx.stop_instrument(e.manifest.id);
@@ -2189,7 +2223,7 @@ void LandingScreen::draw_inspector_rows(const caliper_host::InstrumentEntry& e, 
         cell_wrapped(blueprint.c_str(), mono, font_size::mono, col::faint);
         field("Status");
         cell_text(status_word(e.status), ui, font_size::ui, status_colour(e.status));
-        if (!launchable(e) && !e.status_text.empty())
+        if (!LandingInstrumentModel::launchable(e) && !e.status_text.empty())
             cell_wrapped(e.status_text.c_str(), ui, font_size::ui, col::faint);
         else if (known && !facts.error.empty())
             cell_wrapped(facts.error.c_str(), ui, font_size::ui, col::faint);
@@ -2219,7 +2253,7 @@ void LandingScreen::draw_inspector_rows(const caliper_host::InstrumentEntry& e, 
                  font_size::mono, col::faint);
     field("Status");
     cell_text(status_word(e.status), ui, font_size::ui, status_colour(e.status));
-    if (!launchable(e) && !e.status_text.empty())
+    if (!LandingInstrumentModel::launchable(e) && !e.status_text.empty())
         cell_wrapped(e.status_text.c_str(), ui, font_size::ui, col::faint);
     field("Summary");
     if (m.summary.empty()) cell_text("none", ui, font_size::ui, col::faint);
@@ -2641,7 +2675,7 @@ void LandingScreen::draw_status_bar(const Context& ctx) {
         for (int i = 0; i < ctx.loader->count(); ++i) {
             const InstrumentStatus s = ctx.loader->at(i).status;
             // The open project's own instruments are in its workspace.
-            if (s == InstrumentStatus::Shadowed || project_instrument(*ctx.loader, i)) continue;
+            if (s == InstrumentStatus::Shadowed || LandingInstrumentModel::project_instrument(*ctx.loader, i)) continue;
             n++;
             unavailable += (s != InstrumentStatus::Ready && s != InstrumentStatus::Active);
         }
