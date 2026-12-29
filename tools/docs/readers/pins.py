@@ -88,6 +88,12 @@ def declarations(path, root, rules):
     elif (path.startswith(".github/workflows/") and source.suffix in (".yml", ".yaml")
           or name in ("action.yml", "action.yaml")):
         yield from job_pins(yaml.load(source.read_text(encoding="utf-8"), Loader=yaml.BaseLoader), rules)
+    elif name == "CMakePresets.json":
+        # Only a literal compiler choice belongs to this file. CMake resolves inheritance.
+        for preset in json.loads(source.read_text(encoding="utf-8")).get("configurePresets", []):
+            for key, value in preset.get("environment", {}).items():
+                if key in ("CC", "CXX") and isinstance(value, str) and "$" not in value:
+                    yield f"{preset['name']} {key}", "Manual"
     elif name == "pyproject.toml":
         yield from python_pins(tomllib.loads(source.read_text(encoding="utf-8")), rules if path == name else {})
     elif name.startswith(("requirements", "constraints")) and source.suffix in (".txt", ".lock", ".in"):
