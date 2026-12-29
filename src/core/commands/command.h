@@ -167,10 +167,15 @@ inline bool is_run_control(std::string_view name) {
     return name == "run.pause" || name == "run.action" || name == "run.set_param";
 }
 
-// These requests affect the app or the producer, outside the document history.
-// They need a journal entry even though they preserve redo.
+// The default journal records these commands by sender.
+inline bool journals_by_sender(std::string_view name) {
+    return name == "state.set" || name == "control.set" || name == "selection.set" ||
+           name == "cursor.set" || name == "cursor.step" || name == "run.eval";
+}
+
+// These entries affect the session, app or producer without a document edit.
 inline bool journals_outside_history(std::string_view name) {
-    return is_run_control(name) || name == "app.launch" || name == "app.detach";
+    return is_run_control(name) || name == "app.launch" || name == "app.detach" || journals_by_sender(name);
 }
 
 // Whether the command takes the argument `instrument`, and without it acts on the open blueprint of the app window. The
