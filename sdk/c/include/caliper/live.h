@@ -375,13 +375,13 @@ typedef struct CaliperLiveClientDesc {
 } CaliperLiveClientDesc;
 
 /**
- * The description of a view, which `caliper_live_client_add_view` takes.
+ * The dimensions and storage of a stream. A series by step uses `CaliperLiveSeriesDesc`.
  *
  * The kinds have these payloads. A heatmap is `(H,W)` of `float`, an image is `(H,W,4)` of `uint8`, points are `(N,3)` of
  * `float` with an optional aux array of `N` values, a series is `(M,)` of `float` in 1 slot, and a histogram is `(B,)` of `float`.
  */
 typedef struct CaliperLiveViewDesc {
-    /** `sizeof(CaliperLiveViewDesc)`. */
+    /** Size in bytes of the full description, including an optional series extension. */
     size_t      struct_size;
     /** The name of the view, 1 to 63 bytes. It is unique in the session. */
     const char* name;

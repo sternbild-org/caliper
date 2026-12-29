@@ -155,13 +155,12 @@ TEST_CASE("live/posix: each stream claim clears only its own slot") {
 namespace {
 
 struct StepStream {
-    Session run;
-    Client client = open_client(run.root.c_str(), run.token.c_str());
+    Client client;
     CaliperLiveSegment* segment = nullptr;
     std::unique_ptr<ReaderControl> control;
     ViewMapping reader;
 
-    StepStream() {
+    explicit StepStream(const Session& run) : client(open_client(run.root.c_str(), run.token.c_str())) {
         REQUIRE(client);
         CaliperLiveSeriesDesc d{};
         d.base.struct_size = sizeof d;
@@ -220,7 +219,8 @@ std::vector<float> values_of(const Snapshot& s) {
 }  // namespace
 
 TEST_CASE("live/posix: a step series keeps a legacy ring and a complete replacement") {
-    StepStream s;
+    Session run;
+    StepStream s(run);
     REQUIRE(s.send(2, {2, 17}, {1, 2}));
     REQUIRE(s.send(9, {9, 17}, {3, 4}));
     const auto i = info(s.segment);
@@ -251,7 +251,8 @@ TEST_CASE("live/posix: a step series keeps a legacy ring and a complete replacem
 }
 
 TEST_CASE("live/posix: a step series retains the cut after eviction and refuses incomplete updates") {
-    StepStream s;
+    Session run;
+    StepStream s(run);
     REQUIRE(s.send(2, {2, 17}, {1, 2}));
     const auto first = s.take();
     REQUIRE(s.send(9, {9}, {3}));
@@ -274,4 +275,21 @@ TEST_CASE("live/posix: a step series retains the cut after eviction and refuses 
     const auto last = s.take(kept.seq);
     CHECK(last.series_axis.replace_from == INT64_MAX);
     CHECK(values_of(last) == std::vector<float>{8});
+}
+
+TEST_CASE("live/posix: a step series starts its replacement at the restart step") {
+    Session run;
+    Snapshot previous;
+    {
+        StepStream first(run);
+        REQUIRE(first.send(2, {2, 9, 17}, {1, 2, 3}));
+        previous = first.take();
+    }
+    StepStream restart(run);
+    REQUIRE(restart.send(9, {9}, {4}));
+    const auto next = restart.take();
+    CHECK(next.series_axis.replace_from == 9);
+    CHECK(steps_of(next) == std::vector<int64_t>{9});
+    CHECK(steps_of(previous) == std::vector<int64_t>{2, 9, 17});
+    CHECK(values_of(previous) == std::vector<float>{1, 2, 3});
 }
