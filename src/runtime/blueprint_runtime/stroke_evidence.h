@@ -1,6 +1,7 @@
 // Matches stroke input to model evaluations and synchronized panel frames.
 #pragma once
 
+#include "runtime/blueprint_runtime/evaluation_poll.h"
 #include "runtime/interface_engine/ui_live.h"
 #include "core/session/evaluation_frame.h"
 
@@ -93,14 +94,6 @@ private:
     Live live_;
     Live snapshot(const Pair* pair) const;
 };
-
-// A receipt stays with the exact submitted command through the existing
-// pending control polls. Only the display thread reads and writes it.
-using Receipt = std::shared_ptr<std::optional<bool>>;
-
-// Return true when the page must submit the poll on this pass.
-bool advance_evaluation(caliper_builder::CommandInvocation& poll, const Receipt& receipt,
-                        const caliper_builder::CommandResult& result);
 
 // A revoked flight still owns its control, but cannot change a panel notice.
 enum class CommandState { retired, drain, current };

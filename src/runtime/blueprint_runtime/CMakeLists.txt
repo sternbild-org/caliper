@@ -20,6 +20,7 @@ endif()
 # executable, which links the same library.
 add_library(caliper_blueprint_runtime STATIC
     ${CALIPER_PAGE_SOURCES}
+    evaluation_poll.cpp
     stroke_evidence.cpp
     blueprint_session_source.cpp
     blueprint_source_diagnosis.cpp
