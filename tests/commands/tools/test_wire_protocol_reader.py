@@ -73,3 +73,36 @@ export const PART_KEYS: Record<ScenePart, readonly string[]> = {
         mesh.write_text(json.dumps(frame))
         with self.assertRaisesRegex(ValueError, "differs from"):
             wire_protocol.read("mesh", self.root)
+
+    def test_message_fields_include_bases_and_resolve_aliases(self):
+        source = self.root / wire_protocol.MESSAGES
+        source.parent.mkdir(parents=True)
+        source.write_text("""
+type Pin = Record<string, unknown>;
+type Part = 'mesh' | 'lines';
+interface Base { id: number; }
+export interface Batch extends Base {
+  part: Part;
+  params: { pins?: Pin[]; };
+}
+export type Update = Batch;
+""")
+        table = wire_protocol.read("typed Field Update", self.root)
+        self.assertEqual(table.rows, [("id", "number"), ("part", "string"), ("params", "object")])
+        params = wire_protocol.read("typed Key Update.params", self.root)
+        self.assertEqual(params.rows, [("pins", "array of objects, optional")])
+
+    def test_only_module_declarations_supply_message_fields(self):
+        source = self.root / wire_protocol.MESSAGES
+        source.parent.mkdir(parents=True)
+        source.write_text("""
+/* export interface Message { earlier: string; } */
+const example = `
+export interface Message { example: number; }
+`;
+function make() {
+interface Message { local: string; }
+}
+""")
+        with self.assertRaisesRegex(ValueError, "Message"):
+            wire_protocol.read("fields Key Message", self.root)

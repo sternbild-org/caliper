@@ -13,6 +13,7 @@ import struct
 import tomllib
 from pathlib import Path
 
+from tools.boundaries.native_source import strip_comments
 from tools.colors import shared_colors
 from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table, wire_frames
@@ -111,6 +112,90 @@ def _parts(text: str) -> Table:
     rows = [(part, ", ".join(names) or "none", ", ".join(keys[part])) for part, names in sections.items()]
     columns = ("Part", "Sections", "Keys")
     return Table(columns, rows, [MESSAGES], code=columns)
+
+
+def _declarations(text: str) -> dict[str, str]:
+    """Index module declarations, ignoring quoted text and nested scopes."""
+    tokens = r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|[{}]|^(?:export )?(?:type|interface) (\w+)\b"""
+    declarations = {}
+    depth = 0
+    code = strip_comments(text)
+    for token in re.finditer(tokens, code, re.M):
+        if token[1] and depth == 0:
+            if token[1] in declarations:
+                raise ValueError(f"{MESSAGES}: repeated declaration {token[1]}")
+            declarations[token[1]] = token.end()
+        depth += (token[0] == "{") - (token[0] == "}")
+    return {name: code[start:].lstrip() for name, start in declarations.items()}
+
+
+def _members(body: str) -> dict[str, str]:
+    """Read every property, keeping an inline record as one field."""
+    fields = {}
+    while body:
+        field = re.match(r"(?:readonly\s+)?(\w+)(\??):\s*((?:[^;{}\n]|\{[^{}]*\})+)(?:;|$)", body)
+        if not field or field[1] in fields:
+            raise ValueError(f"{MESSAGES}: unsupported or repeated field {body.splitlines()[0]!r}")
+        fields[field[1]] = field[3].strip() + (" | undefined" if field[2] else "")
+        body = body[field.end():].strip()
+    return fields
+
+
+def _interface(declarations: dict[str, str], name: str, path=()) -> dict[str, str]:
+    if name in path or name not in declarations:
+        raise ValueError(f"{MESSAGES}: unresolved interface {name}")
+    source = declarations[name]
+    alias = re.match(r"=\s*(\w+)\s*;", source)
+    if alias:
+        return _interface(declarations, alias[1], (*path, name))
+    record = re.match(r"(?:extends\s+([\w,\s]+)|=)?\s*\{((?:[^{}]|\{[^{}]*\})*)\}", source)
+    if not record:
+        raise ValueError(f"{MESSAGES}: unsupported interface {name}")
+    fields = {}
+    if record[1]:
+        for base in record[1].split(","):
+            fields.update(_interface(declarations, base.strip(), (*path, name)))
+    return fields | _members(record[2].strip())
+
+
+def _field_type(declarations: dict[str, str], kind: str, path=()) -> str:
+    """The prose supplies wire constraints that the JavaScript type cannot express."""
+    if kind.endswith(" | undefined"):
+        return _field_type(declarations, kind.removesuffix(" | undefined"), path) + ", optional"
+    if kind in {"number", "string", "boolean"}:
+        return kind
+    if kind.endswith("[]"):
+        item = _field_type(declarations, kind[:-2], path)
+        return "array of " + item + "s" if item in {"object", "string"} else "array"
+    if kind.startswith(("{", "Record<")):
+        return "object"
+    if "|" in kind:
+        types = dict.fromkeys(_field_type(declarations, part.strip(), path) for part in kind.split("|"))
+        return " or ".join(types)
+    if re.fullmatch(r"'[^']+'", kind):
+        return "string"
+    if kind in {"Uint8Array", "BigInt64Array"}:
+        return kind
+    if kind in path or kind not in declarations:
+        raise ValueError(f"{MESSAGES}: unresolved type {kind}")
+    alias = re.match(r"=\s*([^;]+);", declarations[kind])
+    return _field_type(declarations, alias[1].strip(), (*path, kind)) if alias else "object"
+
+
+def _message_fields(root: Path, name: str) -> Table:
+    declarations = _declarations((root / MESSAGES).read_text(encoding="utf-8"))
+    mode, title, owner = name.split()
+    interface, _, member = owner.partition(".")
+    fields = _interface(declarations, interface)
+    if member:
+        body = fields[member]
+        if not body.startswith("{") or not body.endswith("}"):
+            raise ValueError(f"{MESSAGES}: expected inline record {owner}")
+        fields = _members(body[1:-1].strip())
+    if mode == "fields":
+        return _column(title, fields, [MESSAGES])
+    rows = [(key, _field_type(declarations, kind)) for key, kind in fields.items()]
+    return Table((title, "Type"), rows, [MESSAGES], code={title})
 
 
 def _piece_form(root: Path) -> Table:
@@ -238,6 +323,8 @@ def _mesh(root: Path) -> Table:
 
 
 def _table(name: str, root: Path) -> Table:
+    if name.startswith(("fields ", "typed ")):
+        return _message_fields(root, name)
     if name == "live-wire-colormaps":
         return _colormaps(root)
     if name == "dtypes":
