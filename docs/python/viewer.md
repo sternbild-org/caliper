@@ -29,7 +29,7 @@ Caliper App and Caliper Viewer (`caliper-viewer`) attach to a live session or a 
 
 `--dump-dir` writes two files for each view. One has the data: `.rgba` for pixels, or `.f32` for the values of a series or a histogram. The other is a `.json` file with the sequence number, the size and the name of the data file.
 
-The name of a view is free text, thus the file name is the percent-encoding of the view name (RFC 3986). The letters `a` to `z`, the digits, `-`, `.`, `_` and `~` stay, and each other byte of the UTF-8 text, also a capital letter, is `%` with two hexadecimal digits from `0` to `9` and `A` to `F`. As a result, two views never share a file, also on a disk that ignores the case of file names. The view `block 0/MLP` has the files `block%200%2F%4D%4C%50.rgba` and `block%200%2F%4D%4C%50.json`. In Python, `urllib.parse.unquote` gives the view name back.
+The name of a view is free text, thus the file name is the percent-encoding of the view name (RFC 3986). The letters `a` to `z`, the digits, `-`, `.`, `_` and `~` stay. Each other byte of the UTF-8 text, even a capital letter, becomes `%` with two hexadecimal digits from `0` to `9` and `A` to `F`. As a result, two views never share a file, also on a disk that ignores the case of file names. The view `block 0/MLP` has the files `block%200%2F%4D%4C%50.rgba` and `block%200%2F%4D%4C%50.json`. In Python, `urllib.parse.unquote` gives the view name back.
 
 ## Session List
 
@@ -91,9 +91,11 @@ The viewer measures from the time PING leaves the output queue to the matching P
 
 ### View Windows
 
-Each view has its own window on a grid that fills the page. The windows come in the order in which the views appear. The grid lays itself out again when the page changes size or when a view is added. It gives each view at least 340 by 240 points when the page has room. A window that you move, resize or dock keeps its place and size, also when the script sends another kind of data under the same name.
+Each view has its own window on a grid that fills the page. The windows come in the order in which the views appear. The grid lays itself out again when the page changes size or when a view is added. It gives each view at least 340 by 240 points when the page has room. A window that you move, resize or dock keeps its place and size. This also applies when the script sends another kind of data under the same name.
 
-The header of a window shows the name of the view on the left and a short summary on the right. The summaries are `64×32  -0.53 … 0.57` for a heatmap, `64 points  2-D  values` for points, `457 steps  last 0.0263` for a series and `32 bins  -0.53 … 0.57  n 2048` for a histogram. The header also has tools: `pause` for all views, `log` for a series or a histogram, `follow` for a series and `rotate` for 3-D points. A dot shows the state of the stream. It is bronze while the stream is live and the view has data, an outline while the view waits for its first data, and grey after the script stops.
+The header of a window shows the name of the view on the left and a short summary on the right. The summaries are `64×32  -0.53 … 0.57` for a heatmap, `64 points  2-D  values` for points, `457 steps  last 0.0263` for a series and `32 bins  -0.53 … 0.57  n 2048` for a histogram. The header also has tools: `pause` for all views, `log` for a series or a histogram, `follow` for a series and `rotate` for 3-D points.
+
+A dot shows the state of the stream. The dot is bronze while the stream is live and the view has data. An outline means that the view still waits for its first data. After the script stops, the dot is gray.
 
 With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostics of the view. The line shows the size, renderer path, sequence number, update count and the drop count for that view in the viewer. For shared memory, it also shows the step-to-screen latency.
 
@@ -127,7 +129,9 @@ A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and C
 
 The switch changes only the camera, and the script is told nothing. A third segment shows the own axis of the scene when it is neither y nor z. The scale bar in the bottom-right corner of the picture reads a round length in the `units` of the scene, such as "0.5 m at target". In 3-D it holds at the target of the orbit, the center of the picture. The window keeps its mode and its scale bar option when the scene goes and comes back.
 
-The header says how many entities hold batches, how many items they hold (points, line segments and triangles), the bytes that the latest updates copied and the GPU time of the latest frame, for example `4 entities  3,242 items  copied 64.5 KB  gpu 0.21 ms`. Each array arrives as bytes on the stream and is copied once into a GPU buffer, and thus the header says `copied`. The drawing reads that buffer in place. The viewer supports arrows and boxes. A notice can identify unsupported scene parts. The scene is drawn again only when the scene, the camera or the size of the window changes.
+The header shows how many entities hold batches and how many items they hold (points, line segments and triangles). It also shows the bytes that the latest updates copied and the GPU time of the latest frame. For example, the header can show `4 entities  3,242 items  copied 64.5 KB  gpu 0.21 ms`.
+
+Each array arrives as bytes on the stream and is copied once into a GPU buffer, and thus the header says `copied`. The drawing reads that buffer in place. The viewer supports arrows and boxes. A notice can identify unsupported scene parts. The scene is drawn again only when the scene, the camera or the size of the window changes.
 
 A viewer that attaches late receives the state of the scene: its static items and the newest batch of each other entity part that the script still holds. Pause holds the messages of a scene until Resume, and the scene then shows the newest state.
 
@@ -135,9 +139,13 @@ A viewer that attaches late receives the state of the scene: its static items an
 
 ### View Pickers
 
-A view of a stream can offer more than it draws by default. It can have several sources, such as the layers of a model. It can also have dimensions that its kind does not draw, such as the heads of an attention map ([Data Views](../reference/data-view-messages.md#data-views)). In the app and in Caliper Viewer, such a view has a picker under its header, as in Caliper Web. The picker has a menu of the sources when the view has several. It has a menu for each dimension, which keeps the dimension (`all`), reduces it (`mean`, `sum`, `max`, `min` or `norm`), or picks one index. A field of more than 256 positions uses the index pick.
+A view of a stream can offer more than it draws by default. It can have several sources, such as the layers of a model. It can also have dimensions that its kind does not draw, such as the heads of an attention map ([Data Views](../reference/data-view-messages.md#data-views)).
 
-A heatmap that keeps three dimensions shows the first one as a mosaic of tiles. A view with nothing to choose has no picker. A choice goes to the script at once. The script calculates the new data view on its device, and only the result travels. The menus then show the data view that the script resolved, and thus a choice that the script refused or clamped returns to what the script shows. A shared-memory session offers no choices.
+In the app and in Caliper Viewer, such a view has a picker under its header, as in Caliper Web. The picker has a menu of the sources when the view has several. It has a menu for each dimension, which keeps the dimension (`all`), reduces it (`mean`, `sum`, `max`, `min` or `norm`), or picks one index. A field of more than 256 positions uses the index pick.
+
+A heatmap that keeps three dimensions shows the first one as a mosaic of tiles. A view with nothing to choose has no picker.
+
+A choice goes to the script at once. The script calculates the new data view on its device, and only the result travels. The menus then show the data view that the script resolved. Thus a choice that the script refused or clamped returns to what the script shows. A shared-memory session offers no choices.
 
 ### Run Bar
 
@@ -155,9 +163,15 @@ The run bar is under the page bar and above the views.
 | Actions | One button for each registered action, then `queued` or `running`, and the result for 15 s after it ends, or `FAILED:` and the reason |
 | Right edge | The last refused request and its reason for 10 s, or the reason why the controls are off |
 
-The script sends state changes and periodic reports during a run. For a paused or finished run, the bar shows the step if the script supplies one. A parameter with a number or an integer with a range is a slider, on a log scale if the script asks for one, with a field beside it that shows and takes the exact value. A parameter without a range is a field, a boolean is a box and a choice is a menu.
+The script sends state changes and periodic reports during a run. For a paused or finished run, the bar shows the step if the script supplies one.
 
-A value that you set shows at once with the mark `pending`. Before the first checkpoint, the script can accept a value immediately. During a run it applies a pending value at a checkpoint. The viewer clears the local edit when a newer `CONTROLS` revision arrives after the reply and no unsent edit remains. The mark stays if the script still reports a pending value. A value out of range comes back clamped. A refused value returns to the value of the script, with the reason at the right edge. While a request is active, the viewer can combine slider edits at 30 updates per second. With no active request, it can send a change immediately. It can omit the final update if the value did not change.
+For a number or integer parameter with a range, the bar shows a slider. The slider uses a log scale if the script asks for one. A field beside the slider shows and takes the exact value. A parameter without a range is a field, a boolean is a box and a choice is a menu.
+
+A value that you set shows at once with the mark `pending`. Before the first checkpoint, the script can accept a value immediately. During a run it applies a pending value at a checkpoint.
+
+The viewer clears the local edit when a newer `CONTROLS` revision arrives after the reply and no unsent edit remains. The mark stays if the script still reports a pending value. A value out of range comes back clamped. A refused value returns to the value of the script, with the reason at the right edge.
+
+While a request is active, the viewer can combine slider edits at 30 updates per second. With no active request, it can send a change immediately. It can omit the final update if the value did not change.
 
 The page logs each change to standard error, one `[live]` line each, in Caliper Viewer as well as in the app:
 
