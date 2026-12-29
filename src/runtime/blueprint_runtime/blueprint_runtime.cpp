@@ -5188,7 +5188,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                         host->set_refused(ce.resolved.program_id, ce.resolved.refusal);
                     } else {
                         caliper_ui::UiFrameLimits lim;
-                        lim.quality_frame_ms = caliper_ui::limits::kQualityFrameMs;
+                        if (sliced_frames()) {
+                            lim.quality_frame_ms = caliper_ui::limits::frame_ms_cap(ce.resolved.declared_frame_ms);
+                        }
                         host->set_piece(ce.resolved.program_id, ce.resolved.piece_hash, ce.resolved.source, lim);
                         if (live && ViewLoading::project()) live_compiles.push_back(panel_id);
                     }
@@ -6042,11 +6044,7 @@ const caliper_ui::UiPanelDrawOutput& OffscreenUiSession::last_output() const {
 }
 
 double OffscreenUiSession::frame_ms_cap() const {
-    if (!impl_ || !impl_->prog || !impl_->resolved.declared_frame_ms.has_value() ||
-        *impl_->resolved.declared_frame_ms <= 0.0) {
-        return caliper_ui::limits::kQualityFrameMs;
-    }
-    return std::min(caliper_ui::limits::kQualityFrameMs, *impl_->resolved.declared_frame_ms);
+    return caliper_ui::limits::frame_ms_cap(impl_ && impl_->prog ? impl_->resolved.declared_frame_ms : std::nullopt);
 }
 
 bool OffscreenUiSession::has_program() const {

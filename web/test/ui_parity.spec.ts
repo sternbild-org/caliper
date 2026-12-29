@@ -9,7 +9,8 @@ import {
   VIEWS_FILES, WASM, type Json, type MockApp, type Rect,
 } from './blueprint-mock.js';
 import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snapshot.js';
-import { appSideMissing, decodePng, REPO } from '../../tests/support/browser/util.js';
+import { appSideMissing, decodePng, REPO, serve, WEB } from '../../tests/support/browser/util.js';
+import { drawUiPiece, installUiClock } from '../../tests/support/browser/ui_piece.js';
 
 interface UiStats {
   state: string;
@@ -825,6 +826,51 @@ end`;
       }
       await page.setViewportSize({ width: 800, height: 600 });
     });
+
+    for (const role of [{ feed: 'ui', name: 'live panel' }, { feed: 'session', name: 'blueprint page' }] as const) {
+      test(`${role.name} reports the declared frame budget and still draws above it`, async ({ page }) => {
+        // These declarations bracket the cost of the same draw on the supplied clock.
+        const smallerBudget = 0.5;
+        const largerBudget = 12;
+        await installUiClock(page, 0.5);
+        const server = await serve(WEB, (name) => VIEWS_FILES.includes(name.slice(1)) ?
+          path.join(WASM, name.slice(1)) : null);
+        const reports = [];
+        const source = `--!strict
+local function draw(_ctx: UiContext): ()
+    ui.text("Frame Budget")
+    canvas.begin("budget", 80, 40)
+    canvas.rect_filled(0, 0, 20, 20, theme.accent)
+    canvas.finish()
+end
+return { draw = draw }
+`;
+        try {
+          for (const frameMs of [smallerBudget, largerBudget]) {
+            const { blueprint } = uiFixture(instrument, panel, 'Frame Budget', source, {});
+            attachUiPiece(blueprint, panel, source, { frameMs });
+            const program = blueprint.program[0];
+            const stats = await drawUiPiece(page, server.origin, role.feed === 'ui' ? {
+              feed: role.feed, panel, piece: { id: program.id, panel_id: panel, piece: program.piece,
+                state: 'ready', error: null, frame_ms: frameMs, params: {}, source },
+            } : {
+              feed: role.feed, panel, instrument,
+              snapshot: snapshot(instrument, blueprint, { frame: { panels: [panelData(panel, 'ui')] } }),
+            });
+            expect(stats).toMatchObject({ state: 'ready', code: '', errorCard: false, partialFrame: false });
+            expect(stats.widgetsDrawn).toBeGreaterThan(0);
+            expect(stats.canvasPrimitivesDrawn).toBeGreaterThan(0);
+            expect(stats.frameMs).toBeGreaterThan(smallerBudget);
+            expect(stats.frameMs).toBeLessThan(largerBudget);
+            reports.push({ frameMs: stats.frameMs, slowFrame: stats.slowFrame });
+          }
+          const drawMs = reports[0].frameMs;
+          expect(reports).toEqual([{ frameMs: drawMs, slowFrame: true }, { frameMs: drawMs, slowFrame: false }]);
+        } finally {
+          server.close();
+        }
+      });
+    }
 
     async function openPiece(page: Page, fixture: InstrumentFixture, beforeSnapshot?: (args: Json) => Promise<void>) {
       const pageErrors: string[] = [];

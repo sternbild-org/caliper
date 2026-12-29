@@ -487,7 +487,9 @@ bool WebUiPieceController::feed_piece(const char* piece_json) {
         host_.set_refused(id, std::move(diag));
     } else {
         caliper_ui::UiFrameLimits limits{};
-        limits.quality_frame_ms = caliper_ui::limits::kQualityFrameMs;
+        if (const auto ms = j.find("frame_ms"); ms != j.end() && ms->is_number()) {
+            limits.quality_frame_ms = caliper_ui::limits::frame_ms_cap(ms->get<double>());
+        }
         host_.set_piece(id, hash, source, limits);
     }
 

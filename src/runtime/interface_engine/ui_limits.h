@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace caliper_ui {
 namespace limits {
@@ -51,6 +52,12 @@ inline constexpr double kLintTextOverlapRatioMin = 0.25;
 inline constexpr int kLintHeapSampleFrames = 20;
 inline constexpr int kLintHeapSamples = 4;
 inline constexpr std::size_t kLintHeapDriftBytes = 2048;
+
+// A smaller declaration changes the slow-frame report, never the display deadline.
+inline constexpr double frame_ms_cap(std::optional<double> declared_ms) {
+    return declared_ms && *declared_ms > 0.0 && *declared_ms < kQualityFrameMs
+        ? *declared_ms : kQualityFrameMs;
+}
 
 }  // namespace limits
 
