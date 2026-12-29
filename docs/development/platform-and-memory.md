@@ -143,7 +143,7 @@ If the stream of a texture stops before its signal, the frames that draw this te
 
 ### Memory of Released Textures
 
-CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
+CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. A texture of the same width and height can reuse them with a new descriptor after their last use ends. The renderer does not wait when it puts a texture on the release list.
 
 Two rules bound the memory of the unused objects:
 
