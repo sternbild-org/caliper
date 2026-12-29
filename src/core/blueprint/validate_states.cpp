@@ -21,16 +21,6 @@ namespace caliper_builder::blueprint::detail {
 
 namespace {
 
-// The type of the value of a pick field (Pick Fields): 'i' an integer, 'n' a
-// number, 't' a text; 0 for a name that is not a pick field.
-char pick_field_type(const std::string& field) {
-    static const std::map<std::string, char> types = {
-        {"entity", 't'}, {"index", 'i'}, {"row_id", 'i'}, {"row", 'i'}, {"column", 'i'}, {"x", 'n'},
-        {"y", 'n'},      {"z", 'n'},     {"value", 'n'},  {"step", 'i'}, {"annotation", 't'}};
-    const auto it = types.find(field);
-    return it == types.end() ? 0 : it->second;
-}
-
 // Whether a program that is an instance of a piece draws in the scene panel
 // `panel`: a pick there may also give the fields of that piece's item map
 // (design/programmable-graphics.md, Picking), which the blueprint does not list.
@@ -40,16 +30,11 @@ bool panel_draws_pieces(const Blueprint& blueprint, const std::string& panel) {
     return false;
 }
 
-// Whether a pick field of type `field` may write a state variable of `type`;
-// 'p' is a field of a program's item map, a number of any kind.
-bool pick_writes(char field, StateType type) {
-    switch (field) {
-        case 'p':
-        case 'i': return type == StateType::integer || type == StateType::number;
-        case 'n': return type == StateType::number;
-        case 't': return type == StateType::text;
-    }
-    return false;
+// Whether the pick field `field` may write a state variable of `type`; without
+// one, the field is of a program's item map, a number of any kind.
+bool pick_writes(const PickField* field, StateType type) {
+    if (field && field->type != StateType::integer) return type == field->type;
+    return type == StateType::integer || type == StateType::number;
 }
 
 // The state types that a control kind writes (Control Kinds).
@@ -180,18 +165,14 @@ void check_select(const AdditionsCheck& c, std::size_t i) {
     } else if (!s) {
         c.sink.error(caliper_codes::kBlueprintUnknownState, quote(w.state) + " is not a state variable of this blueprint.", path + ".state");
     }
-    char type = pick_field_type(w.field);
-    if (!type && panel_draws_pieces(c.blueprint, p.id)) type = 'p';   // a field of an item map
-    if (!type) {
-        c.sink.error(caliper_codes::kBlueprintUnknownField,
-                     quote(w.field) + " is not a pick field; the fields are entity, index, row_id, row, column, x, y, "
-                                      "z, value and step, and the item map's fields of a program that draws in the "
-                                      "panel.",
-                     path + ".field");
-    } else if (s && !pick_writes(type, s->type)) {
+    const PickField* field = find_pick_field(w.field);
+    if (!field && !panel_draws_pieces(c.blueprint, p.id)) {
+        c.sink.error(caliper_codes::kBlueprintUnknownField, unknown_pick_field(w.field), path + ".field");
+    } else if (s && !pick_writes(field, s->type)) {
+        const StateType type = field ? field->type : StateType::number;
         c.sink.error(caliper_codes::kBlueprintReferenceType,
                      "The pick field " + quote(w.field) + " gives " +
-                         (type == 'i' ? kIntegerLabel : type == 'n' ? kNumberLabel : kTextLabel) +
+                         (type == StateType::integer ? kIntegerLabel : type == StateType::number ? kNumberLabel : kTextLabel) +
                          ", which does not fit the " + state_type_name(s->type) + " state " + quote(s->id) + ".",
                      path + ".field");
     }

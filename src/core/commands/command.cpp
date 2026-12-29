@@ -5,6 +5,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 
+#include <iterator>
 #include <mutex>
 #include <utility>
 
@@ -26,6 +27,9 @@ bool key_char(char c) { return id_char(c) || c == '/'; }
 Error invalid(std::string message, std::string where) {
     return Error(caliper_codes::kCommandInvalidInvocation, std::move(message), std::move(where));
 }
+
+constexpr CommandOrigin kOrigins[] = {CommandOrigin::ui,  CommandOrigin::builder, CommandOrigin::agent,
+                                      CommandOrigin::mcp, CommandOrigin::api,     CommandOrigin::viewer};
 
 // A string that is safe to dump: invalid UTF-8 is replaced.
 json safe_string(const std::string& s) {
@@ -49,10 +53,18 @@ const char* command_origin_name(CommandOrigin origin) {
 }
 
 std::optional<CommandOrigin> command_origin_from_name(std::string_view name) {
-    for (const CommandOrigin o : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::agent,
-                                  CommandOrigin::mcp, CommandOrigin::api, CommandOrigin::viewer})
+    for (const CommandOrigin o : kOrigins)
         if (name == command_origin_name(o)) return o;
     return std::nullopt;
+}
+
+std::string command_origin_names() {
+    std::string names;
+    for (const CommandOrigin o : kOrigins) {
+        if (!names.empty()) names += o == std::end(kOrigins)[-1] ? " or " : ", ";
+        names += command_origin_name(o);
+    }
+    return names;
 }
 
 const char* resource_name(Resource resource) {
@@ -238,7 +250,7 @@ CommandInvocationParse command_invocation_from_json(const json& v) {
     }
     const auto origin = command_origin_from_name(v["origin"].get_ref<const std::string&>());
     if (!origin) {
-        out.error = invalid("The origin is ui, builder, agent, mcp, api or viewer.", "origin");
+        out.error = invalid("The origin is " + command_origin_names() + ".", "origin");
         return out;
     }
     inv.origin = *origin;

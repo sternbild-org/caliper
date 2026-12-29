@@ -36,6 +36,26 @@
 
 using namespace caliper_host;
 
+// A host and its typed panels advance the same cursor in the work area.
+ImVec2 caliper_embed_views::TileCursor::next(const CaliperCore& core, float width, float height) {
+    const float lw = (float)core.canvas_w / core.scale;
+    const float lh = (float)core.canvas_h / core.scale;
+    if (x_ > kGap && x_ + width > lw) {
+        x_ = kGap;
+        y_ += row_height_ + kGap;
+        row_height_ = 0.0f;
+    }
+    if (y_ > kGap && y_ + height > lh) {
+        x_ = kGap;
+        y_ = kGap;
+        row_height_ = 0.0f;
+    }
+    const ImVec2 position(core.area_x + x_, core.area_y + y_);
+    x_ += width + kGap;
+    row_height_ = std::max(row_height_, height);
+    return position;
+}
+
 // One CaliperCore per process in v0: the slot that caliper_core_create and
 // caliper_core_create_hosted both claim (embed_core.cpp explains the atomic).
 std::atomic<CaliperCore*>& caliper_core_slot() {
@@ -214,23 +234,11 @@ void place_view(CaliperCore* core, TensorView& v, ImVec2 img) {
     const float ww = std::max(img.x * s + chrome_w, 240.0f);
     const float wh = img.y * s + chrome_h;
 
-    const float gap = 8.0f;
-    if (core->tile_x > gap && core->tile_x + ww > lw) {          // wrap the row
-        core->tile_x = gap;
-        core->tile_y += core->tile_row_h + gap;
-        core->tile_row_h = 0.0f;
-    }
-    if (core->tile_y > gap && core->tile_y + wh > lh) {          // out of rows
-        core->tile_x = gap;
-        core->tile_y = gap;
-        core->tile_row_h = 0.0f;
-    }
-    v.pos_x = core->area_x + core->tile_x;   // a hosted core tiles into the host's work area
-    v.pos_y = core->area_y + core->tile_y;
+    const ImVec2 position = core->tiles.next(*core, ww, wh);
+    v.pos_x = position.x;
+    v.pos_y = position.y;
     v.size_x = ww;
     v.size_y = wh;
-    core->tile_x += ww + gap;
-    core->tile_row_h = std::max(core->tile_row_h, wh);
     v.placed = true;
 }
 

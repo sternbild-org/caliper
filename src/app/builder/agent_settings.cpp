@@ -5,6 +5,7 @@
 #include "app/shell/desktop_settings.h"
 #include "cli/demo_install.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "protocol/base/write_file.h"
 #include "protocol/env_gen.h"
 #include "core/names_gen.h"
 #include "runtime/ui/control_press.h"
@@ -130,12 +131,9 @@ bool write_atomic(const std::string& path, const std::string& text, std::string*
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
     const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!(out << text)) {
-            if (why) *why = "cannot write " + fs::path(path).filename().string();
-            return false;
-        }
+    if (!caliper::write_complete_file(tmp, text)) {
+        if (why) *why = "cannot write " + fs::path(path).filename().string();
+        return false;
     }
     fs::rename(tmp, path, ec);
     if (ec) {

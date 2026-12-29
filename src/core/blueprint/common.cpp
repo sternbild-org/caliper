@@ -131,6 +131,32 @@ const std::vector<std::string>& scene_up_axes() {
     return v;
 }
 
+const std::vector<PickField>& pick_fields() {
+    static const std::vector<PickField> v = {
+        {"entity", StateType::text},    {"index", StateType::integer}, {"row_id", StateType::integer},
+        {"row", StateType::integer},    {"column", StateType::integer}, {"x", StateType::number},
+        {"y", StateType::number},       {"z", StateType::number},      {"value", StateType::number},
+        {"step", StateType::integer},   {"annotation", StateType::text}};
+    return v;
+}
+
+const PickField* find_pick_field(std::string_view name) {
+    for (const PickField& f : pick_fields())
+        if (name == f.name) return &f;
+    return nullptr;
+}
+
+std::vector<std::string> pick_field_names() {
+    std::vector<std::string> names;
+    for (const PickField& f : pick_fields()) names.push_back(f.name);
+    return names;
+}
+
+std::string unknown_pick_field(std::string_view name) {
+    return quote(name) + " is not a pick field; the fields are " + join(pick_field_names()) +
+           ", and the item map's fields of a program that draws in the panel.";
+}
+
 bool contains(const std::vector<std::string>& list, std::string_view s) {
     for (const std::string& e : list)
         if (e == s) return true;

@@ -1,5 +1,5 @@
 #pragma once
-// http_door.h: the front door of a wire protocol v3 server on a ws.h Server.
+// http_door.h: the front door of a wire protocol v3 server on a ws_server.h Server.
 // Every HTTP request on the stream port arrives here first: the WebSocket
 // upgrade of CALIPER_NET_PATH after the reference page's checks (path, Host,
 // Origin, constant-time token; net/wire.h), and plain GET requests for the
@@ -34,6 +34,7 @@
 //     door serves no files and no page.
 #include "caliper/live_net.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_server.h"
 
 #include <cstdint>
 #include <functional>

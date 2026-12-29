@@ -43,6 +43,7 @@ RESULTS = (
 
 
 def _record(schema: dict[str, Any]) -> dict[str, Any]:
+    # An optional record has a null alternative. Only the record declares field names.
     if "anyOf" in schema:
         schema, = (option for option in schema["anyOf"] if option.get("type") != "null")
     if "items" in schema:

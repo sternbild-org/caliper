@@ -249,13 +249,24 @@ std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string
 
 CommandOutput CommandRegistry::approval_result(const std::string& id, const CommandInvocation& caller) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    // The public decision event identifies a card but grants no access to its output.
+    const auto not_allowed = [] {
+        return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+            "Only the caller or the person can read this response.", "args.approval"));
+    };
     for (const auto& answer : answers_) {
         if (answer.id != id) continue;
-        // The public decision event identifies a card but grants no access to its output.
-        if (!answer.owner.allows(caller))
-            return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
-                "Only the caller or the person can read this response.", "args.approval"));
+        if (!answer.owner.allows(caller)) return not_allowed();
         return CommandOutput::ok({{"response", command_result_to_json(answer.result)}});
+    }
+    for (const auto& card : pending_) {
+        if (card.approval != id) continue;
+        if (!CommandOwner(card.invocation).allows(caller)) return not_allowed();
+        CommandOutput waits = CommandOutput::fail(Error(caliper_codes::kCommandNeedsApproval,
+            card.invocation.name + " still waits for the person's approval. Read the approval event with events.wait "
+                                   "for the decision.", "args.approval"));
+        waits.approval = id;
+        return waits;
     }
     return CommandOutput::fail(Error(caliper_codes::kCommandUnknownApproval,
         "No result is available for this approval ID.", "args.approval"));
@@ -785,7 +796,9 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
         const bool journal_this = record_request(inv, changed);
         if (out.error) {
             if (journal_this) journal_do(kept, false, out.error.code, allowed_by);
-            return CommandResult::failure(inv.id, out.error);
+            result = CommandResult::failure(inv.id, out.error);
+            result.approval = std::move(out.approval);
+            return result;
         }
         const std::uint64_t seq = journal_this ? journal_do(kept, true, {}, allowed_by) : 0;
         const bool history_changed = changed && (!out.undo.kind.empty() || history_.can_redo());

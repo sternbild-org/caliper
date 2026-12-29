@@ -499,31 +499,28 @@ inline CommandLine parse_command_line(int argc, const char* const* argv) {
         else if (cl.command == C::Demo) cl.demo_json = true;
     }
 
-    auto operands = [&](size_t lo, size_t hi, const char* name) {
+    auto operands = [&](size_t lo, size_t hi, const char* name, const char* accepted) {
         if (cl.operands.size() < lo || cl.operands.size() > hi)
-            cl.error = std::string(name) +
-                       (lo == hi ? (lo == 0 ? " takes no operands"
-                                            : " takes one folder")
-                                 : " takes a name and an optional folder");
+            cl.error = std::string(name) + " takes " + accepted;
     };
     switch (cl.command) {
         case C::Run:
         case C::Help:
             break;
         case C::Dev:
-            operands(1, 1, "dev");
+            operands(1, 1, "dev", "one folder");
             if (cl.error.empty())   // the dev folder is searched first
                 cl.instrument_dirs.insert(cl.instrument_dirs.begin(), cl.operands[0]);
             break;
-        case C::List: operands(0, 0, "list"); break;
-        case C::Info: operands(0, 0, "info"); break;
-        case C::Serve: operands(0, 0, "serve"); break;
-        case C::Check: operands(1, 1, "check"); break;
-        case C::Install: operands(1, 1, "install"); break;
-        case C::New: operands(1, 2, "new"); break;
-        case C::Build: operands(1, 1, "build"); break;
+        case C::List: operands(0, 0, "list", "no operands"); break;
+        case C::Info: operands(0, 0, "info", "no operands"); break;
+        case C::Serve: operands(0, 0, "serve", "no operands"); break;
+        case C::Check: operands(1, 1, "check", "one folder"); break;
+        case C::Install: operands(1, 1, "install", "one folder or manifest file"); break;
+        case C::New: operands(1, 2, "new", "a name and an optional folder"); break;
+        case C::Build: operands(1, 1, "build", "one folder"); break;
         case C::Shot:
-            operands(0, 0, "shot");
+            operands(0, 0, "shot", "no operands");
             if (cl.error.empty() && cl.launch_id.empty())
                 cl.error = "shot needs --launch <id>";
             else if (cl.error.empty() && cl.out.empty())
