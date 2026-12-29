@@ -9,6 +9,7 @@
 #include "core/session/instrument_files.h"
 #include "core/session/session.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/ui/save_question.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/blueprint/format.h>
@@ -40,7 +41,7 @@ const char* label(Action action) {
         case Action::duplicate: return "Duplicate";
         case Action::rename:    return "Rename";
         case Action::remove:    return "Remove";
-        case Action::save_copy: return "Save as Copy";
+        case Action::save_copy: return caliper_ui::kSaveCopyLabel;
         case Action::save:      return "Save Instrument";
     }
     return "";
