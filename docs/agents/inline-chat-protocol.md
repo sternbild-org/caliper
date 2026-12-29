@@ -68,7 +68,7 @@ The context bundle uses these limits by default.
 | Maximum selected rows included in one widget context bundle. | 1000 |
 <!-- END generated registry limits context_bundle -->
 
-With a known context length, the app targets a quarter of it for text and image. It estimates four characters per token and flags the bundle if it still exceeds the budget. When they exceed that budget, the app drops parts in order: sample rows, the list of other panels, the render, sources of the blueprint fragment, catalog entries, and selection rows. The target reference stays, but the app can shorten the blueprint fragment or loader.
+With a known context length, the app targets a quarter of it for text and image. It estimates four characters per token and flags the bundle if it still exceeds the budget. If the text and image exceed the budget, the app first drops sample rows, then the list of other panels. Next it drops the render, sources of the blueprint fragment, catalog entries and selection rows, in that order. The target reference stays, but the app can shorten the blueprint fragment or loader.
 
 ## Prompts
 
@@ -113,7 +113,13 @@ The answer to `session/prompt` carries the stop reason. Under `_meta.caliper`, i
 
 **Handoff.** When a request does not fit the target or tools, the model calls the session tool `handoff` with a `kind` (`build_from_scratch`, `loader`, `project_code`, `explanation`, `another_target`, or `outside_scope`) and one sentence. The prompt ends at once with `end_turn`, and the `handoff` field populates. A thought with `_meta.caliper.status` `handoff` carries the same kind and sentence.
 
-**Limits.** See [Agent Startup](inline-chat-startup.md#agent-startup) for the request, tool call and output token defaults. The option `--widget-requests <n>` changes the request limit from 1 to 20. A request or tool limit gives `max_turn_requests`. That limit also sends a thought with `_meta.caliper.status` `limit`, `edits` (applied edit commands), and `next` (the first unexecuted command, or `null`). When a request does not fit the context, the prompt gives `max_tokens` and sends a thought with `_meta.caliper.status` `context_full`. A reply that stops at the output limit or the end of the context also gives `max_tokens` and sends no `context_full` thought. After a request or tool limit, the reply lists edits from this turn and explains Accept and Refine. If this turn made no edits, the reply suggests Refine or the side chat. For example: "The change is not finished: the agent stopped at its limit of 6 model requests after 2 edits (source.add, panel.create). Accept applies the edits shown, or Refine lets it finish." The card shows LIMIT and can shorten the reply. The app retains at most 4,000 bytes of reply text. For a long answer without preview edits, Text shows the stored reply.
+**Limits.** See [Agent Startup](inline-chat-startup.md#agent-startup) for the request, tool call and output token defaults. The option `--widget-requests <n>` changes the request limit from 1 to 20. A request or tool limit gives `max_turn_requests`. That limit also sends a thought with `_meta.caliper.status` `limit`, `edits` (applied edit commands), and `next` (the first unexecuted command, or `null`).
+
+When a request does not fit the context, the prompt gives `max_tokens` and sends a thought with `_meta.caliper.status` `context_full`. A reply that stops at the output limit or the end of the context also gives `max_tokens` and sends no `context_full` thought.
+
+After a request or tool limit, the reply lists edits from this turn and explains Accept and Refine. If this turn made no edits, the reply suggests Refine or the side chat. For example: "The change is not finished: the agent stopped at its limit of 6 model requests after 2 edits (source.add, panel.create). Accept applies the edits shown, or Refine lets it finish."
+
+The card shows LIMIT and can shorten the reply. The app retains at most 4,000 bytes of reply text. For a long answer without preview edits, Text shows the stored reply.
 
 ## Session Closing
 

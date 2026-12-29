@@ -1,6 +1,8 @@
 # Pieces
 
-An agent that uses only Caliper MCP (`caliper-mcp`) can write the graphics of an instrument. The unit of this work is the piece. A piece is a folder with a manifest and WGSL files, and it has two halves. The derive half runs compute passes in the training script and publishes named, typed resources. The draw half runs in the viewer every frame, reads those resources, and draws into a scene panel. A program of the open blueprint is an instance of a piece. It binds the inputs of the piece, sets its parameters, and names its panel.
+An agent that uses only Caliper MCP (`caliper-mcp`) can write the graphics of an instrument. The unit of this work is the piece. A piece is a folder with a manifest and WGSL files, and it has two halves. The derive half runs compute passes in the training script and publishes named, typed resources. The draw half runs in the viewer every frame, reads those resources, and draws into a scene panel.
+
+A program of the open blueprint is an instance of a piece. It binds the inputs of the piece, sets its parameters, and names its panel.
 
 The sandbox checks both halves before anything runs. Every access of a piece to a buffer stays bounds-checked. A piece never writes a model tensor, and it never adds a message per training step. [GPU Programs](gpu-programs.md) describes the one-pass programs, the sandbox and the shared cadence that the derive half uses. [Piece Format Reference](../reference/piece-format.md) lists the generated manifest schema, resource limits, and check codes.
 
@@ -58,7 +60,11 @@ An input of kind `tensor` binds a tensor of the training script. The derive half
 | `optional` | `Boolean` | No | Set to `true` to let a program leave the input unbound. The default is `false`. |
 <!-- END checked schemas fields piece_input -->
 
-A tensor input of one 32-bit type binds an array of that type. A tensor input whose dtype names `u8` or `u16`, or several types, is typed by its binding. The header binds the bytes of its tensor in place as `array<u32>` under the name of the input, and it declares two names more. The constant `<name>_type` holds the bound type as `CALIPER_F32`, `CALIPER_I32`, `CALIPER_U32`, `CALIPER_U8` or `CALIPER_U16`. The accessor `<name>_at(i: u32)` returns element `i` of the tensor. It returns `f32` when the dtype names `f32`, else `i32` when it names `i32`, else `u32`. The accessor returns zero at or past the element count of the tensor, which the field `<name>__len` of `shapes` holds. The script composes the header for the bound type, thus the same piece reads a u8 image or an f32 image without a copy. A rebind to a tensor of another type is refused, because the program must compile again. The raw words stay readable within the binding, which holds the bytes of the tensor rounded up to a whole word.
+A tensor input of one 32-bit type binds an array of that type. A tensor input whose dtype names `u8` or `u16`, or several types, is typed by its binding. The header binds the bytes of its tensor in place as `array<u32>` under the name of the input, and it declares two names more.
+
+The constant `<name>_type` holds the bound type as `CALIPER_F32`, `CALIPER_I32`, `CALIPER_U32`, `CALIPER_U8` or `CALIPER_U16`. The accessor `<name>_at(i: u32)` returns element `i` of the tensor. It returns `f32` when the dtype names `f32`, else `i32` when it names `i32`, else `u32`. The accessor returns zero at or past the element count of the tensor, which the field `<name>__len` of `shapes` holds.
+
+The script composes the header for the bound type, thus the same piece reads a u8 image or an f32 image without a copy. A rebind to a tensor of another type is refused, because the program must compile again. The raw words stay readable within the binding, which holds the bytes of the tensor rounded up to a whole word.
 
 A program may leave an optional input unbound, and the piece then sees a declared default instead of a tensor that it does not need. An unbound tensor input has the shape (0, 0, 0, 0) in `shapes`, and every read of its array gives zero. An unbound buffer input has the count 0 in `counts`, and a pass whose `instances` names it is skipped. A bound tensor never has an axis of 0, because the script imports no tensor without elements. Thus `shapes.<name>.w == 0u` tells a piece that the input is unbound.
 
@@ -77,7 +83,7 @@ A parameter is a field of the generated struct `Params`, and both halves read it
 
 ### Resources
 
-A resource is a named, typed array that the derive half writes and the viewer reads. A `buffer` holds `count` elements of one plain type or of a struct. A buffer of the narrow element `u8` or `u16` packs four or two elements into each 32-bit word, from the low bits up, and both halves bind it as `array<u32>`. The draw half reads it through the accessor `<id>_at(i: u32)`, which returns zero at or past the valid count in `counts`. A narrow buffer holds at most 134,217,728 `u8` or 67,108,864 `u16` elements, which is 33,554,432 words.
+A resource is a named, typed array that the derive half writes and the viewer reads. A `buffer` holds `count` elements of one plain type or of a struct. A narrow buffer packs four `u8` or two `u16` elements into each 32-bit word, from the low bits up. Both halves bind the buffer as `array<u32>`. The draw half reads it through the accessor `<id>_at(i: u32)`, which returns zero at or past the valid count in `counts`. A narrow buffer holds at most 134,217,728 `u8` or 67,108,864 `u16` elements, which is 33,554,432 words.
 
 A `texture` has a format and a size for each version. The native derive half writes its texels as a packed `array<u32>` in row order, and it sets the size of the version in `<id>_size`, a `vec2<u32>`. The runtime sets `<id>_size` to the largest sides before each run, thus a piece that never writes it publishes the largest size. A size outside the largest sides, or with more texels than `texels`, gives a version without texels. The viewer checks the format and the size of each version against the manifest, and it makes a texture of that size, which the draw half samples. An `rgba8unorm` or `r8unorm` texture is a `texture_2d<f32>` that the samplers filter.
 
@@ -124,7 +130,7 @@ The passes run in their order in one submit, with a barrier between two passes. 
 
 The derive half reads tensors read-only and without a copy. A pass that writes a tensor input is refused. The budget of the shared cadence and any stated `time_ms` apply to one run of all passes. The producer waits until the GPU ends the pass, thus a long pass holds its training step. A hung device stalls the training's own GPU work in the same way, because PyTorch blocks on that work too.
 
-Each derive pass is a program of its entry point alone. It binds only the tensor inputs, resources and counters that its entry point uses, and one pass binds at most 8 storage buffers, the default of WebGPU. A piece can thus hold more storage buffers than one pass, such as a mesh with a texture, when it gives the work to several passes. A pass over 8 gives `program.over_web_limits`, which names the pass.
+Each derive pass is a program of its entry point alone. It binds only the tensor inputs, resources and counters that its entry point uses. Each pass binds at most 8 storage buffers, the WebGPU default. A piece can thus use more storage buffers than one pass if it divides the work among several passes. A mesh with a texture is one example. A pass over 8 gives `program.over_web_limits`, which names the pass.
 
 A compute pass of each half can use `var<workgroup>` for the partial results of one workgroup. The variable starts at zero in each workgroup. A result that another pass reads needs a private resource or a draw buffer.
 
@@ -171,7 +177,9 @@ The passes of one frame run in their declared order. A pass whose `instances` na
 
 A draw buffer keeps its contents from frame to frame, thus motion comes from the draw half. `caliper_view.frame.x` counts the frames since the last reset, and `caliper_view.frame.y` is 1 on the first frame after a reset. The draw runtime zeroes every draw buffer at an install, at a new attachment, and at a new epoch. A buffer with `reset = "cursor"` also returns to zero when the cursor moves by a command, a key or the transport. A buffer with `reset = "resource"` also returns to zero when a resource of the frame changes its version. A change of a parameter never resets a buffer.
 
-An indexed pass has a vertex entry and the topology `triangle_list`, `line_list`, or `point_list`, because a strip would read the index 4,294,967,295 as a restart. Each index becomes the `vertex_index` of the vertex entry. The render graph binds no vertex buffer, thus an index is only a number that the vertex entry reads, and every read of a buffer stays bounds-checked. An index past the valid elements of a resource thus reads zero or an element of the binding, and never memory outside it. The draw runtime checks no index on the CPU, which costs nothing per index. It only holds the index count to the elements of the version, which the buffer holds. A pass whose index resource has no version, or no valid element, is skipped.
+An indexed pass has a vertex entry and the topology `triangle_list`, `line_list`, or `point_list`, because a strip would read the index 4,294,967,295 as a restart. Each index becomes the `vertex_index` of the vertex entry. The render graph binds no vertex buffer, thus an index is only a number that the vertex entry reads. Every buffer read still has a bounds check. An index past the valid elements of a resource thus reads zero or an element of the binding, and never memory outside it.
+
+The draw runtime checks no index on the CPU, which costs nothing per index. It only holds the index count to the elements of the version, which the buffer holds. A pass whose index resource has no version, or no valid element, is skipped.
 
 The render graph has no custom blend factors, no culling, no storage texture, no multisampling, and no indirect draw or dispatch. A compute pass of the draw half never changes an instance count, because the count comes from the CPU copy of a resource.
 
@@ -190,7 +198,9 @@ The draw runtime puts one fixed WGSL text, the draw prelude, before every pass o
 
 `CaliperFullscreen` supplies the input to a full-screen fragment. `CaliperPicked` holds the output of a pass with `pick`.
 
-Inside `caliper_view`, `step` holds the step of the cursor, the newest step, the step of the resources that the frame shows and 1 when the cursor is live. `time` holds the seconds since the install, the seconds since the previous frame and the pixel ratio. `pointer` holds the pointer position in pixels, its buttons and 1 when the pointer is over the panel. A piece reads no state variable by name, thus a piece stays independent of the blueprint that uses it. A parameter carries any value that comes from a state.
+Inside `caliper_view`, `step` holds the cursor step, the newest step and the step of the resources in the frame. Its fourth value is 1 when the cursor is live. `time` holds the seconds since the install, the seconds since the previous frame and the pixel ratio. `pointer` holds the pointer position in pixels, its buttons and 1 when the pointer is over the panel.
+
+A piece reads no state variable by name, thus a piece stays independent of the blueprint that uses it. A parameter carries any value that comes from a state.
 
 ### Generated Header
 
@@ -207,7 +217,9 @@ The composer writes the header of each module from the manifest in a fixed order
 | Draw | 2 | Each draw buffer at its index, and each declared offscreen target at 4 plus its index |
 | Draw | 3 | For `pick@2`, 0 `caliper_pick`, 1 `caliper_pick_polygon` and 2 `caliper_pick_keys` |
 
-`CaliperShapes` holds one `vec4<u32>` for each tensor input, named as the input. It holds the last four axes of the shape, padded with 1 at the front. After them, it holds the element count `<name>__len: u32` of each typed input. `CaliperCounts` holds one `u32` for each published resource and buffer input, which is its valid count in the version of the frame: the elements of a buffer, also of a narrow one, and the texels of a texture. `Params` holds the parameters in the order of the manifest. The composer also writes the struct of each layout in both halves.
+`CaliperShapes` holds one `vec4<u32>` for each tensor input, named as the input. It holds the last four axes of the shape, padded with 1 at the front. After them, it holds the element count `<name>__len: u32` of each typed input.
+
+`CaliperCounts` holds one `u32` for each published resource and buffer input. This value gives the valid count for the version in the frame. It counts elements for a buffer, even a narrow one, and texels for a texture. `Params` holds the parameters in the order of the manifest. The composer also writes the struct of each layout in both halves.
 
 A piece may not name a resource, input or draw buffer `params`, `counts`, `shapes` or `caliper`, and it may not declare a name that starts with `caliper_` or `Caliper`. A name with a double underscore is also reserved. A breach gives `program.reserved_name`.
 
@@ -239,13 +251,15 @@ The hash identifies what runs. It is the SHA-256 of these bytes, in lowercase he
 
 1. The line `caliper-piece/1`.
 2. The manifest as RFC 8785 canonical JSON, without `hash` and without the files.
-3. For each imported module in the order of `imports`, and then for each of `common.wgsl`, `derive.wgsl`, `draw.wgsl` and `ui.luau` that the piece has, a line `--- <part> <bytes>` and the text with LF line ends.
+3. The imported modules come first, in the order of `imports`. Then come `common.wgsl`, `derive.wgsl`, `draw.wgsl` and `ui.luau`, in that order, if present. Each module or file contributes a line `--- <part> <bytes>` and its text with LF line ends.
 
 The hash covers the text of the imported modules, because they run. It does not cover the samples. The canonical JSON and the LF line ends make the hash the same on every platform and in every language that computes it. The editor, the app, and Caliper Web compute it.
 
 A program pins its piece by name, version, hash, and source. The pin is `piece = { name = "...", version = 1, hash = "sha256:...", from = "workspace" }`. `program.create` and `program.patch` write the hash when the pin has none. A pin without a hash in a blueprint file, written by hand or with `blueprint.set_text`, refuses its program with `blueprint.missing_key`, and `program.patch` with the same pin writes the hash. A program keeps its pin until an edit selects another version. Each saved version stays immutable.
 
-When the source of a pin lacks the piece, the state of the program is `refused` with `piece.missing`. When the piece has another hash than the pin, the state is `refused` with `piece.hash_mismatch`. In both cases the blueprint still opens, and the app never pins another version on its own. The person or the agent restores the folder, or pins an existing version with `program.patch`. The app computes the hash from the files that it sends, and it sends a program to the script only when that hash equals the pin. The script checks only the form of the pin hash, because the derive half arrives with imports resolved and without the manifest. Caliper Web computes the hash again from the sections that it receives, and a hash mismatch refuses the program.
+When the source of a pin lacks the piece, the state of the program is `refused` with `piece.missing`. When the piece has another hash than the pin, the state is `refused` with `piece.hash_mismatch`. In both cases the blueprint still opens, and the app never pins another version on its own. The person or the agent restores the folder, or pins an existing version with `program.patch`.
+
+The app computes the hash from the files that it sends. It sends a program to the script only when that hash matches the pin. The script checks only the form of the pin hash, because the derive half arrives with imports resolved and without the manifest. Caliper Web computes the hash again from the sections that it receives, and a hash mismatch refuses the program.
 
 ### Foreign Blueprints
 
@@ -263,7 +277,11 @@ A program names the source of its piece with `from`.
 - `workspace` is the folder `<workspace>/pieces/`, which the piece commands write.
 - `inline` is the array `piece` of the open blueprint.
 
-The piece `points@1` draws a cloud of round or square points of a size in pixels, or with `radius_mode` 1 of a radius in scene units. It colors them by one color, by a value through a colormap, or by a packed RGBA value. Its derive half reads a tensor of positions with rank 2, a tensor of values and an optional tensor of radii with rank 1, one radius for each point or one for all. The values are an `f32` value or packed RGBA bits for each point, a `u32` packed RGBA, a `u8` color row of 3 or 4 channels, or an `i32`, `u16` or `u8` class id, which takes the class color of the scene, entry k mod 16. Color mode 2 draws the rows, the packed values and the class colors. A radius becomes `radius * radius_scale * (proj_x, proj_y)` in clip units, with a minimum of half a pixel. The param `radius_scale` is the scale of the model-view, and `proj_x` and `proj_y` are the scales of the projection. Saved renderer images and original pick identities check its pixels and picks within the scene test tolerances.
+The piece `points@1` draws a cloud of round or square points with a size in pixels. With `radius_mode` 1, it uses a radius in scene units instead. It colors them by one color, by a value through a colormap, or by a packed RGBA value.
+
+Its derive half reads a tensor of positions with rank 2 and a tensor of values. An optional tensor of radii with rank 1 supplies one radius per point or one for all points. Each point can have an `f32` value or packed RGBA bits. Other formats include packed RGBA in a `u32` and a `u8` color row with 3 or 4 channels. An `i32`, `u16` or `u8` class id k selects the scene class color at entry k mod 16. Color mode 2 draws the rows, the packed values and the class colors.
+
+A radius becomes `radius * radius_scale * (proj_x, proj_y)` in clip units, with a minimum of half a pixel. The param `radius_scale` is the scale of the model-view, and `proj_x` and `proj_y` are the scales of the projection. Saved renderer images and original pick identities check its pixels and picks within the scene test tolerances.
 
 The params `att_ref`, `fade_w0` and `fade_w1` of `points@1` give the depth cues of the live points view, and at 0 they are off. With `att_ref` above 0, a point is its size times clamp(`att_ref` / w, 0.5, 2) wide, where w is its clip-space w. Past `fade_w0`, its color falls linearly toward half at `fade_w1`, and its hue and alpha stay.
 
@@ -281,7 +299,9 @@ Each image lies flat at a pose or on a camera image plane. Without the optional 
 
 The piece `boxes@1` draws up to 1,048,576 boxes with optional rotations, colors, labels, and translucent faces. It supports `u8` and `f32` colors, plus `i32`, `u16`, and `u8` class IDs. Its labels contain UTF-8 bytes in 16 `u32` words per row. The piece selects at most 4,096 labels at box centers through its published `names` resource.
 
-The piece `mesh@1` draws up to 4,194,304 vertices and 4,194,304 triangles. It supports normals, flat faces, one color, RGBA, and scalar values through a colormap. Its `faces` resource holds triangle indices. Without indices, each group of three vertices forms a triangle. Without colors, the one color applies. Optional UVs and a texture add bilinear texture samples, multiplied by vertex RGB with texel alpha. The texture supports up to 8,192 pixels per side and 67,108,864 texels.
+The piece `mesh@1` draws up to 4,194,304 vertices and 4,194,304 triangles. It supports normals, flat faces, one color, RGBA, and scalar values through a colormap. Its `faces` resource holds triangle indices. Without indices, each group of three vertices forms a triangle.
+
+Without colors, the one color applies. Optional UVs and a texture add bilinear texture samples, multiplied by vertex RGB with texel alpha. The texture supports up to 8,192 pixels per side and 67,108,864 texels.
 
 The piece `frustum@1` draws the frustum of a pinhole camera.
 Its derive half reads a pose tensor and a pinhole tensor with seven numbers.
@@ -330,6 +350,7 @@ The live points view uses `points@1` in the app and Caliper Web.
 Each instance holds at most 4,194,304 points, with selection instances after the base points.
 The view supplies positions, packed colors, camera matrices, point sizes, and depth-cue params.
 Private GPU payloads pass through textures and asynchronous readback before the view draws them.
+
 Hover, picks, and selections use CPU-visible positions with the same camera.
 The view's own points have no agent draw budget.
 The Canvas 2D points view of Caliper JS stays available without WebGPU.
@@ -425,7 +446,9 @@ Undo restores their previous pins. The new version stays in the workspace.
 
 `piece.save`, and `piece.update` with a `base_version` that a program pins, change the open blueprint. When an agent sends one, the [mode and the rules](http-api.md#command-origin) decide on it as they decide on each other blueprint edit. In Ask mode, the card shows the new pins and the changed files of the piece, and Caliper writes the version only after your approval. If the open blueprint or the saved versions change that edit while the card waits, the command gives `history.conflict` and writes nothing. A `piece.update` that moves no pin needs no card, thus an agent writes its drafts without `base_version` and moves the pin once.
 
-`piece.remove` is destructive. When an agent sends it, it asks for the card of the person unless a [mode or a rule](http-api.md#command-origin) permits it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
+`piece.remove` is destructive. When an agent sends it, it asks for the card of the person unless a [mode or a rule](http-api.md#command-origin) permits it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version.
+
+A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
 
 `program.create`, `program.patch` and `program.remove` also work on the instance of a piece. `program.create` can add a whole piece to the inline pieces of the blueprint in the same undo step.
 
@@ -433,19 +456,23 @@ Undo restores their previous pins. The new version stays in the workspace.
 
 ## Program Status and Events
 
-`program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program. An instance that draws also has a `draw` object with the state, the frame time, the memory and the last error of the draw half in the viewer. `draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
+`program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program. An instance that draws also has a `draw` object. It reports the state, frame time, memory and last error of the draw half in the viewer.
+
+`draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
 
 The event `program` carries the keys `half` (`derive` or `draw`) and `pass`, the index of the pass or null. The event of a pin that does not resolve has neither key. An agent waits for the event `compiled` of both halves of an instance before it reads. The changes `warned`, `stopped` and `refused` carry the codes of this page. The event `pick` carries the keys of [Selection and Picking](#selection-and-picking). [Run Control and Events](run-control-and-events.md) lists all events.
 
 ## Resources and Step History
 
-The script sends each version of a published resource to a viewer as one RESOURCE message. The message needs the capability `resources` on both ends. A script that does not announce it refuses an instance with `program.resources_unavailable`. One message carries one resource, thus a small resource never waits for a large one. A version of more than 8 MiB goes as RESOURCE parts of 8 MiB, which the viewer puts together and shows only whole ([Caliper Net 3.2](../reference/wire-protocol-3-2.md#resource-parts)).
+The script sends each version of a published resource to a viewer as one RESOURCE message. The message needs the capability `resources` on both ends. A script that does not announce it refuses an instance with `program.resources_unavailable`. One message carries one resource, thus a small resource never waits for a large one. The script sends a version larger than 8 MiB in RESOURCE parts of 8 MiB. The viewer assembles the parts and shows only the complete version ([Caliper Net 3.2](../reference/wire-protocol-3-2.md#resource-parts)).
 
-The script sends the frames of a pass to a viewer in chunks of at most 8 MiB and 64 KiB, which is half of the 16 MiB control queue of a connection. A chunk goes only when the viewer's queue then holds at most that much. This count also holds the frames that other programs gave to that viewer in the same pass and that the script has not queued yet. The first chunk goes with the pass or not at all, thus a viewer that falls behind skips whole passes and gets a later pass when it catches up. The other chunks of a pass wait for the viewer, and each step sends the chunks that then fit. A viewer takes no other pass until they went, and a pass makes no copy of its resources while every viewer waits. Two programs that publish 8 MiB each do not fit in one pass of a viewer. The program that the viewer skipped goes first at the next pass, thus the programs reach the viewer in turn. The time of the copies and of the chunks counts toward the overhead of the passes, thus the cadence stretches for a piece that publishes large versions. A pass that would send more than 128 MiB of one buffer, 256 MiB of one texture, or 512 MiB together, from a manifest that did not pass the app's check, stops the program with `program.resource_too_large`.
+The script sends the frames of a pass to a viewer in chunks up to the [`py_program_resource_outbox` limit](../reference/limits.md#streaming-and-paging). A chunk goes only when the viewer's queue then holds at most that much. This count also holds the frames that other programs gave to that viewer in the same pass and that the script has not queued yet. The first chunk goes with the pass or not at all, thus a viewer that falls behind skips whole passes and gets a later pass when it catches up. The other chunks of a pass wait for the viewer, and each step sends the chunks that then fit. A viewer takes no other pass until they went, and a pass makes no copy of its resources while every viewer waits. Two programs that publish 8 MiB each do not fit in one pass of a viewer. The program that the viewer skipped goes first at the next pass, thus the programs reach the viewer in turn. The time of the copies and of the chunks counts toward the overhead of the passes, thus the cadence stretches for a piece that publishes large versions. A pass that would send more than 128 MiB of one buffer, 256 MiB of one texture, or 512 MiB together, from a manifest that did not pass the app's check, stops the program with `program.resource_too_large`.
 
-The app keeps the versions of each published resource in the step history under `<program>/<resource>`, beside the kept steps of the sources. A resource keeps at most `keep` versions. When its ring is full, the history drops every second kept version. From then on it keeps a version only when its step lies far enough after the newest one. Thus the kept versions span the whole run evenly, and the step cursor scrubs the whole training. The viewer gives the draw half the newest kept version at or before the cursor. A version that replaces another at the same step, as after a fork from that step, takes its place in the history, in the draw and in picks and labels.
+The app keeps the versions of each published resource in the step history under `<program>/<resource>`, beside the kept steps of the sources. A resource keeps at most `keep` versions. When its ring is full, the history drops every second kept version. From then on it keeps a version only when its step lies far enough after the newest one. Thus the kept versions span the whole run evenly, and the step cursor scrubs the whole training.
 
-The app keeps only a version that the pinned piece declares. The program must be in the open blueprint, the piece must publish a resource of that name, and the version must have the declared stride, at most the declared count and count times stride bytes. A texture version must have the declared width and height. The app refuses every other version and keeps nothing of it.
+The viewer gives the draw half the newest kept version at or before the cursor. A new version can replace another at the same step, for example after a fork from that step. The new version takes its place in the history, the draw, picks and labels.
+
+The app keeps only a version that the pinned piece declares. The program must be in the open blueprint, and the piece must publish a resource of that name. The version must have the declared stride, at most the declared count and count times stride bytes. A texture version must have the declared width and height. The app refuses every other version and keeps nothing of it.
 
 <!-- BEGIN generated schemas history -->
 | Limit | Value |
@@ -463,7 +490,9 @@ The app keeps only a version that the pinned piece declares. The program must be
 | One texture version | 256 MiB |
 <!-- END generated schemas history -->
 
-Over the bytes of all resources, the largest rings drop every second version first. Then the largest rings drop their oldest versions, down to one version each. A version that does not fit beside one version of each other resource is not kept. The history can keep two versions of a texture of 256 MiB alone. Other resources share the same budget. Of a piece that publishes 512 MiB at each pass, it keeps one version of each resource, the newest, and the cursor finds no older pass of that piece.
+Over the bytes of all resources, the largest rings drop every second version first. Then the largest rings drop their oldest versions, down to one version each. A version that does not fit beside one version of each other resource is not kept.
+
+The history can keep two versions of a texture of 256 MiB alone. Other resources share the same budget. If a piece publishes 512 MiB at each pass, the history keeps only the newest version of each resource. The cursor finds no older pass of that piece.
 
 The blueprint saves the pins, the bindings, the params and the inline pieces, and it never saves a resource. When an instrument opens, the app resolves each pin, checks each piece and sends each program to the attached script. The script publishes again from its next pass. Without an attached run, the state of the program is `waiting`.
 
@@ -471,7 +500,9 @@ The blueprint saves the pins, the bindings, the params and the inline pieces, an
 
 A pass with `pick = true` writes `pick::id(item)` at location 1 of the `host` target in every frame. The ID holds the pick ID of the program and the item. The pick ID of a program starts above the IDs of the entities of the scene. The scene view reads a 16 by 16 window around the pointer from the newest completed frame, with its ID and depth. A hit of a built-in entity wins only when its depth is nearer.
 
-The item is the index of an element of the resource that the item map names. The item map lists 1 to 8 fields of that element, and each field is an `f32`, `i32` or `u32` field. The item map of a texture names its one field: `rgba` for an `rgba8unorm` texel or the declared scalar field for an `r32uint` texel, or `value` when absent. Its item is a texel of the version in row order. An `r8unorm` texture and a narrow buffer have no item map. The viewer reads the element from the CPU copy of the version that the frame showed. It then makes a `pick` event with these keys beside the common ones.
+The item is the index of an element of the resource that the item map names. The item map lists 1 to 8 fields of that element, and each field is an `f32`, `i32` or `u32` field. The item map of a texture names its one field: `rgba` for an `rgba8unorm` texel or the declared scalar field for an `r32uint` texel, or `value` when absent. Its item is a texel of the version in row order. An `r8unorm` texture and a narrow buffer have no item map.
+
+The viewer reads the element from the CPU copy of the version that the frame showed. It then makes a `pick` event with these keys beside the common ones.
 
 <!-- by hand: The program pick payload and its item map conversion have no shared declaration. -->
 | Key | Value |
@@ -486,17 +517,25 @@ A pick in a panel with the option `select` writes a state variable from a field.
 
 `selection.set` makes the same pick without a pointer. It picks one element of the item map of a program at the cursor. The program must draw a piece with an item map in that panel. The result gives the pick fields, and the command makes the same event, state writes and linked selection as a click. The command changes the session and not the blueprint, thus it has no undo step.
 
-[Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments. The command fails when the piece has no item map, when the program has no version at the cursor yet, or when the item lies beyond the valid count.
+[Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments. The command fails if the piece has no item map or the program has no version at the cursor yet. It also fails if the item lies beyond the valid count.
 
 ## Program Text
 
 The viewer owns text. A piece publishes the anchors of its labels in a buffer resource, and its text table names them. The table has `anchors`, the resource, and `position`, a `vec4<f32>` field whose xyz is the world position of the label. It has `string`, a `u32` field that indexes `strings`, and an optional `priority`, an `f32` field. The list `strings` holds at most 4,096 strings of at most 64 bytes each.
 
-The strings can also come from the run. With `strings_from`, the table names a published buffer resource or buffer input in place of `strings`, and each of its valid elements is one string. The layout of that buffer holds only `u32`, `vec2<u32>` and `vec4<u32>` fields, at most 64 bytes, and a resource of it holds at most 8,224 elements. The bytes of an element are UTF-8 text, and the first zero byte ends the string before the end of the element. The viewer reads the version of that buffer that the frame shows, and it checks each string again. A string that is not valid UTF-8 leaves its labels out. A literal table holds up to 4,096 strings of at most 64 bytes each. A buffer table can exceed 256 KiB. A derive half writes the strings of a run, such as the label of each box, from a tensor of packed bytes.
+The strings can also come from the run. With `strings_from`, the table names a published buffer resource or buffer input in place of `strings`, and each of its valid elements is one string. The layout of that buffer holds only `u32`, `vec2<u32>` and `vec4<u32>` fields, at most 64 bytes, and a resource of it holds at most 8,224 elements. The bytes of an element are UTF-8 text, and the first zero byte ends the string before the end of the element.
 
-The key `align` says where the viewer puts each label. With `placed`, the default, the placer chooses one of eight places around the anchor, as for the other labels of the panel. With `left`, `right`, or `center`, the viewer pins each label at its anchor. The start, end, or middle of the text sits on the anchor, and the text centers vertically. A pinned label does not move away from a label that it overlaps, and the labels that the placer places after it keep clear of it. Axis labels use it.
+The viewer reads the version of that buffer that the frame shows, and it checks each string again. A string that is not valid UTF-8 leaves its labels out.
 
-The scene view reads the anchors of the version that the frame shows and projects them with the camera. It places at most 512 labels with the overlap rule and the leader lines of the other labels of the panel. A label of a higher priority wins an overlap. When more than 512 anchors are valid, the anchors of the highest priority stay. The viewer skips an anchor with a nonfinite position and replaces a nonfinite priority with zero. A string index outside the table leaves it out too. The anchors come from a derive half only, because only the derive half output reaches the CPU. A table that breaks its limits gives `program.bad_text`.
+A literal table holds up to 4,096 strings of at most 64 bytes each. A buffer table can exceed 256 KiB. A derive half writes the strings of a run, such as the label of each box, from a tensor of packed bytes.
+
+The key `align` says where the viewer puts each label. With `placed`, the default, the placer chooses one of eight places around the anchor, as for the other labels of the panel. With `left`, `right`, or `center`, the viewer pins each label at its anchor. The start, end, or middle of the text sits on the anchor, and the text centers vertically.
+
+A pinned label does not move away from a label that it overlaps. The placer keeps subsequent labels clear of the pinned label. Axis labels use this alignment.
+
+The scene view reads the anchors of the version that the frame shows and projects them with the camera. It places at most 512 labels with the overlap rule and the leader lines of the other labels of the panel. A label of a higher priority wins an overlap. When more than 512 anchors are valid, the anchors of the highest priority stay.
+
+The viewer skips an anchor with a nonfinite position and replaces a nonfinite priority with zero. A string index outside the table leaves it out too. The anchors come from a derive half only, because only the derive half output reaches the CPU. A table that breaks its limits gives `program.bad_text`.
 
 ### Hover Labels
 
@@ -537,13 +576,19 @@ The anchor and string limits for hover labels also apply to selected labels.
 
 ## Camera
 
-The viewer owns the camera. A piece selects `orbit` for the 3-D orbit camera of the panel, `pan_zoom` for its 2-D camera, or `none`. The camera `none` gives identity matrices, for a piece that draws in clip space. The programs of one panel must agree. The first program of the panel sets the camera. `program.create` and `program.patch` refuse a program that selects another one with `program.camera_conflict`, and `blueprint.validate` names each later program of a blueprint that holds such a panel. The viewer also refuses the later program with the same code. The saved views of the panel and the commands `camera.get`, `camera.set` and `camera.save` work as they do for entities. A panel that holds programs alone frames their box, -1 to 1 on each axis, and opens at its `view_camera`: the angles of an orbit with the fit of the box at those angles, and its target and distance when it gives them.
+The viewer owns the camera. A piece selects `orbit` for the 3-D orbit camera of the panel, `pan_zoom` for its 2-D camera, or `none`. The camera `none` gives identity matrices, for a piece that draws in clip space.
+
+The programs of one panel must agree. The first program of the panel sets the camera. `program.create` and `program.patch` refuse a program that selects another one with `program.camera_conflict`. In a blueprint with such a panel, `blueprint.validate` names each later program. The viewer also refuses the later program with the same code.
+
+The saved views of the panel and the commands `camera.get`, `camera.set` and `camera.save` work as they do for entities. A panel that holds programs alone frames their box, -1 to 1 on each axis. The panel opens at its `view_camera` and fits the box at the specified orbit angles. It also uses the target and distance when the view specifies them.
 
 ## Draw Budget and Removal
 
 A draw half writes only the color, ID and depth of its panel and its own targets. The draw runtime records the passes of each program in its own submit after the frame of the scene. The GPU time of that submit is the frame time of the program. Where the backend has no timestamps, the draw runtime measures the time from the submit until the work finishes, which is an upper bound.
 
-A training run on the same GPU can delay a correct frame by a second or more. A frame that is not done 1 s after its submit is late, and the program submits no new frame until it is done. A late frame draws late, and the draw runtime does not discard it. While a program of a view is late, the view keeps its last picture. When the frame is done, the view draws its whole picture again. A view whose target has no picture yet, for example after a resize, draws what it can and draws the late program when its frame is done.
+A training run on the same GPU can delay a correct frame by a second or more. A frame that is not done 1 s after its submit is late, and the program submits no new frame until it is done. A late frame draws late, and the draw runtime does not discard it.
+
+While a program of a view is late, the view keeps its last picture. When the frame is done, the view draws its whole picture again. If the target has no picture yet, for example after a resize, the view draws what it can. It draws the late program when its frame is done.
 
 The source of the piece selects the time rules of its draw. The pin names the source with `from`, as [Piece Sources](#piece-sources) describes. A `PROGRAM` frame whose pin has no `from` gets the rules of a workspace piece. A frame over 250 ms of GPU time is heavy, which is more than 15 times the largest `frame_ms`. Each source has these rules:
 
@@ -553,12 +598,14 @@ The source of the piece selects the time rules of its draw. The pin names the so
 
 The 30 s is a hang guard and not a frame budget. It comes from the GPU watchdog of Chromium, the constant `kGpuWatchdogTimeout` in `gpu/ipc/common/gpu_watchdog_timeout.h`. Its base value is 30 s on Windows, 25 s on macOS and 15 s on other platforms. After this time, Chromium treats a GPU thread without progress as hung. The guard uses the largest of these values.
 
-The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over its frame budget records a warning in status and events while it keeps drawing. The warning clears when the frame time returns within the limit. A draw that the driver ended, a hung draw of a workspace or inline piece and a draw that passes its memory budget stop and release their objects. Other programs of the panel keep drawing, and the derive half keeps its own limits.
+The draw runtime cannot stop a pass that runs on the GPU. A draw that goes over its frame budget records a warning in status and events while it keeps drawing. The warning clears when the frame time returns within the limit.
+
+A draw stops and releases its objects if the driver ends it or if it exceeds its memory budget. The same applies if the draw of a workspace or inline piece hangs. Other programs of the panel keep drawing, and the derive half keeps its own limits.
 
 <!-- by hand: See Draw::frame_ms in src/compute/programs/piece.h and the warning check in src/runtime/draw/draw_runtime.cpp. -->
 | Condition | Result |
 |---|---|
-| A program omits `frame_ms` and the median GPU time of its last three frames exceeds the measured interval between panel frames | `program.draw_over_time` warning |
+| A program without `frame_ms` has no active warning, and its [median draw time](../development/graphics-and-pieces.md#runtime-wgsl-sandbox-and-piece-composition) exceeds the median interval between panel frames | `program.draw_over_time` warning |
 | A program is over `frame_ms` on 30 frames in a row | `program.draw_over_time` warning, naming the costliest pass |
 | A frame is not done 1 s after its submit | The frame is late. The view keeps its last picture, and the program submits no new frame until the late frame is done |
 | Heavy frames in a row of a workspace or inline piece took more than 1 s of GPU time together | `program.draw_over_time` warning |
@@ -621,7 +668,9 @@ The [piece limits](../reference/piece-format.md#quantitative-limits) give the st
 |---|---|---|
 | `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` | The manifest check returns `program.bad_pass` for `main`. |
 
-The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The `var<workgroup>` variables of one compute pass use at most 16,384 bytes. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
+The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately.
+
+The `var<workgroup>` variables of one compute pass use at most 16,384 bytes. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
 
 ## Caliper Web
 
@@ -630,7 +679,11 @@ On a WebGPU device in compatibility mode without vertex storage, Caliper Web rep
 
 Caliper Web runs the same draw half from the same WGSL and the same declaration. It receives each draw half as `PROGRAM` from the script and the resources as `RESOURCE`. It checks names, files, imports, and the hash with the same code that the app compiles. A hash that differs from the pin refuses the program. It then gives each composed module to WebGPU. A compilation message or a refused pipeline refuses the program with `program.browser_refused`, and the line maps back to its file.
 
-Caliper JS has no compiler of its own, because WebGPU keeps each draw inside its bindings. The instrument page reads its blueprint and resources through `page.snapshot`. The WebAssembly blueprint runtime draws its pieces. A program of a foreign blueprint stays in review there until the app reviews it. Caliper Web retains versions of published resources and selects a version for the cursor step. It keeps a version only of a resource that the piece publishes, with at most the declared count and bytes, and it holds at most 16 programs of a script within a 512 MiB total budget. Without timestamps, the frame time stays unknown, and only 30 frames in a row over 250 ms record a `program.draw_over_time` warning. The rules of late frames apply as in the app. Three late frames in a row give a workspace or inline piece the same warning, and a frame that is not done after 30 s stops it with `program.draw_timeout`.
+Caliper JS has no compiler of its own, because WebGPU keeps each draw inside its bindings. The instrument page reads its blueprint and resources through `page.snapshot`. The WebAssembly blueprint runtime draws its pieces. A program of a foreign blueprint stays in review there until the app reviews it.
+
+Caliper Web retains versions of published resources and selects a version for the cursor step. It keeps a version only of a resource that the piece publishes, with at most the declared count and bytes. It holds at most 16 programs of a script within a total budget of 512 MiB.
+
+Without timestamps, the frame time stays unknown, and only 30 frames in a row over 250 ms record a `program.draw_over_time` warning. The rules of late frames apply as in the app. Three late frames in a row give a workspace or inline piece the same warning. A frame that is not done after 30 s stops the piece with `program.draw_timeout`.
 
 ## Builder Pane
 
@@ -644,7 +697,7 @@ A person drags a piece row onto the middle of a scene panel, or focuses a scene 
 
 ## MNIST Probe Instrument
 
-The MNIST probe instrument verifies the full piece pipeline through `caliper-mcp` alone. An agent starts `sdk/python/caliper/examples/mnist.py` (`python -m caliper.examples.mnist`) as a managed run. The script trains the canonical PyTorch MNIST CNN and publishes `live:loss`, `live:accuracy`, `live:probe.images`, `live:probe.labels`, and `live:probe.logits`. The instrument puts two custom graphics in two scene panels with no built-in primitives, a multi-line chart with a legend, a two-tab curve strip, and a button that pauses the run.
+The MNIST probe instrument verifies the full piece pipeline through `caliper-mcp` alone. An agent starts `sdk/python/caliper/examples/mnist.py` (`python -m caliper.examples.mnist`) as a managed run. The script trains the canonical PyTorch MNIST CNN and publishes `live:loss`, `live:accuracy`, `live:probe.images`, `live:probe.labels`, and `live:probe.logits`. The instrument puts two custom graphics in two scene panels with no built-in primitives. It also includes a multi-line chart with a legend, a two-tab curve strip and a button that pauses the run.
 
 The workspace pieces live in `tests/acceptance/programmable_graphics/pieces/`. The piece `digit_ring` computes per-digit probe accuracy, error counts, and confidence in its derive half. Its draw half renders ten 3-D columns on a ring with picks and digit labels. The piece `confusion_grid` computes the 10x10 row-normalized confusion matrix and draws it with a fragment-only pass and row labels. Its parameters follow the `digit` state and the last pick in `digits`.
 
@@ -661,7 +714,7 @@ These parts are not built, and the pieces do not depend on them.
 
 - A preview of a piece from its sample.
 
-Two points need care when a piece is written. Without multisampling, geometry thinner than one pixel aliases, thus a width of at least one pixel times the pixel ratio keeps it visible. The timestamp query is optional in WebGPU, thus a browser without it does not know the frame time, and it warns on a draw only when frames exceed 250 ms.
+Two points need care when a piece is written. Without multisampling, geometry thinner than one pixel aliases, thus a width of at least one pixel times the pixel ratio keeps it visible. The timestamp query is optional in WebGPU. Thus a browser without it does not know the frame time. It warns on a draw only when frames exceed 250 ms.
 
 ## Tests
 

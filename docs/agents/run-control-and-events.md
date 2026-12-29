@@ -1,6 +1,6 @@
 # Run Control and Events
 
-An agent that uses Caliper MCP (`caliper-mcp`) can add a control to the open blueprint, change a parameter of the script attached to Caliper App, and read app events. This page describes the run commands, their approval rules, the interventions and the command `events.wait`. [Control Commands](../builder/blueprint-format.md#control-commands) describes the commands that edit controls.
+An agent that uses Caliper MCP (`caliper-mcp`) can add a control to the open blueprint. The agent can also change a parameter of the script attached to Caliper App and read app events. This page describes the run commands, their approval rules, the interventions and the command `events.wait`. [Control Commands](../builder/blueprint-format.md#control-commands) describes the commands that edit controls.
 
 Each command open to agents maps to one Caliper MCP tool with the first dot of its name replaced by `_`, such as `run_set_param` and `events_wait`. [Tools](mcp-server.md#tools) says where to read the arguments, the result and the codes of a command.
 
@@ -40,15 +40,21 @@ A script allows control when it starts its server with `caliper.serve(control=Tr
 
 ## Read-Only Model Evaluation
 
-The command `run.eval` (`run_eval` in Caliper MCP and `cmd.run("run.eval", ...)` in `ui.luau`) evaluates a custom input tensor on the watched model. The input is a list of values or the name of a source, and a script in `ui.luau` can pass a Luau buffer as the values. A panel that needs only class scores asks for a scores reply, which can also build an occlusion batch or an affine batch on the model device ([Scores Reply](../development/piece-interfaces.md#scores-reply)). A call that holds only the `request_id` of an earlier call polls the retained reply without another forward pass.
+The command `run.eval` (`run_eval` in Caliper MCP and `cmd.run("run.eval", ...)` in `ui.luau`) evaluates a custom input tensor on the watched model. The input is a list of values or the name of a source, and a script in `ui.luau` can pass a Luau buffer as the values. A panel that needs only class scores asks for a scores reply. Such a reply can also build an occlusion batch or an affine batch on the model device ([Scores Reply](../development/piece-interfaces.md#scores-reply)). A call that holds only the `request_id` of an earlier call polls the retained reply without another forward pass.
 
 For payloads up to `16,384` elements, the builder encodes little-endian IEEE-754 `float32` bytes into base64 chunks of `4,096` bytes (`data_b64`). For larger payloads such as a `3x512x512` tensor (`3 MiB`), the builder sends raw little-endian `float32` bytes as a Caliper Net v3.2 binary `Section` named `"input"` on the `Control` frame. The journal has no entry for `run.eval`, because the command only reads.
 
-During rapid pointer drags, `RunControls` keeps at most one `run.eval` request in flight for each requester and overwrites the pending slot of that requester with the newest input. A request without a key is one requester, and each `key` of a scores request is another ([Requests by Key](../development/piece-interfaces.md#requests-by-key)). As soon as the active reply of a requester arrives, the transport sends the newest pending input of that requester immediately. Rapid UI piece updates thus stay responsive and never trigger `interpret.busy`.
+During rapid pointer drags, `RunControls` keeps at most one `run.eval` request in flight for each requester. During these drags, it also overwrites the pending slot of that requester with the newest input. A request without a key is one requester, and each `key` of a scores request is another ([Requests by Key](../development/piece-interfaces.md#requests-by-key)). As soon as the active reply of a requester arrives, the transport sends the newest pending input of that requester immediately. Rapid UI piece updates thus stay responsive and never trigger `interpret.busy`.
 
-Every completed evaluation publishes live sources on the watched model: `live:eval.input`, `live:eval.output`, and `live:eval.<module>.act`. An evaluation of a classifier can also publish `live:eval.probs` and `live:eval.classification`. An evaluation with `reply: "scores"` publishes only `live:eval.reply`, the tag, the model step and the log-probabilities of each row ([Scores Reply](../development/piece-interfaces.md#scores-reply)). With a `key`, it publishes `live:eval.reply.<key>` in place of `live:eval.reply`, and a checkpoint serves every waiting key at the same model step. A single-sample evaluation also publishes `live:eval.single.*` sources. Batch evaluations leave these sources unchanged, so their shapes and retained steps remain stable. In `LiveCatalog`, 4-D `(B, C, H, W)` feature maps untile to `[C, H, W]` for `sources.tensor(slot)`. Panels can bind those sources beside training views while training plots stay unchanged.
+Every completed evaluation publishes live sources on the watched model: `live:eval.input`, `live:eval.output`, and `live:eval.<module>.act`. An evaluation of a classifier can also publish `live:eval.probs` and `live:eval.classification`.
 
-`run.eval` carries `effect = "read"` and shows no review card for any origin or in any mode. The [viewer token](http-api.md#security) does not permit this command. Review cards guard commands that alter the run or the workspace. `run.eval` runs under `torch.no_grad()` and `internal_forward()`. It saves and restores every submodule `training` flag and device RNG state, and it suspends interventions for the pass. It leaves optimizer state, parameter gradients, loss records, training `<module>.act` views, and step count untouched. Input validation bounds every payload, and latest-wins coalescing bounds in-flight work to one request for each requester.
+An evaluation with `reply: "scores"` publishes only `live:eval.reply`, the tag, the model step and the log-probabilities of each row ([Scores Reply](../development/piece-interfaces.md#scores-reply)). With a `key`, it publishes `live:eval.reply.<key>` in place of `live:eval.reply`, and a checkpoint serves every waiting key at the same model step.
+
+A single-sample evaluation also publishes `live:eval.single.*` sources. Batch evaluations leave these sources unchanged, so their shapes and retained steps remain stable. In `LiveCatalog`, 4-D `(B, C, H, W)` feature maps untile to `[C, H, W]` for `sources.tensor(slot)`. Panels can bind those sources beside training views while training plots stay unchanged.
+
+`run.eval` carries `effect = "read"` and shows no review card for any origin or in any mode. The [viewer token](http-api.md#security) does not permit this command. Review cards guard commands that alter the run or the workspace.
+
+`run.eval` runs under `torch.no_grad()` and `internal_forward()`. It saves and restores every submodule `training` flag and device RNG state, and it suspends interventions for the pass. It leaves optimizer state, parameter gradients, loss records, training `<module>.act` views, and step count untouched. Input validation bounds every payload, and latest-wins coalescing bounds in-flight work to one request for each requester.
 
 ## Intervention Commands
 
@@ -88,7 +94,9 @@ On the first call, omit both `session` and `cursor`. On each later call, pass bo
 
 Each workspace session numbers its events from 1. A cursor thus has a meaning only in its own session. If the session ID is absent or different, the command returns `events.other_session` with the current identity in `error.session`. Then read again without a cursor.
 
-The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
+The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin.
+
+An event without a panel never matches a call that selects panels. Hovers never enter the ring.
 
 A call can also ask for a snapshot of the [pending approvals, jobs and app state](../reference/wire-protocol.md#command-events). A snapshot returns immediately and replaces the read after a cursor. It ignores the event limit because it must be complete.
 
@@ -117,9 +125,9 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. A move of the cursor by play or by a new live step adds no event.
 
-A `pick`, `select`, `control` or `state` event names in `instrument` the instrument of its panel, control or state, because two shown instruments can use the same IDs. The key is absent for a blueprint without a saved instrument, for a parameter, action or pause of the run, and for a stream outside a blueprint.
+A `pick`, `select`, `control` or `state` event names in `instrument` the instrument of its panel, control or state, because two shown instruments can use the same IDs. The key is absent for a blueprint without a saved instrument and for a parameter, action or pause of the run. A stream outside a blueprint also lacks the key.
 
-A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. The session also reports each accepted parameter, action or pause command from an agent, an outside client or a viewer.
+A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it. The ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. The session also reports each accepted parameter, action or pause command from an agent, an outside client or a viewer.
 
 A `run` event says what changed: the state of the run, a parameter, an action, the attachment of a script, a managed run or an intervention. The outcome of a run command thus arrives as a `run` event. The step is null before the first step of the script.
 
@@ -140,10 +148,13 @@ The request waits for the next event. If `lost` is positive, request a new snaps
 
 Each job has one end. Two clients can follow the same ID independently.
 The job is over when the key `end` of an event is not empty. The key says who ended the job.
+
 The event with the end `normal` carries `result`. Each other end carries the error code, the reason and the location.
 The value `error` comes from the work, and `cancelled` comes from a request of a client.
 The value `shutdown` means that the session closed before the job was complete. Submit the command again in a new session.
+
 The state `removed` is not an end. It says that the job left the tray, and no event of that job follows it.
+
 Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
 Its `label` is the name of the command alone, because the full label names an argument.
@@ -151,6 +162,7 @@ Its `label` is the name of the command alone, because the full label names an ar
 Use `job.cancel` with `{"job":12}` to request a stop.
 Only the owner and the person can stop a job. Another client gets `command.not_allowed`, because a stop ends the work of the owner.
 The reply says whether the job accepted the request.
+
 A query can stop during a scan. A file operation can stop before publication.
 After an irreversible change starts, the job must report its actual outcome.
 
@@ -159,6 +171,7 @@ After an irreversible change starts, the job must report its actual outcome.
 The person or the owner of the session closes it, and a client cannot.
 At the close, each open job gets a cancel request and adds its end event.
 A job past its last cancellation point completes, and its end event gives the real outcome.
+
 The session then adds one `session` event, which is its last event. The key `end` is `normal` when the person closed the workspace and `shutdown` when the app ended.
 Each other command answers `command.shutdown` from the start of the close.
 The event stream answers until Caliper App releases the session, thus a client can still read the ends.

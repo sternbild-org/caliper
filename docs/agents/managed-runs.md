@@ -4,7 +4,13 @@ An agent that uses Caliper MCP (`caliper-mcp`) can start a Python script in the 
 
 ## Runs Panel
 
-The Runs panel is hidden. It has no button and no shortcut, and nothing in the app opens it. Caliper App opens the built-in demo with no run. When you select **Run** in the page bar, the app starts the run of the unchanged demo with no review card. While a run that the app started is live, **Stop** is in the same place, in the app window and in the page of **Open in browser**. It sends `run.stop`, also for a run that an agent started. The page of **Open in browser** has **Run** and **Run Again** also. They start the same script with the same arguments as the control of the app window, but they send `run.start`. Thus the page shows a review card, and the run starts after you approve it there. A script that you started yourself has no **Stop**, because you stop that script. After a run ends, the control shows **Run Again**. An agent starts a run with `run.start`, and that run needs a review. When a run needs [review](#review-cards), the approval tray shows its card. Use `run.list` to list the runs.
+The Runs panel is hidden. It has no button and no shortcut, and nothing in the app opens it.
+
+Caliper App opens the built-in demo with no run. When you select **Run** in the page bar, the app starts the run of the unchanged demo with no review card. While a run that the app started is live, **Stop** is in the same place, in the app window and in the page of **Open in browser**. It sends `run.stop`, also for a run that an agent started.
+
+The page of **Open in browser** has **Run** and **Run Again** also. They start the same script with the same arguments as the control of the app window, but they send `run.start`. Thus the page shows a review card, and the run starts after you approve it there.
+
+A script that you started yourself has no **Stop**, because you stop that script. After a run ends, the control shows **Run Again**. An agent starts a run with `run.start`, and that run needs a review. When a run needs [review](#review-cards), the approval tray shows its card. Use `run.list` to list the runs.
 
 ## Tools
 
@@ -16,13 +22,19 @@ The path of the script is relative to the workspace, because the review card nam
 
 ## Start and State
 
-A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code or by a signal, or writes no link file within 120 seconds, enters `failed`. For a signal, `error` names the signal and says that the script did not end by itself. The system can send such a signal when the machine has no more memory. When a run fails before the app attaches to it, the instrument page shows **Run Failed** with the reason. For a panel without data, `panel.data` gives the same title in `source_gate`. The detail says how the script ended and gives the location of the output log. Read the output with `run.logs`.
+A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`.
+
+A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code or by a signal, or writes no link file within 120 seconds, enters `failed`. For a signal, `error` names the signal and says that the script did not end by itself. The system can send such a signal when the machine has no more memory.
+
+When a run fails before the app attaches to it, the instrument page shows **Run Failed** with the reason. For a panel without data, `panel.data` gives the same title in `source_gate`. The detail says how the script ended and gives the location of the output log. Read the output with `run.logs`.
 
 The script that you attached yourself, with `--url` or from the landing screen, shows with the id `user` and `managed` false.
 
 ## Finished Runs
 
-A hosted script with an active model watch enters `finished` after its last step. The process keeps the final weights and answers `run.eval`. The run also keeps `kept/checkpoint-<step>.pt` after the last update. Open any project instrument or scrub its retained steps. To train again from the start, use `run.start` with the same script and a new run ID. The finished process exits when you stop it or close the app. A viewer without the `finished_runs` capability sees the compatible `paused` state.
+A hosted script with an active model watch enters `finished` after its last step. The process keeps the final weights and answers `run.eval`. The run also keeps `kept/checkpoint-<step>.pt` after the last update. Open any project instrument or scrub its retained steps.
+
+To train again from the start, use `run.start` with the same script and a new run ID. The finished process exits when you stop it or close the app. A viewer without the `finished_runs` capability sees the compatible `paused` state.
 
 If a script removes its watch or calls `caliper.close()`, call `caliper.finish()` first, after successful training. This call returns immediately outside a managed run. The Examples feature check also requires this call. Install the Examples feature again after an app update if an older managed runtime lacks it.
 
@@ -50,7 +62,7 @@ The app sees each exit of a managed run, also a crash. After the process ends, t
 
 ## Two Runs in One Panel
 
-The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` can name the run that they act on. `run.state` only reads the run, thus the app keeps the run that it shows. When one of the other three commands names a run that the app does not show, the app switches its attachment to that run at the next frame.
+The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` can name the run that they act on. `run.state` only reads the run, thus the app keeps the run that it shows. The other three commands can name a run that the app does not show. In that case, the app switches its attachment to that run at the next frame.
 
 A panel can draw data from a run that the app does not show. The catalog source `run:<id>/<view>` names a series, heatmap, or image view of the managed run `<id>`, such as `run:train-1/loss` or `run:train-1/sample`. The runner reads each view through its own connection and keeps data until the app closes. Each series keeps at most 262,144 values, and each heatmap or image view keeps its latest snapshot. A panel draws these sources as it draws `live:<view>`.
 

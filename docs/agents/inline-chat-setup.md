@@ -125,7 +125,9 @@ Beside the model, **Capabilities** shows three entries, each with its source:
 | `context_length` | Context length | How many tokens the model accepts. The app budgets its context bundle to a quarter of this limit |
 <!-- END checked schemas capabilities -->
 
-**Probe** tests the model with two short requests. One asks the model to call a tool, and one asks it to name the color of a small image. For Claude, Probe queries the Anthropic models endpoint and spends no tokens. Context length comes from the server when it reports one. The default is 8,192 tokens for compatible providers without a preset value. For the native Anthropic API, the length can stay unknown. For Ollama, the preset sets 32,768 tokens (see [Local Models](#local-models)). The app caches probe results for 30 days.
+**Probe** tests the model with two short requests. One asks the model to call a tool, and one asks it to name the color of a small image. For Claude, Probe queries the Anthropic models endpoint and spends no tokens.
+
+Context length comes from the server when it reports one. The default is 8,192 tokens for compatible providers without a preset value. For the native Anthropic API, the length can stay unknown. For Ollama, the preset sets 32,768 tokens (see [Local Models](#local-models)). The app caches probe results for 30 days.
 
 Tools and Vision offer **Yes**, **No**, and **Auto**. Context length has a text field. A manual override takes precedence over the probe until you choose Auto again. A short tag reports probe errors, such as **Server unreachable**, **Timeout**, or **Key rejected**. Each probe request uses a 30-second silence watchdog (`CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS`) instead of a fixed total cap. The watchdog resets when tokens arrive, thus slow local models complete while they produce output.
 
@@ -181,7 +183,9 @@ If you reach Ollama through the Custom preset, the app cannot set the length, th
 
 ## GPU Sharing
 
-On a Mac, a local model shares the GPU and memory with a training run that streams into Caliper App. Both slow down. If the model and the run exceed memory together, the whole machine slows as it swaps. While a live run attaches and the provider runs on this machine, the app shows **Shared GPU**. It appears under the presets in settings and after the model name in the ⌘K prompt row. The tag indicates a loopback address and a live attachment. It does not verify which GPU each process uses. To reduce load:
+On a Mac, a local model shares the GPU and memory with a training run that streams into Caliper App. Both slow down. If the model and the run exceed memory together, the whole machine slows as it swaps.
+
+While a live run attaches and the provider runs on this machine, the app shows **Shared GPU**. It appears under the presets in settings and after the model name in the ⌘K prompt row. The tag indicates a loopback address and a live attachment. It does not verify which GPU each process uses. To reduce load:
 
 - Use a smaller or quantized model while a run trains.
 - Keep context length modest, because context cache consumes memory too.
