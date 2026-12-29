@@ -36,13 +36,15 @@ A core draws after you attach exactly one canvas:
 
 When a window resizes or changes display DPI, call `core.resize(width, height, scale)` with physical pixel dimensions.
 
-## Live Stream Attachment
+## Canvas and Live Stream Attachment
 
-On macOS, a core can display data from an active `caliper::Session`, a Caliper Py process, or a `caliper serve` hub (Windows hosts push views directly through `view_tensor()` and `show_*()`):
+The first two calls attach a canvas. The other calls attach a live stream on macOS. The stream can come from a `caliper::Session`, a Caliper Py process, or a `caliper serve` hub. On Windows, the host supplies views through `view_tensor()` and `show_*()`.
 
 <!-- BEGIN checked cpp_headers attachments embed Core -->
-| Attachment Call | Source |
+| Attachment Call | Purpose |
 |---|---|
+| `core.attach_window(native_view, width, height, content_scale)` | Attach a [native window](#window-and-offscreen-canvases) as the canvas. |
+| `core.attach_offscreen(width, height, content_scale)` | Attach an [offscreen canvas](#window-and-offscreen-canvases) for image output. |
 | `core.attach_session(session_name, data_root)` | Attaches to a macOS POSIX shared-memory live session by its token. `data_root` is the data folder of the session, or empty for the default one |
 | `core.attach_pid(pid, data_root)` | Finds and attaches to the local macOS session opened by a process ID |
 | `core.attach_url(url)` | Accepts a `ws://` stream link or an `http://` page link with a valid token on `127.0.0.1` or `localhost`. The WebSocket path must be `/v3/stream`. |
