@@ -1127,6 +1127,8 @@ linux_package_paths() {
   PREFIX=$(realpath -m -- "$PREFIX")
   [ "$PREFIX" != / ] || die 'refusing the root directory as an installation prefix'
   RUNTIME_DIR="$PREFIX/share/caliper"
+  # Python and uv add files after setup. The record names these private trees as directories.
+  PRIVATE_RUNTIME_DIRS='venv python .uv-cache'
   # Both lists need the same byte order for comm, regardless of the locale.
   LC_ALL=C
   export LC_ALL
@@ -1139,6 +1141,10 @@ read_linux_record() {
   _tmp_base=$(realpath -e -- "${TMPDIR:-/tmp}")
   TMP_DIR=$(mktemp -d "$_tmp_base/caliper-install.XXXXXX")
   : > "$TMP_DIR/previous"
+  if [ "$UNINSTALL" -eq 1 ] && [ -d "$RUNTIME_DIR" ]; then
+    linux_dir_in_prefix "$PREFIX/share" && linux_dir_in_prefix "$RUNTIME_DIR" && [ ! -L "$RECEIPT" ] ||
+      die 'invalid Caliper installation record'
+  fi
   if [ -e "$RECEIPT" ]; then
     [ -f "$RECEIPT" ] && [ "$(head -n 1 -- "$RECEIPT")" = "$RECORD_FORMAT" ] ||
       die 'invalid Caliper installation record'
@@ -1155,12 +1161,13 @@ linux_dir_in_prefix() (
 )
 
 # Each group starts in one folder. find does not follow links below it.
-# An upgrade leaves files outside the prefix for an explicit uninstall.
+# An upgrade keeps the names of external files in case the folder returns to the prefix.
 linux_inventory() (
   candidates=$1
   shift
   output="$TMP_DIR/files"
-  if [ "$UNINSTALL" -eq 0 ] && ! linux_dir_in_prefix "$PREFIX/${1%/*}"; then
+  if ! linux_dir_in_prefix "$PREFIX/${1%/*}"; then
+    [ "$UNINSTALL" -eq 0 ] || return 0
     output="$TMP_DIR/kept"
   fi
   for item do
@@ -1203,8 +1210,12 @@ uninstall_linux_package() {
       die "no Caliper installation record at $PREFIX. Install the same release over it to write the record."
   else
     remove_linux_files "$TMP_DIR/previous"
-    # Python and uv add files after installation. The whole runtime is private.
-    clean_managed_runtime_dir "$RUNTIME_DIR"
+    # Wheels and tools share their folders with unrecorded files. Only private trees go as a unit.
+    for _dir in $PRIVATE_RUNTIME_DIRS; do
+      if grep -Fzxq "share/caliper/$_dir/" "$TMP_DIR/previous"; then
+        rm -rf -- "$RUNTIME_DIR/$_dir"
+      fi
+    done
     PROFILE_BEGIN="$PROFILE_BEGIN $BIN_DIR"
     PROFILE_END="$PROFILE_END $BIN_DIR"
     for _file in "$HOME/.profile" "$HOME/.bash_profile" "$HOME/.bash_login" \
@@ -1305,6 +1316,9 @@ install_linux_files() (
   # The same list drives the copy and its receipt, with help when present.
   if [ -d share/caliper/docs ]; then set -- "$@" share/caliper/docs; fi
   find bin "$@" "share/caliper/wheels/${wheel##*/}" \( -type f -o -type l \) -print0 > "$TMP_DIR/source"
+  for _dir in $PRIVATE_RUNTIME_DIRS; do
+    printf 'share/caliper/%s/\0' "$_dir" >> "$TMP_DIR/source"
+  done
   sort -zu "$TMP_DIR/source" > "$TMP_DIR/new"
   # Only packages without a record need the old wheel search.
   legacy=0

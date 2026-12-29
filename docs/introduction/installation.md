@@ -220,7 +220,7 @@ The uninstall removes the app, command link, caches, profile entry and private P
 sh tools/package/install.sh --uninstall --purge
 ```
 
-On Linux, `sh "$HOME/.local/share/caliper/install.sh" --uninstall` removes the default installation and keeps your data.
+On Linux, `sh "$HOME/.local/share/caliper/install.sh" --uninstall` removes the default installation and keeps your data. The installer removes recorded package files only inside the prefix. It keeps files in linked folders outside the prefix. The record names the private Python folders that the installer removes with their contents.
 
 ## Source Build
 

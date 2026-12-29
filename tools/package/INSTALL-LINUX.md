@@ -50,6 +50,10 @@ To repair the private runtime, run the installed script with `--runtime-only`. T
 
 ## Removal
 
-Run `sh "$HOME/.local/share/caliper/install.sh" --uninstall` to remove the default installation. For another prefix, use its installed script. The installer removes its profile block, its private Python runtime and the files in its record. This includes package files that you edit. It keeps user data. Add `--purge` to delete the Caliper data folder and all its contents, including imported files.
+Run `sh "$HOME/.local/share/caliper/install.sh" --uninstall` to remove the default installation. For another prefix, use its installed script.
+
+The installer removes its profile block and the recorded files inside the prefix. A symbolic link to a folder outside the prefix does not extend the removal. The record includes the private runtime folders and package files that you edit. The installer keeps other wheels and commands.
+
+The installer keeps user data. Add `--purge` to delete the Caliper data folder and all its contents, including imported files.
 
 If the installation has no record, install the same release again at the same prefix. Then run the removal command.
