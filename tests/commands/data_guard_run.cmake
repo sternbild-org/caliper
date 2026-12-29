@@ -69,6 +69,7 @@ function(step name)
     if(NOT "${s_EXIT}" STREQUAL "" AND NOT code EQUAL s_EXIT)
         message(FATAL_ERROR "step ${name} ended with ${code}, not ${s_EXIT}")
     endif()
+    set(step_err "${err}" PARENT_SCOPE)
     set(step_out "${out}${err}" PARENT_SCOPE)
     set(step_code "${code}" PARENT_SCOPE)
 endfunction()
@@ -118,6 +119,10 @@ step(shot_test_run_refused EXIT 1 ENV CALIPER_TEST_RUN=1
           --out "${WORK_DIR}/refused.png")
 expect_refusal(shot_test_run_refused "a test run \\(CALIPER_TEST_RUN is set\\)")
 
+# The refusal line on standard error is also the exception text in Caliper Py.
+string(REGEX MATCH "(^|\n)(caliper: a test run [^\n]*)\n" guard_line "${step_err}")
+set(shot_refusal "${CMAKE_MATCH_2}")
+
 # 5. caliper shot --api as a person runs it, with a token file, because this output goes into the test log.
 string(RANDOM LENGTH 32 token)
 file(WRITE "${WORK_DIR}/api-token" "")
@@ -140,6 +145,15 @@ endif()
 if(PYTHON)
     step(python_probe ENV "PYTHONPATH=${PYTHON_DIR}" ARGS "${PYTHON}" -c "import caliper._net")
     if(step_code EQUAL 0)
+        step(python_folder_text EXIT 0 ENV "PYTHONPATH=${PYTHON_DIR}" CALIPER_TEST_RUN=1
+             ARGS "${PYTHON}" -c "from caliper import _net
+try:
+    _net.app_data_dir()
+except _net.AppDataRefused as error:
+    print(error)")
+        if(NOT shot_refusal OR NOT step_out STREQUAL "${shot_refusal}\n")
+            message(FATAL_ERROR "Caliper Py and caliper shot disagree on the missing data folder")
+        endif()
         step(python_serve_refused EXIT 1 ENV "PYTHONPATH=${PYTHON_DIR}" CALIPER_TEST_RUN=1
              ARGS "${PYTHON}" -c "import caliper; caliper.serve()")
         expect_refusal(python_serve_refused "a test run \\(CALIPER_TEST_RUN is set\\)")
