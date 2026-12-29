@@ -6,6 +6,7 @@ with ValueError. No native code runs and calls share no mutable state.
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from tools.boundaries.native_source import STRING_LITERAL, strip_comments
@@ -38,6 +39,7 @@ def members(text: str, name: str) -> list[str]:
 
 def initializer(text: str, declaration: str) -> list:
     """Read nested lists of string literals. Only punctuation outside strings changes."""
+    # The file-scope tables start at the left margin. Local initializers describe individual calls.
     match = re.search(rf'^{declaration}\s*=\s*(\{{(?:{STRING_LITERAL.pattern}|[^";])*\}})\s*;', text, re.M)
     if not match:
         raise ValueError(f"missing or invalid initializer for {declaration}")
@@ -74,12 +76,14 @@ def byte_size(expression: str) -> str:
 def bundle_bounds(root: Path) -> Table:
     implementation = "src/core/session/context_bundle.cpp"
     header = "src/core/session/context_bundle.h"
+    # Only the file-scope constants set the limits for the whole bundle.
     limits = dict(re.findall(r"^constexpr\s+std::(?:size_t|int64_t)\s+k(\w+)\s*=\s*([^;]+);",
                              source(root, implementation), re.M))
     options = body(source(root, header), r"struct\s+ContextBundleOptions")
     defaults = dict(re.findall(r"(?:int|std::size_t)\s+(\w+)\s*=\s*([^;]+);", options))
     rows = []
     for key, value in limits.items():
+        # Each row groups the limits for one part of the context bundle.
         if key == "FragmentBytes":
             bound = f"{byte_size(value)}, at most {int(limits['MaxOtherPanels']):,} other panels"
         elif key == "SourceBytes":
@@ -96,6 +100,11 @@ def bundle_bounds(root: Path) -> Table:
 
 
 def read(name: str, root: Path) -> Table:
+    if name == "agent presets":
+        path = "src/agent/acp/agents.cpp"
+        presets = initializer(source(root, path), r"const std::vector<AgentPreset>\s+presets")
+        rows = [(title, shlex.join(argv)) for _, title, argv, _ in presets]
+        return Table(("Agent", "Launch Command"), rows, [path], code={"Launch Command"})
     if name == "bundle bounds":
         return bundle_bounds(root)
     if name == "mnist exemplars":
@@ -120,7 +129,7 @@ def read(name: str, root: Path) -> Table:
         labels = initializer(source(root, path), r"constexpr const char\s*\*\s*kSectionNames\[\d*\]")
         return Table(("Section",), [(label,) for label in labels], [path])
     if name == "session states":
-        path = "src/compute/live/live_source.h"
+        path = "src/compute/live/discovery.h"
         states = members(source(root, path), "SessionState")
         return Table(("Session State",), [(state,) for state in states], [path], code={"Session State"})
     raise ValueError(f"unknown native table {name!r}")

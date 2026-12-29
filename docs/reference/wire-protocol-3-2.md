@@ -236,7 +236,7 @@ A clear removes the parts it names from its entity, or its subtree, and leaves s
 |---|---|---|
 | `classes` | array of objects | At most 4,096 entries in ascending `id` order without repeats: `id` 0 to 65,535, `label` of at most 63 bytes, `color` `[r, g, b, a]` |
 
-The table replaces the scene's table whole; an empty list empties it.
+A scene has one class table. The table of a message replaces it whole, and an empty list empties it. A static table and a table without `static` replace each other.
 
 ## Scene State for a New Subscription
 

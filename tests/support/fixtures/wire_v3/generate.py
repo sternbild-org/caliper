@@ -19,6 +19,8 @@ them byte for byte), the native NetSource, the hub and the TypeScript viewer.
                        section for the three.
   invalid/<name>.bin   a frame every decoder must reject
   invalid/expect.json  per invalid file: the reason and the close code
+  refusals.json        the messages that two codecs refuse in the same words, with
+                       the code and the text of each refusal (gen_refusals.py)
   v3_2/...             the protocol 3.2 draft's scenes subset (gen_v3_2.py)
   data_views.json      views, and requests of their data views with the result
                        that each producer gives
@@ -43,6 +45,7 @@ import numpy as np  # noqa: E402
 
 from caliper import _wire as w  # noqa: E402
 
+import gen_refusals  # noqa: E402
 import gen_v3_2  # noqa: E402
 
 SESSION = {"id": "clp-4242-a1b2c3", "script": "train.py", "pid": 4242,
@@ -591,6 +594,8 @@ def render() -> dict[str, bytes]:
     files["eval_reply.json"] = (json.dumps(eval_reply_cases(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     files["eval_full_occlude.json"] = _json(eval_full_occlude_cases())
     files["data_views.json"] = _json(data_view_cases())
+    refusals = [json.dumps(case, ensure_ascii=False) for case in gen_refusals.cases(files)]
+    files["refusals.json"] = ("[\n" + ",\n".join(refusals) + "\n]\n").encode("utf-8")
     return files
 
 
