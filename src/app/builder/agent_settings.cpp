@@ -11,6 +11,7 @@
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/commands/permissions.h>
+#include <core/jobs/job_control.h>
 
 #include <agent/sidecar/key_store.h>
 #include <agent/mcp/loopback_http.h>
@@ -1191,13 +1192,12 @@ std::string strip_caliper_prefix(std::string line) {
 }
 
 std::string extract_install_error_note(const std::string& err, const std::string& out,
-                                       bool timed_out, const caliper_builder::Error& spawn_err,
+                                       const caliper_builder::Error& spawn_err,
                                        const char* verb = "Install") {
     if (spawn_err) {
         const std::string msg = sanitize_single_line(spawn_err.message);
         return msg.empty() ? (std::string(verb) + " failed") : msg;
     }
-    if (timed_out) return std::string(verb) + " timed out";
     if (const std::string line = last_non_empty_line(err); !line.empty()) return strip_caliper_prefix(line);
     if (const std::string line = last_non_empty_line(out); !line.empty()) return strip_caliper_prefix(line);
     return std::string(verb) + " failed";
@@ -1296,7 +1296,7 @@ struct AgentSettings::FeatureInstallShared {
     enum class Kind { feature, remove_feature, cli, runtime };
 
     std::mutex m;
-    std::atomic<bool> cancel{false};
+    caliper_builder::JobControl control;
     bool done = false;
     Kind kind = Kind::feature;
     bool from_first_launch = false;
@@ -1315,89 +1315,31 @@ struct AgentSettings::FeatureInstallShared {
                     const std::string& home_dir,
                     const std::string& demo_catalog_path) {
         constexpr std::size_t kMaxOutput = 4u << 20;
-        if (shared->cancel.load()) {
+        if (shared->control.cancelled()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;
             return;
         }
 
-        acp::RunResult r;
-        std::unique_ptr<acp::Process> p = acp::Process::spawn(spawn, &r.error);
-        if (p) {
-            bool cancelled = shared->cancel.load();
-            if (cancelled) {
-                r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
-            } else {
-                p->close_stdin();
-                bool out_open = true, err_open = true;
-                std::vector<char> buf(16 * 1024);
-                auto take = [&](acp::IoStatus st, std::size_t got, std::string* sink, bool* truncated, bool* open) {
-                    if (st == acp::IoStatus::ok) {
-                        const std::size_t room = kMaxOutput > sink->size() ? kMaxOutput - sink->size() : 0;
-                        sink->append(buf.data(), std::min(got, room));
-                        if (got > room) *truncated = true;
-                    } else if (st == acp::IoStatus::eof || st == acp::IoStatus::error) {
-                        *open = false;
-                    }
-                };
-                while (!cancelled && (out_open || err_open)) {
-                    if (out_open) {
-                        std::size_t got = 0;
-                        acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, 50);
-                        take(st, got, &r.out, &r.out_truncated, &out_open);
-                        while (out_open && st == acp::IoStatus::ok && !shared->cancel.load()) {
-                            got = 0;
-                            st = p->read_stdout(buf.data(), buf.size(), &got, 0);
-                            take(st, got, &r.out, &r.out_truncated, &out_open);
-                        }
-                    }
-                    if (err_open && !shared->cancel.load()) {
-                        std::size_t got = 0;
-                        acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : 50);
-                        take(st, got, &r.err, &r.err_truncated, &err_open);
-                        while (err_open && st == acp::IoStatus::ok && !shared->cancel.load()) {
-                            got = 0;
-                            st = p->read_stderr(buf.data(), buf.size(), &got, 0);
-                            take(st, got, &r.err, &r.err_truncated, &err_open);
-                        }
-                    }
-                    cancelled = shared->cancel.load();
-                }
-                cancelled = cancelled || shared->cancel.load();
-                if (cancelled) {
-                    r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
-                } else {
-                    const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-                    while (!p->wait_for(50, &r.status)) {
-                        if (shared->cancel.load()) {
-                            cancelled = true;
-                            r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
-                            break;
-                        }
-                        if (std::chrono::steady_clock::now() >= reap_deadline) {
-                            r.timed_out = true;
-                            r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (shared->cancel.load()) {
+        acp::RunLimits limits;
+        limits.max_output_bytes = kMaxOutput;
+        limits.timeout_ms = -1;  // Shutdown interrupts both the pipes and the wait for exit.
+        limits.control = &shared->control;
+        const auto r = acp::run_process(spawn, limits);
+        if (shared->control.cancelled()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;
             return;
         }
 
-        const bool ok = r.error.ok() && !r.timed_out && r.status.success();
+        const bool ok = r.error.ok() && r.status.success();
         std::string note;
         if (!ok) {
             const char* verb = shared->kind == Kind::remove_feature ? "Remove" : "Install";
-            note = extract_install_error_note(r.err, r.out, r.timed_out, r.error, verb);
+            note = extract_install_error_note(r.err, r.out, r.error, verb);
         }
         SetupEnvironmentState refreshed = probe_setup_environment(runtime_dir, installer_script, home_dir);
-        if (shared->cancel.load()) {
+        if (shared->control.cancelled()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;
             return;
@@ -1406,7 +1348,7 @@ struct AgentSettings::FeatureInstallShared {
         const std::string resolved_rt = refreshed.runtime_dir.empty() ? runtime_dir : refreshed.runtime_dir;
         DemoCatalogState refreshed_demos =
             probe_demos(resolved_rt, demo_catalog_path, &refreshed, &demo_err);
-        if (shared->cancel.load()) {
+        if (shared->control.cancelled()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;
             return;
@@ -1487,7 +1429,7 @@ struct AgentSettings::DemoActionShared {
             const char* verb = shared->kind == Kind::install ? "Install"
                                : shared->kind == Kind::update ? "Update"
                                                               : "Remove";
-            note = extract_install_error_note(err_ss.str(), out_ss.str(), false, {}, verb);
+            note = extract_install_error_note(err_ss.str(), out_ss.str(), {}, verb);
         }
 
         SetupEnvironmentState refreshed_setup;
@@ -2906,7 +2848,7 @@ void AgentSettings::shutdown() {
         feature_probe_.reset();
     }
     if (feature_install_) {
-        feature_install_->cancel.store(true);
+        feature_install_->control.cancel();
         feature_install_.reset();
     }
     if (demo_action_) {
