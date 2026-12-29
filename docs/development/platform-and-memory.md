@@ -340,7 +340,7 @@ Client calls run from one thread at a time per client and serialize under the Py
 | Snapshot Ring | `SnapshotRing` | `sdk/python/caliper/_ring.py` |
 | Session Transport | `SessionTransport` | `sdk/python/caliper/live.py` |
 | Window Transport | `WindowTransport` | `sdk/python/caliper/_inproc.py` |
-| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.h` |
+| Session Reader | `ShmSource` | `src/compute/live/live_run.cpp`, `src/compute/live/shared_source.cpp` |
 | Viewer Core | `live_core` | `src/runtime/live/live_core.cpp` |
 | Hosted Viewer | Hosted Caliper C++ view part | `src/runtime/live/live_attach.h` |
 | Caliper C++ | `caliper_core_live_apply()` | `sdk/c/include/caliper/live_views.h` |
