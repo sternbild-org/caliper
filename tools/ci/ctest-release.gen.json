@@ -27,6 +27,9 @@
     "sdk/cpp/tests/test_cpp_torch.cpp": [
       "caliper_cpp_torch_tests"
     ],
+    "sdk/cpp/tests/test_torch_series_step.cpp": [
+      "caliper_cpp_torch_tests"
+    ],
     "sdk/instrument/tests/platform/test_adapter_cuda.cpp": [
       "caliper_torch_tests"
     ],

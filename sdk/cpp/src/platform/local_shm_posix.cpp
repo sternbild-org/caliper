@@ -41,6 +41,7 @@ struct View {
     int ordinal = -1;
     std::vector<int64_t> shape;
     uint64_t total = 0;
+    std::deque<std::pair<int64_t, float>> series;
     std::shared_ptr<Ring> ring;  // Only for a stream view.
 };
 
@@ -481,7 +482,7 @@ bool LocalShmClient::publish_audio_snapshot(const std::string& name, const Prepa
 }
 
 bool LocalShmClient::append_series(const std::string& name, const float* values, size_t count,
-                                   uint64_t stamp_ns, bool publish) {
+                                   uint64_t stamp_ns, bool publish, std::optional<int64_t> step) {
     if (!values || !count) return false;
     std::lock_guard<std::mutex> lk(impl_->mu);
     PreparedSnapshot desc;
@@ -490,12 +491,22 @@ bool LocalShmClient::append_series(const std::string& name, const float* values,
     auto* v = impl_->view(name, desc);
     if (!v) return false;
     auto* ring = reinterpret_cast<float*>(static_cast<uint8_t*>(v->info.host_ptr) + v->info.slot_offset[0]);
-    const size_t n = std::min(count, kSeriesLocalCapacity);
-    v->total += count;
-    const size_t start = (v->total - n) % kSeriesLocalCapacity;
-    const size_t first = std::min(n, kSeriesLocalCapacity - start);
-    std::copy_n(values + (count - n), first, ring + start);
-    std::copy_n(values + (count - n) + first, n - first, ring);
+    if (step) {
+        auto& series = v->series;
+        while (!series.empty() && series.back().first >= *step) series.pop_back();
+        if (series.size() == kSeriesLocalCapacity) series.pop_front();
+        series.emplace_back(*step, values[0]);
+        if (!publish) return false;
+        v->total = series.size();
+        std::transform(series.begin(), series.end(), ring, [](const auto& sample) { return sample.second; });
+    } else {
+        const size_t n = std::min(count, kSeriesLocalCapacity);
+        v->total += count;
+        const size_t start = (v->total - n) % kSeriesLocalCapacity;
+        const size_t first = std::min(n, kSeriesLocalCapacity - start);
+        std::copy_n(values + (count - n), first, ring + start);
+        std::copy_n(values + (count - n) + first, n - first, ring);
+    }
     if (!publish) return false;
     auto m = metadata(desc, stamp_ns);
     m.series_total = v->total;

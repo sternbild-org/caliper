@@ -256,6 +256,8 @@ struct PointsOptions {
 struct SeriesOptions {
     std::optional<double> rate_hz;
     std::string items;
+    // A single sample at this run step replaces the suffix at and after the step.
+    std::optional<int64_t> step = std::nullopt;
 };
 
 struct HistogramOptions {

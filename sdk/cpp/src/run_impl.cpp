@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -1922,12 +1923,22 @@ bool SessionImpl::series_publish_f32(const InitialViewCall& initial, CallEpoch c
                                      size_t count, const SeriesOptions& opts) {
     const auto& name = initial.name;
     if (!valid_view_name(name)) throw std::invalid_argument("invalid view name: '" + name + "'");
+    if (opts.step && (*opts.step < 0 || count != 1 || !values))
+        throw std::invalid_argument("series '" + name + "' needs one value and a nonnegative step");
     if (count == 0 || !values) return false;
+    // Removing a view or closing a session does not change the axis of a name in this process.
+    {
+        static std::mutex axis_mutex;
+        static std::map<std::string, bool> by_step;
+        std::lock_guard<std::mutex> lock(axis_mutex);
+        if (by_step.try_emplace(name, opts.step.has_value()).first->second != opts.step.has_value())
+            throw std::invalid_argument("series '" + name + "' cannot mix samples by index and samples by step");
+    }
     const uint64_t now = mono_ns();
     const int64_t st = controls_->current_step();
     constexpr int64_t kMaxSafeInt = (int64_t(1) << 53) - 1;
-    const int64_t stamp_step = (st >= 0 && st <= kMaxSafeInt) ? st : CALIPER_NET_STAMP_ABSENT;
-    const int64_t stamp_wall = static_cast<int64_t>(wall_ns());
+    const int64_t stamp_step = opts.step.value_or((st >= 0 && st <= kMaxSafeInt) ? st : CALIPER_NET_STAMP_ABSENT);
+    const int64_t stamp_wall = opts.step ? CALIPER_NET_STAMP_ABSENT : static_cast<int64_t>(wall_ns());
 
     bool views_changed = false;
     bool emitted = false;
@@ -1961,7 +1972,7 @@ bool SessionImpl::series_publish_f32(const InitialViewCall& initial, CallEpoch c
         }
         if (publish_local) vr.last_emit_ns = now;
         vr.seq++;
-        const bool local_pub = local_.is_open() ? local_.append_series(name, values, count, now, publish_local) : false;
+        const bool local_pub = local_.is_open() && local_.append_series(name, values, count, now, publish_local, opts.step);
         const bool net_rec = net_ != nullptr;
         if (net_) {
             std::vector<int64_t> stamps(count * 2);
