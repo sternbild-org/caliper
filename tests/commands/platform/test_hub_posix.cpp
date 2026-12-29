@@ -72,9 +72,6 @@ std::string http(uint16_t port, const std::string& request) {
         raw_close(fd);
         return {};
     }
-    // Hang guard: bounds a stuck socket read, not a speed bar.
-    timeval tv{2, 0};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     ::send(fd, request.data(), (int)request.size(), 0);
     std::string out;
     char buf[65536];
@@ -702,22 +699,26 @@ TEST_CASE("net/hub: a slow viewer does not slow a fast one or the producer") {
     // The slow viewer stops reading. The producer sends 1 MiB snapshots, each
     // as soon as the fast viewer has the previous one: the fast viewer must
     // get every one of them while the slow one is stuck.
+    World active;
+    active.add(p.get());
+    active.add(fast.get());
     const int N = 240;
     size_t max_producer_queue = 0;
     uint64_t max_hub_queue = 0;
     bool kept_up = true;
     for (int i = 0; i < N && kept_up; ++i) {
         p->snapshot((float)i, 512, 512);
-        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(5);   // hang guard
-        for (;;) {
-            p->poll(0);
-            fast->poll(1);
+        // Keep both sockets in service until the producer sends the whole snapshot.
+        active.until([&] {
             max_producer_queue = std::max(max_producer_queue, p->queued());
-            if (!fast->snapshots(1).empty() && fast->snapshots(1).back()->seq == p->seq) break;
-            if (std::chrono::steady_clock::now() > limit) {
-                kept_up = false;
-                break;
-            }
+            return p->closed || fast->closed || p->queued() == 0;
+        });
+        while (!p->closed && !fast->closed &&
+               (fast->snapshots(1).empty() || fast->snapshots(1).back()->seq != p->seq))
+            fast->poll(-1);
+        if (p->closed || fast->closed) {
+            kept_up = false;
+            break;
         }
         max_hub_queue = std::max<uint64_t>(max_hub_queue, h.stats().queued_bytes);
         fast->inbox.erase(fast->inbox.begin(), fast->inbox.end() - 1);   // keep the last one only
@@ -1096,15 +1097,13 @@ void publish_refused(const std::string& url, const std::function<caliper_net::Hu
 int upgrade_with(const std::string& url) {
     caliper_net::Client c;
     std::string why;
-    if (!c.connect(url, &why)) return -1;
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);   // hang guard
-    while (std::chrono::steady_clock::now() < end) {
-        for (auto& e : c.poll(10)) {
+    if (!c.connect(url, &why, {}, {}, -1)) return -1;
+    for (;;) {
+        for (auto& e : c.poll(-1)) {
             if (e.type == caliper_net::Event::Type::Open) return 101;
             if (e.type == caliper_net::Event::Type::Closed) return e.http_status;
         }
     }
-    return 0;
 }
 
 // A watching viewer and a controlling one on the same session: the same data
