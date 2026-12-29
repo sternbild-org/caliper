@@ -1,0 +1,66 @@
+#include <doctest/doctest.h>
+
+#include "protocol/net/wire.h"
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+
+using namespace caliper_net;
+using namespace caliper_net::wire;
+
+namespace {
+
+std::vector<uint8_t> series_frame(const char* name) {
+    std::ifstream f(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "tests/support/fixtures/wire_v3" / name,
+                    std::ios::binary);
+    REQUIRE(f.good());
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+}  // namespace
+
+TEST_CASE("net/series: steps and stamped indices round trip at the frame minor") {
+    for (auto name : {"series_steps/rewind.bin", "series_steps/maximum.bin", "v3_2/series_stamps.bin", "series.bin"}) {
+        CAPTURE(name);
+        const auto bytes = series_frame(name);
+        Message msg;
+        const auto result = decode(bytes.data(), bytes.size(), &msg);
+        REQUIRE(result.ok());
+        const auto& series = std::get<Series>(msg);
+        if (result.frame.section("steps")) {
+            REQUIRE(series.steps);
+            const int64_t max_step = std::numeric_limits<int64_t>::max();
+            CHECK(series.replace_from == (series.total == 3 ? 5 : max_step));
+            int64_t last;
+            std::memcpy(&last, series.steps->data + series.steps->size - sizeof last, sizeof last);
+            CHECK(last == (series.total == 3 ? 17 : max_step));
+        } else {
+            CHECK_FALSE(series.steps);
+            CHECK_FALSE(series.replace_from);
+        }
+        std::vector<uint8_t> encoded;
+        REQUIRE(encode(msg, &encoded, nullptr, result.frame.minor));
+        CHECK(encoded == bytes);
+    }
+}
+
+TEST_CASE("net/series: refuse a mismatched, negative, duplicate or decreasing step") {
+    const auto bytes = series_frame("series_steps/rewind.bin");
+    Message msg;
+    auto result = decode(bytes.data(), bytes.size(), &msg);
+    REQUIRE(result.ok());
+    auto& f = result.frame;
+    f.meta.erase("sections");
+    f.meta.set("replace_from", 0);
+    for (const std::vector<int64_t>& steps : std::vector<std::vector<int64_t>>{{9}, {-1, 9}, {9, 9}, {17, 9}}) {
+        f.sections.back() = Section::make("steps", CALIPER_NET_DTYPE_I64, {(int64_t)steps.size()},
+                                          steps.data(), steps.size() * sizeof(int64_t));
+        std::vector<uint8_t> invalid;
+        REQUIRE(encode_frame(f.type, f.meta, f.sections, &invalid));
+        const auto error = decode(invalid.data(), invalid.size(), &msg);
+        CHECK(error.status == DecodeResult::Status::BadMessage);
+        CHECK(error.error_code == CALIPER_NET_ERR_BAD_REQUEST);
+    }
+}

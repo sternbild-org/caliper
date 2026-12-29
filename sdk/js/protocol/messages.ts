@@ -278,6 +278,8 @@ export interface SeriesMsg {
   stamp?: BigInt64Array;
   stamps?: BigInt64Array;
   stamps_t?: number;
+  /** Explicit coordinates and the first step to replace, independent of timeline stamps. */
+  axis?: { from: bigint; steps: BigInt64Array };
   /** A decimated recorded series: the absolute index of each value, and the bucket size. */
   indices?: BigInt64Array;
   decimated?: number;
@@ -688,6 +690,7 @@ export interface SceneViewInfo {
 // --- 3.2 draft: timelines, text, bars, recordings, split updates ---
 
 export const CAP_TIMELINES = 'timelines';
+export const CAP_SERIES_STEPS = 'series_steps';
 export const CAP_TEXT = 'text';
 export const CAP_BARS = 'bars';
 export const CAP_RECORDINGS = 'recordings';

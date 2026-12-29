@@ -88,7 +88,7 @@ Every scene message has the keys `sub`, `view`, `seq` and `stamp_ns`, and may ca
 
 ### Stamp
 
-A **stamp** is T signed 64-bit integers, one per timeline in the order of their ids, from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`) of them; the value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the section `stamp`, i64 (T,), written after every other section; SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), one stamp per entity transform. A message with `static` true carries neither. The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
+A **stamp** is T signed 64-bit integers, one per timeline in the order of their ids, from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`) of them; the value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the section `stamp`, i64 (T,), written after every other section; SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), one stamp per entity transform. A message with `static` true carries neither. The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value by index with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
 
 The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that announce `timelines`. Caliper App and Caliper Viewer use the stamped steps. The runner also announces `timelines`, and `RunConnection` reads the step from the snapshot stamp.
 
@@ -361,6 +361,7 @@ The codecs build all of these parts of the draft. Senders and the hub send timel
 | Capability | Adds |
 |---|---|
 | `timelines` | The VIEWS key `timelines`; the section `stamp` of SNAPSHOT and CONTROLS, `stamp` or `stamps` of SERIES and TEXT; the key `static` of SNAPSHOT |
+| `series_steps` | The [SERIES step axis](data-messages.md#series-by-step) with the section `steps` and the integer `replace_from` |
 | `text` | The kind `text` (7) and TEXT |
 | `bars` | The kind `bars` (8), a SNAPSHOT of that kind |
 | `recordings` | RECORDINGS, RECORDING_OPEN, CURSOR and TIME_STATE; the session key `recording`; the VIEWS key `recorded`; the keys `cursor` and `empty` of data messages; the SERIES section `indices` and key `decimated` |
@@ -734,7 +735,7 @@ The script `gen_v3_2.py` writes frames for `generate.py` in `tests/support/fixtu
 
 SCENE_UPDATE covers each part and image form, stamps, split updates and piece bundles with their RESOURCE frames. The line fixtures include single-vertex strips (`scene_update_lines_singletons`) and unused vertices (`scene_update_lines_unused`). The points example pairs `scene_update_points_piece` with `resource_scene_points`. SCENE_TRANSFORMS shows a single stamp, a stamp per transform and no stamp. Other fixtures cover SCENE_CLEAR with and without `reset`, and SCENE_CLASSES.
 
-SNAPSHOT examples include stamped, static and empty frames, a bar chart and an audio clip (`audio_snapshot`). SERIES shows one stamp per value, one for all and a decimated series. The fixtures also cover CONTROLS with a stamp, TEXT, each recording message and each CURSOR operation.
+SNAPSHOT examples include stamped, static and empty frames, a bar chart and an audio clip (`audio_snapshot`). SERIES shows one stamp per value, one for all and a decimated series. The `series_steps/` fixtures cover a replacement after sample loss and the largest signed step. The fixtures also cover CONTROLS with a stamp, TEXT, each recording message and each CURSOR operation.
 
 PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_operator`, `program_params`, `program_params_operator` and removal. Piece examples include both halves, the draw half alone and `program_remove_piece`. PROGRAM_STATE examples include replies, independent reports, `program_state_piece` and `program_state_operator`. The control fixtures cover each form of `intervene`, its CONTROL_REPLY and CONTROLS with `interventions`.
 

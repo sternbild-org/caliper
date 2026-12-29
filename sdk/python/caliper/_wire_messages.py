@@ -507,16 +507,36 @@ class Series(_Msg):
     indices: Any = None
     decimated: int | None = None
     cursor: int | None = None
+    steps: Any = None
+    replace_from: int | None = None
+
+    def check_steps(self, steps, n):
+        if steps is None or self.replace_from is None:
+            _bad("'steps' and 'replace_from' go together")
+        if self.stamp is not None or self.stamps is not None or self.indices is not None:
+            _bad("a series by step carries no stamps or indices")
+        if steps.encoding != Encoding.RAW or steps.dtype != DType.I64 or steps.shape != (n,) or not n:
+            _bad("'steps' must be i64 (M,) with one step per value")
+        if not _uint(self.replace_from) or self.replace_from >= 1 << 63:
+            _bad("'replace_from' must be a nonnegative i64")
+        a = steps.array()
+        if a[0] < self.replace_from or np.any(a[1:] <= a[:-1]):
+            _bad("'steps' must rise strictly from 'replace_from' or above")
 
     def to_meta(self):
         return _drop_none({"sub": self.sub, "view": self.view, "start": self.start,
                            "total": self.total, "stamp_ns": self.stamp_ns,
-                           "decimated": self.decimated, "cursor": self.cursor})
+                           "decimated": self.decimated, "cursor": self.cursor,
+                           "replace_from": self.replace_from})
 
     def to_sections(self):
         v = self.values
         out = [v if isinstance(v, Section) else
                Section.from_array("values", np.asarray(v, dtype=np.float32))]
+        if self.steps is not None or self.replace_from is not None:
+            steps = _section("steps", self.steps) if self.steps is not None else None
+            self.check_steps(steps, out[0].shape[0])
+            out.append(steps)
         for name in ("stamps", "stamp", "indices"):
             if getattr(self, name) is not None and not (name == "stamp" and self.stamps is not None):
                 out.append(_section(name, getattr(self, name)))

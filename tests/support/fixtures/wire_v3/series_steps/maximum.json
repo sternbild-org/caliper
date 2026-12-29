@@ -1,0 +1,72 @@
+{
+  "header": {
+    "flags": 0,
+    "frame_len": 232,
+    "magic": 1464615235,
+    "major": 3,
+    "meta_len": 183,
+    "minor": 2,
+    "reserved": 0,
+    "section_count": 2,
+    "type": 49
+  },
+  "meta": {
+    "replace_from": 9223372036854775807,
+    "sections": [
+      {
+        "dtype": 0,
+        "name": "values",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": 3,
+        "name": "steps",
+        "shape": [
+          1
+        ]
+      }
+    ],
+    "stamp_ns": 0,
+    "start": 3,
+    "sub": 3,
+    "total": 4,
+    "view": "loss"
+  },
+  "meta_offset": 32,
+  "name": "series_steps/maximum",
+  "section_lengths": [
+    4,
+    8
+  ],
+  "sections": [
+    {
+      "dtype": 0,
+      "encoding": 0,
+      "length": 4,
+      "name": "values",
+      "offset": 216,
+      "shape": [
+        1
+      ],
+      "values": [
+        2.5
+      ]
+    },
+    {
+      "dtype": 3,
+      "encoding": 0,
+      "length": 8,
+      "name": "steps",
+      "offset": 224,
+      "shape": [
+        1
+      ],
+      "values": [
+        9223372036854775807
+      ]
+    }
+  ],
+  "type_name": "series"
+}

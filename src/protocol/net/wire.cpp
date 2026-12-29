@@ -534,6 +534,10 @@ Encoded to_meta(const Message& msg) {
         if (s->stamps) e.sections.push_back(named(*s->stamps, "stamps"));
         else if (s->stamp) e.sections.push_back(named(*s->stamp, "stamp"));
         if (s->indices) e.sections.push_back(named(*s->indices, "indices"));
+        if (s->steps) {
+            m.set("replace_from", *s->replace_from);
+            e.sections.push_back(named(*s->steps, "steps"));
+        }
     } else if (const auto* v = std::get_if<Event>(&msg)) {
         m.set("view", v->view);
         m.set("type", v->type);
@@ -940,6 +944,9 @@ bool encode(const Message& m, std::vector<uint8_t>* out, std::string* err, uint1
             return refuse("result requires a successful interpretation reply");
         if (r->op == CALIPER_NET_OP_INTERPRET && r->status == CALIPER_NET_STATUS_OK && !interpretation_object(r->result))
             return refuse("invalid interpretation result");
+    }
+    if (const auto* s = std::get_if<Series>(&m); s && (s->steps || s->replace_from)) {
+        if (const char* error = detail::series_steps_error(*s)) return refuse(error);
     }
     Encoded e = to_meta(m);
     FrameError fe;

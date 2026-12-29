@@ -25,6 +25,7 @@ if(BUILD_TESTS)
 
     caliper_module_tests(net KEEP_MAC
         SOURCES net/tests/test_net_wire.cpp
+            net/tests/test_series_steps.cpp
             net/tests/test_ws_handshake.cpp
             net/tests/test_ws_frame.cpp
             net/tests/test_ws_poll.cpp

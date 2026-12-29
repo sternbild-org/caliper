@@ -183,7 +183,7 @@ typedef enum CaliperNetMessageType {
     CALIPER_NET_MSG_VIEW_REQUEST = 0x0023,  /* V -> P/H, H -> P   a new data view for a sub    */
     CALIPER_NET_MSG_VIEW_REPLY   = 0x0024,  /* P -> V/H, H -> V   resolved data view or error  */
     CALIPER_NET_MSG_SNAPSHOT     = 0x0030,  /* P -> V/H, H -> V   sections "data" (+ "aux")    */
-    CALIPER_NET_MSG_SERIES       = 0x0031,  /* P -> V/H, H -> V   section "values"             */
+    CALIPER_NET_MSG_SERIES       = 0x0031,  /* P -> V/H, H -> V   "values", optional "steps"  */
     CALIPER_NET_MSG_EVENT        = 0x0040,  /* V -> P/H, H -> P   select, pick, hover          */
     /* 3.1, capability "controls" */
     CALIPER_NET_MSG_CONTROLS     = 0x0050,  /* P -> V/H, H -> V   run state, parameters, actions */
@@ -489,6 +489,10 @@ static inline uint32_t caliper_net_align(uint32_t n) {
 
 /* --- timelines, text logs, bar charts, split updates and recordings -------- */
 #define CALIPER_NET_CAP_TIMELINES        "timelines"  /* VIEWS "timelines", stamps, "static"  */
+/* SERIES "steps" is i64 (M,) in strictly increasing order. Each step
+ * is nonnegative. The integer "replace_from" cuts the previous suffix.
+ * Commit all consecutive parts together when start + M reaches total. */
+#define CALIPER_NET_CAP_SERIES_STEPS     "series_steps"
 #define CALIPER_NET_CAP_TEXT             "text"       /* kind text and TEXT                 */
 #define CALIPER_NET_CAP_BARS             "bars"       /* kind bars, a SNAPSHOT of kind 8    */
 #define CALIPER_NET_CAP_RECORDINGS       "recordings" /* the recording messages and keys    */

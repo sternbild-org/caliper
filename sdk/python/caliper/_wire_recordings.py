@@ -46,6 +46,7 @@ _uint = _f._uint
 # charts, split updates and the recording messages
 # ---------------------------------------------------------------------------
 CAP_TIMELINES = "timelines"
+CAP_SERIES_STEPS = "series_steps"
 CAP_TEXT = "text"
 CAP_BARS = "bars"
 CAP_RECORDINGS = "recordings"
@@ -141,6 +142,10 @@ def _series_32(f: Frame, s) -> None:
         _bad("'indices' and 'decimated' go together")
     s.cursor = _opt(m, "cursor", _u32, "a uint32")
     s.stamp, s.stamps = _stamp(f, False, n)
+    s.steps = f.section("steps")
+    s.replace_from = m.get("replace_from")
+    if s.steps is not None or s.replace_from is not None:
+        s.check_steps(s.steps, n)
 
 
 @dataclass

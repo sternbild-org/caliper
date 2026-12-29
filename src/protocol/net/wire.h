@@ -304,6 +304,9 @@ struct Series {
     // indices (M,) i64 with its bucket size; the cursor generation.
     std::optional<Section> stamp, stamps, indices;
     std::optional<uint64_t> decimated;
+    // Independent of timeline stamps. The cut can precede the oldest retained step.
+    std::optional<Section> steps;
+    std::optional<int64_t> replace_from;
     std::optional<uint32_t> cursor;
 };
 struct Event {

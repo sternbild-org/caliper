@@ -188,6 +188,18 @@ export function decode(buf: ArrayBuffer | Uint8Array): Message | UnknownMsg {
   return message;
 }
 
+function checkSteps(msg: SeriesMsg) {
+  if (!msg.axis) return;
+  if (msg.stamp || msg.stamps || msg.indices) bad(MSG.series, 'a series by step carries no stamps or indices');
+  const { from, steps } = msg.axis;
+  if (!steps.length || steps.length !== msg.values.length)
+    bad(MSG.series, "'steps' must be i64 (M,) with one step per value");
+  if (from < 0n || from >= (1n << 63n)) bad(MSG.series, "'replace_from' must be a nonnegative i64");
+  for (let i = 0; i < steps.length; i++)
+    if (i ? steps[i] <= steps[i - 1] : steps[i] < from)
+      bad(MSG.series, "'steps' must rise strictly from 'replace_from' or above");
+}
+
 function decodeMessage(f: Frame): Message | UnknownMsg {
   const t = f.type;
   switch (t) {
@@ -302,6 +314,15 @@ function decodeMessage(f: Frame): Message | UnknownMsg {
         out.stamps = i64(stamps);
         out.stamps_t = stamps.shape[1];
       }
+      const steps = section(f, 'steps');
+      if (steps || f.meta.replace_from != null) {
+        if (!steps || f.meta.replace_from == null) bad(t, "'steps' and 'replace_from' go together");
+        const cut = numberSources.get(f.meta)?.replace_from;
+        if (!isUint(f.meta.replace_from) || typeof cut !== 'string' || !/^-?\d+$/.test(cut))
+          bad(t, "'replace_from' must be a nonnegative i64");
+        out.axis = { from: BigInt(cut), steps: i64(partSection(f, 'steps', DTYPE.i64, [n])!) };
+        checkSteps(out);
+      }
       return out;
     }
     case MSG.event: {
@@ -404,10 +425,14 @@ export function encode(msg: Message, minor: number = PROTOCOL_MINOR): Uint8Array
     case 'series': {
       const sections: Section[] = [f32Section('values', msg.values, [msg.values.length])];
       const n = msg.values.length;
+      if (msg.axis) {
+        checkSteps(msg);
+        sections.push(stampSection('steps', msg.axis.steps, [n]));
+      }
       if (msg.stamps) sections.push(stampSection('stamps', msg.stamps, [n, msg.stamps_t ?? (n ? msg.stamps.length / n : 0)]));
       else if (msg.stamp) sections.push(stampSection('stamp', msg.stamp, [msg.stamp.length]));
       if (msg.indices) sections.push(stampSection('indices', msg.indices, [msg.indices.length]));
-      return encodeFrame(id, drop({ sub: msg.sub, view: msg.view, start: msg.start, total: msg.total, stamp_ns: msg.stamp_ns, decimated: msg.decimated, cursor: msg.cursor }), sections);
+      return encodeFrame(id, drop({ sub: msg.sub, view: msg.view, start: msg.start, total: msg.total, stamp_ns: msg.stamp_ns, decimated: msg.decimated, cursor: msg.cursor, replace_from: msg.axis?.from }), sections);
     }
     case 'snapshot': {
       const s = msg;

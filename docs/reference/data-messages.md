@@ -121,9 +121,19 @@ In Caliper Net 3.1, SERIES has only the `values` section. The message carries M 
 | `indices` | section, optional | The absolute index of each value in a decimated series. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
 | `decimated` | integer, optional | The bucket size when the message includes `indices`. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
 | `cursor` | integer, optional | The generation of TIME_STATE that the series answers. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
+| `steps` | section, optional | The step of each value as `i64` with shape `(M,)`. Its presence selects the step axis. |
+| `replace_from` | integer, optional | The first step to replace. It occurs with `steps`. |
 <!-- END checked messages keys Series -->
 
-A series travels only as SERIES messages, never as snapshots. On subscribe, the producer first sends the values it retains, the backfill, in as many messages as needed. Then it sends the new values. The x axis of a series is its absolute index. A viewer stores values by index. A message that starts past the end the viewer holds leaves a gap, and a message that overlaps values the viewer holds replaces them. A series view that is re-created gets a new view id, and its indices start at 0 again.
+A series travels only as SERIES messages, never as snapshots. On subscribe, the producer first sends the values it retains, the backfill, in as many messages as needed. Then it sends the new values. Without `steps`, the x axis is the absolute index, even when the message includes timeline stamps. A viewer stores values by index. A message that starts past the end the viewer holds leaves a gap, and a message that overlaps values the viewer holds replaces them. A series view that is re-created gets a new view id, and its indices start at 0 again.
+
+### Series by Step
+
+A sender uses this form only if the peer announces `series_steps`. The steps are nonnegative signed 64-bit integers in strictly increasing order. The first step is at or above `replace_from`. The cut can precede the first retained step if the sender lost samples. The message carries no wall time, stamp sections or decimated indices. The monotonic clock `stamp_ns` keeps its meaning.
+
+An update occupies consecutive append positions. Each part repeats `replace_from` and the final `total`. The next part starts at `start` plus M. Keep the previous line until `start` plus M equals `total`. Then remove all samples at or above `replace_from` and add the complete update. Apply this rule even if the count stays the same or a producer restarts in the same session.
+
+For example, after steps 2 and 17, step 9 removes 17. A new 17 gives the line 2, 9, 17. Another 9 removes both 9 and 17. A peer without `series_steps` receives appends by index. If it announces `timelines`, the stamp gives the step and marks the time absent.
 
 ## `event`
 

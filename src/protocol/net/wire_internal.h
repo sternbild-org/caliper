@@ -206,6 +206,7 @@ bool is_recording_ref(const Json& v);
 bool is_timelines(const Json& v);
 void snapshot_32(const Frame& f, Snapshot& s);
 void series_32(const Frame& f, Series& s);
+const char* series_steps_error(const Series& s);
 void scene_stamp(const Frame& f, bool is_static, int64_t rows, std::optional<Section>* stamp,
                  std::optional<Section>* stamps = nullptr);
 Text decode_text(const Frame& f);

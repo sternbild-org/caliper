@@ -144,6 +144,25 @@ void snapshot_32(const Frame& f, Snapshot& s) {
     scene_stamp(f, s.is_static, -1, &s.stamp);
 }
 
+const char* series_steps_error(const Series& s) {
+    if (!s.steps || !s.replace_from) return "'steps' and 'replace_from' go together";
+    if (s.stamp || s.stamps || s.indices) return "a series by step carries no stamps or indices";
+    const Section& steps = *s.steps;
+    if (!steps.is(CALIPER_NET_DTYPE_I64, 1) || steps.shape != s.values.shape || !steps.data ||
+        steps.shape[0] < 1 || (uint64_t)steps.shape[0] != steps.size / sizeof(int64_t))
+        return "'steps' must be i64 (M,) with one step per value";
+    if (*s.replace_from < 0) return "'replace_from' must be nonnegative";
+    int64_t previous = -1;
+    for (int64_t i = 0; i < steps.shape[0]; ++i) {
+        int64_t step;
+        std::memcpy(&step, steps.data + i * sizeof step, sizeof step);
+        if (step < *s.replace_from || step <= previous)
+            return "'steps' must rise strictly from 'replace_from' or above";
+        previous = step;
+    }
+    return nullptr;
+}
+
 void series_32(const Frame& f, Series& s) {
     const Json& m = f.meta;
     const int64_t n = s.values.shape[0];
@@ -156,6 +175,15 @@ void series_32(const Frame& f, Series& s) {
     if (s.indices.has_value() != s.decimated.has_value()) bad("'indices' and 'decimated' go together");
     if (const Json* v = opt(m, "cursor", is_u32, "a uint32")) s.cursor = u32(*v);
     scene_stamp(f, false, n, &s.stamp, &s.stamps);
+    if (const Section* steps = f.section("steps")) s.steps = *steps;
+    if (const Json* cut = opt(m, "replace_from", [](const Json& v) {
+            int64_t i;
+            return v.is_int() && v.get_i64(&i) && i >= 0;
+        }, "a nonnegative i64"))
+        s.replace_from = i64(*cut);
+    if (s.steps || s.replace_from) {
+        if (const char* error = series_steps_error(s)) bad(error);
+    }
 }
 
 Text decode_text(const Frame& f) {

@@ -153,7 +153,9 @@ export function decodeFrame(buf: ArrayBuffer | Uint8Array): Frame {
   if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) throw new WireError('malformed', 'metadata is not a JSON object');
   if (depth(meta) > LIMITS.maxJsonDepth) throw new WireError('malformed', `metadata nested deeper than ${LIMITS.maxJsonDepth}`);
   const m = meta as Record<string, unknown>;
-  if (type === MSG.controls || type === MSG.control || type === MSG.control_reply) {
+  // Keep the decimal spelling of a step beyond Number.MAX_SAFE_INTEGER.
+  if (type === MSG.controls || type === MSG.control || type === MSG.control_reply ||
+      (type === MSG.series && m.replace_from != null)) {
     const sources = numericSources(metaJson!);
     numberSources.set(m, sources);
     for (const key of ['interpretation', 'result', 'intervene', 'interventions'])
@@ -232,7 +234,9 @@ export function frameAt(type: number, meta: Record<string, unknown>, sections: S
   const source = numberSources.get(meta);
   const interpretationKey = meta.op === 'interpret'
     ? (type === MSG.control ? 'interpretation' : type === MSG.control_reply ? 'result' : undefined) : undefined;
-  const mbytes = utf8.encode(canonicalObject(m, (value, key) => canonicalJson(value, sourceField(source, key), key === interpretationKey
+  const mbytes = utf8.encode(canonicalObject(m, (value, key) =>
+    type === MSG.series && key === 'replace_from' && typeof value === 'bigint'
+      ? value.toString() : canonicalJson(value, sourceField(source, key), key === interpretationKey
     || (type === MSG.control && meta.op === 'intervene' && key === 'intervene')
     || (type === MSG.controls && key === 'interventions'))));
   if (mbytes.length > LIMITS.maxMetaBytes) throw new WireError('too_big', `metadata of ${mbytes.length} bytes`, CLOSE.tooBig);

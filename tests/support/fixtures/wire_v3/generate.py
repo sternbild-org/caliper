@@ -526,7 +526,15 @@ def render() -> dict[str, bytes]:
     files = {}
     valid = valid_vectors()
     valid_32 = gen_v3_2.valid_vectors()
-    for name, buf in [*valid.items(), *valid_vectors_31().items(), *valid_32.items()]:
+    # A separate set keeps the original minor-version corpus fixed.
+    steps = {
+        "series_steps/rewind": w.Series(3, "loss", 1, 3, 0, [1.25, 0.75],
+                                       steps=np.array([9, 17], dtype=np.int64), replace_from=5),
+        "series_steps/maximum": w.Series(3, "loss", 3, 4, 0, [2.5],
+                                        steps=np.array([2**63 - 1], dtype=np.int64), replace_from=2**63 - 1),
+    }
+    step_frames = {k: w.encode(v, minor=w.MINOR_3_2) for k, v in steps.items()}
+    for name, buf in [*valid.items(), *valid_vectors_31().items(), *valid_32.items(), *step_frames.items()]:
         files[f"{name}.bin"] = buf
         description = _json(describe(name, buf))
         if "_bundle" in name:
