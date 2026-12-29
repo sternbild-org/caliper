@@ -9,6 +9,8 @@
 #include <expand_u8_ptx.h>
 
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
 
 namespace caliper::device {
 namespace {
@@ -88,6 +90,7 @@ public:
     }
 
     bool load() {
+        RelaxedCapture relaxed;
         const auto* api = cu::direct_api();
         return api && !api->cuModuleLoadData(&direct_, kCmapDirectPtx) &&
                !api->cuModuleGetFunction(&map_, direct_, "caliper_cmap_f32") &&
@@ -127,6 +130,21 @@ private:
     cu::CUfunction map_ = nullptr, blit_ = nullptr, expand_ = nullptr;
 };
 
+// The kernels of a device, or null. CUDA waits for each stream of the context when it loads a module. Thus the
+// kernels load with the first pair of the process, before a frame, and each later pair takes the same ones.
+std::shared_ptr<ImageKernels> image_kernels(const std::shared_ptr<Primary>& device) {
+    static std::mutex mutex;
+    static std::unordered_map<cu::CUdevice, std::weak_ptr<ImageKernels>> loaded;
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& known = loaded[device->ordinal];
+    if (auto kernels = known.lock()) return kernels;
+    auto kernels = std::make_shared<ImageKernels>();
+    kernels->device = device;
+    if (!device->current() || !kernels->load()) return {};
+    known = kernels;
+    return kernels;
+}
+
 struct Image final : SharedImage {
     std::shared_ptr<ImageKernels> kernels;
     cu::CUexternalMemory memory = nullptr;
@@ -147,11 +165,11 @@ struct Image final : SharedImage {
 class Pair final : public Interop {
 public:
     std::shared_ptr<Primary> device = std::make_shared<Primary>();
-    std::shared_ptr<ImageKernels> kernels;
+    std::shared_ptr<ImageKernels> kernels;  // null: the pair takes no image
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
     bool current() override { return device->current(); }
     bool supports_events() const override { return cu::api()->cuImportExternalSemaphore != nullptr; }
-    bool supports_images() const override { return cu::direct_api() != nullptr; }
+    bool supports_images() const override { return kernels != nullptr; }
 
     std::shared_ptr<SharedEvent> import_event(void* handle) override {
         RelaxedCapture relaxed;
@@ -176,13 +194,7 @@ public:
 
     std::shared_ptr<SharedImage> import_image(void* handle, uint64_t size, int w, int h) override {
         RelaxedCapture relaxed;
-        if (!current()) return {};
-        if (!kernels) {
-            auto loaded = std::make_shared<ImageKernels>();
-            loaded->device = device;
-            if (!loaded->load()) return {};
-            kernels = std::move(loaded);
-        }
+        if (!current() || !kernels) return {};
         auto image = std::make_shared<Image>();
         image->kernels = kernels;
         cu::ExternalMemoryHandleDesc d{};
@@ -221,6 +233,7 @@ std::unique_ptr<Interop> pair_device(const uint8_t* uuid) {
         auto result = std::make_unique<Pair>();
         result->device->ordinal = index;
         if (api->cuDevicePrimaryCtxRetain(&result->device->context, index)) return {};
+        result->kernels = image_kernels(result->device);
         return result;
     }
     return {};
