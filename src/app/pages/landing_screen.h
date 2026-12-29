@@ -57,6 +57,7 @@
 
 namespace caliper_host { class InstrumentLoader; struct InstrumentEntry; }
 namespace caliper_live { class SessionList; struct SessionEntry; }
+struct LandingInstrumentsView;
 
 // What the Inspector shows of a blueprint-based instrument, read from its blueprint by
 // the app (src/app/builder/blueprint_page.h): the blueprint's format version
@@ -280,30 +281,20 @@ private:
 
     // One frame (landing_screen.cpp).
     void draw_command_bar(int running_jobs);
-    void draw_body(const Context& ctx);
+    void draw_body(const Context& ctx, const LandingInstrumentsView& instruments_view);
     void draw_rail(const Context& ctx, float x0, float y0, float x1, float y1);
     void draw_run_preview(const Context& ctx);
     void draw_sessions(const Context& ctx);
     // The session list's row of the attached live session.
     bool attached(const caliper_live::SessionEntry& e) const;
-    void draw_instruments(const Context& ctx);
-    void draw_inspector(const Context& ctx);
-    // The selected instrument's actions: ⏎ Open or Launch, the file actions,
-    // Restart, Stop or the reason it cannot launch.
-    void draw_launch_footer(int index, const Context& ctx);
-    void draw_row_status(const caliper_host::InstrumentEntry& entry, const SavedRow* saved, bool selected, const Context& ctx);
     void remember_item(const std::string& name);
     void remember_rect(const std::string& name);
-    void draw_file_actions(const SavedRow& row, const Context& ctx);
-    void draw_inspector_rows(const caliper_host::InstrumentEntry& e, const Context& ctx);
     void draw_new_project(const Context& ctx);
     void draw_folder_dialog(FolderFor what);
     void draw_status_bar(const Context& ctx);
     // The status bar's newest event, cut to `room`, and the Event Log window
     // it opens and closes (landing_screen.cpp, Event Log).
     void draw_event_log(float room);
-    // Filters the loader by the command text and sorts by the table's sort spec.
-    void rebuild_rows(const Context& ctx);
     void keep_selections(const Context& ctx);
     void step_list(int step);
     void activate(const Context& ctx);
