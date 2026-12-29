@@ -4827,7 +4827,7 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.files.derive` | Optional | string, maxLength `65536` | derive.wgsl: the derive half's compute entry points. |
 | `$.piece.files.draw` | Optional | string, maxLength `65536` | draw.wgsl: the draw half's entry points. |
 | `$.piece.files.ui` | Optional | string, maxLength `262144` | ui.luau: the sandboxed Luau script for a ui panel. |
-| `$.headers` | Optional | boolean | Whether the result carries the generated headers; true when absent. |
+| `$.headers` | Optional | boolean, default `true` | Whether the result carries the generated headers; true when absent. |
 
 **Result**
 

@@ -19270,6 +19270,7 @@
         "additionalProperties": false,
         "properties": {
           "headers": {
+            "default": true,
             "description": "Whether the result carries the generated headers; true when absent.",
             "type": "boolean"
           },

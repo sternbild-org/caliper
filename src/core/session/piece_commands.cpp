@@ -581,7 +581,7 @@ json warnings_of(const json& check) {
 CommandOutput piece_check(const LuauChecks& checks, const json& args) {
     blueprint::Piece piece;
     json result = check_piece_json(checks, args.contains("piece") ? args["piece"] : json::object(),
-                                   args.value("headers", false), &piece);
+                                   args.value(cmd::PieceCheckArgs::kHeaders, cmd::PieceCheckArgs::kHeadersDefault), &piece);
     return CommandOutput::ok(std::move(result));
 }
 
