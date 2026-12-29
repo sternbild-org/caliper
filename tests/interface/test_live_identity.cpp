@@ -8,8 +8,10 @@
 #include <filesystem>
 
 TEST_CASE("live identity: the app reports attachment only after the producer starts") {
+    if (caliper_test::force_no_gpu())
+        CALIPER_SKIP_NO_GPU("no device by request of " << std::string(caliper_env::kTestForceNoGpu));
     const auto* exe = caliper_test::app_executable();
-    if (!exe) return;
+    REQUIRE(exe != nullptr);
     hub_test::HubRunner hub;
     const auto dir = caliper_test::unique_temp_path("live-identity");
     std::filesystem::create_directories(dir / "data");
