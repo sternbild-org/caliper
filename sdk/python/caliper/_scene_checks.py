@@ -167,7 +167,7 @@ def _check_rows(st: SceneState, path: str, x, what: str, limit: int, kind: str =
         where = "under a camera" if d == 2 and st.dims == 3 else f"in a {st.space} scene"
         raise ValueError(f"{what} must be (N, {d}) {where}, got {tuple(t.shape)}")
     if t.shape[0] > limit:
-        raise ValueError(f"{t.shape[0]} {what}, more than {limit} in a batch")
+        raise ValueError(_wire.over_batch_limit(t.shape[0], what, limit))
     return t
 
 
@@ -264,7 +264,7 @@ def _check_labels(labels, n: int):
     else:
         raise TypeError(f"labels must be a str or a list of str, got {type(labels).__name__}")
     if len(out) > _wire.MAX_LABELS:
-        raise ValueError(f"{len(out)} labels, more than {_wire.MAX_LABELS} in a batch")
+        raise ValueError(_wire.over_batch_limit(len(out), "labels", _wire.MAX_LABELS))
     for x in out:
         if len(x.encode("utf-8")) > _wire.NAME_MAX:
             raise ValueError(f"a label is at most {_wire.NAME_MAX} bytes, got {x!r}")

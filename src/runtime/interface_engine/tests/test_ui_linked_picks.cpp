@@ -1,3 +1,4 @@
+// Checks that picks, highlights and mask reads agree across views.
 #include <doctest/doctest.h>
 
 #include "runtime/interface_engine/ui_imgui.h"

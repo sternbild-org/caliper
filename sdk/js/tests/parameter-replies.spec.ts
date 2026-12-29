@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { FIXED } from '../names.gen.js';
 import { panel, second } from './pages.js';
-import { startProducer } from './producer.js';
+import { startProducer } from '../../../tests/support/browser/producer.js';
 
 for (const disconnect of [false, true]) {
   test(`Parameter Replies After ${disconnect ? 'Disconnect' : 'Consecutive Edits'}`, async ({ browser }) => {
@@ -13,7 +13,7 @@ for (const disconnect of [false, true]) {
     });
     const producer = await startProducer(['--controls']);
     try {
-      const client = await second(browser, producer.url, []);
+      const client = await second(browser, producer, []);
       try {
         const { page } = client;
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
