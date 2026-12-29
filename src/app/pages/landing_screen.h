@@ -63,6 +63,24 @@ struct BlueprintInstrumentFacts {
     std::string error;
 };
 
+// The frame thread replaces all observations at the start of the next draw.
+class LandingObservations {
+public:
+    void clear();
+    void record(const std::string& name, float x, float y, float width, float height);
+    bool item_rect(const std::string& name, float rect[4]) const;
+    void set_row_status(const std::string& id, std::string status);
+    std::string row_status_text(const std::string& id) const;
+    void set_inspector_text(std::string text);
+    const std::string& inspector_text() const { return inspector_requires_text_; }
+
+private:
+    std::string inspector_requires_text_;
+    struct Rect4 { float v[4] = {0, 0, 0, 0}; };
+    std::map<std::string, Rect4> item_rects_;
+    std::map<std::string, std::string> row_status_;
+};
+
 class LandingScreen {
 public:
     using Section = LandingNavigation::Section;
@@ -261,8 +279,7 @@ public:
     // The built-in demos Demos listed in the last frame, by demo id.
     const std::vector<std::string>& demo_rows() const { return demo_row_ids_; }
     std::string row_status_text(const std::string& id) const {
-        const auto it = row_status_.find(id);
-        return it == row_status_.end() ? "" : it->second;
+        return observations_.row_status_text(id);
     }
     // Named screen rectangles recorded on the last frame ("demo:<id>",
     // "inspector:primary", "section:demos", "recent:<name>", ...).
@@ -278,7 +295,7 @@ public:
     std::string last_activity_detail() const { return log_.lines().empty() ? std::string() : log_.lines().back().detail; }
     // Plain-text requirement line shown in the demo inspector for the
     // selected built-in demo when a Python feature is missing, or "" otherwise.
-    const std::string& inspector_requires_text() const { return inspector_requires_text_; }
+    const std::string& inspector_requires_text() const { return observations_.inspector_text(); }
 
 private:
     // A recent project as Projects lists it this frame.
@@ -376,10 +393,7 @@ private:
     std::string pending_open_project_;     // a folder to open as the workspace after the frame
     std::string pending_remove_recent_;    // a folder to take off the recent list after the frame
     std::string pending_show_in_finder_;   // a folder to show in Finder after the frame
-    std::string inspector_requires_text_;
-    struct Rect4 { float v[4] = {0, 0, 0, 0}; };
-    std::map<std::string, Rect4> item_rects_;
-    std::map<std::string, std::string> row_status_;
+    LandingObservations observations_;
     // Sessions: the selection is the session token, so a relist keeps it.
     std::string session_selected_;
     std::string pending_attach_;     // Enter / double-click: attach after the frame

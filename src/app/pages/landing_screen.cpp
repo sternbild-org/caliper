@@ -520,11 +520,38 @@ double now_epoch() {
 // Frame
 // ============================================================================
 
-bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
+void LandingObservations::clear() {
+    item_rects_.clear();
+    row_status_.clear();
+    inspector_requires_text_.clear();
+}
+
+void LandingObservations::record(const std::string& name, float x, float y, float width, float height) {
+    item_rects_[name] = Rect4{{x, y, width, height}};
+}
+
+bool LandingObservations::item_rect(const std::string& name, float rect[4]) const {
     const auto it = item_rects_.find(name);
     if (it == item_rects_.end()) return false;
     for (int i = 0; i < 4; ++i) rect[i] = it->second.v[i];
     return true;
+}
+
+void LandingObservations::set_row_status(const std::string& id, std::string status) {
+    row_status_[id] = std::move(status);
+}
+
+std::string LandingObservations::row_status_text(const std::string& id) const {
+    const auto it = row_status_.find(id);
+    return it == row_status_.end() ? "" : it->second;
+}
+
+void LandingObservations::set_inspector_text(std::string text) {
+    inspector_requires_text_ = std::move(text);
+}
+
+bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
+    return observations_.item_rect(name, rect);
 }
 
 const LandingScreen::DemoEntry* LandingScreen::find_selected_demo(const Context& ctx) const {
@@ -687,9 +714,7 @@ void LandingScreen::keep_selections(const Context& ctx) {
 }
 
 void LandingScreen::draw(const Context& ctx) {
-    item_rects_.clear();
-    row_status_.clear();
-    inspector_requires_text_.clear();
+    observations_.clear();
     // The landing (re)appears on the first frame and after every Home: the
     // recent projects' folders are checked again then.
     const int frame = ImGui::GetFrameCount();
@@ -1711,7 +1736,7 @@ void LandingScreen::draw_demos(const Context& ctx) {
         {
             const ImVec2 mn = ImGui::GetItemRectMin();
             const ImVec2 mx = ImGui::GetItemRectMax();
-            item_rects_["demo:" + d.id] = Rect4{{mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
+            observations_.record("demo:" + d.id, mn.x, mn.y, mx.x - mn.x, mx.y - mn.y);
         }
         if (double_clicked) activate_demo(entry, ctx);
         if (selected && navigation_.scroll_requested()) {
@@ -2098,7 +2123,7 @@ void LandingScreen::draw_row_status(const InstrumentEntry& entry, const SavedRow
             ImGui::PopStyleColor(2);
         } else
             ImGui::TextUnformatted(ctx.saved_error.c_str());
-        row_status_[ctx.loader->saved_id(entry)] = ctx.saved_loading ? "Loading" : ctx.saved_error;
+        observations_.set_row_status(ctx.loader->saved_id(entry), ctx.saved_loading ? "Loading" : ctx.saved_error);
         return;
     }
     std::string status = status_word(entry.status);
@@ -2107,7 +2132,7 @@ void LandingScreen::draw_row_status(const InstrumentEntry& entry, const SavedRow
     const ImU32 live = selected ? col::parchment : col::live_mark;
     cell_text(status.c_str(), sternbild::fonts().ui, font_size::ui,
               entry.status == InstrumentStatus::Active ? live : col::secondary);
-    if (saved) row_status_[saved->id] = std::move(status);
+    if (saved) observations_.set_row_status(saved->id, std::move(status));
 }
 
 void LandingScreen::remember_item(const std::string& name) {
@@ -2116,14 +2141,14 @@ void LandingScreen::remember_item(const std::string& name) {
     const ImVec2 mn = ImMax(ImGui::GetItemRectMin(), list->GetClipRectMin());
     const ImVec2 mx = ImMin(ImGui::GetItemRectMax(), list->GetClipRectMax());
     if (mn.x >= mx.x || mn.y >= mx.y) return;
-    item_rects_[name] = Rect4{{mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
+    observations_.record(name, mn.x, mn.y, mx.x - mn.x, mx.y - mn.y);
 }
 
 // The last item's whole rectangle, clipped or not (buttons and rail rows).
 void LandingScreen::remember_rect(const std::string& name) {
     const ImVec2 mn = ImGui::GetItemRectMin();
     const ImVec2 mx = ImGui::GetItemRectMax();
-    item_rects_[name] = Rect4{{mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
+    observations_.record(name, mn.x, mn.y, mx.x - mn.x, mx.y - mn.y);
 }
 
 void LandingScreen::draw_file_actions(const SavedRow& row, const Context& ctx) {
@@ -2357,9 +2382,9 @@ void LandingScreen::draw_demo_inspector(const DemoEntry& entry, const Context& c
     draw_demo_action(entry, ctx, false);
 
     if (!entry.missing_features.empty()) {
-        inspector_requires_text_ = "Python feature '" + join_demo_fields(entry.missing_features, "', '") +
-                                   "' (caliper setup " + join_demo_fields(entry.missing_features, " ") + ")";
-        cell_wrapped(inspector_requires_text_.c_str(), ui, font_size::ui_small, col::warning);
+        observations_.set_inspector_text("Python feature '" + join_demo_fields(entry.missing_features, "', '") +
+                                         "' (caliper setup " + join_demo_fields(entry.missing_features, " ") + ")");
+        cell_wrapped(observations_.inspector_text().c_str(), ui, font_size::ui_small, col::warning);
         const std::string help = demo_missing_feature_message(demo.title, entry.missing_features);
         cell_wrapped(help.c_str(), ui, font_size::ui_small, col::secondary);
     } else if (!demo.python_features.empty() && !entry.checking && entry.installing_feature.empty()) {
@@ -2602,7 +2627,7 @@ void LandingScreen::draw_folder_dialog(FolderFor what) {
         closed = true;
     }
     if (!closed && dialog->isOpened(key)) {
-        item_rects_["folder-dialog"] = Rect4{{at.x, at.y, size.x, size.y}};
+        observations_.record("folder-dialog", at.x, at.y, size.x, size.y);
         // The driver's `landing choose`, as OK; Esc, as Cancel, while no field
         // of the dialog has the keys.
         if (!chosen_folder_.empty()) {
@@ -2675,7 +2700,7 @@ void LandingScreen::draw_event_log(float room) {
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking)) {
         const ImVec2 mn = ImGui::GetWindowPos();
         const ImVec2 size = ImGui::GetWindowSize();
-        item_rects_["event-log"] = Rect4{{mn.x, mn.y, size.x, size.y}};
+        observations_.record("event-log", mn.x, mn.y, size.x, size.y);
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             event_log_open_ = false;
         ImFont* ui = sternbild::fonts().ui;
