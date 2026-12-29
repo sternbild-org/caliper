@@ -18,24 +18,28 @@ import time
 from caliper import _wire as W
 
 
-async def sessions(url: str) -> list:
-    """The hub's session list, as SESSIONS gives it right after WELCOME."""
+async def sessions(url: str, until=None) -> list:
+    """Read the first SESSIONS list that meets the caller's condition."""
     import websockets
     async with websockets.connect(url, compression=None, ping_interval=None) as ws:
         await ws.send(W.encode(W.Hello(W.ROLE_VIEWER)))
         while True:
-            msg = W.decode(await asyncio.wait_for(ws.recv(), 10))  # hang guard
-            if isinstance(msg, W.Sessions):
+            msg = W.decode(await ws.recv())
+            if isinstance(msg, W.Sessions) and (until is None or until(msg.sessions)):
                 await ws.send(W.encode(W.Bye(W.BYE_NORMAL, "done")))
                 return msg.sessions
+            if isinstance(msg, W.Ping):
+                await ws.send(W.encode(W.Pong(msg.nonce)))
+            elif isinstance(msg, (W.Error, W.Bye)):
+                raise RuntimeError("The hub stopped before it published the requested sessions.")
 
 
-async def watch(url: str, session: str | None, seconds: float, *, max_rate: float | None = None,
+async def watch(url: str, session: str | None, seconds: float | None = None, *, max_rate: float | None = None,
                 views: list | None = None, until=None) -> dict:
-    """Attach to `session` (or follow the hub's default when None) and count
-    what arrives for `seconds`, or until ``until(snapshots, values)`` holds
-    (the snapshot count of each view and the series values of each view
-    received so far), with `seconds` as the limit. Returns a summary dict."""
+    """Count updates until the requested snapshots and series arrive.
+
+    Only the standalone viewer and the benchmark take a timed sample.
+    """
     import websockets
     out = {"session": None, "state": None, "sessions": [], "views": [], "snapshots": {}, "series": {},
            "errors": [], "latency_ms": [], "bytes": 0}
@@ -50,13 +54,13 @@ async def watch(url: str, session: str | None, seconds: float, *, max_rate: floa
             await ws.send(W.encode(W.Attach(session)))
         end = None
         while end is None or time.monotonic() < end:
-            timeout = 10.0 if end is None else max(0.0, end - time.monotonic())  # hang guard
-            try:
-                frame = await asyncio.wait_for(ws.recv(), timeout)
-            except asyncio.TimeoutError:
-                if end is None:
-                    out["errors"].append("timed out waiting for the session's views")
-                break
+            if end is None:
+                frame = await ws.recv()
+            else:
+                try:
+                    frame = await asyncio.wait_for(ws.recv(), end - time.monotonic())
+                except asyncio.TimeoutError:
+                    break
             now = time.monotonic_ns()
             msg = W.decode(frame)
             if isinstance(msg, W.Sessions):
@@ -83,10 +87,12 @@ async def watch(url: str, session: str | None, seconds: float, *, max_rate: floa
                         req += 1
                         sub_of[i + 1] = v["name"]
                         await ws.send(W.encode(W.Subscribe(i + 1, v["name"], req, max_rate=max_rate)))
-                    end = time.monotonic() + seconds
+                    if until is None and seconds is not None:
+                        end = time.monotonic() + seconds
             elif isinstance(msg, W.ViewReply):
                 if msg.error:
                     out["errors"].append(f"{msg.view}: {msg.error}")
+                    break
             elif isinstance(msg, W.Snapshot):
                 name = sub_of.get(msg.sub, "?")
                 out["snapshots"][name] = out["snapshots"].get(name, 0) + 1
@@ -102,6 +108,7 @@ async def watch(url: str, session: str | None, seconds: float, *, max_rate: floa
                 await ws.send(W.encode(W.Pong(msg.nonce)))
             elif isinstance(msg, W.Error):
                 out["errors"].append(f"error {msg.code}: {msg.message}")
+                break
             elif isinstance(msg, W.Bye):
                 break
             if until is not None and subscribed and until(out["snapshots"], {n: len(d) for n, d in series.items()}):
@@ -116,7 +123,7 @@ async def watch(url: str, session: str | None, seconds: float, *, max_rate: floa
     return out
 
 
-async def control(url: str, session: str, lr: float, seconds: float = 8.0) -> dict:
+async def control(url: str, session: str, lr: float, seconds: float | None = None) -> dict:
     """Protocol 3.1 through a hub: announce `controls` and `selection`, attach
     to `session`, wait for its CONTROLS, then set the parameter "lr" and run
     the action "save". Returns what came back: WELCOME's `control`, the
@@ -129,11 +136,11 @@ async def control(url: str, session: str, lr: float, seconds: float = 8.0) -> di
                                        {"name": "hub-e2e-viewer", "version": "1"})))
         await ws.send(W.encode(W.Attach(session)))
         sent = False
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            try:
-                msg = W.decode(await asyncio.wait_for(ws.recv(), max(0.0, end - time.monotonic())))  # hang guard
-            except asyncio.TimeoutError:
+        end = time.monotonic() + seconds if seconds is not None else None
+        while True:
+            remaining = None if end is None else end - time.monotonic()
+            msg = W.decode(await asyncio.wait_for(ws.recv(), remaining))
+            if isinstance(msg, W.Bye):
                 break
             if isinstance(msg, W.Welcome):
                 out["control"], out["capabilities"] = msg.control, msg.capabilities
@@ -154,6 +161,7 @@ async def control(url: str, session: str, lr: float, seconds: float = 8.0) -> di
                 await ws.send(W.encode(W.Pong(msg.nonce)))
             elif isinstance(msg, W.Error):
                 out["errors"].append(f"error {msg.code}: {msg.message}")
+                break
             r1, r2 = out["replies"][1], out["replies"][2]
             done_set = r1 and (r1[-1]["status"] == W.STATUS_ERROR or out["lr"] == r1[-1]["value"])
             done_run = r2 and r2[-1]["status"] != W.STATUS_QUEUED
@@ -163,16 +171,11 @@ async def control(url: str, session: str, lr: float, seconds: float = 8.0) -> di
     return out
 
 
-async def pause_order(url: str, session: str, seconds: float = 8.0, after: int = 100) -> dict:
-    """Protocol 3.1 ordering through a hub: subscribe to the session's loss
-    series, pause the run, and note the loss values received before the
-    CONTROLS that says paused, and later; then resume. The script calls
-    caliper.step(steps) before the work of each step, from 0, so the run state "paused at
-    k" should come after the SERIES that brings the loss to k + 1 values. It
-    pauses once the loss has ``after`` values, so that values keep coming
-    when it does. Returns
-    the run's step, the loss total received before that CONTROLS, and the
-    total some time later."""
+async def pause_order(url: str, session: str, after: int = 100) -> dict:
+    """Pause after the viewer receives at least ``after`` loss values.
+    The package sends the data of step k before the paused CONTROLS.
+    Record the count at that message and when the viewer has both the
+    paused state and all k + 1 values. Then resume the run."""
     import websockets
     out = {"step": None, "before": None, "later": None, "errors": []}
     total = 0
@@ -181,15 +184,8 @@ async def pause_order(url: str, session: str, seconds: float = 8.0, after: int =
                                        {"name": "hub-e2e-order", "version": "1"})))
         await ws.send(W.encode(W.Attach(session)))
         state = "start"
-        end = time.monotonic() + seconds
-        settle_until = None
-        while time.monotonic() < end:
-            if settle_until is not None and time.monotonic() >= settle_until:
-                break
-            try:
-                msg = W.decode(await asyncio.wait_for(ws.recv(), 0.25))  # hang guard: bounds an idle recv wait
-            except asyncio.TimeoutError:
-                continue
+        while True:
+            msg = W.decode(await ws.recv())
             if isinstance(msg, W.Views) and state == "start" and any(v["name"] == "loss" for v in msg.views):
                 await ws.send(W.encode(W.Subscribe(1, "loss", 1)))
                 state = "subscribed"
@@ -201,14 +197,15 @@ async def pause_order(url: str, session: str, seconds: float = 8.0, after: int =
             elif isinstance(msg, W.Controls) and state == "pausing" and msg.run.get("state") == W.RUN_PAUSED:
                 out["step"], out["before"] = msg.run.get("step"), total
                 state = "paused"
-            if state == "paused" and settle_until is None and out["step"] is not None and total > out["step"]:
-                # the paused step's values are all here (waited for, not timed); a
-                # short window then shows whether any value past it follows
-                settle_until = time.monotonic() + 0.5  # hang guard: bounds the post-pause observation window
             elif isinstance(msg, W.Ping):
                 await ws.send(W.encode(W.Pong(msg.nonce)))
             elif isinstance(msg, W.Error):
                 out["errors"].append(f"error {msg.code}: {msg.message}")
+                break
+            elif isinstance(msg, W.Bye):
+                break
+            if state == "paused" and (out["step"] is None or total > out["step"]):
+                break
         out["later"] = total
         await ws.send(W.encode(W.Control(2, W.OP_RESUME)))
         await ws.send(W.encode(W.Bye(W.BYE_NORMAL, "done")))
