@@ -333,6 +333,22 @@ std::vector<float> floats(const wire::Section& s) {
 
 }  // namespace
 
+TEST_CASE("net/hub: a PING before HELLO gives the sender refusal") {
+    Runner hub;
+    Client peer;
+    World32 world{{&peer}};
+    REQUIRE(peer.connect(hub.url()));
+    REQUIRE(world.until([&] { return peer.open || peer.closed; }));
+    REQUIRE(peer.open);
+    peer.send(wire::Ping{1});
+    REQUIRE(world.until([&] { return peer.closed; }));
+    const auto* error = peer.last<wire::Error>();
+    REQUIRE(error);
+    CHECK(error->code == CALIPER_NET_ERR_BAD_REQUEST);
+    CHECK(error->fatal);
+    CHECK(error->message == "the first message is hello");
+}
+
 TEST_CASE("net/hub 3.2: scene messages reach the subscription's viewers; a late viewer gets the hub's state") {
     Runner h;
     World32 w;

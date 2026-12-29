@@ -479,6 +479,15 @@ def test_first_message_must_be_hello(server):
     assert run(go()) == w.CLOSE_PROTOCOL_ERROR
 
 
+def test_message_before_hello_refusal(server):
+    async def go():
+        async with connect(server.stream_url, max_size=None, open_timeout=None,
+                           close_timeout=None, ping_interval=None) as ws:
+            await ws.send(w.encode(w.Ping(1)))
+            assert w.decode(await ws.recv()) == w.Error(w.ERR_BAD_REQUEST, "the first message is hello", fatal=True)
+    run(go())
+
+
 def test_handshake_timeout_4003(mode, monkeypatch):
     monkeypatch.setattr(w, "HANDSHAKE_TIMEOUT_MS", 300)
     server = caliper.serve()
@@ -551,6 +560,14 @@ def test_viewer_page_without_assets(mode, monkeypatch, tmp_path):
         assert st == 200 and h["content-type"].startswith("text/html")
         assert b"not built" in body and h["cache-control"] == "no-store"
         assert _http(server.port, "/caliper-view.js", {"Host": f"127.0.0.1:{server.port}"})[0] == 404
+
+
+def test_missing_viewer_page_text(mode, monkeypatch, tmp_path):
+    monkeypatch.setenv("CALIPER_WEB_DIR", str(tmp_path))
+    with caliper.serve(port=0) as server:
+        _, _, body = _http(server.port, "/", {"Host": f"127.0.0.1:{server.port}"})
+        assert body == (b"<!doctype html><meta charset=utf-8><title>Caliper</title>"
+                        b"<p>The Caliper viewer assets are not built.</p>\n")
 
 
 def test_static_files_from_assets(mode, monkeypatch, tmp_path):
