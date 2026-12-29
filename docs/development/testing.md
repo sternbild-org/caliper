@@ -297,6 +297,8 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_app_session_hidden` | Native release |
 | `caliper_approval_cards` | Native release |
 | `caliper_approval_cards_app` | Native release |
+| `caliper_arrows_match` | DGX Spark |
+| `caliper_arrows_match_behavior` | DGX Spark |
 | `caliper_artifact_service_tests` | Native release |
 | `caliper_audio_wire_tests` | Native release |
 | `caliper_audio_wire_tests_gpu` | Native release |
@@ -307,6 +309,9 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_blueprint_runtime_gpu_exemplars` | Native release |
 | `caliper_blueprint_runtime_gpu_gallery` | Native release |
 | `caliper_blueprint_runtime_gpu_long` | Native release |
+| `caliper_boxes_match` | DGX Spark |
+| `caliper_boxes_match_behavior` | DGX Spark |
+| `caliper_browser_parity` | DGX Spark |
 | `caliper_browser_run_again_acceptance` | Local real model (Linux) |
 | `caliper_browser_session_acceptance` | Local real model (Linux) |
 | `caliper_builder_app` | Native release |
@@ -358,11 +363,13 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_cli_url_stdin` | Native release |
 | `caliper_cli_workspace_elsewhere` | Build / linux, Native release |
 | `caliper_colormap_exhaustive` | Native release |
+| `caliper_colormap_gpu_exhaustive` | DGX Spark |
 | `caliper_colormaps_tests` | Native release |
 | `caliper_core_exit_tests` | Native release |
 | `caliper_cpp_audio_tests` | Build / sender, Native release |
 | `caliper_cpp_controls_tests` | Build / linux, Build / sender, Native release |
 | `caliper_cpp_install` | Native release |
+| `caliper_cpp_producer_tests` | DGX Spark |
 | `caliper_cpp_sending_tests` | Build / sender, Native release |
 | `caliper_cpp_tensor_views` | Native release |
 | `caliper_cpp_torch_tests` | DGX Spark |
@@ -371,6 +378,8 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_dashboard_viewer_acceptance` | Local real model (Linux) |
 | `caliper_demo_run_again_acceptance` | Local real model (Linux) |
 | `caliper_demo_workspace_tests` | Native release |
+| `caliper_depth_match` | DGX Spark |
+| `caliper_depth_match_behavior` | DGX Spark |
 | `caliper_device_cuda` | Build / sender, DGX Spark |
 | `caliper_device_cuda_tests` | Build / sender, DGX Spark |
 | `caliper_device_host` | Build / sender, DGX Spark |
@@ -378,15 +387,24 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_device_names_script` | Native release |
 | `caliper_device_refusal_tests` | Build / sender, DGX Spark |
 | `caliper_device_test_adapter` | Build / sender, DGX Spark |
+| `caliper_draw_parity_app` | DGX Spark |
+| `caliper_draw_parity_dashboard_app` | DGX Spark |
 | `caliper_draw_parity_tests` | Native release |
 | `caliper_embed_tests` | Native release |
 | `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
 | `caliper_finished_stock_early_acceptance` | Local real model (Linux) |
+| `caliper_frustum_match` | DGX Spark |
+| `caliper_frustum_match_behavior` | DGX Spark |
 | `caliper_gfx_cuda_tests` | Build / linux, Build / sender, Native release |
 | `caliper_gfx_draw_tests` | Native release |
+| `caliper_gfx_scene_tests` | DGX Spark |
+| `caliper_gfx_scene_tests_long` | DGX Spark |
 | `caliper_gfx_tests` | Native release |
+| `caliper_gfx_texture_tests` | DGX Spark |
+| `caliper_gfx_views_tests` | DGX Spark |
+| `caliper_gfx_views_tests_long` | DGX Spark |
 | `caliper_gfx_vulkan_tests` | DGX Spark |
 | `caliper_gpu_programs_acceptance` | Local real model (Linux) |
 | `caliper_gpu_skip_tests` | Native release |
@@ -395,6 +413,8 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_hosted_runs_acceptance` | Local real model (Linux) |
 | `caliper_hub_tests` | Native release |
 | `caliper_hub_tests_long` | Native release |
+| `caliper_image_match` | DGX Spark |
+| `caliper_image_match_behavior` | DGX Spark |
 | `caliper_instrument_acceptance` | Local real model (Linux) |
 | `caliper_instrument_building_acceptance` | Local real model (Linux) |
 | `caliper_instrument_example` | Native release |
@@ -405,24 +425,30 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_instrument_tests` | Build / sender, Native release |
 | `caliper_interp_hover_tests` | Native release |
 | `caliper_interp_piece_contracts` | Native release |
+| `caliper_interp_piece_gpu` | DGX Spark |
 | `caliper_intervention_limit` | Native release |
 | `caliper_job_events` | Native release |
 | `caliper_jobs_tests` | Native release |
 | `caliper_jobs_tests_long` | Native release |
 | `caliper_launch_stages_py` | Native release |
 | `caliper_layout_tests` | Native release |
+| `caliper_lines_match` | DGX Spark |
+| `caliper_lines_match_behavior` | DGX Spark |
 | `caliper_live_camera_tests` | Native release |
 | `caliper_live_catalog_audio_tests` | Native release |
 | `caliper_live_components_tests` | Native release |
 | `caliper_live_net_values_tests` | Native release |
 | `caliper_live_panels_tests` | Native release |
 | `caliper_live_posix_tests` | Build / sender, DGX Spark |
+| `caliper_live_views_tests` | DGX Spark |
 | `caliper_live_wire_tests` | Native release |
 | `caliper_loader_noblueprint` | Native release |
 | `caliper_loading_tests` | Native release |
 | `caliper_login_shell` | Native release |
 | `caliper_m17_demo_acceptance` | Local real model (Linux) |
 | `caliper_machine_budget_tests` | Build / linux, Build / sender, Native release |
+| `caliper_mesh_match` | DGX Spark |
+| `caliper_mesh_match_behavior` | DGX Spark |
 | `caliper_mnist_agent_acceptance` | Local real model (Linux) |
 | `caliper_mnist_cpp_smoke` | Native release |
 | `caliper_mnist_ui_piece_acceptance` | Local real model (Linux) |
@@ -431,10 +457,13 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_node_editor` | Native release |
 | `caliper_node_editor_mnist_acceptance` | Local real model (Linux) |
 | `caliper_pages_tests` | Native release |
+| `caliper_path_match` | DGX Spark |
+| `caliper_path_match_behavior` | DGX Spark |
 | `caliper_piece_commands_tests` | Native release |
 | `caliper_piece_path_acceptance` | Local real model (Linux) |
 | `caliper_platform_tests` | Build / linux, Native release |
 | `caliper_platform_tests_gpu` | Native release |
+| `caliper_points_match` | DGX Spark |
 | `caliper_producer_tests` | Build / sender, DGX Spark |
 | `caliper_programmable_graphics_acceptance` | Local real model (Linux) |
 | `caliper_protocol_base_tests` | Native release |
@@ -447,9 +476,12 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_runner` | Native release |
 | `caliper_runs_panel` | Native release |
 | `caliper_runs_panel_shot` | Native release |
+| `caliper_scene_parity_app` | DGX Spark |
 | `caliper_scene_tests` | Native release |
 | `caliper_sdk_install` | Native release |
 | `caliper_sdk_mnist_install` | Native release |
+| `caliper_segmentation_match` | DGX Spark |
+| `caliper_segmentation_match_behavior` | DGX Spark |
 | `caliper_shell_tests` | Native release |
 | `caliper_shown_programs_tests` | Native release |
 | `caliper_side_by_side_runs` | Native release |
@@ -457,6 +489,8 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_side_chat_app` | Native release |
 | `caliper_side_chat_gpu` | Native release |
 | `caliper_stores_tests` | Native release |
+| `caliper_surface_match` | DGX Spark |
+| `caliper_surface_match_behavior` | DGX Spark |
 | `caliper_system_tests` | Build / linux, Build / sender, Native release |
 | `caliper_tensor_bridge_tests` | Native release |
 | `caliper_test_data_guard` | Native release |
@@ -464,6 +498,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_theme_colors_script` | Native release |
 | `caliper_thread_stacks` | Build / linux, Native release |
 | `caliper_torch_tests` | DGX Spark |
+| `caliper_ui_parity_app` | DGX Spark |
 | `caliper_ui_sliced_tests` | Native release |
 | `caliper_ui_soak_tests` | Native release |
 | `caliper_ui_soak_tests_long` | Native release |
