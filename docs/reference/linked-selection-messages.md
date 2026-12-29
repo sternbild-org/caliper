@@ -34,12 +34,13 @@ The producer keeps one current selection for each item space. On a select event 
 
 The script can supply details for an item space from a static table or a function. For each new selection, the producer looks up the first items and sends their data in SELECTION as `details`.
 
-<!-- by hand: No schema declares the fields and allowed value types of SELECTION details. -->
+<!-- BEGIN checked wire_protocol fields selection.details -->
 | Key | Type | Meaning |
 |---|---|---|
-| `fields` | array of strings | The field names, each 1 to 63 bytes |
-| `items` | array of integers | The item ids |
-| `values` | array of arrays | One row per item with one value per field. A value can be a number, a string, a boolean or null. |
+| `fields` | array | An array of distinct field names. Each string has 1 to 63 bytes. |
+| `items` | array | An array of unsigned integer item IDs. |
+| `values` | array | One array per item with one value per field. A value can be a finite number, a string, a boolean or null. |
+<!-- END checked wire_protocol fields selection.details -->
 
 The limits below apply to each `details` object.
 

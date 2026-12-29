@@ -1,8 +1,7 @@
 """Read Caliper Net tables from local declarations and golden frames.
 
 Each call owns its data and raises ValueError for an invalid declaration.
-One Command Path item 14, Checked Input, replaces separate message
-declarations with a shared source.
+The message registry describes JSON metadata. Frames carry binary sections separately.
 """
 
 import ast
@@ -16,6 +15,7 @@ from pathlib import Path
 from tools.colors import shared_colors
 from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table, wire_frames
+from tools.registry import registry, registry_commands, registry_messages
 
 MESSAGES = "sdk/js/protocol/messages.ts"
 FRAME = "sdk/js/protocol/frame.ts"
@@ -237,7 +237,50 @@ def _mesh(root: Path) -> Table:
                  [binary, expected, *types.sources], code={"Bytes", "Field"})
 
 
+def _forms(schema):
+    choices = schema.get("anyOf") or schema.get("oneOf")
+    if choices:
+        for choice in choices:
+            yield from _forms(choice)
+    else:
+        yield schema
+
+
+def _field_type(schema) -> str:
+    types = dict.fromkeys(form.get("type", "any") for form in _forms(schema))
+    # A number includes integers. An object plus every non-object type admits any JSON value.
+    if "any" in types or set(registry_commands.JSON_TYPES) - {"integer"} <= types.keys():
+        return "any"
+    return " or ".join(types)
+
+
+def _message_fields(root: Path, path: str) -> Table:
+    """Follow the path to one complete metadata object, including array entries."""
+    message, *parts = path.split(".")
+    document = registry.load_registry(root, "messages")[message]
+    schema = registry_commands.check_schema(
+        {k: v for k, v in document.items() if k not in ("$schema", "$defs")}, message, document["$defs"])
+
+    def branch(node, kind):
+        matches = [form for form in _forms(node) if form.get("type") == kind]
+        if len(matches) != 1:
+            raise ValueError(f"{registry_messages.SOURCE}: expected one {kind} schema for {path}")
+        return matches[0]
+
+    for part in parts:
+        schema = branch(schema, "object")["properties"][part.removesuffix("[]")]
+        if part.endswith("[]"):
+            schema = branch(schema, "array")["items"]
+    record = branch(schema, "object")
+    required = record.get("required", ())
+    rows = [(key, _field_type(field) + ("" if key in required else ", optional"))
+            for key, field in record["properties"].items()]
+    return Table(("Key", "Type"), rows, [registry_messages.SOURCE], code={"Key"})
+
+
 def _table(name: str, root: Path) -> Table:
+    if name.startswith("fields "):
+        return _message_fields(root, name.removeprefix("fields "))
     if name == "live-wire-colormaps":
         return _colormaps(root)
     if name == "dtypes":
