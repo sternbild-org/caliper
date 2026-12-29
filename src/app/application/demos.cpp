@@ -145,17 +145,11 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
             auto proc = caliper_builder::acp::Process::spawn(spawn, &err);
             if (proc) {
                 proc->close_stdin();
-                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
                 bool cancelled = false;
-                bool timed_out = false;
                 char buf[4096];
                 while (true) {
                     if (shared->cancel.load(std::memory_order_acquire)) {
                         cancelled = true;
-                        break;
-                    }
-                    if (std::chrono::steady_clock::now() >= deadline) {
-                        timed_out = true;
                         break;
                     }
                     std::size_t got = 0;
@@ -170,8 +164,6 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
                 caliper_builder::acp::ExitStatus st;
                 if (cancelled) {
                     proc->terminate(0);
-                } else if (timed_out) {
-                    proc->terminate(1000);
                 } else {
                     const auto wait_end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                     while (!proc->wait_for(25, &st)) {

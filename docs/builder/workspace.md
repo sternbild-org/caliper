@@ -25,6 +25,8 @@ Each command that changes the workspace adds a line to the Event Log. The event 
 
 Open a demo from Demos to use its instruments. Built-in and installed demos use the same actions. When a project opens, its run installs the GPU programs for all its instruments. Each program continues to publish at its cadence while its instrument is hidden.
 
+Caliper App checks the Python packages of a demo on a worker thread. It reads the probe output until the pipe closes. If you quit the app, it stops the probe.
+
 The saved instruments of a project are the tabs of its workspace ([Project Tabs](#project-tabs)). Right-click a tab for the actions of its instrument. To give a saved instrument a new ID, choose **Rename**. **Remove** asks for confirmation. Undo can restore a removed instrument or its previous ID.
 
 **Open as Copy** asks for a name and opens the copy in the same workspace. **Duplicate** keeps the current instrument open. Both actions suggest the original name followed by Copy. For example, Class Separation Copy gets the workspace ID `class_separation_copy`. You can edit the name and ID before you confirm. The ID must be valid and available.
