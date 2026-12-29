@@ -306,7 +306,6 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_blueprint_runtime_gpu` | Native release |
 | `caliper_blueprint_runtime_gpu_exemplars` | Native release |
 | `caliper_blueprint_runtime_gpu_gallery` | Native release |
-| `caliper_blueprint_runtime_gpu_long` | Native release |
 | `caliper_browser_run_again_acceptance` | Local real model (Linux) |
 | `caliper_browser_session_acceptance` | Local real model (Linux) |
 | `caliper_builder_app` | Native release |
