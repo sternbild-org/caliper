@@ -2,7 +2,7 @@
 
 The source for the custom elements is in `sdk/js/`. The [browser build](../development/setup-and-build.md#caliper-js-bundles) runs in `web/`.
 
-Caliper JS (`web/`) defines three custom elements: `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`. The browser page that `caliper.serve()` serves, the `caliper serve --assets` hub page, and the notebook widgets of Caliper Py use `<caliper-view>` and `<caliper-controls>`. Both live elements read a [Caliper Net](../reference/wire-protocol.md) stream, and elements with the same `src` on one page share one WebSocket. The module `caliper-view.js` registers `<caliper-view>` and `<caliper-controls>` and exports `CaliperView`, `CaliperControls`, `connect`, `parseRecording`, and `ReplaySource`. The module `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` recordings. The `web/` package uses the Apache 2.0 license, like the core.
+Caliper JS (`sdk/js/`) defines three custom elements: `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`. The browser page that `caliper.serve()` serves, the `caliper serve --assets` hub page, and the notebook widgets of Caliper Py use `<caliper-view>` and `<caliper-controls>`. Both live elements read a [Caliper Net](../reference/wire-protocol.md) stream, and elements with the same `src` on one page share one WebSocket. The module `caliper-view.js` registers `<caliper-view>` and `<caliper-controls>` and exports `CaliperView`, `CaliperControls`, `connect`, `parseRecording`, and `ReplaySource`. The module `web/docs-embed/caliper-replay.js` registers `<caliper-replay>` and `<caliper-view>` for static `.calrec` recordings. The `sdk/js/` package uses the Apache 2.0 license, like the core.
 
 See [Live View Pages](live-page-embed.md), [Recording Replay](recording-replay.md), [Hub Streams](hub-streaming.md), and [WebGPU and Renderers](webgpu-and-renderers.md) for task guides and renderer details.
 
@@ -80,6 +80,7 @@ If the WebSocket connection drops or fails to open, `<caliper-view>` retries ind
 | `caliper-dataview` | The data view the user picked in the header |
 | `caliper-selection` | A SELECTION from the producer for an item space this view carries, or one made in this view: the message's `space`, `items`, `truncated`, `view`, `details` and `details_error` |
 | `caliper-reply` | A CONTROL_REPLY to a control this element sent |
+| `caliper-wasm-ready` | `null`. The element sends this event after WebAssembly startup and initial draw (`bubbles: false`, `composed: false`) |
 
 ## `<caliper-controls>`
 
@@ -87,7 +88,7 @@ The controls of the session: the run state with Pause or Resume and Step, every 
 
 An action shows a button and its last result. The button is marked busy while the action is queued or running. The controls travel on the WebSocket of the stream, so they work while a notebook cell runs.
 
-A change is sent as CONTROL. The control then shows the value it asked for, marked `sending`, until the CONTROLS of the producer shows the value as pending (marked `at the next step`) or applied. As a result, every viewer shows what the producer holds. While the user drags a slider, the value goes out at most 30 times a second and ends with the value where the drag stops. Every control is disabled, with the reason as its tooltip, when this viewer may not control the run.
+A change is sent as CONTROL. The control shows the new value as `sending` until `CONTROLS` shows it as pending or applied. A pending value shows `pending` when the run state is `none` and `at the next step` otherwise. As a result, every viewer shows what the producer holds. While the user drags a slider, the value goes out at most 30 times a second and ends with the value where the drag stops. Every control is disabled, with the reason as its tooltip, when this viewer may not control the run.
 
 ### Attributes
 
@@ -157,7 +158,7 @@ A view can start before its first snapshot. The plate stays empty until the sele
 | `play()` | `void` | Starts step playback (one recorded step per display frame) |
 | `pause()` | `void` | Pauses step playback |
 | `reset()` | `void` | Pause playback, return to the first step, and reset every plate camera, axis fit, and selection |
-| `debugState()` | `Record<string, unknown>` | Read-only state for tests (`mode`, `reason`, `steps`, `stepIndex`, `currentStep`, `playing`, `readyMs`, `fallbackShown`, `views`) |
+| `debugState()` | `Record<string, unknown>` | Read-only state for tests (`mode`, `reason`, `steps`, `stepIndex`, `currentStep`, `playing`, `readyMs`, `fallbackShown`, `fallbackImgVisible`, `fallbackSrc`, `fallbackText`, `scrubberVisible`, `loadingVisible`, `loadingReady`, `loadingTotal`, `stageHidden`, `views`) |
 <!-- END checked interfaces members docs-embed CaliperReplay -->
 
 ## Viewer Page and Widgets
