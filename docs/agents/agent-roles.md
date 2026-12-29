@@ -21,7 +21,7 @@ Both roles act on the app through its command layer. Every blueprint edit is a c
 
 The app identifies each command sender from the request token, not from request headers. Commands with the token in `api.json` use the MCP permission mode. Chat and inline sessions receive separate tokens. The chat uses its permission mode and the inline prompt uses preview acceptance. Reads and permitted edits can run without a card. The app prints your session token when the HTTP interface starts, or reads it from your token file (`--api-token-file`). The app writes this token to no file ([Caliper API](http-api.md#command-origin)).
 
-You review a pending change on its approval card. The card opens in a strip at the bottom of the window, above the jobs tray, on any page. The page of **Open in browser** shows the cards of its own requests above its status bar. A card shows the command, its target, and the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App`, or `Caliper Web`). For example, a card can show "panel.patch · Loss and accuracy". For a blueprint edit, it shows each changed key with its old and new values, the validator warnings, and the full diff under Diff. For saved data, it shows what the command would overwrite or delete, such as "Instrument run42-dashboard overwritten".
+You review a pending change on its approval card. The card opens in a strip at the bottom of the window, above the jobs tray, on any page. The page of **Open in browser** shows the cards of its own requests above its status bar. A card shows the command, target, and origin badge: `Caliper MCP`, `Side chat`, `Caliper AI`, `Caliper API`, `UI piece`, `Builder`, `App`, `Caliper Web`, or `Viewer`. For example, a card can show "panel.patch · Loss and accuracy". For a blueprint edit, it shows each changed key with its old and new values, the validator warnings, and the full diff under Diff. For saved data, it shows what the command would overwrite or delete, such as "Instrument run42-dashboard overwritten".
 
 The card has no time limit. On the blueprint page, the target panel carries a REVIEW mark.
 Approve applies the change that the card shows. Deny rejects the request.
@@ -43,7 +43,7 @@ The chat agent is your own program, and the app starts it as a separate process.
 
 ## Caliper AI
 
-Caliper AI in its widget role handles one small change or question about one target in a few seconds. For example, you select twelve points on a loss curve, press ⌘K (Ctrl+K on Windows), and type "Make a table of these points". A preview table of those rows appears in the layout beside the blueprint diff. Accept applies the change, Reject discards it, and Refine sends a follow-up request.
+Caliper AI in its widget role handles one small change or question about one target in a few seconds. For example, you select twelve points on a loss curve, press ⌘K (Ctrl+K on Windows and Linux), and type "Make a table of these points". A preview table of those rows appears in the layout beside the blueprint diff. Accept applies the change, Reject discards it, and Refine sends a follow-up request.
 
 Caliper AI (`caliper-agent`) is Caliper's built-in ACP agent and runs in a separate process. In a widget session, the app supplies the target context: the blueprint fragment, data schema and sample, panel image, and selection. The session permits only the commands that apply to that target.
 
