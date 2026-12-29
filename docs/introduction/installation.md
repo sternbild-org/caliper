@@ -48,6 +48,8 @@ sh /Applications/Caliper.app/Contents/Resources/install.sh --runtime-only
 
 Run the same install command to upgrade in place. An upgrade keeps workspace files, databases and settings in the [app-data folder](../reference/folders-and-environment.md#app-data-folder). Pass `--features <list>` to add Python features during setup. Pass `--no-modify-path` to keep `~/.zprofile` as it is.
 
+If the Caliper block in `~/.zprofile` has no end marker, the installer stops and leaves the file intact.
+
 <!-- by hand: No declaration maps each component to the paths that the installer selects. -->
 | Component | Default Location | Prefix Location (`--prefix <dir>`) | Contents |
 |---|---|---|---|

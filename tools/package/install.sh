@@ -49,11 +49,13 @@ install a local desktop release or build the Caliper Py CUDA producer.
 
 Usage:
   install.sh [options]
-  sh install.sh --from <path> [--prefix <dir>] [--demos mnist]
+  sh install.sh --from <path> [--prefix <dir>] [--features <list>] [--demos <list>]
   sh tools/package/install.sh --linux-producer --prefix <dir> [--demos mnist]
 
 On Linux, --from selects an extracted release, a .tar.gz archive or a
 release directory. The desktop prefix defaults to $HOME/.local.
+Use --no-modify-path to leave the shell profile unchanged. Use --cli-only
+with the installed script to check the command without runtime setup.
 With --linux-producer, add --demos mnist to start CUDA MNIST after installation.
 
 macOS Options:
@@ -365,35 +367,41 @@ verify_sha256_from_file() {
 strip_profile_block() {
   _src="$1"
   _dst="$2"
-  awk -v begin="$PROFILE_BEGIN" -v end="$PROFILE_END" '
+  begin="$PROFILE_BEGIN" end="$PROFILE_END" awk '
+    BEGIN { begin = ENVIRON["begin"]; end = ENVIRON["end"] }
     $0 == begin { skip = 1; next }
-    $0 == end { skip = 0; next }
+    skip && $0 == end { skip = 0; next }
     !skip { print }
-  ' "$_src" > "$_dst"
+    END { if (skip) exit 1 }
+  ' "$_src" > "$_dst" || die "incomplete Caliper profile block in $_src"
+}
+
+mac_path_block() {
+  printf 'case ":$PATH:" in\n'
+  printf '  *":%s:"*) ;;\n' "$BIN_DIR"
+  printf '  *) export PATH="%s:$PATH" ;;\n' "$BIN_DIR"
+  printf 'esac\n'
 }
 
 update_profile_block() {
-  _zprofile="$HOME/.zprofile"
-  _tmp_profile="$TMP_DIR/zprofile.tmp"
-  mkdir -p "$HOME"
-  if [ -f "$_zprofile" ]; then
-    strip_profile_block "$_zprofile" "$_tmp_profile"
+  _profile="$1"
+  _tmp_profile="$TMP_DIR/profile.tmp"
+  mkdir -p "$(dirname "$_profile")"
+  if [ -f "$_profile" ]; then
+    strip_profile_block "$_profile" "$_tmp_profile"
   else
     : > "$_tmp_profile"
   fi
   {
     printf '%s\n' "$PROFILE_BEGIN"
-    printf 'case ":$PATH:" in\n'
-    printf '  *":%s:"*) ;;\n' "$BIN_DIR"
-    printf '  *) export PATH="%s:$PATH" ;;\n' "$BIN_DIR"
-    printf 'esac\n'
+    "$2"
     printf '%s\n' "$PROFILE_END"
   } >> "$_tmp_profile"
-  if [ -f "$_zprofile" ]; then
-    cat "$_tmp_profile" > "$_zprofile"
+  if [ -f "$_profile" ]; then
+    cat "$_tmp_profile" > "$_profile"
     rm -f "$_tmp_profile"
   else
-    mv "$_tmp_profile" "$_zprofile"
+    mv "$_tmp_profile" "$_profile"
   fi
 }
 
@@ -920,7 +928,8 @@ do_runtime_only() {
 }
 
 linux_package_usage() {
-  die 'usage: sh install.sh [--from <path>] [--prefix <dir>] [--features <list>] [--demos <list>] [--accept-license] [--no-models]'
+  die 'usage: sh install.sh [--from <path>] [--prefix <dir>] [--features <list>] [--demos <list>] [--accept-license] [--no-models] [--no-modify-path]
+       sh <prefix>/share/caliper/install.sh --cli-only [--no-modify-path]'
 }
 
 check_linux_commands() {
@@ -959,8 +968,19 @@ resolve_linux_source() {
 }
 
 resolve_linux_layout() {
-  [ -z "$APP_DIR_ARG" ] && [ "$CLI_ONLY" -eq 0 ] && [ "$UNINSTALL" -eq 0 ] &&
-    [ "$MODIFY_PATH" -eq 1 ] && [ "$EMPTY_SELECTION" -eq 0 ] || linux_package_usage
+  [ -z "$APP_DIR_ARG" ] && [ "$UNINSTALL" -eq 0 ] && [ "$EMPTY_SELECTION" -eq 0 ] ||
+    linux_package_usage
+  if [ "$CLI_ONLY" -eq 1 ]; then
+    [ -z "$FROM_PATH" ] && [ -z "$PREFIX" ] && [ -z "$FEATURES" ] || linux_package_usage
+    case "$SOURCE_DIR" in
+      */share/caliper)
+        BIN_DIR="${SOURCE_DIR%/share/caliper}/bin"
+        CALIPER_EXE="$BIN_DIR/caliper"
+        ;;
+      *) linux_package_usage ;;
+    esac
+    return 0
+  fi
   # A dash at the start of a feature selects a setup option.
   case "$FEATURES" in
     -*|*[,[:space:]]-*) die "invalid feature list: $FEATURES" ;;
@@ -991,7 +1011,76 @@ resolve_linux_layout() {
   RUNTIME_DIR="$SOURCE_RUNTIME"
 }
 
+# Select the startup file for the login shell. Bash reads the first profile
+# it finds. Zsh and fish can store their settings outside the home folder.
+linux_profile() {
+  _shell=${SHELL:-/bin/sh}
+  case "${_shell##*/}" in
+    bash)
+      for _profile in "$HOME/.bash_profile" "$HOME/.bash_login"; do
+        if [ -f "$_profile" ]; then printf '%s\n' "$_profile"; return; fi
+      done
+      ;;
+    zsh) printf '%s\n' "${ZDOTDIR:-$HOME}/.zshenv"; return ;;
+    fish) printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/caliper.fish"; return ;;
+  esac
+  printf '%s\n' "$HOME/.profile"
+}
+
+# The first launch and the installer ask the same shell about the same path.
+linux_profile_change() {
+  _shell=${SHELL:-/bin/sh}
+  _login_path=$("$_shell" -lc 'printf "%s\n" "$PATH"' </dev/null) ||
+    return 1
+  [ -n "$_login_path" ] || return 1
+  # Fish prints one entry per line. Ignore any other output from startup files.
+  if printf '%s\n' "$_login_path" | tr ':' '\n' | grep -Fqx -- "$BIN_DIR"; then return 0; fi
+  linux_profile
+}
+
+linux_path_block() {
+  # A literal quoted path keeps spaces, dollar signs and quotes in the prefix.
+  _quoted=$(printf '%s' "$BIN_DIR" | sed "s/'/'\\\\''/g")
+  _shell=${SHELL:-/bin/sh}
+  case "${_shell##*/}" in
+    fish) printf "fish_add_path --path -- '%s'\n" "$_quoted" ;;
+    *)
+      printf 'case ":$PATH:" in\n'
+      printf "  *':%s:'*) ;;\n" "$_quoted"
+      printf "  *) export PATH='%s':\"\$PATH\" ;;\n" "$_quoted"
+      printf 'esac\n'
+      ;;
+  esac
+}
+
+configure_linux_path() {
+  [ "$MODIFY_PATH" -eq 1 ] || return 0
+  if ! PROFILE_PATH=$(linux_profile_change); then
+    log "cannot read the login PATH. Please add $BIN_DIR to PATH."
+    return 0
+  fi
+  [ -n "$PROFILE_PATH" ] || return 0
+  case "$BIN_DIR" in
+    *:*|*'
+'*) die 'cannot add this prefix to PATH. Use --no-modify-path.' ;;
+  esac
+  if [ -z "$TMP_DIR" ]; then TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/caliper-install.XXXXXX"); fi
+  # Each prefix owns only its block in a shared profile.
+  PROFILE_BEGIN="$PROFILE_BEGIN $BIN_DIR"
+  PROFILE_END="$PROFILE_END $BIN_DIR"
+  update_profile_block "$PROFILE_PATH" linux_path_block
+}
+
+linux_cli_only() {
+  # The app is the command. A link at this path would replace its own target.
+  [ -f "$CALIPER_EXE" ] && [ -x "$CALIPER_EXE" ] ||
+    die "Caliper CLI requires an executable at $CALIPER_EXE"
+  configure_linux_path
+  printf 'Caliper CLI is available at %s\n' "$CALIPER_EXE"
+}
+
 stage_linux_package() {
+  BIN_DIR=$(realpath -ms -- "$PREFIX/bin")
   case "$PREFIX" in
     /*) ;;
     *) PREFIX="./$PREFIX" ;;
@@ -1062,7 +1151,7 @@ setup_runtime() {
 }
 
 install_linux_files() {
-  [ "$RUNTIME_DIR" != "$SOURCE_RUNTIME" ] || return 0
+  [ ! "$RUNTIME_DIR" -ef "$SOURCE_RUNTIME" ] || return 0
   mkdir -p -- "$PREFIX/bin" "$RUNTIME_DIR/wheels"
   cp -a --remove-destination -- "$SOURCE_RUNTIME/bin" "$SOURCE_RUNTIME/examples" \
     "$SOURCE_RUNTIME/demos.json" "$SOURCE_RUNTIME/install.sh" \
@@ -1077,6 +1166,7 @@ install_linux_files() {
     [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
   done
   cp -a --remove-destination -- "$SOURCE_DIR/bin/." "$PREFIX/bin/"
+  configure_linux_path
 }
 
 run_linux_features() (
@@ -1173,7 +1263,7 @@ install_app_bundle() {
 
 configure_mac_path() {
   if [ "$MODIFY_PATH" -eq 1 ]; then
-    update_profile_block
+    update_profile_block "$HOME/.zprofile" mac_path_block
   fi
 }
 
@@ -1289,10 +1379,22 @@ main() {
   SOURCE_DIR=""
   if is_linux_package; then
     ERROR_PREFIX=""
-    SOURCE_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_ORIGIN")" && pwd -P)
+    # Keep the spelling of the installed path for the shell profile.
+    SOURCE_DIR=$(realpath -ms -- "$(dirname -- "$SCRIPT_ORIGIN")")
   elif [ "${1:-}" = "--linux-producer" ]; then
     shift
     install_linux_producer "$@"
+    return
+  fi
+
+  # A read-only request from the package adapter on first launch.
+  if [ "$#" -eq 1 ] && [ "$1" = --cli-profile ]; then
+    case "$SOURCE_DIR" in
+      */share/caliper) BIN_DIR="${SOURCE_DIR%/share/caliper}/bin" ;;
+      *) linux_package_usage ;;
+    esac
+    # A failed probe cannot propose a change to a startup file.
+    linux_profile_change || return 0
     return
   fi
 
@@ -1309,7 +1411,7 @@ main() {
     EXPOSE_COMMAND=install_linux_files
     RUN_FEATURES=run_linux_features
     REPORT_INSTALL=report_linux_install
-    COMMAND_ONLY=linux_package_usage
+    COMMAND_ONLY=linux_cli_only
     REMOVE_PACKAGE=linux_package_usage
   else
     RESOLVE_LAYOUT=resolve_mac_layout

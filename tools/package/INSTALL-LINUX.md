@@ -18,4 +18,8 @@ Start the application from your desktop session.
 
 Open **Demos**, select **MNIST**, then select **Launch**. Caliper starts the model and opens Class Separation. Use the instrument tabs to inspect Decision Boundary, Digit Occlusion, Spatial Robustness and Stroke Evidence.
 
+If the login shell does not include the command folder in `PATH`, the installer adds a marked block to its profile. Use `--no-modify-path` to skip this step. To repeat only this step, run `sh "$HOME/.local/share/caliper/install.sh" --cli-only`. Replace `$HOME/.local` with your prefix if necessary.
+
+If the shell cannot report its path, the installer prints the folder to add to `PATH`. It leaves the profile intact.
+
 To upgrade, close Caliper. Extract the new archive in a separate folder. Run the same installation command from that folder with the same prefix.
