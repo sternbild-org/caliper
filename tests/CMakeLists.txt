@@ -1235,27 +1235,29 @@ set_tests_properties(caliper_live_tests PROPERTIES TIMEOUT 0 COST 20 SKIP_RETURN
 # tsan-all (tools/sanitizers/sanitize.sh, STRESS_LABELS). No other selection reads it.
 set_tests_properties(caliper_live_tests PROPERTIES LABELS "live_session")
 
+endif()  # APPLE (live session tests)
+
 # caliper_live_views_tests — the typed live views (caliper/live_views.h): apply
 # heatmap/image/points/series/histogram snapshots to an offscreen core and read
 # textures/values back. Same link set as caliper_live_tests. GPU cases skip
 # like there (exit 77 -> ctest "Skipped").
+if(TARGET caliper_picture_buffer)
 add_executable(caliper_live_views_tests interface/test_live_views.cpp)
 target_link_libraries(caliper_live_views_tests PRIVATE
-    caliper_test_support libcaliper caliper::sdk caliper_test_run_marker)
+    caliper_test_support libcaliper caliper::sdk caliper_test_run_marker caliper_picture_buffer)
 target_include_directories(caliper_live_views_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(caliper_live_views_tests PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-if(APPLE)
-    set_source_files_properties(interface/test_live_views.cpp PROPERTIES
-        COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-endif()
 add_test(NAME caliper_live_views_tests COMMAND caliper_live_views_tests)
 # The stores this binary opens go to a work folder, never the user's app-data.
 set_tests_properties(caliper_live_views_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_live_views_tests")
 set_tests_properties(caliper_live_views_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 
-endif()  # APPLE (live tests)
+if(NOT APPLE)
+    set_property(TEST caliper_live_views_tests APPEND PROPERTY LABELS spark)
+endif()
+endif()
 
 # caliper_gfx_views_tests — the graphics suite's rows of the live views drawn by an offscreen core
 # (tests/interface/gfx/gfx_points_view.cpp), with saved PNG references under tests/match_references.
