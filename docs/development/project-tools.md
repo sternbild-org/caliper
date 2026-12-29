@@ -91,7 +91,7 @@ The source file gives the version. The updater column identifies the tool that c
 
 Dependabot reads `.github/dependabot.yml` for actions, submodules and the root Python project. The ignore rules protect the instrument ABI and the Python dependencies that need a coordinated change. The hosted image selects the default compiler. The Linux sanitizer jobs also select Clang. Neither selection fixes an exact compiler release.
 
-After a dependency change, use `python tools/docs/bound_tables.py --write` to update the table. The Docs check compares each row with the declarations in the Git index and the source files. It does not read commands from a workflow or script.
+After a dependency change, use `python tools/docs/bound_tables.py --write` to update the table. The Docs check compares the rows with the source files. It includes new files that Git does not ignore. It does not read commands from a workflow or script.
 
 <!-- BEGIN generated pins versions -->
 | Source File | Pin | Updater |

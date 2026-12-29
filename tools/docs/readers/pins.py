@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import configparser
 import json
-import subprocess
 import tomllib
 from collections import Counter
 from fnmatch import fnmatchcase
@@ -13,6 +12,7 @@ from pathlib import Path
 import yaml
 from packaging.requirements import Requirement
 
+from tools.boundaries.git_base import tree_files
 from tools.docs.readers import Table
 
 
@@ -140,10 +140,11 @@ def read(name: str, root: Path) -> Table:
     policy = ".github/dependabot.yml"
     rules = {item["package-ecosystem"]: item for item in yaml.safe_load((root / policy).read_text())["updates"]
              if item.get("directory") == "/"}
-    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=root, text=True)
     rows = []
     sources = [policy]
-    for path in paths.split("\0")[:-1]:
+    for path in tree_files(root):
+        if (root / path).is_symlink():
+            continue
         pins = Counter(declarations(path, root, rules))
         if pins:
             sources.append(path)
