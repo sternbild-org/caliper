@@ -387,8 +387,8 @@ int run_shot(const CommandLine& cl) {
     }
     const auto stopped = [&s] { return s.stop && s.stop->request().requested(); };
 
-    // N frames at about 60 a second, as the app draws them, so jobs and
-    // workers the instrument starts get the time they get in the app.
+    // Match the app cadence so instrument jobs and workers get the same time.
+    constexpr int kShotFramesPerSecond = 60;
     ImGuiIO& io = ImGui::GetIO();
     JobsTray tray;
     using clock = std::chrono::steady_clock;
@@ -464,13 +464,13 @@ int run_shot(const CommandLine& cl) {
         }
         if (f > 0)
             std::this_thread::sleep_until(start + std::chrono::microseconds(
-                                                      (int64_t)f * 1000000 / 60));
+                                                      (int64_t)f * 1000000 / kShotFramesPerSecond));
         const double now = std::chrono::duration<double>(clock::now() - start).count();
-        const double dt = f == 0 ? 1.0 / 60.0 : now - last;
+        const double dt = f == 0 ? 1.0 / kShotFramesPerSecond : now - last;
         last = now;
         io.DisplaySize = ImVec2((float)W, (float)H);
         io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
-        io.DeltaTime = dt > 0.0 ? (float)dt : 1.0f / 60.0f;
+        io.DeltaTime = dt > 0.0 ? (float)dt : 1.0f / kShotFramesPerSecond;
 
         CaliperFrameInfo fi{};
         fi.struct_size = sizeof fi;
