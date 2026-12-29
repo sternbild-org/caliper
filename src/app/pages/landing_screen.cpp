@@ -30,6 +30,7 @@
 
 #include "app/pages/app_icon.h"
 #include "app/pages/demo_feature_guidance.h"
+#include "app/pages/host_status_items.h"
 #include "app/pages/landing_filter.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
@@ -38,6 +39,7 @@
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/platform/device_query.h"
@@ -2758,36 +2760,6 @@ void LandingScreen::draw_event_log(float room) {
 // ============================================================================
 // Status bar
 // ============================================================================
-
-namespace {
-std::function<std::string()>& host_status_note() {
-    static std::function<std::string()> note;
-    return note;
-}
-}  // namespace
-
-void set_host_status_note(std::function<std::string()> note) { host_status_note() = std::move(note); }
-
-namespace {
-std::function<std::string()>& host_status_flag() {
-    static std::function<std::string()> flag;
-    return flag;
-}
-}  // namespace
-
-void set_host_status_flag(std::function<std::string()> flag) { host_status_flag() = std::move(flag); }
-
-std::vector<caliper_ui::StatusItem> host_status_items(const char* renderer_name) {
-    using caliper_ui::StatusFact;
-    std::vector<caliper_ui::StatusItem> items = {caliper_ui::renderer_item(renderer_name ? renderer_name : ""),
-                                                 {StatusFact::device, caliper_host::device_info().name}};
-    if (host_status_flag())
-        if (const std::string flag = host_status_flag()(); !flag.empty())
-            items.push_back(caliper_ui::allow_all_item(flag));
-    if (host_status_note())
-        if (const std::string note = host_status_note()(); !note.empty()) items.push_back({StatusFact::address, note});
-    return items;
-}
 
 // Status bar (VS Code / JetBrains): the machine at a glance, always in the
 // same place: backend, device, memory, what is installed. Facts only: every
