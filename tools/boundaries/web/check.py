@@ -32,7 +32,12 @@ def scan(root):
         raise ValueError("ESLint found no JavaScript or TypeScript sources")
     for file in files:
         path = Path(file["filePath"]).relative_to(root.resolve())
+        reported = set()
         for diagnostic in file["messages"]:
             if diagnostic["ruleId"] not in {"import/no-restricted-paths", "caliper/entry-points"}:
                 raise ValueError(f"{path}: {diagnostic['message']}")
-            yield path.as_posix(), diagnostic["message"]
+            # Both rules can flag the same import from Caliper JS into Caliper Web.
+            location = diagnostic["line"], diagnostic["column"]
+            if location not in reported:
+                reported.add(location)
+                yield path.as_posix(), diagnostic["message"]
