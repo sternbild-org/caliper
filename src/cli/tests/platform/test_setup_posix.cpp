@@ -1,5 +1,10 @@
 #include "cli/tests/setup_support.h"
 
+#include <cerrno>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 namespace {
 struct ScopedEnvVar {
     std::string name;
@@ -23,6 +28,43 @@ struct ScopedEnvVar {
     }
 };
 }  // namespace
+
+TEST_CASE("cli setup: tool status with SIGCHLD ignored at launch") {
+    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
+    if (!exe || !*exe) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_child_status");
+        return;
+    }
+    TempDir t("tool-status");
+    ScopedEnvVar data(caliper_env::kDataDir);
+    data.set(t.path.string());
+    write_text(t.str("venv/bin/python"), "#!/bin/sh\nexit 0\n", true);
+    struct sigaction ignore {};
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    for (int code : {3, 0}) {
+        CAPTURE(code);
+        write_text(t.str("bin/uv"), "#!/bin/sh\necho $1 >> \"$CALIPER_DATA_DIR/calls\"\nexit " +
+                   std::to_string(code) + "\n", true);
+        // Only the process that starts the CLI ignores SIGCHLD. This test must collect the CLI status.
+        const pid_t pid = ::fork();
+        REQUIRE(pid >= 0);
+        if (pid == 0) {
+            if (::sigaction(SIGCHLD, &ignore, nullptr) != 0) ::_exit(126);
+            ::execl(exe, exe, "setup", "torch", static_cast<char*>(nullptr));
+            ::_exit(127);
+        }
+        int status = 0;
+        pid_t result;
+        do {
+            result = ::waitpid(pid, &status, 0);
+        } while (result < 0 && errno == EINTR);
+        REQUIRE(result == pid);
+        REQUIRE(WIFEXITED(status));
+        CHECK(WEXITSTATUS(status) == (code == 0 ? 0 : 1));
+    }
+    CHECK(read_lines(t.str("calls")) == std::vector<std::string>{"pip", "pip"});
+}
 
 TEST_CASE("cli setup: probe_setup_environment detects CLI symlink states and overrides") {
     TempDir t("cli-link");

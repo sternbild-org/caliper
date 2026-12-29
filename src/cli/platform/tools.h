@@ -8,6 +8,8 @@
 #include <set>
 
 namespace caliper_host {
+// The CLI calls this once before it starts any tool, while it owns the process.
+bool prepare_tool_processes();
 bool is_program(const std::filesystem::path& file);
 std::string program_name(const char* command);
 void locate_package_cli(SetupEnvironmentState& state, const std::string& override_home_dir);

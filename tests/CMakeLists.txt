@@ -745,6 +745,10 @@ if(TARGET caliper)
     caliper_cli_test(demo_bad_action ARGS "demo|bogus" EXIT 2
         ERROR "unknown demo action: bogus")
     if(NOT WIN32)
+        add_test(NAME caliper_cli_child_status
+                 COMMAND caliper_cli_tests "--test-case=cli setup: tool status with SIGCHLD ignored at launch")
+        set_tests_properties(caliper_cli_child_status PROPERTIES LABELS cli TIMEOUT 0
+            ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
         add_test(NAME caliper_cli_url_stdin
                  COMMAND caliper_cli_tests "--test-case=cli: --url stdin keeps the input out of startup errors")
         set_tests_properties(caliper_cli_url_stdin PROPERTIES LABELS cli TIMEOUT 0
