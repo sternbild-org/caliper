@@ -26,6 +26,7 @@
 #      keeps its stores and its API file in a temporary folder.
 #   6. caliper.serve() of the Python package in a test run without a data
 #      folder raises the guard's error rather than writing its stream file.
+#      A data folder named inside the app-data folder is refused the same way.
 # Steps 2 and 5 need a GPU; without one they are reported as skipped, and the
 # folder is still checked.
 foreach(var EXE EMBED_TESTS INSTRUMENTS PYTHON_DIR WORK_DIR)
@@ -79,6 +80,12 @@ function(expect_refusal name what)
     endif()
 endfunction()
 
+function(expect_inside_refusal name what)
+    if(NOT step_out MATCHES "caliper: ${what} was given a data folder inside your app-data folder")
+        message(FATAL_ERROR "step ${name} did not print the guard's refusal for ${what}")
+    endif()
+endfunction()
+
 # 1. The hidden app without a data folder. CALIPER_EXIT_AFTER only bounds a
 #    run that the guard should never let start.
 step(hidden_refused EXIT 1 ENV CALIPER_EXIT_AFTER=5 ARGS "${EXE}" --hidden --instruments "${INSTRUMENTS}")
@@ -89,9 +96,7 @@ expect_refusal(hidden_refused "the hidden app \\(--hidden\\)")
 step(hidden_inside_refused EXIT 1
      ENV "CALIPER_DATA_DIR=${real_folder}/inside" CALIPER_EXIT_AFTER=5
      ARGS "${EXE}" --hidden --instruments "${INSTRUMENTS}")
-if(NOT step_out MATCHES "was given a data folder inside your app-data folder")
-    message(FATAL_ERROR "step hidden_inside_refused did not print the guard's refusal")
-endif()
+expect_inside_refusal(hidden_inside_refused "the hidden app \\(--hidden\\)")
 
 # 2. The hidden app with one: it runs for a second and closes normally.
 step(hidden_data_dir ENV "CALIPER_DATA_DIR=${WORK_DIR}/data" CALIPER_EXIT_AFTER=1
@@ -143,6 +148,10 @@ if(PYTHON)
         step(python_serve_refused EXIT 1 ENV "PYTHONPATH=${PYTHON_DIR}" CALIPER_TEST_RUN=1
              ARGS "${PYTHON}" -c "import caliper; caliper.serve()")
         expect_refusal(python_serve_refused "a test run \\(CALIPER_TEST_RUN is set\\)")
+        step(python_serve_inside_refused EXIT 1
+             ENV "PYTHONPATH=${PYTHON_DIR}" CALIPER_TEST_RUN=1 "CALIPER_DATA_DIR=${real_folder}/inside"
+             ARGS "${PYTHON}" -c "import caliper; caliper.serve()")
+        expect_inside_refusal(python_serve_inside_refused "a test run \\(CALIPER_TEST_RUN is set\\)")
     else()
         message(STATUS "step python_serve_refused: skipped: ${PYTHON} cannot import the package")
     endif()

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import tomllib
 from typing import Any
+
+if __package__:
+    from .registry_demos import DEMOS_JSON_REL
+else:
+    from registry_demos import DEMOS_JSON_REL
 
 REGISTRY_DIR_REL = "registry"
 EXAMPLES_TOML_REL = f"{REGISTRY_DIR_REL}/examples.toml"
@@ -232,6 +238,30 @@ def validate_examples(data: dict[str, Any], root: pathlib.Path | None = None) ->
         validate_examples_paths(root, data)
 
 
+def attach_demo_versions(root: pathlib.Path, data: dict[str, Any]) -> dict[str, Any]:
+    """Expand the Python version in the installation text from the generated demo catalog."""
+    marker = "${demo.python_version}"
+    versions = None
+    for entry in data["entries"].values():
+        if entry.get("status", "active") != "active":
+            continue
+        steps = entry["run_steps"]
+        text = [*entry["requirements"], *(step[key] for step in steps for key in ("summary", "command"))]
+        if not any(marker in line for line in text):
+            continue
+        if versions is None:
+            catalog = json.loads((root / DEMOS_JSON_REL).read_text(encoding="utf-8"))
+            versions = {demo["example_id"]: demo["python_version"] for demo in catalog["demos"]}
+        version = versions.get(entry["id"])
+        if not version:
+            raise ValueError(f"{EXAMPLES_TOML_REL}: missing demo Python version for {entry['id']}")
+        entry["requirements"] = [line.replace(marker, version) for line in entry["requirements"]]
+        for step in steps:
+            for key in ("summary", "command"):
+                step[key] = step[key].replace(marker, version)
+    return data
+
+
 def load_examples(root: pathlib.Path) -> list[dict[str, Any]]:
     """Load, validate, and return ordered active example records from registry/examples.toml."""
     root_path = pathlib.Path(root)
@@ -244,6 +274,7 @@ def load_examples(root: pathlib.Path) -> list[dict[str, Any]]:
         exc.add_note(EXAMPLES_TOML_REL)
         raise
     validate_examples(data, root=root_path)
+    attach_demo_versions(root_path, data)
 
     records: list[dict[str, Any]] = []
     for entry_key, entry in data["entries"].items():

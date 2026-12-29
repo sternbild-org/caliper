@@ -1,6 +1,7 @@
 // builder_pane_edits.cpp: the pure parts of the builder pane
 // (builder_pane_edits.h).
 #include "runtime/interface_engine/luau_checks.h"
+#include "core/command_keys.gen.h"
 #include "app/builder/builder_pane_edits.h"
 
 #include <core/session/blueprint_edit.h>
@@ -12,6 +13,8 @@
 #include <set>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace blueprint = caliper_builder::blueprint;
 using blueprint::LayoutNode;
@@ -697,7 +700,7 @@ bool take_out(LayoutNode& n, const std::string& panel, bool* gone, int depth = 0
 
 LayoutNode wrap(LayoutNode old, const std::string& panel, const std::string& where) {
     LayoutNode w;
-    if (where == "tabbed") {
+    if (where == cmd::LayoutPlaceArgs::kWhereTabbed) {
         if (old.kind == LayoutNode::Kind::tabs) {
             old.children.push_back(LayoutNode::of_panel(panel));
             return old;
@@ -708,8 +711,9 @@ LayoutNode wrap(LayoutNode old, const std::string& panel, const std::string& whe
         return w;
     }
     w.kind = LayoutNode::Kind::split;
-    w.split = where == "beside" || where == "left" ? blueprint::SplitDirection::horizontal : blueprint::SplitDirection::vertical;
-    if (where == "left" || where == "above") {
+    w.split = where == cmd::LayoutPlaceArgs::kWhereBeside || where == "left" ? blueprint::SplitDirection::horizontal
+                                                                             : blueprint::SplitDirection::vertical;
+    if (where == "left" || where == cmd::LayoutPlaceArgs::kWhereAbove) {
         w.children.push_back(LayoutNode::of_panel(panel));
         w.children.push_back(std::move(old));
     } else {
@@ -727,7 +731,7 @@ bool place_at(LayoutNode& n, const std::string& target, const std::string& panel
         n = wrap(std::move(n), panel, where);
         return true;
     }
-    if (n.kind == LayoutNode::Kind::tabs && where == "tabbed") {
+    if (n.kind == LayoutNode::Kind::tabs && where == cmd::LayoutPlaceArgs::kWhereTabbed) {
         for (size_t i = 0; i < n.children.size(); ++i)
             if (n.children[i].kind == LayoutNode::Kind::panel && n.children[i].panel == target) {
                 n.children.insert(n.children.begin() + (std::ptrdiff_t)(i + 1), LayoutNode::of_panel(panel));

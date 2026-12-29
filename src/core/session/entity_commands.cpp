@@ -5,6 +5,7 @@
 // malformed entity), and hands the result to the validator, whose first error
 // refuses the edit and whose warnings are kept.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/interactive_commands.h>
 
@@ -90,8 +91,8 @@ BlueprintEdit entity_set(const LuauChecks& checks, const blueprint::Blueprint& s
 
 // entity.remove: takes out the entity of the path, or refuses with entity.not_found.
 BlueprintEdit entity_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
-    const std::string id = text_arg(args, "panel");
-    const std::string path = text_arg(args, "path");
+    const std::string id = text_arg(args, cmd::EntityRemoveArgs::kPanel);
+    const std::string path = text_arg(args, cmd::EntityRemoveArgs::kPath);
     if (Error e = find_scene_panel(s, id)) return refuse_with(std::move(e));
     blueprint::Blueprint next = s;
     blueprint::Panel& panel = next.panels[panel_index(next, id)];

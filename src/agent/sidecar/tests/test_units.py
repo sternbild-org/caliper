@@ -296,6 +296,8 @@ def test_the_key_is_taken_and_every_override_removed():
     key, status = keyguard.take_key_from_environment(env)
     assert status == keyguard.KeyStatus.PRESENT and key.reveal() == FAKE_KEY
     assert env == {"HOME": "/home/you"}
+    env = dict.fromkeys(keyguard.OVERRIDE_ENV, "x")
+    assert keyguard.take_key_from_environment(env) == (None, keyguard.KeyStatus.MISSING) and env == {}
     assert FAKE_KEY not in repr(key) and FAKE_KEY not in str(key) and FAKE_KEY not in f"{key}"
     with pytest.raises(TypeError):
         import pickle
@@ -586,8 +588,9 @@ def test_a_blank_string_on_an_optional_argument_is_dropped_as_the_command_layer_
     assert n == 2 and patched == {"id": "loss", "patch": {"options": {"x_label": ""}}} and validate(patched, patch) is None
 
 
+JOB_SESSION = "fixture-session"
 JOB_SNAPSHOT = {"job": 7, "snapshot": True}
-JOB_FOLLOW = {"job": 7, "cursor": 12, "follow": True}
+JOB_FOLLOW = {"job": 7, "cursor": 12, "session": JOB_SESSION, "follow": True}
 
 
 def followed_job(receipt, *reads):
@@ -599,7 +602,8 @@ def followed_job(receipt, *reads):
             expected, events, lost = left.pop(0)
             assert (name, query) == ("events.wait", expected)
             events = [{"kind": "job", "job": 7, "end": "", **event} for event in events]
-            return output_from_envelope({"ok": True, "result": {"events": events, "cursor": 12, "lost": lost, "more": False}})
+            page = {"events": events, "cursor": 12, "session": JOB_SESSION, "lost": lost, "more": False}
+            return output_from_envelope({"ok": True, "result": page})
 
     out = asyncio.run(follow_job(Reader(), output_from_envelope({"ok": True, "result": receipt})))
     assert not left
@@ -632,6 +636,24 @@ def test_a_job_that_left_the_tray_ends_the_wait_with_an_error():
     absent = followed_job({"job": 7}, (JOB_SNAPSHOT, [{"state": "started"}], 0), (JOB_FOLLOW, [], 3), (JOB_SNAPSHOT, [], 0))
     for out in (removed, absent):
         assert out.error_code == "command.failed" and json.loads(out.text)["error"]["message"] == left_tray
+
+
+def test_job_follower_reads_a_new_snapshot_once_after_a_session_change():
+    calls = []
+    started = {"events": [{"state": "started"}], "cursor": 12, "session": JOB_SESSION, "lost": 0, "more": False}
+    error = {"code": "events.other_session", "session": "current", "message": "Read without a cursor."}
+
+    class Reader:
+        async def call(self, name, query):
+            calls.append((name, query))
+            if len(calls) == 1:
+                return output_from_envelope({"ok": True, "result": started})
+            return output_from_envelope({"ok": False, "error": error})
+
+    receipt = output_from_envelope({"ok": True, "result": {"job": 7}})
+    out = asyncio.run(follow_job(Reader(), receipt))
+    assert calls == [("events.wait", args) for args in (JOB_SNAPSHOT, JOB_FOLLOW, JOB_SNAPSHOT)]
+    assert json.loads(out.text)["error"] == error
 
 
 def test_approved_command_follows_the_job_before_the_next_tool():

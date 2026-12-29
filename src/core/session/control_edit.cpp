@@ -12,6 +12,7 @@
 // raises the version to 1 in the same edit, so the edit and the number are
 // one undo step.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 
 #include <core/session/blueprint_edit.h>
 
@@ -99,14 +100,15 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
         if (node.panel != target) return false;
         LayoutNode old = std::move(node);
         LayoutNode wrap;
-        if (where == "tabbed") {
+        if (where == cmd::LayoutPlaceArgs::kWhereTabbed) {
             wrap.kind = LayoutNode::Kind::tabs;
             wrap.children.push_back(std::move(old));
             wrap.children.push_back(LayoutNode::of_panel(id));
         } else {
             wrap.kind = LayoutNode::Kind::split;
-            wrap.split = where == "beside" ? blueprint::SplitDirection::horizontal : blueprint::SplitDirection::vertical;
-            const bool new_first = where == "above";
+            wrap.split = where == cmd::LayoutPlaceArgs::kWhereBeside ? blueprint::SplitDirection::horizontal
+                                                                     : blueprint::SplitDirection::vertical;
+            const bool new_first = where == cmd::LayoutPlaceArgs::kWhereAbove;
             if (new_first) {
                 wrap.children.push_back(LayoutNode::of_panel(id));
                 wrap.children.push_back(std::move(old));
@@ -120,7 +122,7 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
         node = std::move(wrap);
         return true;
     }
-    if (node.kind == LayoutNode::Kind::tabs && where == "tabbed") {
+    if (node.kind == LayoutNode::Kind::tabs && where == cmd::LayoutPlaceArgs::kWhereTabbed) {
         for (std::size_t i = 0; i < node.children.size(); ++i) {
             const LayoutNode& c = node.children[i];
             if (c.kind == LayoutNode::Kind::panel && c.panel == target) {
@@ -384,11 +386,14 @@ BlueprintEdit control_create(const LuauChecks& checks, const blueprint::Blueprin
     raise_version(next);
     std::optional<LayoutNode> layout = layout_with_controls(s);
     next.controls.push_back(std::move(c));
-    if (args.contains("place") && args["place"].is_object()) {
-        const json& place = args["place"];
-        const std::string target = str_arg(place, "target");
-        const std::string where = str_arg(place, "where");
-        const double share = place.contains("ratio") && place["ratio"].is_number() ? place["ratio"].get<double>() : 0.5;
+    if (args.contains(cmd::PanelPlacement::kPlace) && args[cmd::PanelPlacement::kPlace].is_object()) {
+        const json& place = args[cmd::PanelPlacement::kPlace];
+        const std::string target = str_arg(place, cmd::PanelPlacement::kTarget);
+        const std::string where = str_arg(place, cmd::PanelPlacement::kWhere);
+        const double share =
+            place.contains(cmd::PanelPlacement::kRatio) && place[cmd::PanelPlacement::kRatio].is_number()
+                ? place[cmd::PanelPlacement::kRatio].get<double>()
+                : 0.5;
         if (!layout || !layout_places(*layout, target))
             return refuse(fail(s.find_control(target) ? caliper_codes::kControlNotFound : caliper_codes::kPanelNotFound,
                                "The layout has no panel or control " + target + " to place the new control next to.",

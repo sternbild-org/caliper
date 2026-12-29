@@ -1,4 +1,5 @@
 #include "protocol/base/load_log.h"
+#include <core/command_keys.gen.h>
 #include "protocol/caliper_codes.gen.h"
 
 #include <core/session/blueprint_edit.h>
@@ -97,14 +98,15 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
         if (node.panel != target) return false;
         LayoutNode old = std::move(node);
         LayoutNode wrap;
-        if (where == "tabbed") {
+        if (where == cmd::LayoutPlaceArgs::kWhereTabbed) {
             wrap.kind = LayoutNode::Kind::tabs;
             wrap.children.push_back(std::move(old));
             wrap.children.push_back(LayoutNode::of_panel(panel));
         } else {
             wrap.kind = LayoutNode::Kind::split;
-            wrap.split = where == "beside" ? blueprint::SplitDirection::horizontal : blueprint::SplitDirection::vertical;
-            const bool new_first = where == "above";
+            wrap.split = where == cmd::LayoutPlaceArgs::kWhereBeside ? blueprint::SplitDirection::horizontal
+                                                                     : blueprint::SplitDirection::vertical;
+            const bool new_first = where == cmd::LayoutPlaceArgs::kWhereAbove;
             if (new_first) {
                 wrap.children.push_back(LayoutNode::of_panel(panel));
                 wrap.children.push_back(std::move(old));
@@ -118,7 +120,7 @@ bool place_next_to(LayoutNode& node, const std::string& target, const std::strin
         node = std::move(wrap);
         return true;
     }
-    if (node.kind == LayoutNode::Kind::tabs && where == "tabbed") {
+    if (node.kind == LayoutNode::Kind::tabs && where == cmd::LayoutPlaceArgs::kWhereTabbed) {
         for (std::size_t i = 0; i < node.children.size(); ++i) {
             const LayoutNode& c = node.children[i];
             if (c.kind == LayoutNode::Kind::panel && c.panel == target) {
@@ -151,7 +153,7 @@ BlueprintEdit finish(const LuauChecks& checks, blueprint::Blueprint next, const 
 
 json without_dry_run(const json& args) {
     json out = args.is_object() ? args : json::object();
-    out.erase("dry_run");
+    out.erase(cmd::BlueprintSetTextArgs::kDryRun);
     return out;
 }
 
@@ -247,16 +249,19 @@ BlueprintEdit panel_create(const LuauChecks& checks, const blueprint::Blueprint&
         return refuse(fail(caliper_codes::kPanelExists,
                            "The blueprint already has a panel " + id + "; choose another id.", "args.id"));
     json item = args;
-    item.erase("place");
+    item.erase(cmd::PanelPlacement::kPlace);
     auto decoded = blueprint::panel_from_json(item, index_path("panel", s.panels.size()));
     if (!decoded.ok()) return refuse(first_blueprint_error(decoded.diagnostics));
 
     std::optional<LayoutNode> layout = effective_layout(s);
-    if (args.contains("place") && args["place"].is_object()) {
-        const json& place = args["place"];
-        const std::string target = str_arg(place, "target");
-        const std::string where = str_arg(place, "where");
-        const double share = place.contains("ratio") && place["ratio"].is_number() ? place["ratio"].get<double>() : 0.5;
+    if (args.contains(cmd::PanelPlacement::kPlace) && args[cmd::PanelPlacement::kPlace].is_object()) {
+        const json& place = args[cmd::PanelPlacement::kPlace];
+        const std::string target = str_arg(place, cmd::PanelPlacement::kTarget);
+        const std::string where = str_arg(place, cmd::PanelPlacement::kWhere);
+        const double share =
+            place.contains(cmd::PanelPlacement::kRatio) && place[cmd::PanelPlacement::kRatio].is_number()
+                ? place[cmd::PanelPlacement::kRatio].get<double>()
+                : 0.5;
         if (!layout || !layout_places(*layout, target))
             return refuse(fail(caliper_codes::kPanelNotFound,
                                "The layout has no panel " + target + " to place the new panel next to.",
@@ -348,10 +353,12 @@ BlueprintEdit panel_remove(const LuauChecks& checks, const blueprint::Blueprint&
 
 BlueprintEdit layout_place(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     if (layout_is_locked(s)) return refuse(layout_locked_error("move a panel or control"));
-    const std::string panel = str_arg(args, "panel");
-    const std::string target = str_arg(args, "target");
-    const std::string where = str_arg(args, "where");
-    const double share = args.contains("ratio") && args["ratio"].is_number() ? args["ratio"].get<double>() : 0.5;
+    const std::string panel = str_arg(args, cmd::LayoutPlaceArgs::kPanel);
+    const std::string target = str_arg(args, cmd::LayoutPlaceArgs::kTarget);
+    const std::string where = str_arg(args, cmd::LayoutPlaceArgs::kWhere);
+    const double share = args.contains(cmd::LayoutPlaceArgs::kRatio) && args[cmd::LayoutPlaceArgs::kRatio].is_number()
+                             ? args[cmd::LayoutPlaceArgs::kRatio].get<double>()
+                             : 0.5;
     // From blueprint version 1 a leaf names a panel or a control.
     if (!s.find_panel(panel) && !s.find_control(panel))
         return refuse(
@@ -405,7 +412,8 @@ BlueprintEdit layout_lock(const LuauChecks& checks, const blueprint::Blueprint& 
 // No command writes the provenance table (design/gpu-programs.md,
 // Provenance): a new text keeps the open blueprint's table as it is.
 BlueprintEdit set_text(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
-    BlueprintTextCheck checked = check_blueprint_text(checks, str_arg(args, "text"), resolver);
+    BlueprintTextCheck checked =
+        check_blueprint_text(checks, str_arg(args, cmd::BlueprintSetTextArgs::kText), resolver);
     if (checked.error) return refuse(std::move(checked.error));
     if (!(checked.blueprint.provenance == s.provenance))
         return refuse(fail(caliper_codes::kBlueprintProvenanceLocked,
@@ -697,10 +705,13 @@ BlueprintEdit apply_blueprint_edit(const LuauChecks& checks, const blueprint::Bl
 
 blueprint::Blueprint new_blueprint_from_args(const json& args) {
     blueprint::Blueprint s;
-    if (args.contains("title") && args["title"].is_string()) s.instrument.title = args["title"].get<std::string>();
-    if (args.contains("description") && args["description"].is_string())
-        s.instrument.description = args["description"].get<std::string>();
-    if (args.contains("layout_locked") && args["layout_locked"].is_boolean() && args["layout_locked"].get<bool>()) {
+    if (args.contains(cmd::BlueprintNewArgs::kTitle) && args[cmd::BlueprintNewArgs::kTitle].is_string())
+        s.instrument.title = args[cmd::BlueprintNewArgs::kTitle].get<std::string>();
+    if (args.contains(cmd::BlueprintNewArgs::kDescription) && args[cmd::BlueprintNewArgs::kDescription].is_string())
+        s.instrument.description = args[cmd::BlueprintNewArgs::kDescription].get<std::string>();
+    if (args.contains(cmd::BlueprintNewArgs::kLayoutLocked) &&
+        args[cmd::BlueprintNewArgs::kLayoutLocked].is_boolean() &&
+        args[cmd::BlueprintNewArgs::kLayoutLocked].get<bool>()) {
         s.instrument.layout_locked = true;
     }
     return s;

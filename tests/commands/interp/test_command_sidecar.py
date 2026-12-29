@@ -106,12 +106,12 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
                 assert error["code"] == "command.needs_approval"
                 approval = error["approval"]
                 # Read from the start because the host can answer before the first read.
-                cursor = 0
+                position = {}
                 while True:
-                    page = tool("events.wait", {"cursor": cursor, "kinds": ["approval"], "follow": True})
+                    page = tool("events.wait", {**position, "kinds": ["approval"], "follow": True})
                     assert not page.get("isError"), page
                     events = page["structuredContent"]
-                    cursor = events["cursor"]
+                    position = {"cursor": events["cursor"], "session": events["session"]}
                     decision = next((e for e in events["events"] if e["approval"] == approval
                                      and e["state"] != "requested"), None)
                     if decision is not None:
