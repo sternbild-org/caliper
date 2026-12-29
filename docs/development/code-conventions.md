@@ -215,6 +215,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/commands.toml` | `sdk/python/caliper/_probes_gen.py` |
 | `registry/commands.toml` | `sdk/python/caliper/_trace_defaults_gen.py` |
 | `registry/commands.toml` | `sdk/js/commands.gen.ts` |
+| `registry/inputs.toml` | `src/core/commands/input_rows.gen.h` |
 
 The CTest entry `caliper_registry` also runs the registry check. The registry generates [Caliper MCP Commands](../reference/mcp-commands.md), [Event Kinds](../agents/run-control-and-events.md#events), and [Command Events](../reference/wire-protocol.md#command-events).
 
