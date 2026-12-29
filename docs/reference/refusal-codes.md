@@ -601,7 +601,7 @@ Codes under `panel.*` originate from `src/core/session/blueprint_edit.cpp`.
 | `panel.id_immutable` | `src/core/session/blueprint_edit.cpp` | A `panel.patch` request tries to change the immutable `id` of a panel. |
 | `panel.not_closable` | `src/core/session/blueprint_edit.cpp` | Caliper App or Caliper Web refuses panel removal because `closable` is `false`. |
 | `panel.not_found` | `src/core/session/blueprint_edit.cpp` | No panel with the requested ID exists in the open blueprint. |
-| `panel.render_failed` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Caliper App fails to render the target panel offscreen or encode the PNG output. |
+| `panel.render_failed` | `src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp` | Caliper App fails to render the target panel offscreen or encode the PNG output. |
 
 ### WebAssembly Draw Parity
 
