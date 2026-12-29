@@ -617,9 +617,11 @@ struct CommandServer::Impl {
     }
 
     void accept_loop() {
+        // A longer idle interval saves wakeups but delays cleanup of finished handlers.
+        constexpr int kIdleReapMs = 250;
         while (!stopping.load()) {
             pollfd fds[2] = {{listener, POLLIN, 0}, {wake[0], POLLIN, 0}};
-            const int r = ::poll(fds, 2, 250);
+            const int r = ::poll(fds, 2, kIdleReapMs);
             reap(false);
             if (r < 0 && errno == EINTR) continue;
             if (r <= 0) continue;
@@ -636,12 +638,13 @@ struct CommandServer::Impl {
                 continue;
             }
             if (active() >= options.max_connections) {
-                // Answered here, quickly; the client may retry.
+                // A longer delay gives active requests more time to finish but postpones the next attempt.
+                constexpr const char* kBusyRetrySeconds = "1";
                 Response busy = error_response(503, "Too many connections; try again.");
-                busy.headers.emplace_back("Retry-After", "1");
+                busy.headers.emplace_back("Retry-After", kBusyRetrySeconds);
                 std::string text = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: " +
-                                   std::to_string(busy.body.size()) +
-                                   "\r\nRetry-After: 1\r\nCache-Control: no-store\r\nX-Content-Type-Options: "
+                                   std::to_string(busy.body.size()) + "\r\nRetry-After: " + kBusyRetrySeconds +
+                                   "\r\nCache-Control: no-store\r\nX-Content-Type-Options: "
                                    "nosniff\r\nConnection: close\r\n\r\n" +
                                    busy.body;
 #ifdef SO_NOSIGPIPE
@@ -689,7 +692,9 @@ Error CommandServer::start() {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(im.options.port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(fd, 64) != 0) {
+    // A larger queue accepts more connection bursts but uses more socket memory.
+    constexpr int kPendingConnections = 64;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(fd, kPendingConnections) != 0) {
         ::close(fd);
         return Error(caliper_codes::kServerPortTaken,
                      "The port " + std::to_string(im.options.port) + " cannot be bound on 127.0.0.1.");
