@@ -6,7 +6,7 @@ The calls of Caliper Py and `caliper.live` live on these pages:
 
 - [View Calls](view-calls.md): `show`, `points`, `series`, `histogram`, and `watch`, with the rate limit.
 - [Routes and Inspection](routes-and-inspection.md): routing, `session`, `window`, `offscreen`, `run`, `spin`, `flush`, `close`, `remove`, the inspection helpers, and `caliper.live`.
-- [Run Images](run-images.md) describes the optional adapter for MLflow.
+- [Run Images](run-images.md) describes the optional adapters for MLflow and Weights & Biases.
 - [Network Streaming Calls](network-streaming-calls.md): `serve`, `connect`, and `widget`.
 - [Scene Calls](scene-calls.md): `scene` and its calls for points, lines, arrows, boxes, meshes, images, depth, segmentation, cameras, entity transforms, the class table, and clears.
 - [Data View Calls](data-view-calls.md): `dims`, `data_view`, `set_data_view`, `offer`, and `update`.

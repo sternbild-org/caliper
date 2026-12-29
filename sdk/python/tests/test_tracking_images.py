@@ -16,7 +16,10 @@ import caliper.adapters
 
 @pytest.fixture
 def tracker(monkeypatch):
+    installed = []
+
     def install(name, **hooks):
+        installed.append(name)
         monkeypatch.setitem(sys.modules, name, SimpleNamespace(**hooks))
         module = f"caliper.adapters.{name}"
         monkeypatch.delitem(sys.modules, module, raising=False)
@@ -24,9 +27,10 @@ def tracker(monkeypatch):
         return import_module(module)
 
     yield install
-    sys.modules.pop("caliper.adapters.mlflow", None)
-    if hasattr(caliper.adapters, "mlflow"):
-        del caliper.adapters.mlflow
+    for name in installed:
+        sys.modules.pop(f"caliper.adapters.{name}", None)
+        if hasattr(caliper.adapters, name):
+            delattr(caliper.adapters, name)
 
 
 def test_mlflow_logs_the_named_view_at_the_run_step(monkeypatch, tracker):
@@ -65,8 +69,35 @@ def test_mlflow_keeps_the_original_png_and_labels_the_artifact(tracker):
     assert artifacts == [("current", "caliper", "Class Separation - step 0.png", data.getvalue())]
 
 
-def test_mlflow_requires_the_optional_package(monkeypatch):
-    monkeypatch.setitem(sys.modules, "mlflow", None)
+def test_wandb_leaves_the_step_open_for_other_metrics(tracker, tmp_path):
+    history = []
+    capture = tmp_path / "instrument.png"
+    Image.new("RGB", (2, 1)).save(capture, compress_level=0)
+
+    # W&B 0.32.0, wandb/sdk/data_types/image.py:68,178,280.
+    def image(data_or_path, *, caption):
+        return Path(data_or_path).read_bytes(), caption
+
+    # wandb/sdk/wandb_run.py:1638-1642,1647. An explicit step stays open by default.
+    def log(data, *, step, commit=None):
+        history.append((data, step, commit))
+
+    tracker("wandb", Image=image)
+    run = SimpleNamespace(log=log, notes="Original notes")
+
+    # --8<-- [start:wandb]
+    from caliper.adapters.wandb import log_image
+
+    log_image(run, "Class Separation", step=40, png=capture)
+    # --8<-- [end:wandb]
+    saved = capture.read_bytes(), "Class Separation (step 40)"
+    assert history == [({"caliper/Class Separation": saved}, 40, None)]
+    assert run.notes == "Original notes"
+
+
+@pytest.mark.parametrize("name", ["mlflow", "wandb"])
+def test_tracker_requires_the_optional_package(monkeypatch, name):
+    monkeypatch.setitem(sys.modules, name, None)
     with pytest.raises(ModuleNotFoundError) as error:
-        import_module("caliper.adapters.mlflow")
-    assert error.value.name == "mlflow"
+        import_module(f"caliper.adapters.{name}")
+    assert error.value.name == name
