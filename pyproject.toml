@@ -15,7 +15,7 @@ classifiers = [
 
 [project.optional-dependencies]
 # build.yml and sanitizers.yml set ACCEPTANCE_TORCH_VERSION to 2.15.0.
-# All four extras must also accept the CUDA wheels in install.sh and install_linux_package.sh.
+# All four extras must also accept the CUDA wheels in install.sh.
 torch = ["torch>=2.15.0"]
 examples = ["torch>=2.15.0", "torchvision"]
 agent = [

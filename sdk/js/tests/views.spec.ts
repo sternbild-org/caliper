@@ -7,7 +7,8 @@
 import type { Page } from '@playwright/test';
 import { colormapLut, lutIndex, PALETTE } from '../colors/colormap.js';
 import { TOKENS } from '../colors/palette.gen.js';
-import { bodyPixels, expect, shotPath, test } from '../../../tests/support/browser/util.js';
+import { test } from './pages.js';
+import { bodyPixels, expect, shotPath } from '../../../tests/support/browser/util.js';
 
 type Dbg = Record<string, unknown> & {
   renderer: string; window: { x0: number; x1: number; y0: number; y1: number }; area: { x: number; y: number; w: number; h: number };
@@ -110,6 +111,20 @@ async function shiftDrag(page: Page, from: { x: number; y: number }, to: { x: nu
 }
 
 const rgb = (lut: Uint8Array, i: number) => [lut[i * 4], lut[i * 4 + 1], lut[i * 4 + 2], 255];
+
+type Place = [x: number, y: number];
+
+/** A shift-press at the first data point, a move to each point between, and a release at the last one, which no move reports. */
+async function shiftRelease(page: Page, name: string, places: Place[], yDown: boolean) {
+  const d = await dbg(page, name);
+  const box = await bodyBox(page, name);
+  const overlay = page.locator(`#${name} canvas.overlay`);
+  for (const [i, [x, y]] of places.entries()) {
+    const type = i === 0 ? 'pointerdown' : i === places.length - 1 ? 'pointerup' : 'pointermove';
+    const p = toPage(d, box, x, y, yDown);
+    await overlay.dispatchEvent(type, { clientX: p.x, clientY: p.y, button: 0, pointerId: 1, pointerType: 'mouse', shiftKey: true });
+  }
+}
 
 // --- heatmap and image ---------------------------------------------------------
 
@@ -217,6 +232,36 @@ test.describe('heatmap', () => {
     const panTol = 16 * Number.EPSILON * (d.window.x1 - d.window.x0);
     expect(Math.abs(back.x0 - d.window.x0)).toBeLessThanOrEqual(panTol);
     expect(Math.abs(back.x1 - d.window.x1)).toBeLessThanOrEqual(panTol);
+  });
+
+  test('a click puts back its short pan and keeps the wheel zoom of the press', async ({ harness: page }) => {
+    await mount(page, 'h', 'heatmap');
+    await push(page, 'h', { data: values(1), shape: [R, Cn], vmin: 0, vmax: 31 });
+    const d = await dbg(page, 'h');
+    const at = toPage(d, await bodyBox(page, 'h'), 5.5, 2.5, true);
+    const x = Math.round(at.x), y = Math.round(at.y);
+    const window = async () => (await dbg(page, 'h')).window;
+    const zoom = async () => {
+      await page.mouse.wheel(0, -240);
+      await expect.poll(async () => (await window()).y0).not.toBe(d.window.y0);
+    };
+    // A turn of the wheel alone.
+    await page.mouse.move(x, y);
+    await zoom();
+    const wheel = await window();
+    await page.mouse.dblclick(x, y);
+    await expect.poll(window).toEqual(d.window);
+    // The same turn at the same place, in a press that pans by one pixel along the rows and ends as a click.
+    const picks = async () => (await sent(page, 'h')).filter((e) => e.event.type === 'pick').length;
+    const before = await picks();
+    await page.mouse.move(x - 1, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y);
+    await zoom();
+    await page.mouse.up();
+    await expect.poll(picks).toBe(before + 1);
+    const click = await window();
+    expect(click).toEqual(wheel);
   });
 
   test('shift-drag selects a block of cells and reports it', async ({ harness: page }) => {
@@ -510,6 +555,34 @@ test('histogram draws bars, hovers a bin, toggles log counts, zooms and selects'
   expect(Math.abs(z.x1 - want.x1)).toBeLessThanOrEqual(tol);
 });
 
+// --- selections ----------------------------------------------------------------
+
+test.describe('a selection reaches the release, past the last move', () => {
+  const cases: { kind: string; snap?: Record<string, unknown>; places: Place[]; detail: unknown }[] = [
+    {
+      kind: 'heatmap', snap: { data: Array.from({ length: 32 }, (_, i) => i), shape: [4, 8], vmin: 0, vmax: 31 },
+      places: [[1.5, 1.5], [2.5, 1.5], [4.5, 2.5]], detail: { rows: [1, 3], cols: [1, 5] },
+    },
+    { kind: 'series', places: [[200.5, 500], [300.5, 500], [399.5, 500]], detail: { steps: [201, 400] } },
+    {
+      kind: 'histogram', snap: { data: [1, 2, 4, 8, 16, 32, 16, 8, 4, 0], shape: [10], stats: [-5, 5] },
+      places: [[-2.7, 3], [-1.5, 3], [0.4, 3]], detail: { range: [-3, 1] },
+    },
+    {
+      kind: 'points', snap: { data: [0, 0, 1, 0, 0, 1, 1, 1], shape: [4, 2], points_dims: 2 },
+      places: [[-0.2, -0.04], [0.3, -0.04], [0.3, 0.3]], detail: { indices: [0], row_ids: [0] },
+    },
+  ];
+  for (const { kind, snap, places, detail } of cases) test(kind, async ({ harness: page }) => {
+    await mount(page, 'v', kind);
+    if (snap) await push(page, 'v', snap);
+    else await series(page, 'v', 0, { n: 1000, f: 'i' });
+    await shiftRelease(page, 'v', places, kind === 'heatmap');
+    const reported = await events(page);
+    expect(reported).toEqual([['caliper-select', { view: 'v', type: 'select', detail }]]);
+  });
+});
+
 // --- the header: picker and status ---------------------------------------------
 
 test('the picker sends the data view chosen in the header', async ({ harness: page }, info) => {
@@ -572,7 +645,6 @@ test('reconnecting state shows visible status and Retry button, and Retry reconn
           addView(n: string, k: string, s: unknown[], d: unknown): void;
           snapshot(n: string, snap: unknown): void;
         };
-        mountViewer: (c: unknown, parts: Record<string, HTMLElement>, attach: (el: HTMLElement) => void) => () => void;
       };
       reconnectTest: {
         drop: (attempts?: number, delayMs?: number) => void;
@@ -616,7 +688,7 @@ test('reconnecting state shows visible status and Retry button, and Retry reconn
     };
 
     const root = document.getElementById('root')!;
-    // Drawn view (<caliper-view>) and undrawn view (<caliper-view>) plus standalone viewer header.
+    // A view that has drawn, and a view that waits for its first snapshot.
     const drawn = document.createElement('caliper-view') as HTMLElement & { source: unknown; retry(): void };
     drawn.id = 'drawn';
     drawn.setAttribute('view', 'h');
@@ -631,26 +703,8 @@ test('reconnecting state shows visible status and Retry button, and Retry reconn
     undrawn.style.width = '460px';
     undrawn.source = client;
 
-    const pageWrap = document.createElement('div');
-    pageWrap.id = 'viewer-page';
-    pageWrap.innerHTML = '<header class="bar"><span id="v-script"></span>'
-      + '<span class="state" id="v-state" data-state="connecting" role="status"><span class="dot"></span><span class="text">connecting</span></span>'
-      + '<button type="button" class="retry" id="v-retry" hidden>Retry</button></header>'
-      + '<div id="v-grid"></div><p id="v-empty"></p>';
-
-    root.append(drawn, undrawn, pageWrap);
+    root.append(drawn, undrawn);
     base.snapshot('h', { data: new Float32Array([0, 1]), shape: [1, 2] });
-
-    w.harness.mountViewer(
-      client,
-      {
-        grid: document.getElementById('v-grid')!,
-        script: document.getElementById('v-script')!,
-        state: document.getElementById('v-state')!,
-        empty: document.getElementById('v-empty')!,
-      },
-      (el) => { (el as HTMLElement & { source: unknown }).source = client; },
-    );
 
     w.reconnectTest = {
       retryCalls: 0,
@@ -669,7 +723,6 @@ test('reconnecting state shows visible status and Retry button, and Retry reconn
   expect((await dbg(page, 'drawn')).reconnecting).toBe(false);
   await expect(page.locator('#drawn .retry')).toBeHidden();
   await expect(page.locator('#drawn .reconnect')).toBeHidden();
-  await expect(page.locator('#v-retry')).toBeHidden();
 
   // Drop the stream into reconnecting state.
   await page.evaluate(() => (window as unknown as { reconnectTest: { drop: (a?: number, d?: number) => void } }).reconnectTest.drop(3, 2000));
@@ -688,12 +741,6 @@ test('reconnecting state shows visible status and Retry button, and Retry reconn
   await expect(page.locator('#undrawn .msg')).toHaveText('Reconnecting to stream…');
   await expect(page.locator('#undrawn .retry')).toBeVisible();
 
-  // Standalone viewer header shows reconnecting state and Retry button.
-  await expect(page.locator('#v-state')).toHaveAttribute('data-state', 'reconnecting');
-  await expect(page.locator('#v-state .text')).toHaveText('reconnecting');
-  await expect(page.locator('#v-empty')).toHaveText('Reconnecting to the stream.');
-  await expect(page.locator('#v-retry')).toBeVisible();
-
   // Clicking the Retry button on <caliper-view> triggers immediate reconnect.
   await page.locator('#drawn .retry').click();
   expect(await page.evaluate(() => (window as unknown as { reconnectTest: { retryCalls: number } }).reconnectTest.retryCalls)).toBe(1);
@@ -701,18 +748,10 @@ test('reconnecting state shows visible status and Retry button, and Retry reconn
   expect((await dbg(page, 'drawn')).reconnecting).toBe(false);
   await expect(page.locator('#drawn .retry')).toBeHidden();
   await expect(page.locator('#drawn .reconnect')).toBeHidden();
-  await expect(page.locator('#v-state .text')).toHaveText('connected');
-  await expect(page.locator('#v-retry')).toBeHidden();
 
-  // Drop again and trigger reconnect from the standalone viewer header Retry button and retry() method.
-  await page.evaluate(() => (window as unknown as { reconnectTest: { drop: (a?: number, d?: number) => void } }).reconnectTest.drop(4, 4000));
-  await expect(page.locator('#v-retry')).toBeVisible();
-  await page.locator('#v-retry').click();
-  expect(await page.evaluate(() => (window as unknown as { reconnectTest: { retryCalls: number } }).reconnectTest.retryCalls)).toBe(2);
-  await expect(page.locator('#v-state .text')).toHaveText('connected');
-
+  // The element's retry() method does the same.
   await page.evaluate(() => (window as unknown as { reconnectTest: { drop: (a?: number, d?: number) => void } }).reconnectTest.drop(5, 8000));
   await page.evaluate(() => (document.getElementById('drawn') as HTMLElement & { retry(): void }).retry());
-  expect(await page.evaluate(() => (window as unknown as { reconnectTest: { retryCalls: number } }).reconnectTest.retryCalls)).toBe(3);
+  expect(await page.evaluate(() => (window as unknown as { reconnectTest: { retryCalls: number } }).reconnectTest.retryCalls)).toBe(2);
   expect((await dbg(page, 'drawn')).status).toBe('connected');
 });

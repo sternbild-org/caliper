@@ -99,3 +99,11 @@ class ReachTests(unittest.TestCase):
                 (Path(temp) / f"{job}.json").write_text(json.dumps(data))
             with self.assertRaisesRegex(SystemExit, "lost"):
                 check_reach.report(Path(temp))
+
+    def test_an_absent_inventory_names_its_job(self):
+        with tempfile.TemporaryDirectory() as temp:
+            absent, *present = check_reach.JOBS
+            for job in present:
+                (Path(temp) / f"{job}.json").write_text("{}")
+            with self.assertRaisesRegex(SystemExit, f"No inventory from {absent}[.]"):
+                check_reach.report(Path(temp))

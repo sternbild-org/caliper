@@ -219,6 +219,7 @@ def unit_cases(suite):
             # A class also runs the tests of its mixins.
             for owner in [cls, *(classes[base] for base in bases if base in classes)]:
                 for item in owner.body:
+                    # TestLoader.testMethodPrefix defaults to "test" for both ordinary and async methods.
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                         yield f"{path}::{name}.{item.name}"
 
@@ -465,6 +466,9 @@ def report(folder):
         rows[name]
     scripts = defaultdict(set)
     sources = defaultdict(set)
+    absent = [job for job in JOBS if not (folder / f"{job}.json").is_file()]
+    if absent:
+        raise SystemExit(f"No inventory from {', '.join(absent)}. A failed upload does not fail its job. Run that job again.")
     for job, platform in JOBS.items():
         data = json.loads((folder / f"{job}.json").read_text())
         for script, names in data["scripts"].items():

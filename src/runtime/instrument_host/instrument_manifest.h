@@ -1,3 +1,4 @@
+// The manifest parser reads and validates the description of a library or blueprint instrument.
 #pragma once
 #include <cstdint>
 #include <string>

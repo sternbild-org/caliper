@@ -101,11 +101,13 @@ std::string blueprint_event_panel(const JournalEvent& e) {
     return id != e.args.end() && id->is_string() ? id->get<std::string>() : std::string();
 }
 
-// Whether a journaled do event changed the open blueprint: a blueprint edit, or a
-// command that opens another blueprint. A dry run is never journaled; an edit of a
+// Whether a journaled do event changed the open blueprint: a blueprint edit, a piece
+// command that moves pins, or a command that opens another blueprint. The session keeps
+// back a piece.update that moved none. A dry run is never journaled; an edit of a
 // stacked preview is not journaled either.
 bool changes_open_blueprint(const std::string& name) {
-    return is_blueprint_edit_command(name) || name == "blueprint.new" || name == "blueprint.open" || name == "instrument.open";
+    return is_blueprint_edit_command(name) || name == "piece.save" || name == "piece.update" ||
+           name == "blueprint.new" || name == "blueprint.open" || name == "instrument.open";
 }
 
 // Event numbers repeat across processes. Use the 16-byte size of a UUID

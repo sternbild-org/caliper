@@ -11,7 +11,7 @@ from pydantic_ai.exceptions import ToolFailed
 from caliper._codes_gen import AGENT_DENIED, COMMAND_NEEDS_APPROVAL
 
 from . import _commands_gen as commands
-from ._pane_events import AcpSink, describe_call, pane_text, text_content, title
+from ._pane_events import CANCELLED, AcpSink, describe_call, pane_text, text_content, title
 from ._session_state import (
     REVIEW_BLUEPRINT_CHANGES,
     REVIEW_DESTRUCTIVE_ONLY,
@@ -68,7 +68,7 @@ class ToolReview:
         if ask:
             decision = await self._ask(call_id, command, args, before, preview_diff)
             if decision == "cancelled":
-                sink.finish(call_id, "failed", [text_content("Cancelled.")])
+                sink.finish(call_id, "failed", [text_content(CANCELLED)])
                 cancel()
                 raise ToolFailed("Cancelled by the user.")
             if decision == "rejected":

@@ -200,6 +200,32 @@ def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
     assert not path.exists()
 
 
+@pytest.mark.parametrize("place", ["default", "child", "link", "none", "separate"])
+def test_test_run_never_gets_the_app_data_folder_of_the_person(place, tmp_path, monkeypatch):
+    """The lookups of the app follow the same rule (tests/commands/data_guard_run.cmake)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    folder = Path(_net._platform.host().app_folder(str(tmp_path), os.environ, os.getcwd))
+    link = tmp_path / "link"
+    if place == "link":
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(folder.parent, target_is_directory=True)
+    given = {"default": folder, "child": folder / "inside", "link": link / folder.name / "inside", "none": "",
+             "separate": folder.with_name(folder.name + "-test")}[place]
+    monkeypatch.setenv("CALIPER_DATA_DIR", str(given))
+    server = types.SimpleNamespace(identity={"id": "clp-fixture"})
+    lookups = (_net.hub_file, lambda: _net.StreamFile(server, None).path)
+    if place == "separate":
+        assert [Path(lookup()).relative_to(given).parts[0] for lookup in lookups] == ["hub.json", "streams"]
+    else:
+        text = "has no data folder of its own" if place == "none" else "was given a data folder inside your app-data folder"
+        for lookup in lookups:
+            with pytest.raises(_net.AppDataRefused, match=rf"a test run \(CALIPER_TEST_\w+ is set\) {text}"):
+                lookup()
+    assert not folder.exists()
+
+
 def test_stream_file_is_never_written_through_a_shared_folder(mode, tmp_path, monkeypatch, capfd):
     """A streams/ folder that others may enter (a shared or pre-made data
     folder) gets no stream file: a link planted at the temporary name must

@@ -15,7 +15,9 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -82,12 +84,22 @@ fn copy_values(@builtin(global_invocation_id) id: vec3<u32>) {
 """
 
 
+COPY_DECL = {"inputs": [{"var": "payload", "source": "live:payload"}], "output": {"kind": "tensor", "shape": [16]}}
+
+
 def _install_copy():
-    declaration = {"inputs": [{"var": "payload", "source": "live:payload"}],
-                   "output": {"kind": "tensor", "shape": [16]}}
-    installed = P.install("copy_values", declaration, COPY_TENSOR)
+    installed = P.install("copy_values", COPY_DECL, COPY_TENSOR)
     assert installed["state"] == "compiled", installed
     return P._PROGS["copy_values"]
+
+
+def _reach(step, paused):
+    """One pass at ``step``, of a checkpoint or of a paused run."""
+    if paused:
+        controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
+        P.PausedPrograms(step).service(controls)
+    else:
+        P.at_step(step, capture=True)
 
 
 # One point for each row of w: x the row, y the row's norm, z the step of the frame uniform.
@@ -1405,6 +1417,31 @@ def test_a_program_waits_for_the_previous_output_to_drain_before_reusing_its_buf
     assert loop.ran == 1
 
 
+def test_a_program_in_the_context_of_the_script_runs_on_the_thread_of_the_steps(sim, monkeypatch):
+    loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
+    monkeypatch.setitem(P._STATE, "mod", SimpleNamespace(SHARES_CONTEXT=True))
+    monkeypatch.setitem(P._STATE, "model_thread", threading.current_thread())   # the watch was here
+    with ThreadPoolExecutor(max_workers=1) as training:
+        training.submit(loop.train, 1).result()
+    assert loop.ran == 1
+
+
+def test_a_thread_beside_the_training_leaves_the_pages_until_the_training_thread_ends(sim, monkeypatch):
+    loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
+    drains = []
+    monkeypatch.setitem(P._STATE, "model_thread", None)
+    monkeypatch.setitem(P._STATE, "mod", SimpleNamespace(
+        SHARES_CONTEXT=True, collect_stream=lambda: drains.append(threading.current_thread())))
+    with ThreadPoolExecutor(max_workers=1) as training:
+        training.submit(loop.train, 1).result()
+        P._release_unused()
+        assert not drains                            # the wait would end a graph capture of the training
+        trainer = training.submit(lambda: P._release_unused() or threading.current_thread()).result()
+        assert drains == [trainer]
+    P._release_unused()
+    assert drains == [trainer, threading.current_thread()]
+
+
 class _NoRuntime:
     """A producer module whose runtimes cannot be made, as on a machine that lost its only GPU."""
 
@@ -1759,6 +1796,24 @@ def test_native_contiguous_reshape_rebinds_and_square_transpose_is_refused(nativ
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("paused", [False, True], ids=["step", "paused"])
+def test_a_program_runs_on_each_thread_that_steps(native_run, paused):
+    """The watch is on this thread and the install on a second one. The first step is on a third one,
+    and the next step is on this thread again."""
+    model, shown = native_run
+    with ThreadPoolExecutor(max_workers=1) as network, ThreadPoolExecutor(max_workers=1) as training:
+        network.submit(P.install, "copy_values", COPY_DECL, COPY_TENSOR).result()
+        program = P._PROGS["copy_values"]
+        training.submit(_reach, 0, paused).result()
+        assert program.runs == 1, (program.state, program.error)
+        torch.testing.assert_close(shown[-1].cpu(), torch.arange(16, dtype=torch.float32))
+        model.payload.add_(1)
+        _reach(1, paused)
+        assert program.runs == 2, (program.state, program.error)
+        torch.testing.assert_close(shown[-1].cpu(), torch.arange(1, 17, dtype=torch.float32))
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize("native_device", [NATIVE_DEVICES[1]], indirect=True)
 @pytest.mark.parametrize("paused", [False, True], ids=["normal", "paused"])
 def test_cuda_writer_stream_finishes_after_refresh_on_first_use_rebind_and_cache_reuse(
@@ -2003,21 +2058,13 @@ def test_training_gives_the_same_weights_and_keeps_its_cuda_state_with_a_program
 def test_a_program_skips_its_pass_while_cuda_records_a_graph(native_run, paused):
     model, shown = native_run
     program = _install_copy()
-    controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
-
-    def reach(step):
-        if paused:
-            P.PausedPrograms(step).service(controls)
-        else:
-            P.at_step(step, capture=True)
-
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):
         model.payload.add_(1)
-        reach(0)
+        _reach(0, paused)
     assert program.runs == 0 and program.error is None and not shown
     graph.replay()
-    reach(1)
+    _reach(1, paused)
     assert program.runs == 1, program.error
     torch.testing.assert_close(shown[-1].cpu(), torch.arange(1, 17, dtype=torch.float32))
 

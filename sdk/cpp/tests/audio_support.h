@@ -1,3 +1,4 @@
+// Provides shared fixtures for the Caliper C++ audio tests.
 #pragma once
 #include "support/scoped_env.h"
 // test_cpp_audio.cpp: C++ SDK Session::audio tests covering off-by-default gate,

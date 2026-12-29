@@ -1,3 +1,4 @@
+// Checks that the visualization SQL example recreates an empty temporary table.
 #include "core/stores/data_store.h"
 
 #include <doctest/doctest.h>
