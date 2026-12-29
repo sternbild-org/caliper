@@ -18,7 +18,7 @@ UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root);
 // The type that the type check recorded for a value.
 std::optional<Luau::TypeId> value_type(const Luau::Module& module, const Luau::AstExpr* expr);
 
-// Finds each key that a type of `definitions` does not declare, and each text in place of a table of these types.
+// Finds each key that a type of `definitions` does not declare, and each value of a different kind than its field.
 // `module` is the result of the type check of `root`.
 std::vector<UiLintFinding> find_invalid_options(Luau::AstStatBlock* root, const Luau::Module& module,
                                                 const Luau::TypeArena& definitions);

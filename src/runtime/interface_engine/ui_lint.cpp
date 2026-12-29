@@ -2125,11 +2125,34 @@ struct ManualDragVisitor : Luau::AstVisitor {
     }
 };
 
-// True when a value of `type` can be a text.
-bool holds_text(Luau::TypeId type) {
+// The kinds of value that a type holds. The rule does not compare a type that holds kOther.
+enum ValueKind : unsigned { kNil = 1, kBoolean = 2, kNumber = 4, kText = 8, kTable = 16, kOther = 32 };
+
+unsigned value_kinds(Luau::TypeId type) {
     type = Luau::follow(type);
-    const auto* any_of = Luau::get<Luau::UnionType>(type);
-    return any_of ? std::any_of(any_of->options.begin(), any_of->options.end(), holds_text) : Luau::isString(type);
+    if (const auto* any_of = Luau::get<Luau::UnionType>(type)) {
+        unsigned kinds = 0;
+        for (Luau::TypeId part : any_of->options) kinds |= value_kinds(part);
+        return kinds;
+    }
+    if (const auto* all_of = Luau::get<Luau::IntersectionType>(type)) {
+        unsigned kinds = ~0u;
+        for (Luau::TypeId part : all_of->parts) kinds &= value_kinds(part);
+        return kinds;
+    }
+    if (Luau::get<Luau::NegationType>(type)) return ~0u;
+    if (Luau::isString(type)) return kText;
+    if (Luau::isNumber(type)) return kNumber;
+    if (Luau::isBoolean(type)) return kBoolean;
+    if (Luau::isNil(type)) return kNil;
+    return Luau::get<Luau::TableType>(type) ? kTable : kOther;
+}
+
+std::string kind_names(unsigned kinds) {
+    std::string names;
+    for (const auto& [kind, name] : {std::pair{kBoolean, "a boolean"}, {kNumber, "a number"}, {kText, "a text"}, {kTable, "a table"}})
+        if (kinds & kind) names += (names.empty() ? "" : " or ") + std::string(name);
+    return names;
 }
 
 // The keys and the list items that the declared types of one table take.
@@ -2139,7 +2162,7 @@ struct TableKeys {
 };
 
 // Compares the tables of a piece with the types of `definitions`. The type check accepts a key that a type does not
-// declare, and a text in place of a table whose fields are all optional.
+// declare, a text in place of a table whose fields are all optional, and a wrong field in the call of an overload.
 struct OptionsVisitor : Luau::AstVisitor {
     struct Field {
         Luau::AstExprIndexName* name;
@@ -2211,7 +2234,8 @@ struct OptionsVisitor : Luau::AstVisitor {
         f.line = static_cast<int>(at.begin.line) + 1;
         f.column = static_cast<int>(at.begin.column) + 1;
         f.source = "docs/development/piece-interfaces.md#option-and-record-types";
-        f.message = what + ". The table takes the keys ";
+        f.message = what;
+        if (!keys.declared.empty()) f.message += ". The table takes the keys ";
         for (const auto& [name, types] : keys.declared) f.message += (name == keys.declared.begin()->first ? "" : ", ") + name;
         f.message += " (source: " + f.source + ").";
         findings.push_back(std::move(f));
@@ -2229,17 +2253,19 @@ struct OptionsVisitor : Luau::AstVisitor {
         const auto made = local ? tables.find(local->local) : tables.end();
         auto* table = made != tables.end() ? made->second : expr ? expr->as<Luau::AstExprTable>() : nullptr;
         const std::optional<Luau::TypeId> given = value_type(module, expr);
-        const bool text = !table && given && holds_text(*given) && std::none_of(types.begin(), types.end(), holds_text);
+        unsigned taken = kNil;
+        for (Luau::TypeId type : types) taken |= value_kinds(type);
+        const unsigned kinds = given ? value_kinds(*given) : kNil;
+        const unsigned wrong = (kinds | taken) & kOther ? 0 : kinds & ~taken;
         TableKeys keys;
-        if ((!table && !text) || types.empty() ||
+        if ((!table && !wrong) || types.empty() ||
             !std::all_of(types.begin(), types.end(), [&](Luau::TypeId type) { return collect(type, keys); }))
             return;
-        if (!table) {
-            if (!keys.declared.empty()) add(keys, expr->location, "The value is a text in place of a table");
-            return;
-        }
-        checked.insert(table);
+        if (table) checked.insert(table);
+        if (wrong) add(keys, expr->location, "The value is " + kind_names(wrong) + " in place of " + kind_names(taken));
+        if (wrong || !table) return;
         for (const auto& item : table->items) {
+            if (auto* inner = item.value->as<Luau::AstExprTable>()) checked.insert(inner);
             if (const auto name = extract_const_string(item.key)) {
                 check_key(keys, std::string(*name), item.key->location, item.value);
             } else if (!item.key || extract_const_number(item.key)) {
@@ -2277,7 +2303,7 @@ struct OptionsVisitor : Luau::AstVisitor {
         return true;
     }
 
-    // The checker also records a type for an operand, thus only a whole value stands for a text in place of a table.
+    // The checker also records a type for an operand, thus only a whole value stands for a wrong one.
     void check_values(const Luau::AstArray<Luau::AstExpr*>& values) {
         for (Luau::AstExpr* value : values)
             if (const Luau::TypeId* expected = module.astExpectedTypes.find(value)) check({*expected}, value);

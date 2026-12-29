@@ -288,3 +288,42 @@ TEST_CASE("ui_piece: a call with several overloads takes a value of type any") {
         CHECK(refused.diagnostic.line == 3);
     }
 }
+
+TEST_CASE("ui_piece: a wrong value in the style of a plot call is a finding at its place") {
+    using Place = std::pair<int, int>;
+    const auto places = [](const std::string& body) {
+        const auto checked = caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n" + body + "\nend }\n");
+        CHECK_MESSAGE(checked.ok(), checked.diagnostic.message);
+        std::vector<Place> found;
+        for (const auto& finding : checked.lint)
+            if (finding.code == "piece.ui_lint_invalid_options") found.push_back({finding.line, finding.column});
+        return found;
+    };
+    struct Row {
+        const char* call;
+        const char* wrong;
+        const char* valid;
+    };
+    for (const Row row : {
+             Row{"plot.line('l', { 1, 2 }, { color = VALUE })", "'red'", "theme.accent"},
+             Row{"plot.line('l', { 1, 2 }, { line_weight = VALUE })", "true", "if theme.accent > 1 then 2 else nil"},
+             Row{"plot.line('l', { 1, 2 }, { horizontal = VALUE })", "1", "false"},
+             Row{"plot.line('l', { 1, 2 }, { keys = VALUE })", "'a'", "{ 1, 2 }"},
+             Row{"plot.line('l', { 1, 2 }, { keys = { VALUE } })", "true", "'a'"},
+             Row{"plot.bars('l', { 1, 2 }, { bar_size = VALUE })", "{ 1 }", "state.get('size')"},
+             Row{"plot.shaded('l', { 1, 2 }, { 1, 2 }, { marker = VALUE })", "2", "'circle'"},
+             Row{"plot.scatter('l', 'source', { size = VALUE })", "'big'", "4"},
+             Row{"plot.scatter('l', 'source', { size_col = VALUE })", "true", "'loss'"},
+         }) {
+        CAPTURE(row.call);
+        const std::string call = row.call;
+        const std::size_t at = call.find("VALUE");
+        const auto with = [&](const char* value) { return places(std::string(call).replace(at, 5, value)); };
+        CHECK(with(row.wrong) == std::vector<Place>{{2, static_cast<int>(at) + 1}});
+        CHECK(with(row.valid) == std::vector<Place>{});
+    }
+    CHECK(places("plot.line('l', { 1, 2 }, { color = 1, unknown = { 'a' } })") == std::vector<Place>{{2, 39}});
+    CHECK(places("local style = { color = 'red' }\nplot.line('l', { 1, 2 }, style)") == std::vector<Place>{{2, 25}});
+    CHECK(places("local style = {}\nstyle.color = 'red'\nplot.line('l', { 1, 2 }, style)") == std::vector<Place>{{3, 15}});
+}

@@ -269,7 +269,7 @@ The settle check uses the component budget for a library panel or control.
 | `piece.ui_lint_raw_color` | `kPieceUiLintRawColor` | UI static check | A UI piece uses a constant color instead of a theme token. |
 | `piece.ui_lint_raw_spacing` | `kPieceUiLintRawSpacing` | UI static check | A UI piece uses a pixel constant instead of a spacing token. |
 | `piece.ui_lint_manual_drag` | `kPieceUiLintManualDrag` | UI static check | A UI piece keeps handle or region capture state instead of a host gesture. |
-| `piece.ui_lint_invalid_options` | `kPieceUiLintInvalidOptions` | UI static check | table in ui.luau with a key that its declared type does not have, or with a value without a key, or a text in place of the table |
+| `piece.ui_lint_invalid_options` | `kPieceUiLintInvalidOptions` | UI static check | table in ui.luau with a key that its declared type does not have, a value without a key or a wrong value, or a text in place of the table |
 | `piece.ui_lint_baked_data` | `kPieceUiLintBakedData` | UI static check | table literal embeds more than 128 numeric constants instead of reading live tensors or calling run.eval |
 | `piece.ui_lint_text_clipped` | `kPieceUiLintTextClipped` | UI offscreen layout check | rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance |
 | `piece.ui_lint_text_overlap` | `kPieceUiLintTextOverlap` | UI offscreen layout check | two distinct rendered text items in a UI panel collide with overlapping bounding boxes |
