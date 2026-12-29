@@ -24,7 +24,7 @@ The first table counts each source line in `tools/` once. A separate row identif
 | 11. `package` Builds, downloads, archives and release checks | 1,881 | [CPack](https://cmake.org/cmake/help/latest/module/CPack.html), [cibuildwheel](https://cibuildwheel.pypa.io/en/stable/), [Emscripten](https://emscripten.org/docs/compiling/Building-Projects.html) | Keep | Separate builds cannot verify that the app, wheel and viewer contain the same assets or that examples use only the installed Caliper SDK. |
 | 12. `package` Installation and removal | 1,213 | [CPack](https://cmake.org/cmake/help/latest/module/CPack.html), [pip](https://pip.pypa.io/en/stable/topics/local-project-installs/) | Keep | A package list cannot distinguish the components that Caliper installed from local additions that must survive removal. |
 | 13. `registry` Bindings, catalogs, references and checks of source copies | 7,962 | [OpenAPI Generator](https://openapi-generator.tech/docs/generators/python/), [Python jsonschema](https://python-jsonschema.readthedocs.io/en/stable/validate/) | Keep | A schema or client generator cannot check each copy of a registered value across native code, language bindings and pages. |
-| 14. `registry` Schema expansion and checks | 140 | [JSON Schema](https://json-schema.org/draft/2020-12/json-schema-core.html) | Format | Explicit variants can describe every field. The generator still applies overrides and derives patches that omit the ID and accept null values. |
+| 14. `registry` Schema expansion and checks | 140 | [JSON Schema](https://json-schema.org/draft/2020-12/json-schema-core.html) | Format | Explicit variants can describe every field. The generator expands references and derives patches that omit the ID and accept null values. |
 | 15. `registry` Product text | 34 | [gettext](https://docs.python.org/3/library/gettext.html) | Keep | A translation catalog separates messages from the code that displays them. The user workflow needs no translation. |
 | 16. `registry` Retired terms in code | 271 | [Vale](https://docs.vale.sh/formats/code) | Keep | The default scan checks comments. It misses identifiers and product strings that the project compares with the base commit. |
 | 17. `registry` Retired terms on pages | 111 | [Vale](https://docs.vale.sh/checks/existence) | Replace | Vale passed the trial. It found all 754 uses on the pages and flagged all 2,782 constructed cases. The project keeps the code scan. |
@@ -92,15 +92,15 @@ The rows below give the detail for each subfolder. Do not add these counts to th
 <!-- by hand: Each reason states which part of the job the standard tool does not cover. -->
 | Job | Lines | Established Format or Tool | Decision | Reason |
 |---|---:|---|---|---|
-| 66. `bench/bench_platform` Process priority | 19 | Python os | Keep | A generic priority call cannot select the available scheduler on each host. |
-| 67. `boundaries/includes` Include rules | 159 | Chromium checkdeps | Keep | The include check needs the public headers and the module order from the same build. |
-| 68. `boundaries/platform` Platform conditions | 104 | Clang | Keep | One compilation omits inactive conditions and Python imports. |
-| 69. `boundaries/python` Package boundaries | 68 | Import Linter | Keep | The import graph needs the package boundaries of Caliper Py. |
-| 70. `boundaries/web` JavaScript imports and reports | 3,570 | ESLint | Keep | The import rules need the boundary between Caliper JS and Caliper Web. |
-| 71. `docs/example_checks` Example checks | 509 | JSON Schema and doctest | Keep | The examples also include command recipes and partial declarations. |
-| 72. `docs/readers` Table sources | 2,842 | MkDocs | Keep | A page in the repository needs the same facts as the site. |
-| 73. `package/package_platform` Package host | 6 | Python platform | Keep | The platform name alone does not specify which host can build the disk image. |
-| 74. `sanitizer-suppressions/evidence` Fault reproductions | 367 | ThreadSanitizer | Keep | A report cannot reproduce the driver calls that cause it. |
-| 75. `shaders/naga-driver` Shader translator dependencies | 318 | Cargo | Keep | Cargo resolves the libraries but does not specify how to assign Metal resources. |
-| 76. `shaders/naga-driver/src` Shader translation | 474 | Naga | Keep | The command line does not supply the Metal resource map. |
-| 77. `shaders/shader_platform` Shader build | 54 | CMake | Keep | The shader tools and the target formats depend on the host. |
+| 66. `tools/bench/bench_platform` Process priority | 19 | Python os | Keep | A generic priority call cannot select the available scheduler on each host. |
+| 67. `tools/boundaries/includes` Include rules | 159 | Chromium checkdeps | Keep | The include check needs the public headers and the module order from the same build. |
+| 68. `tools/boundaries/platform` Platform conditions | 104 | Clang | Keep | One compilation omits inactive conditions and Python imports. |
+| 69. `tools/boundaries/python` Package boundaries | 68 | Import Linter | Keep | The import graph needs the package boundaries of Caliper Py. |
+| 70. `tools/boundaries/web` JavaScript imports and reports | 3,570 | ESLint | Keep | The import rules need the boundary between Caliper JS and Caliper Web. |
+| 71. `tools/docs/example_checks` Example checks | 509 | JSON Schema and doctest | Keep | The examples also include command recipes and partial declarations. |
+| 72. `tools/docs/readers` Table sources | 2,842 | MkDocs | Keep | A page in the repository needs the same facts as the site. |
+| 73. `tools/package/package_platform` Package host | 6 | Python platform | Keep | The platform name alone does not specify which host can build the disk image. |
+| 74. `tools/sanitizer-suppressions/evidence` Fault reproductions | 367 | ThreadSanitizer | Keep | A report cannot reproduce the driver calls that cause it. |
+| 75. `tools/shaders/naga-driver` Shader translator dependencies | 318 | Cargo | Keep | Cargo resolves the libraries but does not specify how to assign Metal resources. |
+| 76. `tools/shaders/naga-driver/src` Shader translation | 474 | Naga | Keep | The command line does not supply the Metal resource map. |
+| 77. `tools/shaders/shader_platform` Shader build | 54 | CMake | Keep | The shader tools and the target formats depend on the build platform. |
