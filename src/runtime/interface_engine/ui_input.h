@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/interface_engine/ui_slider_drag.h"
+
 #include <imgui.h>
 
 #include <cstdint>
@@ -18,6 +20,8 @@ public:
         ImVec2 min;
         ImVec2 max;
     };
+
+    UiSliderDrag sliders;
 
     UiPieceInput();
     ~UiPieceInput();

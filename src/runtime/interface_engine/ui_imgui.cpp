@@ -4452,7 +4452,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     auto present = [&](UiPieceReplay& frame, bool publish_input = false) {
         std::vector<UiPieceInput::HitRect> popup_rects;
         const auto popup = project_popup(frame, popup_rects);
-        if (!frame.replay(host_child, content_min, body_clip, surface_clip)) {
+        if (!frame.replay(host_child, content_min, body_clip, surface_clip, impl_->input.sliders.motion())) {
             impl_->input.release();
             return false;
         }
@@ -4579,6 +4579,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     if (impl_->pending_frame.valid() && (!impl_->pending_frame.belongs_to(parent.imgui) ||
         out.source_gate.unavailable || pending_run_changed)) {
         // A destination change or a run switch invalidates an outstanding upload.
+        impl_->context->slider_edits.discard(impl_->input.sliders);
         impl_->pending_frame.clear();
         impl_->clear_pending_upload();
         impl_->image_pool.discard_pending();
@@ -4656,7 +4657,7 @@ UiPanelDrawOutput UiPanelHost::draw(
                 impl_->pending_mask_captures.clear();
                 impl_->scene_provider->set_key_spaces(nullptr);
             }
-            if (!out.cursor_writes.empty()) impl_->context->slider_edits.publish();
+            impl_->context->slider_edits.present(impl_->input.sliders, out.cursor_writes);
             impl_->clear_pending_upload();
             impl_->shown_step = out.source_gate.step;
             impl_->shown_revision = impl_->pending_revision;
@@ -4715,6 +4716,8 @@ UiPanelDrawOutput UiPanelHost::draw(
         }
         frame.begin(impl_->frame_host(), parent, viewport, body_clip, look, size, stock_plot_selection,
                     ImRect(content_min, content_max), host_child->ID);
+        if (browser)
+            impl_->context->slider_edits.live = impl_->input.sliders.dispatch(content_min, frame.script_input().cursor.step);
     }
     const auto* active_input = &frame.script_input();
     auto unwind_attempt = [&](bool keep_popup_dismissal = false) {
@@ -4725,6 +4728,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         browser ? frame.initial_states() : input.states);
     auto finish_piece_frame = [&](UiPieceReplay* replay = nullptr) {
         const bool visible = frame.finish(parent.imgui, replay);
+        if (!replay) impl_->context->slider_edits.discard(impl_->input.sliders);
         parent.restore();
         impl_->input.finish(*parent.imgui, *impl_->context->imgui, false);
         return visible;
@@ -4946,6 +4950,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (!candidate.valid() || (new_source && !cacheable)) {
+        impl_->context->slider_edits.discard(impl_->input.sliders);
         impl_->image_pool.end_frame(true, false);
         out.partial_frame = true;
         out.source_gate.unavailable = true;
@@ -5031,6 +5036,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     impl_->shown_scene_sources = scene_snapshot;
     out.shown_step = impl_->shown_step;
     impl_->holding_last_good_frame = false;
+    impl_->context->slider_edits.present(impl_->input.sliders, res.cursor_writes);
     present(candidate, publish_input);
     if (cacheable)
         impl_->last_good_frame = std::move(candidate);
@@ -5058,7 +5064,6 @@ UiPanelDrawOutput UiPanelHost::draw(
     out.pick_writes = std::move(res.pick_writes);
     out.hover_pick = std::move(res.hover_pick);
     out.hover_writes = std::move(res.hover_writes);
-    if (!res.cursor_writes.empty()) impl_->context->slider_edits.publish();
     out.cursor_writes = std::move(res.cursor_writes);
     out.audio_actions = std::move(res.audio_actions);
     out.commands = std::move(res.commands);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/interface_engine/ui_slider_drag.h"
+
 #include <imgui_internal.h>
 
 #include <memory>
@@ -82,13 +84,15 @@ public:
         int command = -1;
         bool selected = false;
         bool visible() const;
+        void move_slider(UiSliderMotion slider) const;
     };
     static Anchor reserve(ImGuiWindow* window, ImVec2 origin, ImRect clip, ImRect surface);
     bool fits(const Anchor& anchor) const;
     void install(const Anchor& anchor) const;
 
     // Submit at the body anchor while the destination frame is open.
-    bool replay(ImGuiWindow* anchor, ImVec2 content_origin, const ImRect& body_clip, const ImRect& surface_clip) const;
+    bool replay(ImGuiWindow* anchor, ImVec2 content_origin, const ImRect& body_clip, const ImRect& surface_clip,
+                UiSliderMotion slider = {}) const;
 
     // Append visible overlay bounds in paint order.
     void collect_overlays(ImVec2 content_origin, const ImRect& surface_clip, std::vector<UiPieceOverlay>& out) const;
