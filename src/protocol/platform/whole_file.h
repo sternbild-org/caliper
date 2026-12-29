@@ -1,7 +1,9 @@
 // A writer owns one sibling of the target until publication. The caller owns
 // the folder and its lock. A failed write or rename leaves the target alone.
+// A forced stop before the rename can leave the sibling under its temporary name.
 #pragma once
 
+#include <cstdio>
 #include <filesystem>
 #include <string_view>
 #include <system_error>
@@ -22,6 +24,8 @@ public:
     std::error_code publish();
 
 private:
+    static std::FILE* open_exclusive(const std::filesystem::path& path);
+
     std::filesystem::path target_;
     std::filesystem::path temporary_;
     State state_ = State::open_failed;

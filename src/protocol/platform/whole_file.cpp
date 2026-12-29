@@ -2,7 +2,6 @@
 #include "protocol/platform/whole_file.h"
 
 #include "protocol/base/process_info.h"
-#include "protocol/base/write_file.h"
 
 #include <atomic>
 #include <cstdio>
@@ -16,11 +15,12 @@ WholeFile::WholeFile(const fs::path& target, std::string_view bytes) : target_(t
     // Exclusive creation also protects a sibling left by an earlier process with this ID.
     static std::atomic<unsigned long long> sequence{0};
     temporary_ += ".tmp-" + std::to_string(platform::process_id()) + "-" + std::to_string(++sequence);
-    auto* file = std::fopen(temporary_.string().c_str(), "wbx");
+    auto* file = open_exclusive(temporary_);
     if (!file) return;
-    state_ = State::write_failed;
-    // The byte writer checks the stream after close, which flushes its buffer.
-    if (std::fclose(file) == 0 && write_complete_file(temporary_, bytes)) state_ = State::ready;
+    const bool written = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    const bool flushed = std::fflush(file) == 0 && !std::ferror(file);
+    const bool closed = std::fclose(file) == 0;
+    state_ = written && flushed && closed ? State::ready : State::write_failed;
 }
 
 WholeFile::~WholeFile() {
