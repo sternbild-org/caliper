@@ -283,7 +283,8 @@ snapshot = '''
 series = '''
 {"type":"object","required":["sub","view","start","total","stamp_ns"],"properties":{
   "sub":{"type":"integer"},"view":{"type":"string"},"start":{"type":"integer"},"total":{"type":"integer"},
-  "stamp_ns":{"type":"integer"},"cursor":{"$ref":"#/$defs/optional_integer"},"decimated":{"$ref":"#/$defs/optional_integer"}
+  "stamp_ns":{"type":"integer"},"cursor":{"$ref":"#/$defs/optional_integer"},"decimated":{"$ref":"#/$defs/optional_integer"},
+  "replace_from":{"anyOf":[{"type":"integer","minimum":0,"maximum":9223372036854775807},{"type":"null"}]}
 }}'''
 event = '''
 {"type":"object","required":["view","type","detail"],"properties":{
