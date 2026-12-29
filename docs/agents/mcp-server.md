@@ -1,10 +1,12 @@
 # Caliper MCP
 
-Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an outside agent drive Caliper App. The agent can be Claude Code, Codex, or a program of your own. The agent starts `caliper-mcp` as a stdio server. The server exposes tools for commands available to agents, a local `tool_schema` tool and read-only resources. App commands use [Caliper API](http-api.md) on loopback. The server answers `tool_schema` locally. The [Side Chat](side-chat.md) hands the same executable to its chat agent.
+Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an outside agent drive Caliper App. The agent can be Claude Code, Codex, or a program of your own. The agent starts `caliper-mcp` as a stdio server.
+
+The server exposes tools for commands available to agents, a local `tool_schema` tool and read-only resources. App commands use [Caliper API](http-api.md) on loopback. The server answers `tool_schema` locally. The [Side Chat](side-chat.md) hands the same executable to its chat agent.
 
 ## Requirements
 
-1. Caliper App with Caliper API enabled: `caliper --api`, or the app with a chat agent started in the side chat, which starts the HTTP interface itself ([App Startup](http-api.md#app-startup)).
+1. Caliper App with Caliper API enabled. Start the app with `caliper --api` or start a chat agent in the side chat. The side chat starts the HTTP interface itself ([App Startup](http-api.md#app-startup)).
 2. `caliper-mcp`, which ships beside the `caliper` executable.
 
 When the HTTP interface starts, the app tries to write the **connection file** (`api.json`) in the app-data folder ([Folders and Environment](../reference/folders-and-environment.md#app-data-folder)) with mode 0600. An example path is `~/Library/Application Support/Caliper/api.json` on macOS. The app removes the file when it exits. If the write fails, the app prints a warning and continues, and `caliper-mcp` cannot find the HTTP interface. Thus the refusal `mcp.no_api_file` names two causes: Caliper API does not run, or it runs and could not write the file ([Connection File Failure](http-api.md#connection-file-failure)).
@@ -89,12 +91,12 @@ Without a turn ID, two uninterrupted turns can share one step. An edit that you 
 
 An edit you approve after the connection closes gets a separate undo step. An automatic turn can take more than one step when another edit would exceed the history byte limit. Consecutive edits to one blueprint share the first and last snapshots. The history discards older steps when it needs space.
 
-`caliper-mcp` validates call arguments against the full command schema before sending anything. It treats a null or empty string on an optional argument as omitted when the schema excludes it, matching the command layer. A `command.invalid_args` error lists allowed property names or the property description sentence and gives the exact `tool_schema` call. Successful calls return the command result as structured content and text, while PNG results (`capture_frame`, `panel_render`, and each panel and replay frame of `blueprint_check`) return as image content blocks.
+`caliper-mcp` validates call arguments against the full command schema before sending anything. It treats a null or empty string on an optional argument as omitted when the schema excludes it, matching the command layer. A `command.invalid_args` error lists allowed property names or the property description sentence and gives the exact `tool_schema` call. Successful calls return the command result as structured content and text. PNG results (`capture_frame`, `panel_render`, and each panel and replay frame of `blueprint_check`) return as image content blocks.
 
 A tool error sets `isError` to true. The text block gives the code, message and location. An approval request includes the approval ID. If a job holds a resource, `command.busy` includes its [job ID](run-control-and-events.md#command-jobs) in `error.job`. Follow the job with `events_wait` and submit the command again after the job ends.
 
 - A denial returns `command.denied`. Command cancellation returns `command.cancelled`. Session closure returns `command.shutdown`.
-- `caliper-mcp` codes, such as `mcp.no_api_file` when no file exists at the path of `api.json`, `mcp.app_unreachable` when nothing answers on the port in `api.json`, and `mcp.unknown_tool` or `mcp.bad_schema_path` when `tool_schema` receives an unknown tool name or schema path.
+- Examples of `caliper-mcp` codes include `mcp.no_api_file` when no file exists at the path of `api.json`. The code is `mcp.app_unreachable` when nothing answers on the port in `api.json`. The code is `mcp.unknown_tool` or `mcp.bad_schema_path` when `tool_schema` receives an unknown tool name or schema path.
 
 Approval behavior depends on the mode set for Caliper MCP clients in app settings (⌘,, under Permissions):
 
