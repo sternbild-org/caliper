@@ -116,6 +116,7 @@ if(TARGET caliper_builder_session)
     add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)
     # A diagnostic result ends this test, with no CTest deadline.
     set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_piece_commands_tests)
 endif()
 
 if(TARGET caliper_blueprint_runtime)
