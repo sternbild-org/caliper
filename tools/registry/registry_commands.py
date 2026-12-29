@@ -166,9 +166,11 @@ def _references(text: str, data: dict[str, Any], where: str) -> str:
             return json.dumps(data["defaults"][entry])
         if registry == "limits":
             limit = data["_limits"]["limit"].get(entry)
+            # The command text needs a fixed value that the product still uses.
             if not limit or limit["status"] != "active" or "value" not in limit:
                 _fail(where, f"requires an active fixed limit for limits.{entry}")
             number = limit["value"]
+            # JSON readers distinguish integer literals from floats. Omit the fraction only for whole values.
             return str(int(number)) if isinstance(number, float) and number.is_integer() else str(number)
         if registry != "versions":
             _fail(where, f"refers to the registry {registry}, and only defaults, versions and limits can supply a value")

@@ -1,5 +1,5 @@
 // live_shm.h: host-internal helpers shared by the live client (live_client.cpp),
-// the viewer-side shm source + session lister (live_run.cpp) and the core
+// the viewer-side shm source (shared_source.cpp), the session lister (discovery.cpp) and the core
 // glue (../../runtime/live/live_core.cpp): segment layout, the atomic accessors for the
 // shared sync words, header validation, process identity, the files of a session in
 // <data_root>/live and the small JSON reader/writer they need.
@@ -26,6 +26,7 @@
 #include <limits>
 #include <string_view>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -37,11 +38,23 @@
 
 namespace caliper_live {
 
-// caliper_live_last_error()'s thread-local string (one instance for every TU).
-inline std::string& live_err() {
-    static thread_local std::string e;
-    return e;
-}
+// A row of the table in the control segment: one stream of the session.
+using StreamEntry = CaliperLiveViewEntry;
+
+// caliper_live_last_error()'s string, one for each thread (one instance for every TU).
+class LiveError {
+public:
+    static void set(std::string why) { text() = std::move(why); }
+    static void set(const char* why) { text() = why; }   // a full stream sets it for each dropped snapshot
+    static void clear() { text().clear(); }
+    static const std::string& read() { return text(); }
+
+private:
+    static std::string& text() {
+        static thread_local std::string e;
+        return e;
+    }
+};
 
 // --- atomics on the shared mapping ------------------------------------------
 // Both processes see the same physical pages; ARM64 atomics on coherent memory
