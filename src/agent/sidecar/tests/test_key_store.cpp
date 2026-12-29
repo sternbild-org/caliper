@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 
 using namespace caliper_builder;
@@ -313,6 +314,18 @@ TEST_CASE("the offline switch passes through to the child and cannot be stripped
     }
 }
 
+TEST_CASE("a presets table without the variables to remove is refused") {
+    CHECK(override_env(R"({"override_env": ["LOGFIRE_TOKEN"]})") == std::vector<std::string>{"LOGFIRE_TOKEN"});
+    // The same tables and the same text as in the sidecar's test_presets.py.
+    for (const char* table : {R"({})", R"({"override_env": null})", R"({"override_env": []})",
+                              R"({"override_env": "LOGFIRE_TOKEN"})", R"({"override_env": ["LOGFIRE_TOKEN", ""]})",
+                              R"({"override_env": ["LOGFIRE_TOKEN", 1]})"}) {
+        CAPTURE(table);
+        CHECK_THROWS_WITH_AS(override_env(table), "The presets file has no list of the variables to remove.",
+                             std::runtime_error);
+    }
+}
+
 TEST_CASE("a child that must see no key gets none of the key and override variables") {
     acp::SpawnOptions spawn;
     spawn.argv = {"caliper-agent", "probe"};
@@ -328,7 +341,7 @@ TEST_CASE("a child that must see no key gets none of the key and override variab
     strip_key_environment(&spawn);
     set_parent_env("CALIPER_AGENT_OFFLINE", had ? before.c_str() : nullptr);
     for (const char* name : {"ANTHROPIC_API_KEY", "CALIPER_MODEL_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY",
-                             "OPENAI_BASE_URL", "CALIPER_AGENT_TEST_SCRIPT", "ANTHROPIC_LOG"}) {
+                             "OPENAI_BASE_URL", "LOGFIRE_TOKEN", "CALIPER_AGENT_TEST_SCRIPT", "ANTHROPIC_LOG"}) {
         CAPTURE(name);
         CHECK(find_var(spawn, name) == nullptr);
         CHECK(std::count(spawn.env_remove.begin(), spawn.env_remove.end(), std::string(name)) == 1);

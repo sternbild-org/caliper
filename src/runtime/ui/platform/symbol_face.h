@@ -1,3 +1,4 @@
+// The font lookup finds a system font for shortcut symbols.
 #pragma once
 #include <string>
 

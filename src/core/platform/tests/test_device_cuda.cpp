@@ -1,3 +1,4 @@
+// Checks the default device type and the device name when the driver detects a CUDA device.
 #include "../../../../tests/support/gpu_skip.h"
 #include "core/platform/device_query.h"
 #include "compute/device/cuda/cuda_driver.h"

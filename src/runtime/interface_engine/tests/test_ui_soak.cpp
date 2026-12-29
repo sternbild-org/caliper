@@ -1,7 +1,10 @@
+// Checks retained MNIST results and heap use across repeated frames.
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm.h"
+
+#include "../../../../tests/support/demo_piece.h"
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -421,8 +424,7 @@ void service_synthetic_eval(const caliper_ui::UiPanelDrawOutput& out, caliper_ui
 
 TEST_CASE("Morph bars use only the matching endpoint label") {
     HeadlessImGui ui;
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
+    const auto path = caliper_test::demo_piece("morph_boundary_stage");
     std::string source = read_file_text(path);
     const auto call = source.find("class_bars.draw(0, 0, cw, bars_h,");
     REQUIRE(call != std::string::npos);
@@ -463,8 +465,7 @@ end
 TEST_CASE("Morph sweep completes when the input view retains one image") {
     HeadlessImGui ui;
     caliper_ui::UiPanelHost host;
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
+    const auto path = caliper_test::demo_piece("morph_boundary_stage");
     host.set_piece("morph", "morph", read_file_text(path));
     REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
     auto in = make_exemplar_input("morph_boundary_stage");
@@ -495,8 +496,7 @@ TEST_CASE("Morph sweep completes when the input view retains one image") {
 TEST_CASE("Morph rail cancellation restores alpha before the press") {
     HeadlessImGui ui;
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
+    const auto path = caliper_test::demo_piece("morph_boundary_stage");
     std::string source = read_file_text(path);
     const auto point = source.find("local lp = canvas.local_pointer()");
     REQUIRE(point != std::string::npos);
@@ -539,8 +539,7 @@ namespace {
 // The Morph stage with test probes: it counts the bar draws, names the bar classes, and publishes the alpha of the
 // last scored image, the model step of the shown curve and the number of samples of the shown curve.
 std::string probed_morph_source(bool probe_recompute = false) {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
+    const auto path = caliper_test::demo_piece("morph_boundary_stage");
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);
@@ -1554,7 +1553,6 @@ TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the wind
 }
 
 TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusals and flat post-GC heap" * doctest::test_suite("long")) {
-    const std::filesystem::path root(CALIPER_TEST_SOURCE_ROOT);
     const std::vector<std::string> exemplars = {
         "conv_layer_maps",
         "dense_layer_response",
@@ -1585,12 +1583,7 @@ TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusa
         CAPTURE(name);
         const bool probe = name == "digit_occlusion";
         const std::string piece = probe ? "mnist_transform_probe" : name;
-        // Each piece folder holds one version, the one that the demo blueprints pin.
-        std::vector<std::filesystem::path> versions;
-        for (const auto& entry : std::filesystem::directory_iterator(root / "examples" / "mnist" / "pieces" / piece))
-            versions.push_back(entry.path());
-        REQUIRE(versions.size() == 1);
-        const std::string src = read_file_text(versions.front() / "ui.luau");
+        const std::string src = read_file_text(caliper_test::demo_piece(piece));
 
         caliper_ui::UiPanelHost host;
         host.set_piece("soak_" + name, "sha256:soak_" + name, src);
@@ -1698,8 +1691,7 @@ TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusa
 }
 
 TEST_CASE("Decision Boundary v5 keeps the previous complete curve, filmstrip, and bars across pair and mode recomputes and swaps in one frame") {
-    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
+    const auto path = caliper_test::demo_piece("morph_boundary_stage");
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);

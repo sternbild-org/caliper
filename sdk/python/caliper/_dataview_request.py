@@ -297,7 +297,8 @@ def _resolve(off: Offer, req: dict, kind: str, retain: int = SERIES_RETAIN_MIN) 
     tile = dv.get("tile")
     if tile is not None:
         if kind != "heatmap":
-            raise DataViewError("only a heatmap can tile")
+            from ._wire_dataview import ONLY_HEATMAP_TILES
+            raise DataViewError(ONLY_HEATMAP_TILES)
         if tile not in kept:
             raise DataViewError(f"the tile dim {_say(tile)} is not kept; the kept dims are "
                                 f"{_names(kept)}")

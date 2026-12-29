@@ -1,12 +1,15 @@
-"""The comparison of the kernels on two devices (tests/commands/wgsl_host/devices.py), without a GPU."""
+"""The comparisons of the kernel tests (tests/commands/wgsl_host/), without a GPU."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
-from struct import pack
+from struct import pack, unpack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wgsl_host"))
 import devices
+import expected_f32
+import host
 
 LAYOUT = [True, False]  # an item of one f32 and one integer
 
@@ -38,6 +41,29 @@ class Comparison(unittest.TestCase):
     def test_only_an_f32_below_the_normal_range_becomes_a_number(self):
         value = b"".join(devices.normal_inputs(LAYOUT, pack("<4I", 8, 8, 0x3F800000, 0)))
         self.assertEqual(value, pack("<fIfI", 8, 8, 1, 0))
+
+
+class DefinedResults(unittest.TestCase):
+    def test_a_result_has_the_bound_of_its_operation(self):
+        cases = json.loads(expected_f32.EXPECTED.read_text())["cases"]
+        for name in ("defined.functions", "defined.vectors", "defined.layouts", "row_norms.measure"):
+            for buffer, after in cases[name]["after"].items():
+                for i, want in enumerate(after):
+                    if isinstance(want, int):
+                        continue
+                    low, *_, high = want if isinstance(want, list) else [want, want]
+                    # Away from zero, a larger word is a larger distance.
+                    first, last = sorted(unpack("<I", pack("<f", end))[0] for end in (low, high))
+                    with self.subTest(name=name, buffer=buffer, word=i):
+                        self.assertTrue(host.agrees(want, pack("<I", first)))
+                        self.assertTrue(host.agrees(want, pack("<I", last)))
+                        self.assertFalse(host.agrees(want, pack("<I", last + 1)))
+                        if first:
+                            self.assertFalse(host.agrees(want, pack("<I", first - 1)))
+
+    def test_the_ranges_follow_the_rules_of_wgsl(self):
+        text = expected_f32.EXPECTED.read_text()
+        self.assertEqual(expected_f32.write(text), text)
 
 
 if __name__ == "__main__":

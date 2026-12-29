@@ -77,6 +77,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import _dataview, _wire
+from ._convert import EMPTY_SERIES
 from ._net_dataview import Call, Reduced, make_engine
 from ._programs import FLOOR_S
 from ._ring import DEFAULT_RATE_HZ, KIND_SERIES, rate_interval
@@ -902,7 +903,7 @@ class NetRing:
             t = t.detach()                       # reshaped when the chunk is made
             n = t.numel()
             if n == 0:
-                raise ValueError("series: empty value")
+                raise ValueError(EMPTY_SERIES)
             if n > SERIES_CAPACITY:
                 t = t.reshape(-1)[-SERIES_CAPACITY:]
                 n = SERIES_CAPACITY

@@ -1,3 +1,5 @@
+// Saves and restores the session document, previews and history.
+// The session drain publishes immutable snapshots. The writer owns the queue and the worker thread.
 #pragma once
 
 #include <condition_variable>

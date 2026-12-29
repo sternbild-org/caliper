@@ -324,13 +324,13 @@ test.describe('Session UI Pieces', () => {
   });
   const probeCases = [
     {
-      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/10',
+      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe',
       states: { probe_method: 'occlusion', probe_digit: 511 } as Record<string, unknown>,
       extra: {} as Json,
       expectStates: { probe_count: 512, probe_digit: 511 } as Record<string, unknown>, widget: 'Probe Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'landscape', piece: 'spatial_robustness/4',
+      name: 'spatial_robustness', panel: 'landscape', piece: 'spatial_robustness',
       // A page cannot evaluate, thus it keeps the results that another window wrote.
       states: { probe_digit: 511, sr_land_done: 7 } as Record<string, unknown>,
       extra: {
@@ -340,7 +340,7 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_land_done: 7 } as Record<string, unknown>, widget: 'Test Digit', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores/7',
+      name: 'spatial_robustness', panel: 'probe_scores', piece: 'mnist_probe_scores',
       states: { probe_digit: 511, sr_digit: 511, sr_true: 1, sr_wrong: 0, sr_scan_digits: 7,
         ...Object.fromEntries(Array.from({ length: 10 }, (_, c) => [`sr_score_${c}`, c === 1 ? 0.91 : 0.01])),
       } as Record<string, unknown>,
@@ -351,7 +351,7 @@ test.describe('Session UI Pieces', () => {
       expectStates: { probe_digit: 511, sr_digit: 511, sr_scan_digits: 7 } as Record<string, unknown>, widget: '', primitives: true,
     },
     {
-      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart/3',
+      name: 'spatial_robustness', panel: 'robustness_chart', piece: 'robustness_chart',
       states: {} as Record<string, unknown>,
       extra: {} as Json,
       // The chart draws a plot of the served series, with the step cursor.
@@ -363,7 +363,11 @@ test.describe('Session UI Pieces', () => {
     const name = c.name;
     test(`${name} ${c.panel} displays from its served sources without write commands`, async ({ page }, info) => {
       test.skip(info.project.name === 'canvas2d', 'UI pieces draw with WebGPU');
-      const source = fs.readFileSync(path.join(REPO, `examples/mnist/pieces/${c.piece}/ui.luau`), 'utf8');
+      // Each piece folder of the demo holds one version, the one that the blueprint pins.
+      const folder = path.join(REPO, 'examples/mnist/pieces', c.piece);
+      const versions = fs.readdirSync(folder);
+      expect(versions).toHaveLength(1);
+      const source = fs.readFileSync(path.join(folder, versions[0], 'ui.luau'), 'utf8');
       const expected = Object.fromEntries(Object.entries(c.expectStates).map(([id]) => [id, -1]));
       const fixture = uiFixture(name, c.panel, name, source, { ...expected, ...c.states } as States);
       const piece = fixture.panels[c.panel];

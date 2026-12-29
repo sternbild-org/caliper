@@ -76,7 +76,38 @@ void setup_plot_log_ticks(ImAxis axis, double lo, double hi) {
     ptrs.reserve(texts.size());
     for (const std::string& t : texts)
         ptrs.push_back(t.c_str());
-    ImPlot::SetupAxisTicks(axis, vals.data(), static_cast<int>(vals.size()), ptrs.data());
+    ImPlot::SetupAxisTicks(axis, vals.data(), static_cast<int>(vals.size()), ptrs.data(), true);
+}
+
+// A tick label that would cover the last visible one does not show, as with `labelOverlap` in Vega. The plot library hides
+// each second label at most, thus the labels of a low plot covered each other.
+void hide_covered_labels(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, bool log) {
+    const auto place = [log](double value) { return log ? std::log10(value) : value; };
+    const auto length = [vertical](const ImPlotTick& tick) { return vertical ? tick.LabelSize.y : tick.LabelSize.x; };
+    const double scale = pixels / (place(range.Max) - place(range.Min));
+    const ImPlotTick* last = nullptr;
+    for (ImPlotTick& tick : ticker.Ticks) {
+        if (!tick.ShowLabel || tick.LabelSize.x <= 0.0f || !range.Contains(tick.PlotPos))
+            continue;
+        if (last && (place(tick.PlotPos) - place(last->PlotPos)) * scale < 0.5 * (length(tick) + length(*last)))
+            tick.ShowLabel = false;
+        else
+            last = &tick;
+    }
+}
+
+// The plot library calls the locator of an axis when it knows the size of the plot.
+template <bool Log, bool OwnTicks>
+void locate_ticks(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* data) {
+    if constexpr (!OwnTicks)
+        (Log ? ImPlot::Locator_Log10 : ImPlot::Locator_Default)(ticker, range, pixels, vertical, formatter, data);
+    hide_covered_labels(ticker, range, pixels, vertical, Log);
+}
+
+ImPlotLocator tick_locator(bool log, bool own_ticks) {
+    if (own_ticks)
+        return log ? locate_ticks<true, true> : locate_ticks<false, true>;
+    return log ? locate_ticks<true, false> : locate_ticks<false, false>;
 }
 
 }  // namespace
@@ -248,6 +279,8 @@ bool ImGuiPlot::begin(std::string_view title, const UiPlotOptions& opts, const U
         const double hi = opts.log_y_max.value_or(opts.y_max.value_or(0.0));
         setup_plot_log_ticks(ImAxis_Y1, lo, hi);
     }
+    plot.Axes[ImAxis_X1].Locator = tick_locator(opts.x_log, plot.Axes[ImAxis_X1].Ticker.TickCount() > 0);
+    plot.Axes[ImAxis_Y1].Locator = tick_locator(opts.y_log, plot.Axes[ImAxis_Y1].Ticker.TickCount() > 0);
     if (opts.x_min.has_value() && opts.x_max.has_value())
         ImPlot::SetupAxisLimits(ImAxis_X1, *opts.x_min, *opts.x_max, ImPlotCond_Always);
     if (opts.y_min.has_value() && opts.y_max.has_value())

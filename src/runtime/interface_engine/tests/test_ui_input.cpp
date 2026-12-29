@@ -1050,6 +1050,7 @@ return { draw = function(ctx: UiContext)
     if mark_before_combo then
         draw_mark(upload)
         ui.same_line()
+        ui.set_next_width(60)
     end
     local mode, changed = ui.combo("Mode", 1, {"One", "Two", "Three", "Four", "Five", "Six",
         "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen"})

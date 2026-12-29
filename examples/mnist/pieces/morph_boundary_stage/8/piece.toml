@@ -1,0 +1,7 @@
+name = "morph_boundary_stage"
+version = 8
+description = "Interactive MNIST digit blending stage with cached bank, non-blanking recompute across pair and step updates, double-buffered filmstrip, trajectories, and live class bars"
+hash = "sha256:7cfc7d05a9acf81d234247a8e9cb4d0fd4a513db4be2ab27be1895db98e08167"
+
+[ui]
+frame_ms = 16

@@ -6,13 +6,14 @@
 //   field  = "{" name [ ":" format ] "}"
 //   format = [ "," ] [ "." digits ] ( "d" | "f" | "e" | "g" | "%" | "s" ) | "si" [ "." digits ]
 //
-// A format has at most 1,024 characters and 16 fields, and its output at
-// most 1,024 characters, ending with an ellipsis when longer. The language
-// has no expressions. It needs no ImGui and no platform code, so that the
+// The parser and formatter count Unicode code points. When the output
+// exceeds its limit, the last character is an ellipsis. The language has
+// no expressions. It needs no ImGui and no platform code, so that the
 // browser's blueprint runtime can build it to WebAssembly.
 //
 // The functions are defined in src/core/text/bound_text.cpp. Nothing
 // here throws.
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
@@ -23,6 +24,11 @@
 #include <core/error.h>
 
 namespace caliper_builder::text {
+
+inline constexpr std::size_t kMaxFormatChars = 1024;
+inline constexpr std::size_t kMaxFields = 16;
+inline constexpr std::size_t kMaxOutputChars = 1024;
+inline constexpr int kMaxPrecision = 20;
 
 // One field of a parsed format.
 struct FieldFormat {
@@ -41,8 +47,8 @@ struct ParsedText {
 };
 
 // Parses `format` against the names of the fields table. blueprint.bad_format
-// for an unknown name, an open or nested brace, a bad format, more than 16
-// fields or more than 1,024 characters.
+// for an unknown name, an open or nested brace, a bad format or a format
+// that exceeds the field or character limit.
 Error parse_bound_text(std::string_view format, const std::vector<std::string>& field_names, ParsedText* out);
 
 // Formats the values of the fields: a number with its format, a text with

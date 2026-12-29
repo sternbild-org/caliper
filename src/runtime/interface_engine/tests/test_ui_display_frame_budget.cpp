@@ -1,3 +1,4 @@
+// Checks how live panels share the frame budget and process input while workers publish frames.
 #include <doctest/doctest.h>
 
 #include "../../../../tests/support/interface_engine/panel_surface.h"

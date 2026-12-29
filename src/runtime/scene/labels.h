@@ -1,3 +1,4 @@
+// The scene projects labels for visible points and boxes into screen coordinates.
 #pragma once
 #include "runtime/scene/camera.h"
 #include "runtime/scene/scene.h"

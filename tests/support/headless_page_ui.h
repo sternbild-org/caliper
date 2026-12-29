@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace caliper_test {
 
@@ -22,7 +23,16 @@ struct HeadlessPageUi {
     bool new_glyphs = false;   // the last frame drew a text for the first time, and the glyph atlas grew
 };
 
-// The letters that the last frame drew in the area, without spaces.
+struct DrawnGlyph {
+    ImWchar letter;
+    ImRect ink;
+};
+
+// The glyphs that the last frame drew in the area, in the order of the draw lists. A glyph beyond its clip rectangle does
+// not show.
+std::vector<DrawnGlyph> drawn_glyphs(const ImRect& area);
+
+// The letters of these glyphs, without spaces.
 std::string drawn_words(const ImRect& area);
 
 }  // namespace caliper_test
