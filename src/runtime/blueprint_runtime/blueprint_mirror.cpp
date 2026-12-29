@@ -2,7 +2,6 @@
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
 
 #include "protocol/caliper_codes.gen.h"
-#include "core/names_gen.h"
 
 #include <core/blueprint/format.h>
 #include <core/session/shown_panel.h>
@@ -223,8 +222,7 @@ public:
         cb::RunState s = state_.value_or(cb::RunState{});
         if (s.attached && !person) {
             s.control = false;
-            s.why_not = std::string(caliper_names::kProductWebTitle) + " only reads: use " +
-                        std::string(caliper_names::kProductAppTitle) + " to change this control.";
+            s.why_not = cb::web_only_reads();
         }
         return s;
     }
