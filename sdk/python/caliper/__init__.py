@@ -43,7 +43,7 @@ import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _env_gen, _platform
+from . import _env_gen
 
 # A process that the app's model runner started ends when the app ends, also when the app crashes
 # before the script calls watch() or param(). Without CALIPER_RUN_APP_PID nothing of this loads.
@@ -59,6 +59,8 @@ from ._ring import (DEFAULT_RATE_HZ, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE, K
                     KIND_SERIES, LOCK, rate_interval)
 from ._route_registry import ROUTES as _ROUTES
 from ._route_registry import _attach_transport as _attach_transport, _detach_transport as _detach_transport
+from ._process_end import _close_details, _exit, _stop_details
+from ._process_end import _terminate as _terminate, _update_sigterm as _update_sigterm
 from ._versions_gen import PYTHON_PACKAGE
 
 if TYPE_CHECKING:
@@ -125,29 +127,6 @@ class ShowStats:
 
     def __bool__(self) -> bool:
         return True
-
-
-def _terminate(signum, frame) -> None:
-    # Unwind the interrupted operation before the exit handler takes its locks.
-    # The shell convention for an exit due to a signal is 128 + its number.
-    server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
-    if server is not None:
-        if server._end_reason is not None:
-            # A signal can interrupt the thread that submits the last batch.
-            # Wake the drain without waiting for this same thread to finish.
-            server._request_abort()
-            return
-        server._interrupted = True
-    raise SystemExit(128 + signum)
-
-
-def _update_sigterm() -> None:
-    def active():
-        # The network route stays alive through the drain after close()
-        # clears the route list. A second stop must still reach it.
-        return _ROUTES.current() or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
-
-    _platform.update_sigterm(active, _terminate)
 
 
 def _sync_result(w, name: str, kind: int, t0: float):
@@ -1522,23 +1501,6 @@ def log_lines() -> list[str]:
     return w.core.log_lines() if w is not None and not w.closed else []
 
 
-def _close_details() -> None:
-    ctl = globals().get("_CTL")
-    if ctl is None:
-        return
-    # Python runs a signal handler only after a native call returns. Wait again after each Ctrl-C
-    # so interpreter exit does not leave caliper.details in native code.
-    interrupt = None
-    while True:
-        try:
-            ctl._details_worker.close()
-            break
-        except KeyboardInterrupt as e:
-            interrupt = e
-    if interrupt is not None:
-        raise interrupt
-
-
 atexit.register(_close_details)
 
 
@@ -1546,30 +1508,6 @@ def _native_core():
     """The live ``_native.Core`` (or None), for benchmarks and tests."""
     w = _ROUTES.window()
     return w.core if w is not None and not w.closed else None
-
-
-def _exit() -> None:
-    # An uncaught exception unwinds the stack before atexit runs.
-    server = getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
-    if server is not None:
-        server._exiting = True
-    # Python runs a signal handler only after a native call returns (documentation of the module
-    # signal, "Execution of Python signal handlers"). Thus Ctrl-C does not end a compile on this
-    # thread, and here it does not end the wait for the compile on the program thread. Without that
-    # wait the process can abort (ProgramsPort.close).
-    interrupt = None
-    while True:
-        try:
-            try:
-                close()
-            finally:
-                if server is not None:
-                    server.abort()     # Ctrl-C can interrupt an earlier close
-            break
-        except KeyboardInterrupt as e:
-            interrupt = e
-    if interrupt is not None:
-        raise interrupt                # Python reports it and keeps the status of the script
 
 
 atexit.register(_exit)
@@ -1708,11 +1646,6 @@ from . import _programs                                        # noqa: E402
 from ._controls_selection import ItemSpace                    # noqa: E402
 from ._controls_types import Action, Param                       # noqa: E402
 _CTL = _controls.CONTROLS
-
-
-def _stop_details() -> None:
-    _CTL._details_worker.close(wait=False)
-
 
 atexit.register(_stop_details)
 

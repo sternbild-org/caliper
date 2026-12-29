@@ -2333,6 +2333,12 @@ class NetServer:
                            for st in list(self.producer.hist)}}
 
     # -- lifetime -------------------------------------------------------------------
+    def set_interrupted(self, interrupted: bool) -> None:
+        self._interrupted = interrupted
+
+    def mark_exiting(self) -> None:
+        self._exiting = True
+
     def close(self) -> None:
         """Send queued output and BYE in order. Call abort() to interrupt a blocked close."""
         exc = sys.exception()

@@ -477,7 +477,7 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 |---|---|---|---|---|
 | Run Control Calls | `_control_calls.py`, `test_control_calls.py` (done) | None | Caller. `step` has the training thread. | Move |
 | Route Registry | `_route_registry.py`, `test_route_registry.py` (done) | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
-| Process End | `_process_end.py`, `test_process_end.py` | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
+| Process End | `_process_end.py`, `test_process_end.py` (done) | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
 | Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` | None. It writes two records of the network ring today. The row ends two copies of the dispatch loop. | Caller | Owner First |
 | Final Reads | `_final_reads.py`, `test_final_reads.py` | None. It writes a record of the network ring today. | Training | Owner First |
 | Stream Calls | `_stream_calls.py`, `test_stream_calls.py` | None | Caller | Move |
