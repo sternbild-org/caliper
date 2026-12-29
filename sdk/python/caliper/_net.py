@@ -136,7 +136,7 @@ CAUSE_ABORTED = "output aborted"
 
 
 def _socket_error_text(error: OSError) -> str:
-    """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
+    """The text of the native sender for the same error (sock_error_text in src/protocol/net/platform)."""
     return _platform.socket_error_text(error)
 
 
@@ -2130,8 +2130,13 @@ class NetServer:
         def tell() -> None:
             for link in list(self.producer.links):
                 link.tell_programs()
+        self._call_on_loop(tell)
+
+    def _call_on_loop(self, fn) -> None:
+        """Run ``fn`` on the network thread, from any thread. The loop closes before the server
+        is marked closed, thus a request can find it closed. It then has no work left."""
         try:
-            self._loop.call_soon_threadsafe(tell)
+            self._loop.call_soon_threadsafe(fn)
         except RuntimeError:                          # the loop has closed
             pass
 
@@ -2144,10 +2149,7 @@ class NetServer:
         """From the training thread: something new for the pump."""
         if self._pump_idle and not self.closed:
             self._pump_idle = False
-            try:
-                self._loop.call_soon_threadsafe(self._pump_wake.set)
-            except RuntimeError:                      # the loop has closed
-                pass
+            self._call_on_loop(self._pump_wake.set)
 
     async def _pump(self) -> None:
         p = self.producer
@@ -2382,8 +2384,8 @@ class NetServer:
 
     def _wake_end(self):
         if self._aborting.is_set():
-            self._loop.call_soon_threadsafe(self._listener.abort)
-        self._loop.call_soon_threadsafe(self._pump_wake.set)
+            self._call_on_loop(self._listener.abort)
+        self._call_on_loop(self._pump_wake.set)
 
     def _handed_over(self, busy):
         if self._aborting.is_set():
