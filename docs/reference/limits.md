@@ -308,9 +308,9 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `blueprint_max_state_choices` | `1024` | None | Maximum allowed choices declared on one blueprint state variable. | Blueprint state bound in src/core/blueprint/state.h. |
 | `blueprint_max_state_list_items` | `256` | None | Maximum items stored in one list-typed blueprint state variable. | Blueprint state bound in src/core/blueprint/state.h. |
 | `blueprint_slider_abs_max` | `1000000000000000` | None | Maximum absolute numeric magnitude allowed for blueprint slider bounds and values. | Prevents ImGui slider range overflow and int64 conversion failure across validate.cpp and blueprint_controls.cpp. |
-| `blueprint_bound_text_max_chars` | `1024` | None | Maximum template and formatted output character count for bound text panels. | Bound text formatter caps in src/core/text/bound_text.cpp. |
-| `blueprint_bound_text_max_fields` | `16` | None | Maximum bound fields referenced inside one bound text format string. | Bound text formatter cap in src/core/text/bound_text.cpp. |
-| `blueprint_bound_text_max_precision` | `20` | None | Maximum decimal precision digits allowed in a bound text format specifier. | Bound text formatter cap in src/core/text/bound_text.cpp. |
+| `blueprint_bound_text_max_chars` | `1024` | None | Maximum template and formatted output character count for bound text panels. | Bound text formatter caps in src/core/text/bound_text.h. |
+| `blueprint_bound_text_max_fields` | `16` | None | Maximum bound fields referenced inside one bound text format string. | Bound text formatter cap in src/core/text/bound_text.h. |
+| `blueprint_bound_text_max_precision` | `20` | None | Maximum decimal precision digits allowed in a bound text format specifier. | Bound text formatter cap in src/core/text/bound_text.h. |
 | `piece_max_fields` | `16` | None | Maximum fields declared inside one piece resource struct layout. | Piece manifest cap shared by blueprint/piece.h and producer_runtime.inc. |
 | `piece_buffer_count_max` | `33554432` | None | Maximum elements declared in one piece buffer resource. | 128 MiB WebGPU storage binding divided by 4-byte elements equals 33,554,432. |
 | `piece_private_resource_bytes` | `67108864` | None | Maximum byte size of one private derive resource or draw-half buffer. | 64 MiB cap shared by blueprint/piece.h and producer_runtime.inc. |

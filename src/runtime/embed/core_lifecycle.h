@@ -1,3 +1,4 @@
+// These functions create and destroy the UI contexts for native hosts.
 // Native hosts share the renderer factory and the UI context lifecycle.
 #pragma once
 
