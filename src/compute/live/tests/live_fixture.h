@@ -6,6 +6,7 @@
 #include "../../../../tests/support/live_viewer.h"
 #include "../../../../tests/support/other_process.h"
 
+#include "compute/live/discovery.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
 
