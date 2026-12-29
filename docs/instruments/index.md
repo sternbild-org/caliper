@@ -26,11 +26,11 @@ flowchart LR
 
 ## Examples and Workflow
 
-Install Caliper App and Caliper SDK first, as [Installation](../introduction/installation.md) shows. A C++ instrument builds in its own folder against the installed `caliper-sdk` CMake package with `caliper_add_instrument()`. Then Caliper CLI validates the manifest and library against Caliper App with `caliper check`, and `caliper dev` opens the build folder directly.
+Install Caliper App and Caliper SDK first, as [Installation](../introduction/installation.md) shows. A C++ instrument builds in its own folder against the installed `caliper-sdk` CMake package with `caliper_add_instrument()`. Then Caliper CLI checks the manifest and library file presence against Caliper App with `caliper check`, and `caliper dev` opens the build folder directly.
 
 Two worked examples show the full workflow:
 
 - [Hello World](hello-world.md): The smallest torch-free instrument in C++, with one class, one macro, and an interactive plot.
 - [MNIST Example](mnist-example.md): The canonical ML instrument in C++ with LibTorch, background training, GPU textures, and live views.
 
-On macOS, Caliper App runs each library instrument in a separate `caliper-instrument-host` process, while `caliper shot`, Windows, and embed hosts load libraries in process. The child process runs with user privileges, thus Caliper App still treats every library instrument as trusted code. The instrument host guards every call into the library, and a fault quarantines that instrument while Caliper App stays responsive. [Trust Model](trust-model.md) describes the process boundary and fault rules. When an instrument fails, attach a debugger to `caliper-instrument-host` on macOS or to `caliper` on Windows ([Instrument Debugging](instrument-debugging.md)).
+On macOS and Linux with Vulkan, Caliper App runs each library instrument in a separate `caliper-instrument-host` process. Linux builds without Vulkan, `caliper shot`, Windows, and embed hosts load libraries in process. The child process runs with user privileges, thus Caliper App still treats every library instrument as trusted code. The instrument host guards every call into the library, and a fault quarantines that instrument while Caliper App stays responsive. [Trust Model](trust-model.md) describes the process boundary and fault rules. Attach a debugger to `caliper-instrument-host` on macOS or Linux with Vulkan, or to `caliper` on in-process hosts ([Instrument Debugging](instrument-debugging.md)).
