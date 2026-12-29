@@ -91,8 +91,7 @@ void release_typed(CaliperCore* core, View& v) {
     v.tex_w = v.tex_h = 0;
     v.texture.remove(core, v.name);
     v.numeric.clear();
-    v.xs.clear();
-    v.ys.clear();
+    v.clear_plot_buffers();
 }
 
 void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
@@ -107,27 +106,6 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 }
 
 }  // namespace
-
-// ---- shared with live_views_draw.cpp -----------------------------------
-// A plot's axes follow the data (fit every frame) until a pan or a wheel
-// over the plot, as the browser element's series does; a double click
-// follows again. The page hears every change, for its header toggle.
-void View::set_follow(const EventSink& sink, bool on) {
-    if (follow == on) return;
-    follow = on;
-    emit(sink, name, "toggle", Detail().text("name", "follow").flag("on", on).str());
-}
-
-void View::toggle_plot_tool(const EventSink& sink, Tool tool) {
-    if (tool == kToolLog) {
-        log_y = !log_y;
-        fit_once = true;
-        emit(sink, name, "toggle", Detail().text("name", "log").flag("on", log_y).str());
-    } else if (tool == kToolFollow) {
-        set_follow(sink, !follow);
-        if (follow) fit_once = true;
-    }
-}
 
 void View::record_points(uint64_t n, caliper_gfx::Route route) {
     count = (int64_t)n;
@@ -203,10 +181,9 @@ bool set_toggle(CaliperCore* core, const char* name, const char* toggle, bool on
     if (!v || !toggle) return false;
     const bool plot = v->kind == CALIPER_LIVE_KIND_SERIES || v->kind == CALIPER_LIVE_KIND_HISTOGRAM;
     if (std::strcmp(toggle, "follow") == 0 && plot) {
-        v->follow = on;
+        v->set_follow(on);
     } else if (std::strcmp(toggle, "log") == 0 && plot) {
-        v->log_y = on;
-        v->fit_once = true;   // a new scale: fit y once, as the browser views do
+        v->set_log(on);
     } else if (std::strcmp(toggle, "rotate") == 0 && v->kind == CALIPER_LIVE_KIND_POINTS) {
         v->panel.set_rotation(on);
     } else if (std::strcmp(toggle, "depth") == 0 && v->kind == CALIPER_LIVE_KIND_POINTS) {
@@ -364,7 +341,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
         target->count = (int64_t)target->numeric.samples().size();
         target->path = "cpu-read";
         target->imported = false;
-        target->draw_dirty = true;
+        target->request_plot_draw();
         caliper_stats::note_copy(core, name, (uint64_t)target->numeric.samples().size() * sizeof(float));
     }
     if (!ok) {

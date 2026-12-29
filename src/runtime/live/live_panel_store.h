@@ -92,7 +92,45 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
-struct View : PanelCell, PanelChrome, Images {
+// The frame thread owns the plot buffers, axes and selected range of each panel.
+class Plots {
+public:
+    // The host sets switches without a return event.
+    void set_follow(bool on);
+    void set_log(bool on);
+    void clear_plot_buffers();
+    void request_plot_draw();
+    void toggle_follow(const EventSink& sink, const std::string& name);
+    void toggle_log(const EventSink& sink, const std::string& name);
+    void reset_plot(const EventSink& sink, const std::string& name);
+    static void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v);
+    static void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v);
+
+    // The page and the input driver read the switches and the half-open range of steps or bins.
+    bool follow = true, log_y = false;
+    int64_t sel_s0 = 0, sel_s1 = 0;
+
+private:
+    void change_follow(const EventSink& sink, const std::string& name, bool on);
+    static void decimate_series(View& v, size_t buckets);
+    static void before_plot(CaliperLiveViewsState* S, View& v);
+    static void setup_zoom(const View& v);
+    static void after_plot(CaliperLiveViewsState* S, View& v);
+    void end_plot_input();
+    static bool plot_gesture(CaliperLiveViewsState* S, View& v, double mx);
+
+    std::vector<double> xs, ys;   // Series envelope or histogram centers.
+    bool draw_dirty = true;
+    bool fit_once = false;
+    bool log_fit_now = false;     // Fit the log axis to positive values this frame.
+    bool pan_pending = false;     // Apply the drag that stopped the axis fit next frame.
+    float pan_dx = 0.0f, pan_dy = 0.0f;
+    bool zoom_limits = false;
+    double zoom_lim[4] = {};     // x0, x1, y0, y1
+    float zoom_rate_saved = 0.0f;   // Restore the ImPlot wheel rate after the plot.
+};
+
+struct View : PanelCell, PanelChrome, Images, Plots {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
 
@@ -103,8 +141,6 @@ struct View : PanelCell, PanelChrome, Images {
     void set_sequence(uint64_t sequence) { seq = sequence; }
     void set_item_count(int64_t items) { count = items; }
 
-    void set_follow(const EventSink& sink, bool on);
-    void toggle_plot_tool(const EventSink& sink, Tool tool);
     void record_points(uint64_t n, caliper_gfx::Route route);
     void record_texture(const caliper_embed_views::TensorView* tv);
     void record_slot(const caliper_embed_views::TensorView& image, const caliper_live::Snapshot& s,
@@ -146,8 +182,6 @@ struct View : PanelCell, PanelChrome, Images {
 
     // SERIES / HISTOGRAM.
     ValuePayload        numeric;
-    std::vector<double> xs, ys;               // draw cache (series decimation / bar centres)
-    bool                draw_dirty = true;
 
     // AUDIO: frames-first f32 PCM (frames * channels floats) and sample rate in Hz.
     AudioPayload audio;
@@ -156,17 +190,6 @@ struct View : PanelCell, PanelChrome, Images {
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
     PanelGesture gesture;
     PanelEvents panel_events;
-    // SERIES / HISTOGRAM: the selected steps [s0, s1) or bins [b0, b1), s1 == s0: none.
-    int64_t sel_s0 = 0, sel_s1 = 0;
-    // SERIES / HISTOGRAM: follow (the axes fit the data every frame) or keep
-    // the user's pan and zoom, and a log scale for y. fit_once: fit next frame.
-    bool    follow = true, log_y = false, fit_once = false;
-    bool    log_fit_now = false;          // fit a log y axis to the positive values this frame
-    bool    pan_pending = false;          // a drag that stopped following: pan by it next frame
-    float   pan_dx = 0.0f, pan_dy = 0.0f;
-    bool    zoom_limits = false;          // set these limits (x0, x1, y0, y1) this frame
-    double  zoom_lim[4] = {};
-    float   zoom_rate_saved = 0.0f;       // ImPlot's own wheel zoom, off while the view zooms
     // Linked selection (wire protocol 3.1): the items of an item space that the
     // host says one axis of this view carries, sorted. Points are drawn over
     // the dimmed rest, heatmap rows or columns are marked, series steps get

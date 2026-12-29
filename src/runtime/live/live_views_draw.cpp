@@ -635,12 +635,105 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
 
 namespace {
 
+// The axis flags of a plot: fit while following, never fit y on a log scale
+// (setup_zoom does), and locked while a selection is dragged.
+void plot_flags(const CaliperLiveViewsState* S, const View& v, ImPlotAxisFlags* xf, ImPlotAxisFlags* yf) {
+    (void)S;
+    const Gesture& g = v.gesture.state();
+    const ImPlotAxisFlags lock = g.down && g.selecting ? ImPlotAxisFlags_Lock : 0;
+    const ImPlotAxisFlags fit = v.follow ? ImPlotAxisFlags_AutoFit : 0;
+    *xf = fit | lock;
+    *yf = (v.log_y ? 0 : fit) | lock;
+}
+
+// A band over the plot's whole height from x = a to x = b (plot units).
+void plot_band(double a, double b, bool fill) {
+    const ImPlotRect lim = ImPlot::GetPlotLimits();
+    ImVec2 p = ImPlot::PlotToPixels(std::min(a, b), lim.Y.Max), q = ImPlot::PlotToPixels(std::max(a, b), lim.Y.Min);
+    if (q.x - p.x < 1.0f) q.x = p.x + 1.0f;
+    ImPlot::PushPlotClipRect();
+    ImDrawList* dl = ImPlot::GetPlotDrawList();
+    if (fill) dl->AddRectFilled(p, q, kSelFill);
+    dl->AddRect(p, q, kSelLine, 0.0f, 0, 1.0f);
+    ImPlot::PopPlotClipRect();
+}
+
+void plot_geometry(View& v) {
+    const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
+    const ImPlotRect lim = ImPlot::GetPlotLimits();
+    v.report(pp, ps, {lim.X.Min, lim.X.Max, lim.Y.Min, lim.Y.Max});
+}
+
+std::string step_detail(const View& v, int64_t step) {
+    Detail d;
+    d.integer("step", step);
+    const int64_t i = step - (int64_t)v.numeric.start();
+    if (i >= 0 && (size_t)i < v.numeric.samples().size() && std::isfinite(v.numeric.samples()[(size_t)i])) d.num("value", v.numeric.samples()[(size_t)i]);
+    return d.str();
+}
+
+// ---- histogram -------------------------------------------------------------
+std::string bin_detail(const View& v, int64_t b) {
+    const double lo = v.numeric.low(), w = ((double)v.numeric.high() - lo) / (double)std::max<size_t>(1, v.numeric.samples().size());
+    return Detail().integer("bin", b).num("lo", lo + (double)b * w).num("hi", lo + (double)(b + 1) * w)
+        .num("count", (double)v.numeric.samples()[(size_t)b]).str();
+}
+
+}  // namespace
+
+void Plots::clear_plot_buffers() {
+    xs.clear();
+    ys.clear();
+}
+
+void Plots::request_plot_draw() {
+    draw_dirty = true;
+}
+
+void Plots::set_follow(bool on) {
+    follow = on;
+}
+
+void Plots::set_log(bool on) {
+    log_y = on;
+    fit_once = true;   // Fit the new scale once, as the browser does.
+}
+
+void Plots::change_follow(const EventSink& sink, const std::string& name, bool on) {
+    if (follow == on) return;
+    set_follow(on);
+    emit(sink, name, "toggle", Detail().text("name", "follow").flag("on", on).str());
+}
+
+void Plots::toggle_follow(const EventSink& sink, const std::string& name) {
+    change_follow(sink, name, !follow);
+    if (follow) fit_once = true;
+}
+
+void Plots::toggle_log(const EventSink& sink, const std::string& name) {
+    set_log(!log_y);
+    emit(sink, name, "toggle", Detail().text("name", "log").flag("on", log_y).str());
+}
+
+void Plots::reset_plot(const EventSink& sink, const std::string& name) {
+    change_follow(sink, name, true);
+    if (log_y) {
+        log_y = false;
+        emit(sink, name, "toggle", Detail().text("name", "log").flag("on", false).str());
+    }
+    fit_once = true;
+    pan_pending = false;
+    zoom_limits = false;
+    if (sel_s1 != sel_s0) emit(sink, name, "select", "{}");
+    sel_s0 = sel_s1 = 0;
+    request_plot_draw();
+}
+
 // ---- series ----------------------------------------------------------------
 // Min/max envelope of the series into ~2*buckets points (index order), so a
 // long ring draws in bounded time and keeps its spikes.
-void decimate_series(View& v, size_t buckets) {
-    v.xs.clear();
-    v.ys.clear();
+void Plots::decimate_series(View& v, size_t buckets) {
+    v.clear_plot_buffers();
     const size_t n = v.numeric.samples().size();
     const size_t per = (n + buckets - 1) / buckets;
     for (size_t b0 = 0; b0 < n; b0 += per) {
@@ -664,14 +757,14 @@ void decimate_series(View& v, size_t buckets) {
 // plot, so that the pan or zoom shows this frame; fit once if asked. The
 // wheel zooms about the pointer by the browser element's factor (ImPlot's own
 // wheel zoom, a fixed step per event, is off meanwhile).
-void before_plot(CaliperLiveViewsState* S, View& v) {
+void Plots::before_plot(CaliperLiveViewsState* S, View& v) {
     const Gesture& g = v.gesture.state();
     ImGuiIO& io = ImGui::GetIO();
     const ImVec2 m = io.MousePos;
     const float* a = v.geo_area;
     const bool over = v.geo_valid && m.x >= a[0] && m.y >= a[1] && m.x < a[0] + a[2] && m.y < a[1] + a[3];
     if (v.follow && ((g.down && !g.selecting && g.moved) || (over && io.MouseWheel != 0.0f)))
-        v.set_follow(S->events, false);
+        v.change_follow(S->events, v.name, false);
     v.zoom_limits = false;
     if (v.pan_pending && a[2] > 0.0f && a[3] > 0.0f) {
         // The drag that stopped following moved the pointer while the axes
@@ -714,20 +807,9 @@ void before_plot(CaliperLiveViewsState* S, View& v) {
     }
 }
 
-// The axis flags of a plot: fit while following, never fit y on a log scale
-// (setup_zoom does), and locked while a selection is dragged.
-void plot_flags(const CaliperLiveViewsState* S, const View& v, ImPlotAxisFlags* xf, ImPlotAxisFlags* yf) {
-    (void)S;
-    const Gesture& g = v.gesture.state();
-    const ImPlotAxisFlags lock = g.down && g.selecting ? ImPlotAxisFlags_Lock : 0;
-    const ImPlotAxisFlags fit = v.follow ? ImPlotAxisFlags_AutoFit : 0;
-    *xf = fit | lock;
-    *yf = (v.log_y ? 0 : fit) | lock;
-}
-
 // After SetupAxes: this frame's wheel zoom, or the fit of a log y axis to
 // the positive values with 5% of their decades as padding (the browser views').
-void setup_zoom(View& v) {
+void Plots::setup_zoom(const View& v) {
     if (v.zoom_limits) {
         ImPlot::SetupAxesLimits(v.zoom_lim[0], v.zoom_lim[1], v.zoom_lim[2], v.zoom_lim[3], ImPlotCond_Always);
     } else if (v.log_fit_now) {
@@ -741,27 +823,26 @@ void setup_zoom(View& v) {
 }
 
 // Inside the plot, after its items: a double click follows again.
-void after_plot(CaliperLiveViewsState* S, View& v) {
-    if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) v.set_follow(S->events, true);
+void Plots::after_plot(CaliperLiveViewsState* S, View& v) {
+    if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) v.change_follow(S->events, v.name, true);
 }
 
 // After the plot, drawn or not: ImPlot's own wheel zoom back as it was.
-void end_plot_input(CaliperLiveViewsState* S, View& v) {
-    (void)S;
-    ImPlot::GetInputMap().ZoomRate = v.zoom_rate_saved;
+void Plots::end_plot_input() {
+    ImPlot::GetInputMap().ZoomRate = zoom_rate_saved;
 }
 
 // The gesture of a plot (series, histogram) while the host listens for
 // events: a left press inside the plot starts it, the drag follows the mouse
 // in plot x, the release ends it. ImPlot keeps its own pan, zoom and fit; the
 // axes are locked while a selection is dragged so they stay put.
-bool plot_gesture(CaliperLiveViewsState* S, View& v, double mx) {
+bool Plots::plot_gesture(CaliperLiveViewsState* S, View& v, double mx) {
     if (!v.gesture.track_plot(mx)) return false;
     const Gesture& g = v.gesture.state();
     if (v.follow && !g.selecting && g.moved) {
         // A pan stops following. ImPlot pans from the next frame on; the
         // movement so far is applied then (pan_pending).
-        v.set_follow(S->events, false);
+        v.change_follow(S->events, v.name, false);
         v.pan_pending = true;
         const ImGuiIO& io = ImGui::GetIO();
         v.pan_dx = io.MousePos.x - g.x0;
@@ -770,33 +851,7 @@ bool plot_gesture(CaliperLiveViewsState* S, View& v, double mx) {
     return v.gesture.release_plot();
 }
 
-// A band over the plot's whole height from x = a to x = b (plot units).
-void plot_band(double a, double b, bool fill) {
-    const ImPlotRect lim = ImPlot::GetPlotLimits();
-    ImVec2 p = ImPlot::PlotToPixels(std::min(a, b), lim.Y.Max), q = ImPlot::PlotToPixels(std::max(a, b), lim.Y.Min);
-    if (q.x - p.x < 1.0f) q.x = p.x + 1.0f;
-    ImPlot::PushPlotClipRect();
-    ImDrawList* dl = ImPlot::GetPlotDrawList();
-    if (fill) dl->AddRectFilled(p, q, kSelFill);
-    dl->AddRect(p, q, kSelLine, 0.0f, 0, 1.0f);
-    ImPlot::PopPlotClipRect();
-}
-
-void plot_geometry(View& v) {
-    const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
-    const ImPlotRect lim = ImPlot::GetPlotLimits();
-    v.report(pp, ps, {lim.X.Min, lim.X.Max, lim.Y.Min, lim.Y.Max});
-}
-
-std::string step_detail(const View& v, int64_t step) {
-    Detail d;
-    d.integer("step", step);
-    const int64_t i = step - (int64_t)v.numeric.start();
-    if (i >= 0 && (size_t)i < v.numeric.samples().size() && std::isfinite(v.numeric.samples()[(size_t)i])) d.num("value", v.numeric.samples()[(size_t)i]);
-    return d.str();
-}
-
-void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
+void Plots::draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 200.0f));
     if (!open) { ImGui::End(); return; }
     const size_t n = v.numeric.samples().size();
@@ -911,18 +966,11 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         ImPlot::EndPlot();
     }
     if (page_ticks) ImGui::PopFont();
-    end_plot_input(S, v);
+    v.end_plot_input();
     ImGui::End();
 }
 
-// ---- histogram -------------------------------------------------------------
-std::string bin_detail(const View& v, int64_t b) {
-    const double lo = v.numeric.low(), w = ((double)v.numeric.high() - lo) / (double)std::max<size_t>(1, v.numeric.samples().size());
-    return Detail().integer("bin", b).num("lo", lo + (double)b * w).num("hi", lo + (double)(b + 1) * w)
-        .num("count", (double)v.numeric.samples()[(size_t)b]).str();
-}
-
-void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
+void Plots::draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 200.0f));
     if (!open) { ImGui::End(); return; }
     const size_t B = v.numeric.samples().size();
@@ -1013,11 +1061,9 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         ImPlot::EndPlot();
     }
     if (page_ticks) ImGui::PopFont();
-    end_plot_input(S, v);
+    v.end_plot_input();
     ImGui::End();
 }
-
-}  // namespace
 
 // The browser's points view's sizes (sdk/js/views/points.ts, radius()), which the scene core
 // keeps: the side of a point in logical px, from 7 for a few hundred points down to 3 past 50,000.
@@ -1034,11 +1080,6 @@ bool reset_view(CaliperCore* core, const char* name) {
     if (!vp) return false;
     CaliperLiveViewsState* S = core->live_views;
     View& v = *vp;
-    const auto toggle_off = [&](bool& on, const char* toggle) {
-        if (!on) return;
-        on = false;
-        emit(S->events, v.name, "toggle", Detail().text("name", toggle).flag("on", false).str());
-    };
     switch (v.kind) {
         case CALIPER_LIVE_KIND_POINTS:
             // F or a double click: the camera fits the data's box again at the default angles, at
@@ -1055,14 +1096,7 @@ bool reset_view(CaliperCore* core, const char* name) {
         case CALIPER_LIVE_KIND_SERIES:
         case CALIPER_LIVE_KIND_HISTOGRAM:
             // A double click: the axes follow the data again, on a linear scale.
-            v.set_follow(S->events, true);
-            toggle_off(v.log_y, "log");
-            v.fit_once = true;
-            v.pan_pending = false;
-            v.zoom_limits = false;
-            if (v.sel_s1 != v.sel_s0) emit(S->events, v.name, "select", "{}");
-            v.sel_s0 = v.sel_s1 = 0;
-            v.draw_dirty = true;
+            v.reset_plot(S->events, v.name);
             break;
         case CALIPER_LIVE_KIND_HEATMAP:
         case CALIPER_LIVE_KIND_IMAGE:
@@ -1087,8 +1121,8 @@ void draw_view(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         case CALIPER_LIVE_KIND_HEATMAP:
         case CALIPER_LIVE_KIND_IMAGE:     Images::draw_texture_overlay(core, S, v); break;
         case CALIPER_LIVE_KIND_POINTS:    draw_points(core, S, v); break;
-        case CALIPER_LIVE_KIND_SERIES:    draw_series(core, S, v); break;
-        case CALIPER_LIVE_KIND_HISTOGRAM: draw_histogram(core, S, v); break;
+        case CALIPER_LIVE_KIND_SERIES:    Plots::draw_series(core, S, v); break;
+        case CALIPER_LIVE_KIND_HISTOGRAM: Plots::draw_histogram(core, S, v); break;
         case kKindScene:                  draw_scene(core, S, v); break;
         default: break;
     }
