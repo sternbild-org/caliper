@@ -7,6 +7,10 @@ import weakref
 
 import pytest
 import torch
+from test_net_controls import Viewer, run
+from test_net_controls import ctl as ctl
+from test_net_controls import make_server as make_server
+from test_net_controls import mode as mode
 
 from caliper import _wire as w
 from caliper._convert import plan_show
@@ -305,3 +309,114 @@ def test_required_views_encode_failure_ends_only_requesting_link(sender, monkeyp
     assert exc.value.code == w.CLOSE_PROTOCOL_ERROR
     peer.queue(w.Pong(12))
     assert drain(peer) == [w.Pong(12)]
+
+
+@pytest.fixture
+def evaluation_server(make_server):
+    import caliper
+    from caliper._watch_eval import WatchEvalService
+
+    server = make_server()
+    model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(1, 2))
+    service = WatchEvalService(caliper, model, []).attach()
+    try:
+        yield server
+    finally:
+        service.detach()
+
+
+def test_full_occlusion_request_diagnostics(evaluation_server):
+    from websockets.exceptions import ConnectionClosed
+
+    caps = [w.CAP_CONTROLS, w.CAP_INTERPRETATION]
+    current = caps + [w.CAP_EVAL_FULL_OCCLUDE, w.CAP_TIMELINES]
+    request = {"version": 1, "method": "run.eval", "params": {
+        "shape": [1, 1, 1, 1], "data_b64": ["AACAPw=="], "reply": "full", "key": "stroke",
+        "eval_id": EVAL_ID, "expand": {"occlude": {"size": 1, "stride": 1, "fill": 0}},
+    }}
+    malformed = {**request, "params": {**request["params"], "tag": -1}}
+
+    async def go():
+        async with Viewer(evaluation_server, caps) as legacy:
+            await legacy.send(w.Control(1, "interpret", interpretation=request))
+            reply = await legacy.expect((w.ControlReply, w.Error))
+            assert isinstance(reply, w.ControlReply) and reply.request_id == 1
+            assert reply.error == {"code": "interpret.unsupported",
+                                   "message": "Full occlusion is unavailable on this connection."}
+        async with Viewer(evaluation_server, current) as viewer:
+            assert w.CAP_EVAL_FULL_OCCLUDE in viewer.welcome.capabilities
+            await viewer.ws.send(w.encode_frame(w.MsgType.CONTROL, {
+                "request_id": 2, "op": "interpret", "interpretation": malformed,
+            }))
+            error = await viewer.expect((w.Error, w.ControlReply))
+            assert error == w.Error(w.ERR_BAD_REQUEST, "Invalid CONTROL request.",
+                                    in_reply_to=w.MsgType.CONTROL, request_id=2)
+        for request_id, body in ((True, malformed), (0, request)):
+            async with Viewer(evaluation_server, current) as viewer:
+                await viewer.ws.send(w.encode_frame(w.MsgType.CONTROL, {
+                    "request_id": request_id, "op": "interpret", "interpretation": body,
+                }))
+                with pytest.raises(ConnectionClosed) as closed:
+                    await viewer.expect((w.Error, w.ControlReply))
+                assert closed.value.rcvd.code == w.CLOSE_PROTOCOL_ERROR
+                assert closed.value.rcvd.reason == "CONTROL has no valid request ID"
+
+    run(go())
+
+
+def test_evaluation_view_refusals(sender, monkeypatch):
+    ring, producer, link = sender
+    publish(ring)
+    terminal(ring, producer, link)
+    ring.forget(VIEW)
+    reason = "The evaluation view is unavailable."
+    assert drain(link)[-1] == w.Error(w.ERR_INTERNAL, reason, in_reply_to=w.MsgType.CONTROL, request_id=31)
+
+    publish(ring, NEXT_ID)
+    monkeypatch.setattr(producer, "join", lambda *args, **kwargs: False)
+    link.subscribe(w.Subscribe(7, VIEW, 32))
+    assert drain(link)[-1].error == {"code": w.ERR_INTERNAL, "message": reason}
+
+
+def test_missing_evaluation_offer(evaluation_server, mode):
+    async def go():
+        async with Viewer(evaluation_server) as viewer:
+            reply = w.ControlReply(31, w.OP_INTERPRET, w.STATUS_OK, result={"eval_id": EVAL_ID})
+            if mode == "native":
+                connection, = evaluation_server.stats()["connections"]
+                assert evaluation_server.nio.send_required(connection["id"], w.encode(reply), VIEW, 1, 31)
+            else:
+                link, = evaluation_server.producer.links
+                evaluation_server._call_on_loop(lambda: link.queue_required(reply, offer=(VIEW, 1), request_id=31))
+            error = await viewer.expect((w.Error, w.ControlReply))
+            assert error == w.Error(w.ERR_INTERNAL, "The evaluation view is unavailable.",
+                                    in_reply_to=w.MsgType.CONTROL, request_id=31)
+
+    run(go())
+
+
+def test_evaluation_snapshot_encoding_refusal(evaluation_server, monkeypatch):
+    producer = evaluation_server.producer
+    copy_snapshot = producer._copy_snapshot
+
+    def oversize(pending):
+        axes = [{"name": "x" * (w.MAX_META_BYTES + 1)}]
+        pending.red = replace(pending.red, axes=axes)
+        return copy_snapshot(pending)
+
+    monkeypatch.setattr(producer, "_copy_snapshot", oversize)
+
+    async def go():
+        caps = [w.CAP_CONTROLS, w.CAP_INTERPRETATION, w.CAP_EVAL_FULL_OCCLUDE, w.CAP_TIMELINES]
+        async with Viewer(evaluation_server, caps) as viewer:
+            assert w.CAP_EVAL_FULL_OCCLUDE in viewer.welcome.capabilities
+            publish(evaluation_server.ring)
+            await viewer.expect(w.Views, lambda msg: any(view["name"] == VIEW for view in msg.views))
+            await viewer.send(w.Subscribe(7, VIEW, 32))
+            assert (await viewer.expect(w.ViewReply)).error is None
+            assert publish(evaluation_server.ring, NEXT_ID)
+            error = await viewer.expect((w.Error, w.Snapshot))
+            assert error == w.Error(w.ERR_INTERNAL, "The evaluation snapshot could not be encoded.",
+                                    in_reply_to=w.MsgType.SNAPSHOT, sub=7, view=VIEW)
+
+    run(go())
