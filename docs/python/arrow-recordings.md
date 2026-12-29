@@ -1,5 +1,5 @@
 ---
-kind: guide
+kind: procedure
 figure: none
 ---
 
@@ -7,7 +7,7 @@ figure: none
 
 The optional adapter writes named host tensors to an [Arrow IPC file](format.md). Install `pyarrow` in the environment of the script.
 The base package does not import it. The adapter uses private interfaces for the prototype.
-A session supplies the host values and completed evaluations at a checkpoint, before the step number changes.
+A session supplies tensors from host memory and completed evaluations at a checkpoint, before the step number changes.
 
 ## Step Capture
 
@@ -22,7 +22,7 @@ Exit the context after the loop to drain accepted steps. A worker error reaches 
 
 ## File Access
 
-This example uses two slots for two steps. It needs no model or running session.
+This example uses two slots for two steps. It needs no model or active session.
 
 ```python
 --8<-- "sdk/python/tests/test_arrow_recording.py:record"

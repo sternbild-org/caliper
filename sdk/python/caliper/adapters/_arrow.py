@@ -97,7 +97,7 @@ class Recorder(AbstractContextManager):
         self._writer = None
         self._schema = _FIELDS.with_metadata(
             {
-                "caliper.recording": _VERSION,
+                "caliper:recording:version": _VERSION,
                 "run": run,
                 "seed": "" if seed is None else str(index(seed)),
             }
@@ -207,7 +207,7 @@ class _Source(FileIO):
 
 def _metadata(schema):
     meta = schema.metadata or {}
-    version = meta.get(b"caliper.recording")
+    version = meta.get(b"caliper:recording:version")
     if version != _VERSION:
         raise ValueError(f"Unknown recording version: {version!r}")
     if schema != _FIELDS or b"run" not in meta or b"seed" not in meta:

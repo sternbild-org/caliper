@@ -26,7 +26,7 @@ def test_checkpoint_owns_the_input_options_and_outputs(tmp_path, monkeypatch):
     with pa.ipc.open_file(path) as reader:
         assert reader.num_record_batches == 1
         assert reader.schema.metadata == {
-            b"caliper.recording": b"1",
+            b"caliper:recording:version": b"1",
             b"run": b"first",
             b"seed": b"1",
         }
@@ -126,7 +126,7 @@ def test_follow_resumes_inside_a_batch_and_detects_the_footer(tmp_path):
 
 def test_unknown_recording_version_refuses_both_read_paths(tmp_path):
     path = tmp_path / "future.arrow"
-    schema = pa.schema([], metadata={"caliper.recording": "future"})
+    schema = pa.schema([], metadata={"caliper:recording:version": "future"})
     with pa.ipc.new_file(path, schema):
         pass
     reader = Recording(path)

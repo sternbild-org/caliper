@@ -1,7 +1,12 @@
+---
+kind: reference
+figure: none
+---
+
 # Arrow Recording Format
 
 Version 1 uses an Arrow IPC file with Zstandard compression. The schema metadata holds three UTF-8 strings.
-`caliper.recording` is `1`, `run` identifies the run, and `seed` is a decimal integer or an empty string for an unknown seed.
+`caliper:recording:version` is `1`, `run` identifies the run, and `seed` is a decimal integer or an empty string for an unknown seed.
 A reader rejects an absent or unknown version before it returns data.
 
 Each record batch holds one step. Step numbers increase and can have gaps. Each tensor has one row with five fields.
@@ -23,4 +28,4 @@ the `single` flag and the ordered output names in `roles`. Each role has one ten
 
 The footer indexes complete batches. Before close, a reader starts at byte 8, after the Arrow signature and padding.
 It reads the schema and complete batches as a stream. It reports the end of the last complete message and the file size.
-Only a valid footer confirms a clean close.
+A valid footer marks the end of the file.
