@@ -15,7 +15,6 @@
 #include "cli/cli_demo.h"
 #include "cli/cli_setup.h"
 #include "core/blueprint/blueprint.h"
-#include "core/error.h"
 #include "core/platform/subprocess.h"
 #include "core/runner/model_runner.h"
 #include "protocol/base/app_paths.h"
@@ -23,8 +22,6 @@
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/live/live_views_state.h"
 #include <atomic>
-#include <chrono>
-#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -70,7 +67,7 @@ void DemoFeatureProbe::reap_retired() {
 
 void DemoFeatureProbe::cancel_inflight() {
     if (active.shared) {
-        active.shared->cancel.store(true, std::memory_order_release);
+        active.shared->control.cancel();
         if (active.thread.joinable()) {
             if (active.shared->done.load(std::memory_order_acquire)) {
                 active.thread.join();
@@ -84,11 +81,11 @@ void DemoFeatureProbe::cancel_inflight() {
 }
 
 void DemoFeatureProbe::shutdown() {
-    if (active.shared) active.shared->cancel.store(true, std::memory_order_release);
+    if (active.shared) active.shared->control.cancel();
     if (active.thread.joinable()) active.thread.join();
     active = Worker{};
     for (Worker& w : retired) {
-        if (w.shared) w.shared->cancel.store(true, std::memory_order_release);
+        if (w.shared) w.shared->control.cancel();
         if (w.thread.joinable()) w.thread.join();
     }
     retired.clear();
@@ -131,7 +128,7 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
             "print(json.dumps({m: _has(m) for m in sys.argv[1:]}))\n";
 
         std::string out;
-        if (!shared->cancel.load(std::memory_order_acquire)) {
+        if (!shared->control.cancelled()) {
             caliper_builder::acp::SpawnOptions spawn;
             spawn.argv.reserve(3 + modules.size());
             spawn.argv.push_back(python_exe);
@@ -141,47 +138,17 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
             spawn.inherit_environment = true;
             spawn.new_process_group = true;
 
-            caliper_builder::Error err;
-            auto proc = caliper_builder::acp::Process::spawn(spawn, &err);
-            if (proc) {
-                proc->close_stdin();
-                bool cancelled = false;
-                char buf[4096];
-                while (true) {
-                    if (shared->cancel.load(std::memory_order_acquire)) {
-                        cancelled = true;
-                        break;
-                    }
-                    std::size_t got = 0;
-                    const auto io = proc->read_stdout(buf, sizeof(buf), &got, 50);
-                    if (io == caliper_builder::acp::IoStatus::ok && got > 0) {
-                        if (out.size() + got <= 256u * 1024u) out.append(buf, got);
-                    } else if (io == caliper_builder::acp::IoStatus::eof ||
-                               io == caliper_builder::acp::IoStatus::error) {
-                        break;
-                    }
-                }
-                caliper_builder::acp::ExitStatus st;
-                if (cancelled) {
-                    proc->terminate(0);
-                } else {
-                    const auto wait_end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-                    while (!proc->wait_for(25, &st)) {
-                        if (shared->cancel.load(std::memory_order_acquire)) {
-                            proc->terminate(0);
-                            break;
-                        }
-                        if (std::chrono::steady_clock::now() >= wait_end) {
-                            proc->terminate(1000);
-                            break;
-                        }
-                    }
-                }
-            }
+            caliper_builder::acp::RunLimits limits;
+            limits.max_output_bytes = 256u * 1024u;
+            limits.timeout_ms = -1;  // A new probe or shutdown interrupts either wait.
+            limits.kill_grace_ms = 0;
+            limits.control = &shared->control;
+            auto result = caliper_builder::acp::run_process(spawn, limits);
+            if (result.status.success() && !result.out_truncated) out = std::move(result.out);
         }
 
         std::map<std::string, bool> result;
-        if (!shared->cancel.load(std::memory_order_acquire) && !out.empty()) {
+        if (!shared->control.cancelled() && !out.empty()) {
             const auto pos = out.rfind('{');
             const std::string slice = pos == std::string::npos ? out : out.substr(pos);
             const nlohmann::json parsed = nlohmann::json::parse(slice, nullptr, false);
@@ -201,7 +168,7 @@ void DemoFeatureProbe::start(const std::string& python_exe) {
         }
         {
             std::lock_guard<std::mutex> lock(shared->m);
-            if (!shared->cancel.load(std::memory_order_acquire)) shared->installed = std::move(result);
+            if (!shared->control.cancelled()) shared->installed = std::move(result);
         }
         shared->done.store(true, std::memory_order_release);
     });

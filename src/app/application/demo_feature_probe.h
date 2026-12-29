@@ -3,6 +3,8 @@
 #pragma once
 
 #if CALIPER_WITH_BUILDER
+#include "core/jobs/job_control.h"
+
 #include <atomic>
 #include <map>
 #include <memory>
@@ -21,7 +23,7 @@ namespace caliper_app {
 struct DemoFeatureProbe {
     struct Shared {
         std::mutex m;
-        std::atomic<bool> cancel{false};
+        caliper_builder::JobControl control;
         std::atomic<bool> done{false};
         std::map<std::string, bool> installed;
     };
