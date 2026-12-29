@@ -1,4 +1,5 @@
 #include "runtime/instrument_process/input.h"
+#include "runtime/instrument_process/protocol.h"
 #include "runtime/instrument_process/parent_watch.h"
 #include "runtime/instrument_process/platform/shared_surface_mac.h"
 #include "runtime/instrument_process/service_proxy.h"
@@ -55,7 +56,7 @@ bool reply(const Reply& message) {
 [[noreturn]] void fault(const std::string& reason) {
     Reply message{ReplyKind::fault};
     std::snprintf(message.text, sizeof(message.text), "%s", reason.c_str());
-    if (!reply(message)) std::fprintf(stderr, "[instrument] %s\n", reason.c_str());
+    if (!reply(message)) std::fprintf(stderr, kFaultLogFormat, reason.c_str());
     // Instrument state can be corrupt. Do not run destructors in this image.
     _exit(EXIT_FAILURE);
 }
@@ -72,7 +73,7 @@ int serve(char** argv) {
     if (setsockopt(STDIN_FILENO, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)))
         fault("Could not configure the instrument frame socket.");
     ParentWatch owner(atoi(argv[1]));
-    if (!owner.running()) fault("Could not watch the app process.");
+    if (!owner.running()) fault(kAppWatchFailed);
     mach_port_t receiver = MACH_PORT_NULL;
     if (bootstrap_look_up(bootstrap_port, argv[2], &receiver) != KERN_SUCCESS) return 2;
     core_create_ui_context();
@@ -97,7 +98,7 @@ int serve(char** argv) {
 
     InstrumentLoader loader(host_caps(), argv[5], &host_job_system());
     loader.set_service_check(approve_service);
-    if (!loader.scan_selected(argv[3])) fault("Could not read the selected instrument manifest.");
+    if (!loader.scan_selected(argv[3])) fault(kManifestReadFailed);
     const int index = loader.find(argv[4]);
     CaliperHost host{};
     host.struct_size = sizeof(host);
@@ -108,8 +109,8 @@ int serve(char** argv) {
         if (auto* proxy = service::proxy_table(id)) return proxy;
         return services_get(id);
     };
-    if (index < 0) fault("The instrument manifest is missing.");
-    if (loader.at(index).manifest.kind != InstrumentKind::Library) fault("The selected instrument has no library.");
+    if (index < 0) fault(kManifestMissing);
+    if (loader.at(index).manifest.kind != InstrumentKind::Library) fault(kLibraryMissing);
     for (const auto& required : loader.at(index).manifest.required_services)
         if (!serves(required.c_str()) && !approve_service(required.c_str())) fault(missing_service_reason(required));
     if (!loader.launch(index, host)) {
@@ -125,24 +126,24 @@ int serve(char** argv) {
     Request r;
     while (connected) @autoreleasepool {
         if (!receive(r)) break;
-        if (!service::client_connected()) fault("The app service channel disconnected or timed out.");
+        if (!service::client_connected()) fault(kServiceDisconnected);
         if (r.kind != Kind::frame) {
             apply_input(r, io);
             continue;
         }
         if (r.code >= 2 || r.x <= 0 || r.y <= 0 || r.scale_x <= 0 || r.scale_y <= 0)
-            fault("Invalid geometry for the instrument frame.");
+            fault(kInvalidFrameGeometry);
         const size_t w = std::lround(r.x * r.scale_x), h = std::lround(r.y * r.scale_y);
         auto texture = slots[r.code];
         Reply ready{ReplyKind::ready, r.code};
         if (!texture || texture.width != w || texture.height != h) {
             IOSurfaceRef surface = create_surface(w, h);
-            if (!surface) fault("Could not create the instrument surface.");
+            if (!surface) fault(kSurfaceCreationFailed);
             texture = make_texture(device, surface);
             ready.surface_id = IOSurfaceGetID(surface);
             const bool sent = texture && send_surface(receiver, surface);
             CFRelease(surface);
-            if (!sent) fault("Could not transfer the instrument surface.");
+            if (!sent) fault(kSurfaceTransferFailed);
             slots[r.code] = texture;
         }
 

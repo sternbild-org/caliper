@@ -29,4 +29,14 @@ struct Reply {
     char text[256]{};  // estimate for a diagnostic or service name; long names are refused
 };
 
+inline constexpr char kSurfaceCreationFailed[] = "Could not create the instrument surface.";
+inline constexpr char kManifestReadFailed[] = "Could not read the selected instrument manifest.";
+inline constexpr char kSurfaceTransferFailed[] = "Could not transfer the instrument surface.";
+inline constexpr char kAppWatchFailed[] = "Could not watch the app process.";
+inline constexpr char kInvalidFrameGeometry[] = "Invalid geometry for the instrument frame.";
+inline constexpr char kServiceDisconnected[] = "The app service channel disconnected or timed out.";
+inline constexpr char kManifestMissing[] = "The instrument manifest is missing.";
+inline constexpr char kLibraryMissing[] = "The selected instrument has no library.";
+inline constexpr char kFaultLogFormat[] = "[instrument] %s\n";
+
 } // namespace caliper_surface
