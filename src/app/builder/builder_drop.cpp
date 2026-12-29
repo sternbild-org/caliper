@@ -223,7 +223,7 @@ PanePlan DropPlanner::plan_drop(const DragPayload& payload, const DropHit& hit) 
             const std::optional<blueprint::LayoutNode> root = cb::effective_layout(s);
             if ((hit.zone == DropZone::edge || hit.zone == DropZone::centre || hit.zone == DropZone::slot) &&
                 hit.panel == moved) {
-                plan.refusal = Error(caliper_codes::kLayoutSamePanel, "A panel cannot be placed next to itself.", "");
+                plan.refusal = Error(caliper_codes::kLayoutSamePanel, cb::kSamePanelPlacement, "");
                 return plan;
             }
             if ((hit.zone == DropZone::edge || hit.zone == DropZone::centre) && hit.where != "left") {

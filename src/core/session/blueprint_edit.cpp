@@ -365,7 +365,7 @@ BlueprintEdit layout_place(const LuauChecks& checks, const blueprint::Blueprint&
             fail(caliper_codes::kPanelNotFound, "The blueprint has no panel or control " + panel + ".", "args.panel"));
     if (panel == target)
         return refuse(
-            fail(caliper_codes::kLayoutSamePanel, "A panel cannot be placed next to itself.", "args.target"));
+            fail(caliper_codes::kLayoutSamePanel, kSamePanelPlacement, "args.target"));
     if (!s.find_panel(target) && !s.find_control(target))
         return refuse(fail(caliper_codes::kPanelNotFound, "The blueprint has no panel or control " + target + ".",
                            "args.target"));
