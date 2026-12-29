@@ -578,6 +578,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `metal_precompiled_cache_max` | `8` | None | Maximum precompiled Metal shader libraries cached in memory. | 8-entry LRU cache bound in src/compute/gfx/metal_backend.mm. |
 | `vulkan_swapchain_min_images` | `3` | None | Minimum Vulkan swapchain image count requested for triple-buffered presentation. | Triple-buffering count of 3 images in src/runtime/renderer/platform/vulkan_renderer_win.cpp. |
 | `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | 10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp. |
+| `alive_freshness_intervals` | `20` | None | Maximum number of recent step intervals that Caliper App uses to estimate how often a view updates. | VictoriaMetrics, `app/vmselect/promql/rollup.go`, `getScrapeInterval`, uses the last 20 intervals for its estimate. |
 | `operator_surface_default_cells` | `32768` | None | Default output cell count for the built-in surface operator kernel. | 32,768-cell default in src/compute/programs/operator_kernels.h. |
 | `operator_path_default_points` | `65536` | None | Default output point count for the built-in path operator kernel. | 65,536-point default in src/compute/programs/operator_kernels.h. |
 | `operator_workgroup_size` | `64` | None | Compute shader workgroup size used by built-in operator kernels. | 64-thread workgroup matches SIMD wavefront multiples across Apple and desktop GPUs. |
