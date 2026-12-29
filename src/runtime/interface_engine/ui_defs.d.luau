@@ -351,6 +351,7 @@ export type RegionGestureState = {
 }
 
 export type CanvasLocalPointer = {
+    clip_bottom: number?,
     hovered: boolean,
     active: boolean,
     x: number,
@@ -919,7 +920,6 @@ export type LegendOpts = {
 }
 
 export type LegendDefaults = {
-    read max_items: number,
     read swatch_size: number,
     read empty_text: string,
 }

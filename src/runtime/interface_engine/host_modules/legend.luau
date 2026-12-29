@@ -1,7 +1,6 @@
 --!strict
 -- Draws series legends and reports the selected item key.
 local DEFAULTS: LegendDefaults = table.freeze({
-    max_items = 10,
     swatch_size = 8,
     empty_text = "No series",
 })
@@ -90,32 +89,27 @@ local function draw(
     local vertical = opts ~= nil and opts.orientation == "vertical"
     local max_items = if opts ~= nil and opts.max_items ~= nil and is_finite(opts.max_items)
         then math.clamp(math.floor(opts.max_items), 1, 64)
-        else DEFAULTS.max_items
+        else total
     local sw = if opts ~= nil and opts.swatch_size ~= nil and is_finite(opts.swatch_size)
         then math.clamp(math.floor(opts.swatch_size), 5, 14)
         else DEFAULTS.swatch_size
     local active_key = if opts ~= nil then opts.active_key else nil
     local on_click_only = opts ~= nil and opts.on_click_only == true
-    local max_h: number? = if opts ~= nil and opts.max_height ~= nil and is_finite(opts.max_height)
-        then math.max(row_h, opts.max_height)
-        else nil
-
     local lp = canvas.local_pointer()
+    local max_h = if lp.clip_bottom ~= nil then lp.clip_bottom - y else math.huge
+    if opts ~= nil and opts.max_height ~= nil and is_finite(opts.max_height) then
+        max_h = math.min(max_h, math.max(row_h, opts.max_height))
+    end
+    if max_h < row_h then
+        return nil
+    end
     local pad_x = theme.space_1 + 2
     local gap = theme.space_1
     local result_key: string? = nil
 
     if vertical then
-        local max_rows = max_items
-        if max_h ~= nil then
-            local fit_rows = math.max(1, math.floor((max_h + 2) / (row_h + 2)))
-            max_rows = math.min(max_rows, fit_rows)
-        end
-        local overflow = total > max_rows
-        local shown_count = if overflow then math.max(0, max_rows - 1) else total
-        if overflow and shown_count == 0 and total > 0 then
-            shown_count = 0
-        end
+        local max_rows = math.min(max_items, math.floor((max_h + 2) / (row_h + 2)))
+        local shown_count = if total > max_rows then max_rows - 1 else total
 
         local cy = y
         for i = 1, shown_count do
@@ -211,7 +205,7 @@ local function draw(
 
         if cx > x and cx + chip_w + reserve_w > x + w then
             local next_y = cy + row_h + 4
-            if max_h ~= nil and next_y + row_h > y + max_h then
+            if next_y + row_h > y + max_h then
                 break
             end
             cx = x
@@ -219,13 +213,9 @@ local function draw(
         end
 
         -- Check if placing this chip leaves room for "+N more" on the last permitted line
-        if max_h ~= nil and remaining_after > 0 then
-            local on_last_row = (cy + row_h + 4 + row_h > y + max_h)
-            if on_last_row then
-                local need_w = more_badge_width(remaining_after) + gap
-                if cx + chip_w + need_w > x + w then
-                    break
-                end
+        if remaining_after > 0 and cy + 2 * row_h + 4 > y + max_h then
+            if cx + chip_w + gap + more_badge_width(remaining_after) > x + w then
+                break
             end
         end
 
@@ -270,7 +260,7 @@ local function draw(
         local bw = more_badge_width(hidden)
         if cx > x and cx + bw > x + w then
             local next_y = cy + row_h + 4
-            if max_h == nil or next_y + row_h <= y + max_h then
+            if next_y + row_h <= y + max_h then
                 cx = x
                 cy = next_y
             else

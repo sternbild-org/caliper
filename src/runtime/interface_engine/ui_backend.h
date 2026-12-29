@@ -231,6 +231,7 @@ struct UiCanvasLocalPointer {
     bool released = false;
     bool clicked = false;
     bool double_clicked = false;
+    std::optional<float> clip_bottom;  // Lower edge of the visible canvas in local coordinates.
 };
 
 struct UiCanvasInput {

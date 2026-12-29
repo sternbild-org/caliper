@@ -412,7 +412,7 @@ void push_scene_input_table(lua_State* state, const UiSceneInput& inp) {
 }
 
 void push_canvas_local_pointer_table(lua_State* state, const UiCanvasLocalPointer& lp) {
-    lua_createtable(state, 0, 16);
+    lua_createtable(state, 0, 17);
     lua_pushboolean(state, lp.hovered ? 1 : 0);
     lua_setfield(state, -2, "hovered");
     lua_pushboolean(state, lp.active ? 1 : 0);
@@ -443,6 +443,10 @@ void push_canvas_local_pointer_table(lua_State* state, const UiCanvasLocalPointe
     lua_setfield(state, -2, "released");
     lua_pushboolean(state, lp.clicked ? 1 : 0);
     lua_setfield(state, -2, "clicked");
+    if (lp.clip_bottom) {
+        lua_pushnumber(state, *lp.clip_bottom);
+        lua_setfield(state, -2, "clip_bottom");
+    }
     lua_pushboolean(state, lp.double_clicked ? 1 : 0);
     lua_setfield(state, -2, "double_clicked");
     lua_setreadonly(state, -1, 1);

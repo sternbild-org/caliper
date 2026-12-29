@@ -2299,6 +2299,10 @@ UiCanvasLocalPointer ImGuiUiBackend::canvas_local_pointer() const {
         out.released = vlp.released;
         out.clicked = vlp.clicked;
         out.double_clicked = vlp.double_clicked;
+        if (const ImDrawList* list = vector_surface_.draw_list()) {
+            const ImVec2 edge = list->GetClipRectMax();
+            out.clip_bottom = vector_surface_.to_local(edge.x, edge.y).y;
+        }
         return out;
     }
     return UiBackend::canvas_local_pointer();
