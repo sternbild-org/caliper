@@ -48,24 +48,35 @@ jobs:
           import re
           import subprocess
           import sys
+          import tomllib
 
           def git(*args):
               return subprocess.check_output(
                   ["git", "--no-replace-objects", *args], stderr=subprocess.DEVNULL
               )
 
-          # Code Conventions defines the agent domain and the exact project and GitHub accounts.
-          # The numeric prefixes distinguish the two registered automation accounts.
+          # This isolated step cannot import the registry validator from the checkout.
+          def dependabot_pair(base):
+              path = "registry/names.toml"
+              if not git("ls-tree", base, "--", path):
+                  return None
+              row = tomllib.loads(git("show", f"{base}:{path}").decode()).get("dependabot")
+              if row is None:
+                  return None
+              if not (isinstance(row, dict) and row.keys() == {"local", "domain"}
+                      and all(isinstance(part, str) and re.fullmatch(r"[^\s@<>]+", part) for part in row.values())):
+                  raise ValueError
+              return row["local"].encode(), row["domain"].encode()
+
           def allowed(email):
               local, separator, domain = email.partition(b"@")
               return bool(local and separator) and (
                   domain == b"agents.invalid"
+                  or (local, domain) == dependabot
                   or (local, domain) in {
                       (b"maintainers", b"sternbild.org"),
                       (b"noreply", b"github.com"),
                       (b"371399523+sternbild-agents[bot]", b"users.noreply.github.com"),
-                      # GitHub uses this pair for dependency updates from Dependabot.
-                      (b"49699333+dependabot[bot]", b"users.noreply.github.com"),
                   }
               )
 
@@ -89,6 +100,11 @@ jobs:
                   raise ValueError
           except (KeyError, OSError, ValueError, subprocess.CalledProcessError):
               sys.exit("::error::Cannot read the event commit range.")
+
+          try:
+              dependabot = dependabot_pair(base)
+          except (OSError, ValueError, subprocess.CalledProcessError):
+              sys.exit("::error::Cannot read the Dependabot pair in registry/names.toml at the event base.")
 
           if any(not allowed(email) for email in emails):
               sys.exit("::error::The event range contains a disallowed commit identity.")

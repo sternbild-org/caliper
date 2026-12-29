@@ -6,6 +6,9 @@
 
 schema_version = 1
 
+# Only the identity and documentation checks use this Git author pair.
+dependabot = { local = "49699333+dependabot[bot]", domain = "users.noreply.github.com" }
+
 # ---------------------------------------------------------------------------
 # Interfaces Page
 # ---------------------------------------------------------------------------

@@ -288,7 +288,7 @@ NAMES_REGISTRY_REL = "registry/names.toml"
 NAMES_REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
     {"schema_version", "products", "kinds", "fixed", "terms", "retired"}
 )
-NAMES_TOP_LEVEL_KEYS: frozenset[str] = NAMES_REQUIRED_TOP_LEVEL_KEYS | frozenset({"interfaces"})
+NAMES_TOP_LEVEL_KEYS: frozenset[str] = NAMES_REQUIRED_TOP_LEVEL_KEYS | frozenset({"interfaces", "dependabot"})
 NAMES_PRODUCT_KEYS: frozenset[str] = (
     frozenset({"title", "code_names", "glossary", "summary", "source", "status", "copies"})
     | INTERFACE_SITE_KEYS
@@ -1406,6 +1406,17 @@ def _validate_names_entry_id(reg_rel: str, section: str, entry_id: Any) -> str:
     return entry_id
 
 
+def dependabot_pair(data: dict[str, Any]) -> tuple[bytes, bytes] | None:
+    """Return the Git address parts. Older registries do not identify Dependabot."""
+    if "dependabot" not in data:
+        return None
+    row = data["dependabot"]
+    if not (isinstance(row, dict) and row.keys() == {"local", "domain"}
+            and all(isinstance(part, str) and re.fullmatch(r"[^\s@<>]+", part) for part in row.values())):
+        raise ValueError(f"{NAMES_REGISTRY_REL}: invalid Dependabot local part or domain")
+    return row["local"].encode(), row["domain"].encode()
+
+
 def validate_names(data: dict[str, Any]) -> None:
     """Validate registry/names.toml."""
     validate_schema_version("names", data)
@@ -1418,6 +1429,7 @@ def validate_names(data: dict[str, Any]) -> None:
     if missing_top:
         raise ValueError(f"{reg_rel}: missing required top-level key(s): {', '.join(missing_top)}")
 
+    dependabot_pair(data)
     products = _validate_names_section_table(reg_rel, data, "products")
     seen_product_pascal: set[str] = set()
     for raw_id, entry in products.items():
