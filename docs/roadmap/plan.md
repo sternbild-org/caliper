@@ -870,6 +870,28 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 | Texture Retirement | Blueprint Runtime | `test_blueprint_draw.cpp` | Center |
 | Slow Badge Mapping | Blueprint Runtime | `test_blueprint_draw.cpp` | Center |
 
+**`src/runtime/blueprint_runtime/tests/test_stroke_evidence.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| Binding Compatibility | Stroke Evidence | `test_stroke_evidence.cpp` | Center |
+| Publication History | Stroke Evidence | `test_stroke_evidence.cpp` | Center |
+| Stock Run Depth | Stroke Evidence | `test_stroke_evidence.cpp` | Center |
+| Panel Data Selection | Stroke Evidence | `test_stroke_evidence.cpp` | Center |
+| Watch Routes | Stroke Evidence | `test_stroke_watch.cpp` | Center |
+| Watched Publication | Stroke Evidence | `test_stroke_watch.cpp` | Center |
+| Live Controller Receipts | Stroke Evidence | `test_stroke_controller.cpp` | Center |
+| Stroke Input | Stroke Evidence | `test_stroke_controller.cpp` | Center |
+| Queued Evaluation Poll | Stroke Evidence | `test_stroke_controller.cpp` | Center |
+| Legacy Controller History | Stroke Evidence | `test_stroke_controller.cpp` | Center |
+| Window Controls | Stroke Evidence | `test_stroke_controller.cpp` | Center |
+| Runtime Notices | Stroke Evidence | `test_stroke_runtime.cpp` | Center |
+| Runtime Ink Continuity | Stroke Evidence | `test_stroke_runtime.cpp` | Center |
+| Digit Canvas Input | Digit Canvas | `test_digit_canvas.cpp` | Center |
+| Ink Across Model Steps | Stroke Evidence | `test_stroke_model_steps.cpp` | Center |
+| Linked Publication | Stroke Evidence | `test_stroke_linked_panels.cpp` | Center |
+
 **`src/app/builder/tests/test_node_editor.cpp`**
 
 <!-- by hand: Each group follows the subject that its cases prove. -->
