@@ -34,7 +34,7 @@ Across all 900 steps in 3.40 s, the rate limit skips 716 calls and 184 calls wri
 
 ## Sessions and Viewers
 
-The training process acts as a producer. Its first `caliper.*` view call opens a local live session when no route is open yet, unless `CALIPER_SESSION=0` disables that automatic session. The session creates POSIX shared-memory segments, and it writes a session file and makes a socket in the `live/` folder of the data folder ([Folders and Environment](../reference/folders-and-environment.md)). The client updates that file when views change and removes it when the session closes. [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout) describes the files, the socket, the segments, and the slots.
+The training process acts as a producer. Its first `caliper.*` view call opens a local live session when no route is open yet, unless `CALIPER_SESSION=0` disables that automatic session. The session creates POSIX shared-memory segments. It writes a session file and makes a socket in the `live/` folder of the data folder ([Folders and Environment](../reference/folders-and-environment.md)). The client updates that file when views change and removes it when the session closes. [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout) describes the files, the socket, the segments, and the slots.
 
 A viewer lists open sessions, connects to the socket of one session, and receives its segments. It then writes a heartbeat on every poll. The producer performs one atomic load and one clock read to check whether a viewer watches the session. A heartbeat younger than 1 second requests snapshots. When no viewer attaches, the view call returns immediately with no snapshot and no GPU work.
 
@@ -76,7 +76,9 @@ Each view owns 3 slots, or 1 slot for a series. The producer writes a new snapsh
 
 When no slot is available, the producer drops the new snapshot and increments a drop counter. The ring protects pending writes. A newer completed snapshot can replace an older one before publication.
 
-For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately. The ring checks pending writes in order and stops at the first unfinished write. It can publish the last successful snapshot before that write. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
+For MPS the ring records a `torch.mps.Event` after the snapshot. A CPU slot needs no event. CUDA tracks completion separately.
+
+The ring checks pending writes in order and stops at the first unfinished write. It can publish the last successful snapshot before that write. Subsequent view calls poll those events, and a background publisher thread also polls every 2 ms while snapshots wait. Thus a snapshot taken before a long training step still reaches the viewer promptly.
 
 The publisher releases its temporary reference to each ring after the poll. Thus an idle publisher cannot keep a server alive after its route closes.
 
@@ -84,7 +86,7 @@ Caliper never blocks on the viewer's GPU reads. The duration of a viewer slot cl
 
 ## Sampling and Speed
 
-Each view enforces a rate limit of 60 Hz by default. A call that arrives inside the rate interval returns after a single clock check. The viewer draws the newest completed snapshot of each view at up to 60 frames per second, and it skips older snapshots that completed between frames. A display cannot show more frames than its refresh rate, and every snapshot uses GPU time.
+Each view enforces a rate limit of 60 Hz by default. A call that arrives inside the rate interval returns after a single clock check. The viewer draws the newest completed snapshot of each view at up to 60 frames per second. It skips older snapshots that completed between frames. A display cannot show more frames than its refresh rate, and every snapshot uses GPU time.
 
 When a watched script calls `caliper.step()` and runs GPU derive programs, an adaptive cadence controller coordinates program passes and subscribed network views. That controller measures the base step time and the pass overhead, and it spaces passes across steps to keep overhead bounded ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). The sender delivers chunks from the retained series. Old values can expire before delivery.
 
