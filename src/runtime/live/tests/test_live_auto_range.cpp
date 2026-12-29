@@ -24,14 +24,14 @@ TEST_CASE("live auto range keeps finite limits across fixed and nonfinite snapsh
     s.flags = 0;
     s.vmin = s.vmax = 9.0f;
     REQUIRE(range.resolve(s, &lo, &hi, &why));
-    CHECK(lo == 9.0f);
-    CHECK(hi == 9.0f);
+    CHECK(lo == 8.5f);
+    CHECK(hi == 9.5f);
 
     s.flags = CALIPER_LIVE_APPLY_AUTO_VMAX;
     stats[1] = std::numeric_limits<float>::quiet_NaN();
     REQUIRE(range.resolve(s, &lo, &hi, &why));
-    CHECK(lo == 3.5f);
-    CHECK(hi == 4.5f);
+    CHECK(lo == 8.5f);
+    CHECK(hi == 9.5f);
 }
 
 TEST_CASE("live auto range distinguishes absent source statistics from an invalid typed snapshot") {

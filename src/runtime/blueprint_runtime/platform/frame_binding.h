@@ -1,3 +1,4 @@
+// Resolves draw parameters and held cursor steps for blueprint frames.
 #pragma once
 
 #include "runtime/draw/draw_host.h"

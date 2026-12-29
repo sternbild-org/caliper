@@ -123,7 +123,7 @@ The resolved data view has the same members as a request, with every default fil
 
 A series resolves to `{"budget": {"max_backfill": n}}`. If a data view breaks a rule, the producer answers with the error `bad_data_view` and a message that names the rule.
 
-The producer computes the data view on its device in this order. It takes the source and applies `index`. It applies `reduce` one dim at a time in the dim order of the source. It uses the budget to pool heatmaps and images or sample points. For tiled heatmaps, it pools each cell before it builds the mosaic. Each cell needs at least one pixel per axis, so the mosaic can exceed the requested `max_extent`. Points sample with a stride, so the sample stays the same while the size of the source does not change.
+The producer computes the data view on its device in this order. It takes the source and applies `index`. It applies `reduce` one dim at a time in the dim order of the source. It uses the budget to pool heatmaps and images or sample points. A NaN value makes the result of its reduction or of its pooled cell NaN. For tiled heatmaps, the producer pools each cell before it builds the mosaic. Each cell needs at least one pixel per axis, so the mosaic can exceed the requested `max_extent`. Points sample with a stride, so the sample stays the same while the size of the source does not change.
 
 ### Payload Axes
 

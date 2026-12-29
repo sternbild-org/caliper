@@ -1474,6 +1474,8 @@ if(UNIX)
 endif()
 
 add_executable(caliper_pages_tests
+    ../src/app/pages/tests/test_demo_feature_guidance.cpp
+    ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp)
