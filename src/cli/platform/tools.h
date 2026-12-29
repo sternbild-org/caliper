@@ -8,6 +8,8 @@
 #include <set>
 
 namespace caliper_host {
+
+inline constexpr char kDemoCancelled[] = "caliper: cancelled\n";
 bool is_program(const std::filesystem::path& file);
 std::string program_name(const char* command);
 void locate_package_cli(SetupEnvironmentState& state, const std::string& override_home_dir);

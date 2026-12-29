@@ -235,7 +235,7 @@ bool DemoInstallation::update_one(const DemoSpec& demo, const std::string& runti
                                   const std::string& uv_exe, const std::string& managed_python,
                                   const std::string& bundled_wheel) {
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoCancelled;
         return false;
     }
     std::string ver_err;

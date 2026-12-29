@@ -620,7 +620,7 @@ int PosixTools::run_demo_tool(const std::vector<std::string>& args,
                    std::string* captured_output) const {
     if (args.empty()) return 1;
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoCancelled;
         return 1;
     }
 
@@ -792,7 +792,7 @@ int PosixTools::run_demo_tool(const std::vector<std::string>& args,
     if (opts.on_child_pid) opts.on_child_pid(0);
     if (cancelled || demo_cancelled(opts)) {
         caliper::stop_group(pid);
-        err << "caliper: cancelled\n";
+        err << kDemoCancelled;
         return 1;
     }
 
@@ -807,7 +807,7 @@ int PosixTools::run_demo_tool(const std::vector<std::string>& args,
             }
             if (demo_cancelled(opts)) {
                 caliper::stop_group(pid);
-                err << "caliper: cancelled\n";
+                err << kDemoCancelled;
                 return 1;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
