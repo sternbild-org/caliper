@@ -10,7 +10,6 @@ from itertools import groupby
 from pathlib import Path
 
 from tools.docs.readers import Table
-from tools.registry.registry_markdown import md_code
 
 HEADER = "sdk/c/include/caliper/live_net.h"
 PYTHON = "sdk/python/caliper/_wire_messages.py"
@@ -64,11 +63,13 @@ def budgets(defines: dict[str, str]) -> list[tuple[str, str]]:
 
 
 def declared_fields(module: ast.Module, name: str) -> list[str]:
-    """Read only annotated fields of a module-level class, without its message ID."""
+    """Read instance fields in declaration order. ClassVar marks class constants."""
     for node in module.body:
         if isinstance(node, ast.ClassDef) and node.name == name:
             return [field.target.id for field in node.body if isinstance(field, ast.AnnAssign)
-                    and isinstance(field.target, ast.Name) and field.target.id != "TYPE"]
+                    and isinstance(field.target, ast.Name)
+                    and not (isinstance(field.annotation, ast.Subscript)
+                             and ast.unparse(field.annotation.value) == "ClassVar")]
     raise ValueError(f"missing declaration of {name}")
 
 
@@ -81,24 +82,7 @@ def message_keys(root: Path, name: str) -> Table:
         pong = next((c for c in module.body if isinstance(c, ast.ClassDef) and c.name == "Pong"), None)
         if not pong or [ast.unparse(b) for b in pong.bases] != ["Ping"] or declared_fields(module, "Pong"):
             raise ValueError(f"{PYTHON}: Pong must inherit the Ping fields")
-    elif name == "Series":
-        keys = keys[:keys.index("values")]  # The first section follows the base metadata.
-    elif name == "Snapshot":
-        # Omit the two payload sections and the extensions after the base point fields.
-        keys = [key for key in keys[:keys.index("colors")] if key not in {"data", "aux"}]
-
-    if "timelines" in keys:
-        keys.remove("timelines")  # The timeline list belongs to 3.2.
-
-    # The reference groups the error context and the two ends of a range.
-    cells = list(map(md_code, keys))
-    if name == "Error":
-        start = keys.index("request_id")
-        cells[start:] = [", ".join(cells[start:])]
-    elif name == "Snapshot":
-        start = keys.index("vmin")
-        cells[start:start + 2] = [", ".join(cells[start:start + 2])]
-    return Table(("Key",), [(cell,) for cell in cells], [source])
+    return Table(("Key",), [(key,) for key in keys], [source], code={"Key"})
 
 
 def read(name: str, root: Path) -> Table:

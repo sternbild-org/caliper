@@ -50,7 +50,10 @@ The sender closes the WebSocket right after BYE.
 | `message` | string, optional | Human-readable text |
 | `fatal` | boolean, optional | True when the sender closes the connection next. Default false |
 | `in_reply_to` | integer, optional | The type of the message that caused the error |
-| `request_id`, `sub`, `view`, `session` | optional | The fields of that message that identify what failed |
+| `request_id` | integer, optional | The ID of the request that failed |
+| `sub` | integer, optional | The subscription ID in the message that caused the error |
+| `view` | string, optional | The view name in that message |
+| `session` | string, optional | The session ID in that message |
 <!-- END checked messages keys Error -->
 
 ## `ping` and `pong`

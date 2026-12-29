@@ -20,13 +20,26 @@ class MessagesReader(unittest.TestCase):
         module.parent.mkdir(parents=True)
         module.write_text("""
 class Event:
-    TYPE: int
+    TYPE: ClassVar[int]
     view: str
     type: str
     def send(self):
         local: int
 """)
-        self.assertEqual(messages.read("keys Event", self.root).rows, [("`view`",), ("`type`",)])
+        self.assertEqual(messages.read("keys Event", self.root).rows, [("view",), ("type",)])
+
+    def test_series_includes_sections_and_later_fields_in_order(self):
+        module = self.root / messages.PYTHON
+        module.parent.mkdir(parents=True)
+        module.write_text("""
+class Series:
+    sub: int
+    values: bytes
+    stamps: bytes
+    cursor: int
+""")
+        self.assertEqual(messages.read("keys Series", self.root).rows,
+                         [("sub",), ("values",), ("stamps",), ("cursor",)])
 
     def test_control_reply_and_selection_include_all_fields(self):
         module = self.root / messages.CONTROLS
@@ -39,14 +52,14 @@ class Selection:
     space: str
     items: list
 """)
-        self.assertEqual(messages.read("keys ControlReply", self.root).rows, [("`status`",), ("`result`",)])
-        self.assertEqual(messages.read("keys Selection", self.root).rows, [("`space`",), ("`items`",)])
+        self.assertEqual(messages.read("keys ControlReply", self.root).rows, [("status",), ("result",)])
+        self.assertEqual(messages.read("keys Selection", self.root).rows, [("space",), ("items",)])
 
     def test_echoes_share_the_ping_fields(self):
         module = self.root / messages.PYTHON
         module.parent.mkdir(parents=True)
-        module.write_text("class Ping: nonce: int\nclass Pong(Ping): TYPE: int\n")
-        self.assertEqual(messages.read("keys Ping", self.root).rows, [("`nonce`",)])
+        module.write_text("class Ping: nonce: int\nclass Pong(Ping): TYPE: ClassVar[int]\n")
+        self.assertEqual(messages.read("keys Ping", self.root).rows, [("nonce",)])
         module.write_text("class Ping: nonce: int\nclass Pong(Ping): extra: int\n")
         with self.assertRaisesRegex(ValueError, "Pong"):
             messages.read("keys Ping", self.root)
