@@ -17,7 +17,6 @@ from .._codes_gen import (
     INTERPRET_MISSING_MODEL,
     INTERPRET_MISSING_TRACE,
     INTERPRET_MISSING_TRACER,
-    INTERPRET_NOT_FEATURE,
     INTERPRET_REFUSED,
     INTERPRET_RESOURCE_MISMATCH,
     INTERPRET_RESULT_LIMIT,
@@ -26,6 +25,7 @@ from .._codes_gen import (
 )
 from .._interpret_protocol import Refused
 from .._machine_budget import CleanStop
+from ._graph import feature_node
 from ._labels import pack_labels
 
 _MISSING_RESOURCE_CODES = {
@@ -162,10 +162,7 @@ class InterpretationService:
             return params["layer"], params["feature"]
         if self.graph is None:
             raise Refused(INTERPRET_MISSING_TRACE, "No completed trace is available.")
-        node = params["node"]
-        if node >= len(self.graph.nodes) or self.graph.nodes[node]["kind"] != "feature":
-            raise Refused(INTERPRET_NOT_FEATURE, "The selected node is not a feature.")
-        record = self.graph.nodes[node]
+        record = feature_node(self.graph.nodes, params["node"])
         return record["layer"], record["feature"]
 
     def _baseline(self):

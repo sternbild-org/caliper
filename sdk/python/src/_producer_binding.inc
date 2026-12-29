@@ -41,7 +41,6 @@ public:
     void release(uint32_t handle) {
         if (rt_) caliper_producer_release(rt_, handle);
         capsules_.erase(handle);
-        collect();
     }
 
     // Checks and compiles a program; `inputs` pairs each WGSL variable with an import's handle.
@@ -288,7 +287,6 @@ public:
     void remove(uint32_t program) {
         if (rt_) caliper_producer_remove(rt_, program);
         shapes_.erase(program);
-        collect();
     }
 
     // The counters of the routes: each import in place, never a copied byte, and each output
@@ -388,7 +386,8 @@ NB_MODULE(_producer, m) {
              "Check, compose and compile the derive half of a piece; returns its handle or raises ProducerError. "
              "An input named in unbound is an optional tensor input without a tensor (handle 0).")
         .def("resource", &Runtime::resource, nb::arg("program"), nb::arg("name"),
-             "A published resource after the last pass as (bytes, count, stride), copied.")
+             "A published resource after the last pass as (bytes, count, stride, width, height, elements), copied. "
+             "elements is None except for a buffer of narrow elements.")
         .def("set_params", &Runtime::set_params, nb::arg("program"), nb::arg("params"),
              "Set values of the uniform params of a program by name; the next pass reads them.")
         .def("run", &Runtime::run, nb::arg("programs"), nb::arg("step"), nb::arg("time_s"), nb::arg("every"),

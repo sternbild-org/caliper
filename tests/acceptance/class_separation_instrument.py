@@ -525,8 +525,8 @@ def check_probe_history(s: AgentSession, data_dir: Path, frame_log: Path, *,
 
 
 def drive(args) -> dict:
-    app_exe = args.app or find_built("caliper")
-    mcp_exe = args.mcp or find_built("caliper-mcp")
+    app_exe = args.app or find_built("caliper") or ""
+    mcp_exe = args.mcp or find_built("caliper-mcp") or ""
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
             raise Fail(f"{label} binary is not built")

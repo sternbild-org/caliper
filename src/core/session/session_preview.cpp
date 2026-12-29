@@ -41,33 +41,49 @@ std::string Session::Impl::change_lines(const std::string& before, const std::st
     return out;
 }
 
-// The review of an invocation, or null when it needs none: review is off
-// for its origin, it is not an edit of the open blueprint, it is a dry run or
-// names a preview, or it would fail or change nothing. A review is kept
-// for the handler, which runs the edit only as it was shown.
-json Session::Impl::review_of(const CommandInvocation& inv) {
-    if (!is_blueprint_edit_command(inv.name) || !review_for(inv.origin) || !inv.preview.empty() ||
-        bool_arg(inv.args, "dry_run", false))
-        return nullptr;
-    Reviewed kept;
-    json review;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc) return nullptr;
+// The change that an invocation makes to the open blueprint, worked out without a write, or no
+// value when it changes nothing there or fails. Its caller holds doc_mutex and has an open blueprint.
+std::optional<Session::Impl::ProposedEdit> Session::Impl::proposed_edit(const CommandInvocation& inv) {
+    if (is_blueprint_edit_command(inv.name)) {
         json args = inv.args;
         BlueprintEdit e = edit_blueprint(doc->blueprint, inv.name, args);
-        if (e.error || e.blueprint == doc->blueprint) return nullptr;
-        const std::string before = blueprint::to_toml(doc->blueprint);
-        const std::string after = blueprint::to_toml(e.blueprint);
-        const std::string label = blueprint_label();
-        std::vector<blueprint::Diagnostic> warnings = e.warnings;
+        if (e.error || e.blueprint == doc->blueprint) return std::nullopt;
+        std::vector<blueprint::Diagnostic> warnings = std::move(e.warnings);
         for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, e.blueprint)) {
             if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
                 d.code != caliper_codes::kPieceUiLintUnreadableText)
                 warnings.push_back(std::move(d));
         }
-        review = {{"diff", unified_line_diff(before, after, "a/" + label, "b/" + label)},
-                  {"warnings", warnings_json(warnings)}};
+        return ProposedEdit{std::move(e.blueprint), warnings_json(warnings), {}};
+    }
+    // piece.update without base_version moves no pin, thus it needs no check here.
+    const bool update = inv.name == "piece.update" && inv.args.contains("base_version");
+    if (!update && inv.name != "piece.save") return std::nullopt;
+    PieceEdit e = update ? plan_piece_update(checks, workspace, PieceLibrary::builtin(), doc->blueprint, inv.args, resolver())
+                         : plan_piece_save(checks, workspace, doc->blueprint, inv.args);
+    if (e.error || e.after == doc->blueprint) return std::nullopt;
+    std::string files = piece_files_diff(e);
+    return ProposedEdit{std::move(e.after), std::move(e.result["messages"]), std::move(files)};
+}
+
+// The review of an invocation, or null when it needs none: review is off
+// for its origin, it is a dry run or names a preview, or it would fail or
+// leave the open blueprint as it is. A review is kept for the handler, which
+// runs the edit only as it was shown.
+json Session::Impl::review_of(const CommandInvocation& inv) {
+    if (!review_for(inv.origin) || !inv.preview.empty() || bool_arg(inv.args, "dry_run", false)) return nullptr;
+    Reviewed kept;
+    json review;
+    {
+        std::lock_guard<std::mutex> lock(doc_mutex);
+        if (!doc) return nullptr;
+        std::optional<ProposedEdit> e = proposed_edit(inv);
+        if (!e) return nullptr;
+        const std::string before = blueprint::to_toml(doc->blueprint);
+        const std::string after = blueprint::to_toml(e->after);
+        const std::string label = blueprint_label();
+        review = {{"diff", unified_line_diff(before, after, "a/" + label, "b/" + label) + e->files_diff},
+                  {"warnings", std::move(e->warnings)}};
         kept = Reviewed{invocation_key(inv), doc->id, change_lines(before, after)};
     }
     reviewed.push_back(std::move(kept));
@@ -130,6 +146,28 @@ std::optional<Session::Impl::Reviewed> Session::Impl::take_reviewed(const Comman
     Reviewed out = std::move(*it);
     reviewed.erase(it);
     return out;
+}
+
+// Why an edit that the person was shown does not apply as it was shown, or no
+// error: another blueprint is open, the edit fails now with `failed`, or the
+// blueprint `after` it holds another change. The caller holds doc_mutex.
+Error Session::Impl::reviewed_conflict(const Reviewed& shown, const Error& failed,
+                                       const blueprint::Blueprint& after) const {
+    if (!doc || doc->id != shown.doc)
+        return Error(caliper_codes::kHistoryConflict,
+                     "Another blueprint was opened after the person was shown this change, so it was not applied; read "
+                     "the open blueprint and send the edit again.");
+    if (failed)
+        return Error(caliper_codes::kHistoryConflict,
+                     "The open blueprint or a saved piece changed after the person was shown this change, and it no longer applies: " +
+                         failed.message + " (" + failed.code + ")",
+                     failed.where);
+    if (change_lines(blueprint::to_toml(doc->blueprint), blueprint::to_toml(after)) != shown.change)
+        return Error(caliper_codes::kHistoryConflict,
+                     "The open blueprint or a saved piece changed after the person was shown this change, and the "
+                     "change it would make now differs from the one they approved, so it was not applied; read the "
+                     "open blueprint and send the edit again.");
+    return {};
 }
 
 CommandOutput Session::Impl::review_status(const CommandContext& ctx) {

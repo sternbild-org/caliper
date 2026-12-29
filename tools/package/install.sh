@@ -1041,6 +1041,7 @@ resolve_linux_layout() {
     set --
     if [ -n "$_recorded" ]; then set -- "$PREFIX/$_recorded"; fi
   else
+    # The archive carries one wheel for its Python ABI. A second match would make the choice ambiguous.
     set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
   fi
   [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
@@ -1254,6 +1255,7 @@ setup_runtime() {
     "$uv" venv --python 3.12 "$RUNTIME_DIR/venv"
   fi
 
+  # The lock supplies all dependencies. Without it, uv must resolve them from the wheel.
   if [ "${CALIPER_INSTALL_SKIP_LOCK:-0}" = 1 ]; then
     set --
   else
@@ -1278,6 +1280,7 @@ setup_runtime() {
     fi
   done
   set +f
+  # A replacement wheel can keep its version. Copy its files because the cache can disappear after installation.
   "$uv" pip install --python "$python" --compile-bytecode --link-mode copy \
     --reinstall-package caliper "$@" "$wheel"
 }
@@ -1524,6 +1527,7 @@ run_selections() {
 }
 
 do_install() {
+  # The installed app can set up its runtime without a release archive or a new command in the prefix.
   if [ "$RUNTIME_ONLY" -eq 0 ]; then
     "$STAGE_RELEASE"
   fi

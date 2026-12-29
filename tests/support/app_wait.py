@@ -59,6 +59,7 @@ class AppWaits:
         self.process = process    # the Popen of the app, for its exit code
         self.app_log = app_log    # the AppLog of the app, which sees a stop of the UI script
         self.run = None           # the id of the run that each wait needs, until the driver stops it
+        self.needs_programs = False   # whether each wait needs every program of the open instrument
         self.cursor = 0
         self.event_session = None
         self.session_start = 0
@@ -71,6 +72,15 @@ class AppWaits:
 
     def runs(self) -> dict[str, dict]:
         return {run["id"]: run for run in self.read("run_list", {}).get("runs", [])}
+
+    def check_programs(self) -> None:
+        """Raise `failure` for a program of the open instrument that a host refused or stopped."""
+        for program in self.read("program_status", {}).get("programs", []):
+            for half in (program, program.get("draw") or {}):
+                if half.get("state") in ("refused", "stopped"):
+                    error = half["error"] or {}
+                    raise self.failure(f"the program {program['id']} is {half['state']}: "
+                                       f"{error.get('code')}: {error.get('message')}")
 
     def pace(self, seconds: float | None = None) -> list[dict]:
         """The events after the cursor. The call returns at the first event, or empty after `seconds`."""
@@ -122,6 +132,8 @@ class AppWaits:
                     if value := fact():
                         return value
                     raise self.failure(f"the run {self.run} is {run['state']}")
+            if self.needs_programs:
+                self.check_programs()
             if self.app_log is not None and self.app_log.ui_stopped:
                 raise self.failure(self.app_log.ui_stopped)
             return None
