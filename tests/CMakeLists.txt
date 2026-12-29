@@ -1109,16 +1109,23 @@ add_dependencies(caliper_core_exit_tests caliper_core_exit_host)
 # offscreen core. Links exactly like caliper_embed_tests. GPU cases skip
 # without a device (counted; exit 77 -> ctest "Skipped", support/gpu_skip.h).
 # ---------------------------------------------------------------------------
-if(APPLE)   # the live session code is macOS-only so far
+if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend AND CALIPER_TEST_VULKAN_CUDA))
 add_executable(caliper_live_tests interface/test_live.cpp)
 target_link_libraries(caliper_live_tests PRIVATE
     caliper_test_support libcaliper caliper::sdk caliper_test_run_marker)
-target_include_directories(caliper_live_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(caliper_live_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(caliper_live_tests PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 if(APPLE)
     set_source_files_properties(interface/test_live.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+    target_include_directories(caliper_live_tests PRIVATE support/live/platform/mac)
+else()
+    target_include_directories(caliper_live_tests PRIVATE support/live/platform/linux)
+    target_sources(caliper_live_tests PRIVATE support/live/platform/linux/snapshot_host.cpp)
+    target_link_libraries(caliper_live_tests PRIVATE CUDA::cudart)
+    # Redirect only this executable's call to caliper::device::register_host().
+    target_link_options(caliper_live_tests PRIVATE "LINKER:--wrap=_ZN7caliper6device13register_hostEv")
 endif()
 # The network part (interface/test_live_net.cpp): a fake wire protocol v3 producer on
 # loopback (net/ws.h server, net/wire.h encoder) streams every kind to a core
@@ -1143,7 +1150,12 @@ set_tests_properties(caliper_live_tests PROPERTIES TIMEOUT 0 COST 20 SKIP_RETURN
 # The label selects this suite (the network receiver and the shared-memory session) for the stress shard of
 # tsan-all (tools/sanitizers/sanitize.sh, STRESS_LABELS). No other selection reads it.
 set_tests_properties(caliper_live_tests PROPERTIES LABELS "live_session")
+if(NOT APPLE)
+    set_property(TEST caliper_live_tests APPEND PROPERTY LABELS spark)
+endif()
+endif()
 
+if(APPLE)
 # caliper_live_views_tests — the typed live views (caliper/live_views.h): apply
 # heatmap/image/points/series/histogram snapshots to an offscreen core and read
 # textures/values back. Same link set as caliper_live_tests. GPU cases skip
