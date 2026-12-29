@@ -1,5 +1,5 @@
-// caliper_colormap_gpu_exhaustive: the generated colormap_texture on Metal, created through the
-// graphics layer's Metal backend (so compiled exactly as the layer compiles it, fast math included,
+// caliper_colormap_gpu_exhaustive: the generated colormap_texture on the picture device, through the
+// graphics backend (compiled with the options of the backend,
 // and dispatched with its own 16 x 8 workgroup), against the reference map_f32_to_rgba8 for all
 // 2^32 input bit patterns on each range of tests/support/shaders/colormap_cases.h, with the test table
 // (every channel varies, so equal bytes mean an equal level). It is the ctest entry of the same
@@ -18,12 +18,13 @@
 // is never adjusted to pass.
 #include "protocol/env_gen.h"
 #include "gpu/colormaps/colormap_keys.h"
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
+#include "support/gfx/picture_device.h"
+#include "support/gfx/picture_batch.h"
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "support/gpu_skip.h"
+#include "gpu/shaders/generated/programs.h"
 #include "../support/shaders/colormap_cases.h"
 #include "gpu/colormaps/colormap_ref.h"
-
-#import <Metal/Metal.h>
 
 #include <algorithm>
 #include <atomic>
@@ -37,7 +38,6 @@
 #include <thread>
 #include <vector>
 
-#include <sys/resource.h>
 #include <unistd.h>
 
 using namespace caliper_gfx;
@@ -50,12 +50,6 @@ constexpr uint64_t kChunk = uint64_t(kSide) * kSide;
 
 struct Mismatch { uint32_t bits, got, want; };
 
-double peak_mb() {
-    rusage u{};
-    getrusage(RUSAGE_SELF, &u);
-    return double(u.ru_maxrss) / (1024.0 * 1024.0);   // bytes on macOS
-}
-
 }  // namespace
 
 int main() {
@@ -64,19 +58,20 @@ int main() {
         std::printf("skipped: the exhaustive GPU colormap test runs with %s=1 (label slow)\n", caliper_env::kSlowTests);
         return 77;
     }
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    if (device == nil) {
-        std::printf("skipped: no Metal device\n");
-        return 77;
+    picture_test::Device device;
+    auto& gfx = device.backend;
+    if (!gfx || caliper_test::force_no_gpu()) {
+        const bool required = caliper_test::require_gpu();
+        std::printf("%s: %s\n", required ? "FAILED" : "skipped",
+                    gfx ? "no GPU requested by the test" : device.why.c_str());
+        return required ? 1 : caliper_test::kSkipExitCode;
     }
-    id<MTLCommandQueue> queue = [device newCommandQueue];
-    std::unique_ptr<Backend> gfx = make_metal_backend((__bridge void*)device, (__bridge void*)queue);
     int threads = 6;
     if (const char* t = std::getenv(caliper_env::kTestThreads)) threads = std::max(1, std::min(6, std::atoi(t)));
 
     const uint32_t prog = uint32_t(sh::ProgramId::colormap_texture);
     const sh::ProgramDescription& desc = sh::kProgramDescriptions[prog];
-    Program program = gfx->create_program(sh::kMetalPrograms[prog]);
+    Program program = gfx->create_program(device.programs[prog]);
     ComputePipelineDesc cd;
     cd.program = program;
     cd.entry = "cs_colormap_texture";
@@ -123,7 +118,7 @@ int main() {
     getloadavg(load, 3);
     std::printf("caliper_colormap_gpu_exhaustive: colormap_texture through the layer (%s math, %u x %u groups), "
                 "all 2^32 inputs on %zu ranges in 256 chunks of 4,096 x 4,096, %d CPU threads, load %.2f at the start\n",
-                sh::kMetalPrograms[prog].fast_math ? "fast" : "safe", wg[0], wg[1], ranges.size(), threads, load[0]);
+                device.programs[prog].fast_math ? "fast" : "safe", wg[0], wg[1], ranges.size(), threads, load[0]);
     std::fflush(stdout);
     const auto start = std::chrono::steady_clock::now();
     std::vector<uint8_t> got;
@@ -140,15 +135,18 @@ int main() {
                 });
             for (auto& th : pool) th.join();
         }
-        for (size_t r = 0; r < ranges.size(); ++r) @autoreleasepool {   // drains each submit's Metal objects
-            caliper_gfx::Frame f;
-            const sh::TexParams tp{kSide, kSide, 0, kSide};
-            const uint32_t offsets[2] = {f.uniform(&tp, sizeof tp), f.uniform(&blocks[r], sizeof blocks[r])};
-            f.dispatch(pipe, groups, offsets, (kSide + wg[0] - 1) / wg[0], (kSide + wg[1] - 1) / wg[1], 1);
-            const Serial s = gfx->submit(std::move(f));
-            Readback rb = gfx->read_texture(out, 0, 0, kSide, kSide);
-            if (s == 0 || !rb || !gfx->wait(gfx->last_use(out)) || !gfx->take_readback(rb, &got) ||
-                got.size() != kChunk * 4) {
+        for (size_t r = 0; r < ranges.size(); ++r) {
+            bool read = false;
+            picture_test::with_pool([&] {
+                caliper_gfx::Frame f;
+                const sh::TexParams tp{kSide, kSide, 0, kSide};
+                const uint32_t offsets[2] = {f.uniform(&tp, sizeof tp), f.uniform(&blocks[r], sizeof blocks[r])};
+                f.dispatch(pipe, groups, offsets, (kSide + wg[0] - 1) / wg[0], (kSide + wg[1] - 1) / wg[1], 1);
+                const Serial s = gfx->submit(std::move(f));
+                Readback rb = gfx->read_texture(out, 0, 0, kSide, kSide);
+                read = s != 0 && rb && gfx->wait(gfx->last_use(out)) && gfx->take_readback(rb, &got);
+            });
+            if (!read || got.size() != kChunk * 4) {
                 std::printf("FAILED: chunk %u, range %s: the layer did not run or read back: %s\n", chunk,
                             ranges[r].name, gfx->last_error().c_str());
                 return 1;
@@ -186,7 +184,7 @@ int main() {
             for (uint64_t b : bad) total_bad += b;
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             std::printf("  %u of 256 chunks: %llu differ so far, %.0f s, peak memory %.0f MB\n", chunk + 1,
-                        (unsigned long long)total_bad, sec, peak_mb());
+                        (unsigned long long)total_bad, sec, picture_test::peak_mb());
             std::fflush(stdout);
         }
     }
@@ -206,6 +204,6 @@ int main() {
     const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::printf("%s: %llu inputs over %zu ranges in %.0f s with %d CPU threads, peak memory %.0f MB, load %.2f at the end\n",
                 failed ? "FAILED" : "passed", (unsigned long long)(uint64_t(ranges.size()) * chunks * kChunk), ranges.size(), sec,
-                threads, peak_mb(), load[0]);
+                threads, picture_test::peak_mb(), load[0]);
     return failed ? 1 : 0;
 }

@@ -60,13 +60,15 @@ caliper_fetch_doctest()
 # The device of the pictures (tests/support/gfx/picture_device.h). It exists where the draw side has a graphics
 # backend and the producer runtime has a compute device: Metal on macOS, and Vulkan with CUDA on Linux.
 if(TARGET caliper_producer AND APPLE)
-    add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_mac.mm)
+    add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_mac.mm
+        support/gfx/platform/picture_batch_mac.mm)
     target_compile_options(caliper_picture_device PRIVATE -fobjc-arc)
     set_target_properties(caliper_picture_device PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(caliper_picture_device PRIVATE
         "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
 elseif(TARGET caliper_producer AND CALIPER_TEST_VULKAN_CUDA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_linux.cpp)
+    add_library(caliper_picture_device STATIC support/gfx/platform/picture_device_linux.cpp
+        support/gfx/platform/picture_batch_linux.cpp)
     target_link_libraries(caliper_picture_device PRIVATE volk::volk)
 endif()
 if(TARGET caliper_picture_device)
@@ -573,19 +575,18 @@ set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
     set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow;long" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
-# The generated colormap_texture on Metal, through the layer as it compiles it, against the
-# reference for all 2^32 inputs on the same ranges, also under the label slow (Apple only).
-if(APPLE)
-    add_executable(caliper_colormap_gpu_exhaustive
-        interface/test_colormap_gpu_exhaustive.mm)
-    set_source_files_properties(interface/test_colormap_gpu_exhaustive.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper_colormap_gpu_exhaustive PRIVATE caliper_gfx caliper_colormaps Threads::Threads
-        "-framework Metal" "-framework Foundation")
-    set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
-        OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+# Each backend compiles colormap_texture with its own options for the full sweep.
+if(TARGET caliper_picture_device)
+    add_executable(caliper_colormap_gpu_exhaustive interface/test_colormap_gpu_exhaustive.cpp)
+    target_include_directories(caliper_colormap_gpu_exhaustive PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(caliper_colormap_gpu_exhaustive PRIVATE caliper_picture_device caliper_colormaps Threads::Threads)
+    set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
     set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;long" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE RESOURCE_LOCK gpu)
+    if(NOT APPLE)
+        set_property(TEST caliper_colormap_gpu_exhaustive APPEND PROPERTY LABELS spark)
+    endif()
 endif()
 
 # Browser and native tests compare the same colormap vectors.
