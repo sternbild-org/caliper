@@ -3,6 +3,7 @@
 // the open blueprint, the version and `known`, the native runtime's bounds on each
 // primitive, the states and errors, blueprint.get of a saved instrument, and the viewer
 // origin, which runs reads only.
+#include <core/blueprint/format.h>
 #include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/panel_data.h>
@@ -486,16 +487,16 @@ TEST_CASE("page.snapshot keeps the cursor, steps and values when the receiver re
     auto live = std::make_shared<Live>();
     REQUIRE(s->data_sources().set(CatalogKind::live, live));
     ok(*s, "blueprint.new");
-    ok(*s, "blueprint.set_text", {{"text", R"(caliper_blueprint = 4
-[[source]]
-id = "act"
-catalog = "live:act"
-history = 1
-[[panel]]
-id = "view"
-primitive = "ui"
-bind = { values = "act" }
-)"}});
+    blueprint::Blueprint page;
+    blueprint::Source input;
+    input.id = "act";
+    input.catalog = "live:act";
+    input.history = 1;
+    page.sources.push_back(input);
+    blueprint::Panel panel{"view", blueprint::Primitive::ui};
+    panel.bind["values"].bindings = {"act"};
+    page.panels.push_back(panel);
+    ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(page)}});
     const auto sample = [](float value) {
         auto result = TensorData::allocate(DType::f32, {1});
         REQUIRE(result.error.ok());
