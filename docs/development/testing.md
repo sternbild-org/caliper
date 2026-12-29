@@ -382,6 +382,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_draw_parity_tests` | Native release |
 | `caliper_embed_tests` | Native release |
 | `caliper_embed_version_example` | Native release |
+| `caliper_eval_reply_linux_acceptance` | Local real model (Linux) |
 | `caliper_export_tests` | Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
 | `caliper_finished_stock_early_acceptance` | Local real model (Linux) |
@@ -519,6 +520,16 @@ On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIP
 The file `web/test/blueprint-e2e.spec.ts` drives the hidden app and its browser page. The `macos-release` job runs it. No hosted Linux job runs it, because the app on Linux does not start without a CUDA device. On a Linux machine with the NVIDIA driver, copy the WebAssembly views into `sdk/python/caliper/_web/` and run `npm run build:test`. Set `CALIPER_BIN` to the built app and `CALIPER_PYTHON` to a Python with PyArrow. Then run `npx playwright test --project=swiftshader test/blueprint-e2e.spec.ts` in `web/`.
 
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
+
+### Installed Linux Package
+
+Set `CALIPER_PACKAGED_LINUX` to the archive from `tools/package/package_linux.py`. Without this path, CMake reports that it omits the installed Linux tests. Include this option in the release configuration for the [inventory update](#inventory-update).
+
+Set `CALIPER_MNIST_DATA_DIR` to the cache that contains `MNIST/raw`. The default is `~/.cache/caliper/mnist`. Use an X11 display that supports Vulkan. Run `ctest --test-dir cmake-build-release -L '^packaged$' --no-tests=error`.
+
+Each entry installs the [Linux archive](../introduction/installation.md#linux-desktop-archive) with MNIST in a temporary folder and uses the installed Python interpreter. The installer needs network access or the offline packages that `INSTALL.md` lists in the archive. The entry removes the installation on exit.
+
+`caliper_eval_reply_linux_acceptance` uses the same checks as the Mac package. It checks scores, steps, request tags and unchanged activation values. The results are in `tests/eval-reply-linux-captures` under the build folder.
 
 ## Local Real-Model Gate
 

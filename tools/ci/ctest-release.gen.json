@@ -232,6 +232,9 @@
     "caliper_draw_parity_tests": [],
     "caliper_embed_tests": [],
     "caliper_embed_version_example": [],
+    "caliper_eval_reply_linux_acceptance": [
+      "acceptance"
+    ],
     "caliper_export_tests": [],
     "caliper_finished_stock_acceptance": [
       "acceptance"
