@@ -550,6 +550,25 @@ def test_handshake_sessions_views_ping(server):
     run(go())
 
 
+def test_subscription_refusals(server):
+    async def go():
+        async with Client(server) as client:
+            caliper.show(torch.zeros(2, 2), "weights", rate=0)
+            for sub in range(1, w.MAX_SUBSCRIPTIONS + 1):
+                assert (await client.subscribe(sub, "weights")).error is None
+            extra = await client.subscribe(w.MAX_SUBSCRIPTIONS + 1, "weights")
+            assert extra.error == {"code": w.ERR_LIMIT,
+                                   "message": f"at most {w.MAX_SUBSCRIPTIONS} subscriptions per connection"}
+
+            await client.send(w.Attach(None))
+            await client.expect(w.Views, lambda msg: msg.session is None)
+            await client.send(w.Subscribe(1, "weights", 1))
+            reply = await client.expect(w.ViewReply)
+            assert reply.error == {"code": w.ERR_NOT_ATTACHED, "message": "attach to a session first"}
+
+    run(go())
+
+
 # ---------------------------------------------------------------------------
 # static files
 # ---------------------------------------------------------------------------

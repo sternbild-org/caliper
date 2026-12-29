@@ -1043,6 +1043,59 @@ const std::vector<std::string> kProgramCaps = {CALIPER_NET_CAP_PROGRAMS};
 
 }  // namespace
 
+TEST_CASE("net/hub: SUBSCRIBE, CONTROL and PROGRAM before attachment") {
+    Runner hub(size_t(1) << 30, true);
+    Client viewer;
+    World32 world{{&viewer}};
+    REQUIRE(viewer.connect(hub.url()));
+    REQUIRE(world.until([&] { return viewer.open || viewer.closed; }));
+    REQUIRE(viewer.open);
+    wire::Hello hello;
+    hello.role = CALIPER_NET_ROLE_VIEWER;
+    hello.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_PROGRAMS};
+    viewer.send(hello);
+    subscribe(viewer, 1, "loss");
+    wire::Control pause;
+    pause.request_id = 2;
+    pause.op = CALIPER_NET_OP_PAUSE;
+    viewer.send(pause);
+    viewer.send(program_remove(3));
+    sync(world, viewer);
+
+    Json expected = Json::object();
+    expected.set("code", CALIPER_NET_ERR_NOT_ATTACHED);
+    expected.set("message", "attach to a session first");
+    const auto* sub = reply_of(viewer, 1);
+    const auto* control = viewer.last<wire::ControlReply>();
+    const auto* program = error_for(viewer, CALIPER_NET_MSG_PROGRAM, 3);
+    REQUIRE(sub);
+    REQUIRE(control);
+    REQUIRE(program);
+    CHECK(sub->error == expected);
+    CHECK(control->error == expected);
+    CHECK(program->code == CALIPER_NET_ERR_NOT_ATTACHED);
+    CHECK(program->message == "attach to a session first");
+}
+
+TEST_CASE("net/hub: subscription count refusal") {
+    Runner hub;
+    SceneProducer producer;
+    World32 world{{&producer}};
+    REQUIRE(producer.connect(hub.url()));
+    REQUIRE(world.until([&] { return producer.welcomed; }));
+    auto viewer = scene_viewer(world, hub, {});
+    REQUIRE(world.until([&] { return has_view(*viewer, "loss"); }));
+    const uint32_t extra = CALIPER_NET_MAX_SUBSCRIPTIONS + 1;
+    for (uint32_t sub = 1; sub <= extra; ++sub) subscribe(*viewer, sub, "loss");
+    REQUIRE(world.until([&] { return reply_of(*viewer, extra) || viewer->closed; }));
+    REQUIRE_FALSE(viewer->closed);
+    Json expected = Json::object();
+    expected.set("code", CALIPER_NET_ERR_LIMIT);
+    expected.set("message", "at most " + std::to_string(CALIPER_NET_MAX_SUBSCRIPTIONS) +
+                                " subscriptions per connection");
+    CHECK(reply_of(*viewer, extra)->error == expected);
+}
+
 TEST_CASE("net/hub 3.2: PROGRAM and PROGRAM_STATE are forwarded with the viewers' own request ids") {
     Runner h(size_t(1) << 30, true);
     World32 w;
