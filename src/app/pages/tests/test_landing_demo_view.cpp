@@ -25,6 +25,7 @@ TEST_CASE("A demo with a missing feature offers installation before launch") {
     ui.frame(draw);
     ui.frame(draw);
     float button[4];
+    REQUIRE(screen.item_rect("demo:example", button));
     REQUIRE(screen.item_rect("inspector:primary", button));
     CHECK_FALSE(screen.item_rect("demo-launch:example", button));
     ui.click_center(button, draw);
