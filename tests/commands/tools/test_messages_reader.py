@@ -102,7 +102,14 @@ typedef enum CaliperNetMessageType {
 #define CALIPER_NET_MAX_DETAIL_FIELDS 3u
 #define CALIPER_NET_MAX_DETAIL_ITEMS 8u
 """)
-        self.assertEqual(messages.read("detail-limits", self.root).rows, [("8",), ("3",), ("80",)])
+        self.assertEqual(messages.read("detail-limits", self.root).rows, [
+            ("CALIPER_NET_MAX_DETAIL_ITEMS", "8"),
+            ("CALIPER_NET_MAX_DETAIL_FIELDS", "3"),
+            ("CALIPER_NET_DETAIL_TEXT_MAX", "80"),
+        ])
+        self.header.write_text("#define CALIPER_NET_MAX_DETAIL_ITEMS 8u\n")
+        with self.assertRaisesRegex(ValueError, "MAX_DETAIL_FIELDS"):
+            messages.read("detail-limits", self.root)
 
     def test_flag_values_must_be_literals_on_each_read(self):
         self.header.write_text("#define CALIPER_NET_SNAP_RAW 0x10u\n")

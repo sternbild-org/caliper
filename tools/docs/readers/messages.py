@@ -108,8 +108,8 @@ def read(name: str, root: Path) -> Table:
         return Table(("Kind", "Id"), [(k.capitalize(), str(v)) for k, v in members], [HEADER])
     if name == "detail-limits":
         keys = ("MAX_DETAIL_ITEMS", "MAX_DETAIL_FIELDS", "DETAIL_TEXT_MAX")
-        rows = [(str(number(key, defines.get(key, ""))),) for key in keys]
-        return Table(("Maximum",), rows, [HEADER])
+        rows = [(f"CALIPER_NET_{key}", str(number(key, defines.get(key, "")))) for key in keys]
+        return Table(("Constant", "Maximum"), rows, [HEADER], code={"Constant"})
     if name == "extensions":
         rows = [(key.removeprefix("KIND_").capitalize(), str(number(key, value)))
                 for key, value in defines.items() if key.startswith("KIND_")]
