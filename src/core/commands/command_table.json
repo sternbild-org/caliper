@@ -15743,7 +15743,7 @@
                 "items": {
                   "type": "number"
                 },
-                "maxItems": 4194304,
+                "maxItems": 1048574,
                 "minItems": 1,
                 "type": "array"
               },
@@ -15763,7 +15763,7 @@
                 "type": "object"
               }
             ],
-            "description": "Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {\"source\": \"<slot>\"} reference, or a binary float32 buffer from cmd.run."
+            "description": "Values are in model input space: what the training script gives the model after its own normalization. A list alone accepts 1 to 1,048,574 finite float32 elements in row-major order. Each other argument value reduces this count by one. You can also supply a {\"source\": \"<slot>\"} reference or a binary float32 buffer from cmd.run."
           }
         },
         "required": [],
