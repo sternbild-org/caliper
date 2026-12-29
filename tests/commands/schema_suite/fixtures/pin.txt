@@ -1,0 +1,3 @@
+commit 5010d028b8ad1ae1cce4ee85e495730cd38f374a
+sha256 9917507f4f678d5d621850f0bd56b3d69bb5662a1156d6cea4d6022d8fbb2434
+url https://codeload.github.com/json-schema-org/JSON-Schema-Test-Suite/tar.gz/5010d028b8ad1ae1cce4ee85e495730cd38f374a

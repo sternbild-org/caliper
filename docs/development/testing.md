@@ -831,7 +831,23 @@ The full check also verifies the disk image checksum, signature and integrity. S
 
 ## Command Schema Conformance
 
-The standalone CTest project in `tests/commands/schema_suite/` compiles the validator from `src/core/commands/schema.cpp`. Supply a local copy of the JSON Schema Test Suite. Set `SUITE` to its absolute path and record its revision with the test results.
+The fixtures in `tests/commands/schema_suite/fixtures/` come from the [JSON Schema Test Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite). The file `pin.txt` records the commit, archive URL and SHA-256. The file `LICENSE` holds the original notice.
+
+The selector reads all validation files for draft 2020-12, including the optional cases. It applies the [command subset](command-addition.md) to each schema. It keeps each group in `inside.json` with its original values and verdicts. Each row of `outside.json` gives the schema, reason and number of cases that share the schema. Each key gives the path below `validation/tests/` and the JSON Pointer to the group. Append `/tests/0` for its first case.
+
+Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Save the archive from `pin.txt` outside the checkout and set `ARCHIVE` to its path. Run this command from the repository root after a change to the subset or pin. The selector checks the hash before it reads the suite.
+
+<!-- recipe -->
+```sh
+python3 -m tests.commands.schema_suite.select_cases "$ARCHIVE"
+git diff -- tests/commands/schema_suite/fixtures
+```
+
+### External Suite
+
+The optional standalone project in `tests/commands/schema_suite/` compiles the validator from `src/core/commands/schema.cpp`. It needs one array per keyword in the `tests/draft2020-12` folder of an external suite. The pinned archive combines drafts in each file. Use the selector above for that archive.
+
+For a checkout with separate drafts, set `SUITE` to its absolute path and record its revision with the test results.
 
 <!-- recipe -->
 ```sh
