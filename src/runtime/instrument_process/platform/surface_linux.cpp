@@ -4,6 +4,7 @@
 #include "runtime/instrument_host/surface_session.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/input.h"
+#include "runtime/instrument_process/protocol.h"
 #include "runtime/instrument_process/platform/shared_surface_linux.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/caliper_codes.gen.h"
@@ -94,7 +95,7 @@ public:
         services_ = service::Server::start(socket_, entry.manifest.id);
         if (!services_) {
             close(pair[1]);
-            return fail(entry, "Could not open the instrument service channel.");
+            return fail(entry, kServiceOpenFailed);
         }
         caliper_runner::ChildSpec spec;
         spec.program = (std::filesystem::path(caliper::executable_dir()) / "caliper-instrument-host").string();
@@ -128,7 +129,7 @@ public:
             int64_t status;
             if (!child_->poll(&status)) return;
             if (status != 0) {
-                fail(entry, "Instrument process exited during cleanup (" + std::to_string(status) + ").");
+                fail(entry, cleanup_exit_message(status));
             } else if (services_->finish()) {
                 // Launch can replace a Ready session. Keep Closing until both workers finish.
                 entry.status = InstrumentStatus::Ready;
@@ -155,7 +156,7 @@ public:
             if (entry.status != InstrumentStatus::Active) return;
         }
         if (exited)
-            fail(entry, "Instrument process exited (" + std::to_string(status) + ").");
+            fail(entry, process_exit_message(status));
     }
 
     void draw(InstrumentEntry& entry, const CaliperFrameInfo& frame) override {
@@ -231,7 +232,7 @@ private:
         const size_t size = requests_.size() * sizeof(Request);
         const auto n = send(socket_, bytes + sent_, size - sent_, MSG_NOSIGNAL);
         if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-        if (n <= 0) return fail(entry, "The instrument process disconnected.");
+        if (n <= 0) return fail(entry, kProcessDisconnected);
         sent_ += n;
         if (sent_ == size) {
             requests_.clear();
@@ -246,7 +247,7 @@ private:
         Descriptor descriptor;
         const bool one = descriptors_.take(descriptor.fd);
         if (!one || (descriptor.fd >= 0 && (reply_.kind != ReplyKind::ready || !reply_.surface_id)))
-            return fail(entry, "Invalid frame reply from the instrument process.");
+            return fail(entry, kInvalidFrameReply);
         switch (reply_.kind) {
         case ReplyKind::service:
             if (started_ || !serves(reply_.text)) {
@@ -266,23 +267,23 @@ private:
             return fail(entry, reply_.text);
         case ReplyKind::ready:
             if (pending_ < 0 || reply_.slot != static_cast<uint32_t>(pending_))
-                return fail(entry, "Invalid frame reply from the instrument process.");
+                return fail(entry, kInvalidFrameReply);
             if (reply_.surface_id) {
-                if (descriptor.fd < 0) return fail(entry, "Could not import the instrument surface.");
+                if (descriptor.fd < 0) return fail(entry, kSurfaceImportFailed);
                 const auto extent = slot_extent(pending_geometry_.width, pending_geometry_.height,
                                                 pending_geometry_.scale_x, pending_geometry_.scale_y);
                 auto image = import_slot(device_, extent, descriptor.release(), nullptr);
-                if (!image) return fail(entry, "Could not import the instrument surface.");
+                if (!image) return fail(entry, kSurfaceImportFailed);
                 const auto view = image->view;
                 // The renderer keeps the import until the last frame that read it retires.
                 slots_[pending_] = {image, vulkan_->sample(view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image)};
             }
-            if (!slots_[pending_].texture) return fail(entry, "Could not import the instrument texture.");
+            if (!slots_[pending_].texture) return fail(entry, kTextureImportFailed);
             ready_ = true;
             ready_captures_escape_ = reply_.captures_escape != 0;
             return;
         }
-        fail(entry, "Unknown instrument process reply.");
+        fail(entry, kUnknownReply);
     }
 
     void request_frame(InstrumentEntry& entry, const CaliperFrameInfo& frame) {
