@@ -5,7 +5,7 @@ import test from 'node:test';
 import { isStreamUrl, parseRecording, ReplaySource } from '../client/replay.js';
 import { decode, encode } from '../protocol/codec.js';
 import {
-  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
+  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN, STAMP_ABSENT,
   type Message, type SeriesMsg, type SnapshotMsg, type ViewEntry,
 } from '../protocol/messages.js';
 
@@ -367,6 +367,37 @@ async function seriesAtSteps(messages: Omit<SeriesMsg, 'type' | 'sub' | 'view' |
   const shown = (ms: SeriesMsg[]) => ms.map((m) => ({ start: m.start, total: m.total, values: [...m.values] }));
   return { steps: [...src.steps], client: shown(client), frames: shown(frames) };
 }
+
+test('a series sample without a step adds none to the timeline and shows with the sample before it', async () => {
+  const stamps = (...steps: bigint[]) => new BigInt64Array(steps.flatMap((step) => [step, 7n]));
+  // Two samples come before the first recorded step and one after the last. The first step shows the two.
+  const values = new Float32Array([5, 4, 3, 2, 1]);
+  const at5 = { start: 0, total: 3, values: [5, 4, 3] }, at10 = { start: 0, total: 5, values: [5, 4, 3, 2, 1] };
+  const want = { steps: [5, 10], client: [at5, at10], frames: [at5, at10] };
+  assert.deepEqual(await seriesAtSteps([
+    { start: 0, total: 5, values, stamps: stamps(STAMP_ABSENT, STAMP_ABSENT, 5n, 10n, STAMP_ABSENT), stamps_t: 2 },
+  ]), want);
+  // The same samples in messages with no stamp, with a stamp for each value and with one stamp for all values.
+  assert.deepEqual(await seriesAtSteps([
+    { start: 0, total: 2, values: values.subarray(0, 2) },
+    { start: 2, total: 4, values: values.subarray(2, 4), stamps: stamps(5n, 10n), stamps_t: 2 },
+    { start: 4, total: 5, values: values.subarray(4), stamp: stamps(STAMP_ABSENT) },
+  ]), want);
+});
+
+test('a run without steps replays by sample index and by snapshot number', () => {
+  const snap = (seq: number): Message => ({
+    type: 'snapshot', sub: 2, view: 'weights', seq, stamp_ns: seq, kind: KIND_IDS.heatmap, data_view: {},
+    data: new Float32Array([seq]), shape: [1, 1], colormap: 0, flags: 0, vmin: 0, vmax: 1, stats: [seq, seq], axes: [],
+    stamp: new BigInt64Array([STAMP_ABSENT, 7n]),
+  });
+  assert.deepEqual(parseRecording(concatFrames([snap(1), snap(2)])).steps, [1, 2]);
+  const series: Message = {
+    type: 'series', sub: 1, view: 'loss', start: 0, total: 2, stamp_ns: 1, values: new Float32Array([2, 1]),
+    stamps: new BigInt64Array([STAMP_ABSENT, 7n, STAMP_ABSENT, 8n]), stamps_t: 2,
+  };
+  assert.deepEqual(parseRecording(concatFrames([series])).steps, [0, 1]);
+});
 
 test('a decimated series keeps each value at its absolute index and its gaps empty', async () => {
   const decimated = {

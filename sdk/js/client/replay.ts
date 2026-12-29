@@ -5,7 +5,7 @@
 
 import { decode, decodeFrame, encode, HEADER_BYTES, MAGIC } from '../protocol/codec.js';
 import {
-  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, type DataView as DataViewSpec, type Message, type SeriesMsg,
+  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, STAMP_ABSENT, type DataView as DataViewSpec, type Message, type SeriesMsg,
   type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
 import { emit, type ConnectionState, type StreamClient, type StreamListener } from './stream.js';
@@ -28,7 +28,7 @@ export interface RecordedSeries {
   /** Absolute index of each sample, in increasing order. An index without a sample is a gap. */
   indices: Float64Array;
   values: Float32Array;
-  /** Training step of each sample. */
+  /** Training step at which the replay shows each sample: its own, or for a sample without one that of the sample before it. */
   steps: Float64Array;
   stamp_ns: number;
 }
@@ -82,6 +82,12 @@ function defaultScriptName(src: string): string {
   }
 }
 
+/** The training step of a stamp, or undefined without a stamp or with one that is absent on the step timeline. */
+function recordedStep(stamps: BigInt64Array | undefined, at = 0): number | undefined {
+  const step = stamps?.[at];
+  return step === undefined || step === STAMP_ABSENT ? undefined : Number(step);
+}
+
 /** Parses concatenated wire protocol v3 binary frames into an indexed replayable run. */
 export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript = 'recording'): ParsedRecording {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -89,7 +95,7 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
   let views: ViewEntry[] = [];
   const snapshots = new Map<string, RecordedSnapshot[]>();
   // The samples of each series by absolute index. A later message replaces the sample at an index, as in a viewer.
-  const seriesSamples = new Map<string, { samples: Map<number, { value: number; step: number }>; stamp_ns: number }>();
+  const seriesSamples = new Map<string, { samples: Map<number, { value: number; step?: number }>; stamp_ns: number }>();
 
   // The timeline is every recorded step of any view. At a step where a view has no data,
   // the view holds its latest value at or before that step.
@@ -124,7 +130,7 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
     } else if (msg.type === 'views') {
       views = msg.views;
     } else if (msg.type === 'snapshot') {
-      const step = msg.stamp && msg.stamp.length > 0 ? Number(msg.stamp[0]) : msg.seq;
+      const step = recordedStep(msg.stamp) ?? msg.seq;
       let list = snapshots.get(msg.view);
       if (!list) {
         list = [];
@@ -141,9 +147,9 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
       recorded.stamp_ns = Math.max(recorded.stamp_ns, msg.stamp_ns);
       for (const [i, value] of msg.values.entries()) {
         const index = msg.indices ? Number(msg.indices[i]) : msg.start + i;
-        const step = msg.stamps ? Number(msg.stamps[i * msg.stamps_t!]) : msg.stamp ? Number(msg.stamp[0]) : index;
+        const step = msg.stamps ? recordedStep(msg.stamps, i * msg.stamps_t!) : recordedStep(msg.stamp);
         recorded.samples.set(index, { value, step });
-        stepSet.add(step);
+        if (step !== undefined) stepSet.add(step);
       }
     }
   }
@@ -151,12 +157,16 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
   const series = new Map<string, RecordedSeries>();
   for (const [view, { samples, stamp_ns }] of seriesSamples) {
     const sorted = [...samples].sort(([a], [b]) => a - b);
-    series.set(view, {
-      indices: Float64Array.from(sorted, ([index]) => index),
-      values: Float32Array.from(sorted, ([, s]) => s.value),
-      steps: Float64Array.from(sorted, ([, s]) => s.step),
-      stamp_ns,
-    });
+    const indices = Float64Array.from(sorted, ([index]) => index);
+    let steps = indices;
+    if (sorted.some(([, s]) => s.step !== undefined)) {
+      let last = -Infinity;
+      steps = Float64Array.from(sorted, ([, s]) => (last = s.step ?? last));
+    } else {
+      // A series without a recorded step has its sample indices as steps.
+      for (const index of indices) stepSet.add(index);
+    }
+    series.set(view, { indices, values: Float32Array.from(sorted, ([, s]) => s.value), steps, stamp_ns });
   }
 
   // Synthesize missing view entries if a recording omitted VIEWS (defensive).
