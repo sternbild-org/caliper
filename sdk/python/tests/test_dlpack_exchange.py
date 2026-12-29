@@ -47,7 +47,7 @@ def _consumer(library):
     return lambda tensor: consumer.from_dlpack(tensor, copy=False)
 
 
-def _alias(source, consume):
+def _alias(source, consume, *, as_torch=True):
     if not _device.tensor(source).host:
         TORCH.framework_done()
     peer = consume(source)
@@ -58,7 +58,8 @@ def _alias(source, consume):
     assert alias.dtype == source.dtype and alias.data_ptr() == source.data_ptr()
     if _device.uses_buffer(source.device):
         assert alias.storage_offset() == source.storage_offset()
-    return alias
+    # The protocol provider only exports a tensor. Real consumers can read their own array.
+    return alias if as_torch or isinstance(peer, Provider) else peer
 
 
 def test_adapter_keeps_the_offset_and_storage_after_export(exchange):
@@ -101,7 +102,7 @@ def test_consumer_retains_a_live_slot_after_close(exchange):
         else:
             assert slot.data_ptr() == info["host_ptr"] + offset
         slot.zero_()
-        result = _alias(slot, consume)
+        result = _alias(slot, consume, as_torch=False)
         assert result[1, 2].item() == 0
         slot[1, 2] = 11
         if not _device.tensor(slot).host:
