@@ -2111,6 +2111,26 @@ copies = [
     { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_MAX_BYTES = (?P<value>\d+);$' },
 ]
 
+[limit.cpp_audio_max_channels]
+summary = "Maximum number of channels in a Caliper C++ audio clip."
+source = "Caliper Net 3.2, Audio Views Metadata, permits mono and stereo clips."
+status = "active"
+class = "input_safety"
+value = 2
+copies = [
+    { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr int kAudioMaxChannels = (?P<value>\d+);$' },
+]
+
+[limit.cpp_audio_max_frames]
+summary = "Maximum number of frames in a mono audio clip from Caliper C++."
+source = "Caliper Net 3.2, Audio Limits, allows 67,043,328 bytes per resource. Each mono frame uses four bytes for one float32 sample."
+status = "active"
+class = "input_safety"
+value = 16760832
+copies = [
+    { file = "sdk/cpp/include/caliper/caliper.hpp", pattern = '^constexpr size_t kAudioMaxFrames = (?P<value>\d+);$' },
+]
+
 [limit.wire_resource_version_max_bytes]
 summary = "Maximum byte size of one published buffer resource version across parts."
 source = "Matches the WebGPU standard default maxStorageBufferBindingSize of 128 MiB."
@@ -6755,6 +6775,16 @@ value = 10.0
 copies = [
     { file = "sdk/python/caliper/_watch_run.py", pattern = '^SCENE_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/cpp/include/caliper/torch.hpp", pattern = '^constexpr double kWatchSceneRateHz = (?P<value>[0-9.]+);$' },
+]
+
+[limit.cpp_png_stored_block_bytes]
+summary = "Maximum number of bytes in one uncompressed DEFLATE block in a PNG file from Caliper C++."
+source = "RFC 1951, DEFLATE Compressed Data Format Specification version 1.3, section 3.2.4, assigns two bytes to the unsigned block length LEN."
+status = "active"
+class = "tuning"
+value = 65535
+copies = [
+    { file = "sdk/cpp/include/caliper/detail/png.hpp", pattern = '^    constexpr size_t kMaxStoredBlock = (?P<value>\d+)u;$' },
 ]
 
 [limit.cpp_default_histogram_bins]
