@@ -44,7 +44,11 @@
 #include "app/pages/landing_projects_view.h"
 #include "app/pages/landing_recent_model.h"
 #include "app/pages/landing_run_preview.h"
+#include "app/pages/landing_session_model.h"
 #include "app/pages/landing_sessions_view.h"
+#include "app/pages/landing_status_view.h"
+#include "app/platform/shortcuts.h"
+#include "protocol/platform/process.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
 #endif
@@ -57,10 +61,9 @@
 #include "runtime/live/live_attach.h"
 
 #include <imgui.h>
-#include <imgui_internal.h>   // SetKeyOwner, GetActiveID, ItemAdd, RenderTextEllipsis
+#include <imgui_internal.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -68,9 +71,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include "app/platform/shortcuts.h"
-#include "protocol/platform/process.h"
 
 namespace {
 

@@ -1,4 +1,5 @@
-#pragma once
+// Coordinate the start screen and dispatch its requests on the frame thread.
+// Each component owns its state. The host handles requests and reports failures.
 // ============================================================================
 // The landing screen: the start screen that Caliper App shows on launch and
 // after Home, in the Sternbild house style, drawn with Dear ImGui for every
@@ -31,6 +32,8 @@
 // Shared teal roles mark selection, focus and active states.
 // Gold marks the primary action and run figures.
 // ============================================================================
+
+#pragma once
 
 #include "app/shell/demo_workspace.h"
 #include "app/platform/folder_picker.h"

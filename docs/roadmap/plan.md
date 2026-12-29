@@ -532,7 +532,7 @@ The test of the Save prompt gives an answer and reads the action with no window.
 | Project Form View | `landing_project_form_view` (done) | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
 | Run Preview View | `landing_run_preview` (done) | None. It writes activation and Enter state today. | Frame | Owner First |
 | Landing Status View | `landing_status_view` (done) | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
-| Landing Screen | `landing_screen` | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
+| Landing Screen | `landing_screen` (done) | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
 
 The split follows Platform Conditions. The views report input to Landing Navigation and frame data to Landing Observations. The lists and the form take frame inputs and return values or requests.
 
