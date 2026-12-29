@@ -1,6 +1,6 @@
 # Trust Model
 
-Caliper App on macOS runs every library instrument in a separate `caliper-instrument-host` process. This rule also applies to `caliper dev`. Each host loads one library with `dlopen` and calls it directly. The instrument host owns the instrument UI contexts, jobs, and Metal device. Caliper App owns the metrics, artifact, data, and feed stores.
+On macOS and Linux with Vulkan, Caliper App runs every library instrument in a separate `caliper-instrument-host` process. This rule also applies to `caliper dev`. Each host loads one library with `dlopen` and calls it directly. The instrument host owns the instrument UI contexts, jobs, and Metal or Vulkan device. Caliper App owns the metrics, artifact, data, and feed stores.
 
 ```mermaid
 flowchart LR
@@ -16,19 +16,19 @@ Caliper App checks the manifest before it starts the instrument host. The instru
 
 An instrument library remains trusted code. Its process has the privileges of the person who runs Caliper App. The process boundary protects the app address space, but it does not sandbox the instrument. As a result, a launch that an agent sends [waits for your card](../agents/http-api.md#post-v0instrumentsidlaunch). An instrument written as a blueprint has no library and stays in the app process. See [Blueprint-Based Instruments](#blueprint-based-instruments).
 
-`caliper shot`, Caliper App on Windows, and embed hosts load libraries in their own processes. The crash guard remains their fault boundary. The test calls the instrument descriptor that it links. The fixture host supplies the service tables.
+`caliper shot`, Caliper App on Windows, Linux builds without Vulkan, and embed hosts load libraries in their own processes. The crash guard remains their fault boundary. The test calls the instrument descriptor that it links. The fixture host supplies the service tables.
 
 ## Pre-Flight Checks
 
 The first line of defense runs before any instrument code does. A library manifest declares the ABI epoch and can specify a minimum host version and required services. Caliper App checks the manifest before the `dlopen`. Caliper App refuses an incompatible manifest before it opens a library. It checks services from the binary descriptor after it opens the library. The landing screen lists it as `REFUSED`, and the Inspector gives the reason.
 
-The macOS app serves every published service to the instrument host. An unknown required service returns `app.instrument_process_service`. The message names the service. [Refusal Messages](../reference/refusal-messages.md) gives the remedy.
+Caliper App on macOS and Linux with Vulkan serves every published service to the instrument host. An unknown required service returns `app.instrument_process_service`. The message names the service. [Refusal Messages](../reference/refusal-messages.md) gives the remedy.
 
 Two more checks back up the manifest. The instrument `id` names its data folder, so the parser and the loader both accept only path-safe ids (`[a-z0-9.-]`, see [Manifest](manifest.md)). An id such as `../../x` cannot reach outside the data root. After the `dlopen`, the loader checks the services in the list of the binary against the instrument host. Thus a manifest that under-declares cannot start an instrument that calls a missing service.
 
 ## Fault Quarantine
 
-On macOS, a signal or escaping exception faults the instrument host. The instrument host reports the reason and exits. Caliper App marks the instrument `QUARANTINED` and shows the fault card in the Inspector. The app process stays interactive.
+On macOS and Linux with Vulkan, a signal or uncaught exception faults the instrument host. The instrument host reports the reason and exits. Caliper App marks the instrument `QUARANTINED` and shows the fault card in the Inspector. The app process stays interactive.
 
 Click **Restart** to start a new host after a process fault. The new host loads the library from disk. You can replace the library with a new build before Restart. An app restart is not necessary.
 
@@ -36,7 +36,7 @@ A host that sends no frame does not block the app. The page shows **Stop** after
 
 ## Guarded Instrument Calls
 
-A manifest cannot catch a null dereference in the frame code of an instrument. Thus each in-process loader wraps every call into an instrument in a crash guard. On macOS, this loader belongs to the instrument host. The guard covers construction, `frame()`, jobs, and teardown. The guard has one form for each kind of fault:
+A manifest cannot catch a null dereference in the frame code of an instrument. Thus each in-process loader wraps every call into an instrument in a crash guard. On macOS and Linux with Vulkan, this loader belongs to the instrument host. The guard covers construction, `frame()`, jobs, and teardown. The guard has one form for each kind of fault:
 
 - **POSIX (macOS, Linux):** A signal trampoline. The first guarded call installs handlers for `SIGSEGV`, `SIGBUS`, `SIGFPE` and `SIGILL`, once for the whole process. Before each call, the guard records a jump target with `sigsetjmp`. If the instrument faults, the handler uses `siglongjmp` to leave the instrument call, and the guard returns a failure that names the signal. The handler runs on a per-thread alternate signal stack, so it also contains a **stack overflow**. The jump state is per thread, so guarded calls on different threads do not interfere.
 - **C++ exceptions:** The guard catches an exception that escapes an instrument entry point and treats it like a signal. It reports `C++ exception: <what()>`, or `C++ exception (non-std type)` for a type not derived from `std::exception`. Instruments built with the `CALIPER_INSTRUMENT` macro already catch exceptions at the Instrument ABI boundary. The guard catches what a hand-written instrument lets through.
@@ -46,32 +46,32 @@ The guard does not contain a fault outside a guarded region or on a thread that 
 
 ## Best-Effort Containment
 
-`caliper shot`, Windows, and embed hosts keep the faulted library in their own process. When the guard catches a fault, the instrument host does not retry the call. It quarantines the instrument and never calls the faulted instance again.
+`caliper shot`, Windows, Linux builds without Vulkan, and embed hosts keep the faulted library in their own process. When the guard catches a fault, the instrument host does not retry the call. It quarantines the instrument and never calls the faulted instance again.
 
 What brings the instrument back depends on the fault:
 
 - **A C++ exception.** The stack unwound normally and every destructor ran, so the process is unharmed. The loader keeps the instance, uncalled, and offers Restart where the instrument host has that control. Restart releases the old instance and starts a fresh one in the same process. If no restart comes, the loader releases the instance when it closes. Both releases call `cleanup` (if `initialize` succeeded) and `destroy` under the crash guard.
 - **A signal.** The jump skipped every destructor, and the instrument may have corrupted process memory. The instrument host abandons the instance with no `cleanup` or `destroy`. Nothing of that instrument runs again until the instrument host restarts. The instance and its memory stay until the process ends, also after the loader closes.
 
-These in-process restart rules do not apply to the macOS app. Its Restart action always starts a new process.
+These in-process restart rules do not apply on macOS or Linux with Vulkan. Their Restart action always starts a new process.
 
 ### UI Unwinding
 
-An in-process instrument draws into the ImGui, ImPlot, and ImPlot3D contexts of its host. A fault in the middle of `frame()` or `initialize()` can leave windows, tab bars, style pushes and an open plot behind. The instrument host records the UI stack sizes before each instrument frame and launch. After a failed call, it unwinds to those sizes with the error recovery of ImGui, pops the style and colormap pushes of the plot libraries, and drops any half-built plot. One stderr line reports the result. This is best effort. A fault inside an ImGui call can leave the state of that call half-written.
+An in-process instrument draws into the ImGui, ImPlot, and ImPlot3D contexts of its host. A fault in the middle of `frame()` or `initialize()` can leave windows, tab bars, style pushes and an open plot behind. In-process Caliper App and `caliper shot` record the UI stack sizes before each instrument frame and launch. After a failed call, they run ImGui error recovery, pop plot style and colormap pushes, and drop any half-built plot. One stderr line reports the result. Embed hosts do not unwind UI stacks and instead skip built-in tensor views on a fault frame. This is best effort. A fault inside an ImGui call can leave the state of that call half-written.
 
-The macOS app does not share UI contexts with an instrument. Host exit destroys the faulted contexts with the process.
+Caliper App on macOS and Linux with Vulkan does not share UI contexts with an instrument. Host exit destroys the faulted contexts with the process.
 
 ### Quarantined Library Retention
 
 An in-process host never closes the library of a quarantined instrument with `dlclose` or `FreeLibrary`. Closing an image runs its static destructors, and this can cause a second fault or a hang. At shutdown, the instrument host also leaves every instrument library mapped, because large dependencies such as libtorch are not safe to unload.
 
-On macOS, process exit unmaps the instrument library. Restart maps the current file in a new host.
+On macOS and Linux with Vulkan, process exit unmaps the instrument library. Restart maps the current file in a new host.
 
 ## Frame Watchdog
 
 The frame watchdog applies to in-process instrument pages. The instrument host times each `frame()` call. When a call exceeds the budget of about 250 ms for three consecutive frames, the status bar shows `slow: long work belongs in background jobs`. The flag stays until the instrument relaunches. The instrument continues to run, and the instrument host tears nothing down.
 
-The macOS app cannot time a call inside another process from its own frame loop. A delayed frame instead leaves the app responsive and exposes Stop.
+Caliper App on macOS and Linux with Vulkan cannot time a call inside another process from its own frame loop. A delayed frame instead leaves the app responsive and exposes Stop.
 
 ## Guarded Jobs
 
@@ -81,7 +81,7 @@ A failed job also quarantines the instrument that submitted it, when the loader 
 
 On macOS, the instrument host exits after it reports an owned job fault. The app offers Restart for the new process. An in-process host permits restart after a C++ exception, but not after a signal. The Event Log records a `job failed` row before the `QUARANTINED` row of the instrument.
 
-The limits of best-effort containment apply with more force on an in-process worker. A lock that a job held when it took a signal stays held. A bad pointer passed to a host service can leave that service locked too. The macOS process boundary prevents such a fault from corrupting the app, and the app owns its store locks.
+The limits of best-effort containment apply with more force on an in-process worker. A lock that a job held when it took a signal stays held. A bad pointer passed to a host service can leave that service locked too. The process boundary on macOS and Linux with Vulkan protects the app from such a fault, and the app owns its store locks.
 
 Follow these rules in every host:
 
