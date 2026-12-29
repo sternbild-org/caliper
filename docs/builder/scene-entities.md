@@ -64,7 +64,9 @@ The option `depth_offset` is an integer from -8 to 8. It moves the entity toward
 
 Caliper resolves the arrays of an entity at the cursor of the [time cursor](time-cursor.md). It checks the shape of each array against its slot and converts float16, bfloat16, float64 and integer arrays to float32. It writes the entity again when its source has new data, when the cursor moves or when a reference that the chain reads changes. This happens at most once a frame.
 
-A wrong shape or length does not stop the panel. The entity draws nothing, the panel shows "Wrong shape" with the path of the entity, and `panel.data` gives the code `entity.shape` or `entity.length`. An entity over a limit shows "Over limit". The limits are 1,048,576 items for a `points` or `lines` entity, 262,144 cells for a `surface` entity with at most 4,096 on one side, and 64 MiB of arrays in one panel.
+A wrong shape or length does not stop the panel. The entity draws nothing, the panel shows "Wrong shape" with the path of the entity, and `panel.data` gives the code `entity.shape` or `entity.length`.
+
+An entity over a limit shows "Over limit". A `points` or `lines` entity can have at most 1,048,576 items. The limit for a `surface` entity is 262,144 cells, with at most 4,096 on one side. The arrays in one panel can total at most 64 MiB.
 
 ## Pick Fields
 
