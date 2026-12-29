@@ -1586,6 +1586,21 @@ bool StepHistory::series_events(const std::string& catalog_id, std::uint32_t kin
     for (auto& [id, r] : impl_->rings)
         if (r.plan.catalog == catalog_id && r.plan.declared) targets.push_back(&r);
     if (targets.empty()) return true;
+    if (corrections.replace_from) {
+        const auto from = *corrections.replace_from;
+        for (Impl::Ring* r : targets)
+            if (!r->values.empty() && r->values.rbegin()->first >= from)
+                r->values.erase_if([from](const auto& entry) { return entry.first >= from; });
+        // Another source can still supply a later cursor step.
+        if (impl_->cursor.latest >= from) {
+            auto& latest = impl_->cursor.latest;
+            latest = 0;
+            for (const auto& [_, r] : impl_->rings)
+                if (!r.values.empty()) latest = std::max(latest, r.values.rbegin()->first);
+            for (const auto& [_, r] : impl_->resources)
+                if (!r.versions.empty()) latest = std::max(latest, r.versions.rbegin()->first);
+        }
+    }
     // Keeps one value of the series at its step in every ring, as append() keeps a value.
     const auto keep = [&](std::int64_t step, float sample, bool trims) {
         for (Impl::Ring* rp : targets) {
@@ -1631,6 +1646,7 @@ bool StepHistory::series_events(const std::string& catalog_id, std::uint32_t kin
     }
     for (Impl::Ring* rp : targets) impl_->trim(*rp);
     if (resized) impl_->apply_budget();
+    if (corrections.replace_from) impl_->cursor.step = std::min(impl_->cursor.step, impl_->cursor.latest);
     if (!corrections.values.empty() || count != 0) {
         impl_->fit_inactive();
     }

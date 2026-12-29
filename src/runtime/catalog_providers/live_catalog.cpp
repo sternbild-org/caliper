@@ -222,7 +222,13 @@ LiveCatalog::ViewFrame frame_shape_of(CaliperCore* core, const caliper_live_view
             f.shape = {static_cast<std::int64_t>(v.numeric.samples().size())};
             f.data = reinterpret_cast<const std::uint8_t*>(v.numeric.samples().data());
             f.payload_bytes = v.numeric.samples().size() * 4u;
-            if (v.kind == CALIPER_LIVE_KIND_SERIES) f.series_total = v.numeric.start() + v.numeric.samples().size();
+            if (v.kind == CALIPER_LIVE_KIND_SERIES) {
+                f.series_total = v.numeric.start() + v.numeric.samples().size();
+                if (const auto& axis = v.numeric.axis()) {
+                    f.series_from = axis->from;
+                    f.series_steps = axis->steps;
+                }
+            }
             return f;
         }
         case CALIPER_LIVE_KIND_AUDIO: {
@@ -820,7 +826,7 @@ void LiveCatalog::update(CaliperCore* core, const std::string& session, LivePubl
             if (f.kind == CALIPER_LIVE_KIND_SERIES && f.has_payload && !f.shape.empty() && f.shape[0] > 0) {
                 const std::size_t count = static_cast<std::size_t>(f.shape[0]);
                 const std::uint64_t total = f.series_total >= count ? f.series_total : count;
-                src->series_steps(f.name, total - count, count, &f.series_steps);
+                if (!f.series_from) src->series_steps(f.name, total - count, count, &f.series_steps);
             }
         const std::map<std::string, std::string> cadences = src->view_cadences();
         if (!cadences.empty())
@@ -1304,6 +1310,15 @@ LiveCatalog::SeriesLook LiveCatalog::look_series(SeriesTrack& t, const ViewFrame
     if (look.unchanged) return look;
     const float* data = reinterpret_cast<const float*>(f.data);
     const std::int64_t* stamps = f.series_steps.data();
+    if (f.series_from) {
+        // The frame contains the complete visible line. History can still hold an older prefix.
+        look.fresh = true;
+        look.corrections.replace_from = f.series_from;
+        const auto begin = std::lower_bound(stamps, stamps + look.count, *f.series_from);
+        look.tail.assign(begin, stamps + look.count);
+        look.tail_values.assign(data + (begin - stamps), data + look.count);
+        return look;
+    }
     // Indices that went back belong to a series that began again: every value is new.
     look.fresh = !t.seen || total < t.total || first < t.first;
     if (look.fresh) {

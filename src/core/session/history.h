@@ -221,6 +221,7 @@ public:
 // that step, or no value when the step is gone.
 struct SeriesCorrections {
     std::map<std::int64_t, std::optional<float>> values;
+    std::optional<std::int64_t> replace_from = std::nullopt;
 };
 
 // What sync_series() reports of one stamped live series.

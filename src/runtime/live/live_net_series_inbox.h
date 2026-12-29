@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <vector>
 
 namespace caliper_live {
@@ -18,6 +19,8 @@ struct SeriesDelta {
     uint64_t start = 0;
     std::vector<float> values;
     std::vector<int64_t> steps;   // empty when unstamped, else values.size() entries
+    // Only a complete step update supplies the first step to replace. Stamps alone are incidental.
+    std::optional<int64_t> replace_from = std::nullopt;
 };
 
 // The network thread queues deltas under the source lock. The frame thread
@@ -42,6 +45,7 @@ private:
     uint64_t ring_total = 0;
     std::vector<int64_t> step_ring;
     bool has_series_steps = false;
+    bool by_step = false;
 };
 
 }  // namespace caliper_live

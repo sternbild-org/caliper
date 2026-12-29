@@ -956,10 +956,10 @@ void decimate_series(View& v, size_t buckets) {
             if (v.numeric.samples()[i] > v.numeric.samples()[imax]) imax = i;
         }
         const size_t a = std::min(imin, imax), b = std::max(imin, imax);
-        v.xs.push_back((double)(v.numeric.start() + a));
+        v.xs.push_back((double)v.numeric.step(a));
         v.ys.push_back(v.numeric.samples()[a]);
         if (b != a) {
-            v.xs.push_back((double)(v.numeric.start() + b));
+            v.xs.push_back((double)v.numeric.step(b));
             v.ys.push_back(v.numeric.samples()[b]);
         }
     }
@@ -1109,8 +1109,8 @@ void plot_geometry(View& v) {
 std::string step_detail(const View& v, int64_t step) {
     Detail d;
     d.integer("step", step);
-    const int64_t i = step - (int64_t)v.numeric.start();
-    if (i >= 0 && (size_t)i < v.numeric.samples().size() && std::isfinite(v.numeric.samples()[(size_t)i])) d.num("value", v.numeric.samples()[(size_t)i]);
+    const size_t i = v.numeric.nearest(double(step));
+    if (v.numeric.step(i) == step && std::isfinite(v.numeric.samples()[i])) d.num("value", v.numeric.samples()[i]);
     return d.str();
 }
 
@@ -1125,7 +1125,7 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         telemetry(tel, sizeof tel, S, v);
         if (n)
             std::snprintf(line, sizeof line, "series n=%zu  latest %.6g @ step %llu  %s", n, v.numeric.samples().back(),
-                          (unsigned long long)(v.numeric.start() + n - 1), tel);
+                          (unsigned long long)v.numeric.step(n - 1), tel);
         else
             std::snprintf(line, sizeof line, "series (no values yet)  %s", tel);
         debug_line(core, line);
@@ -1141,31 +1141,32 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         if (v.log_y) ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         setup_zoom(v);
         // The retained steps [lo, hi), as the browser view bounds a selection.
-        const int64_t lo = (int64_t)v.numeric.start(), hi = (int64_t)(v.numeric.start() + n);
+        const int64_t lo = n ? v.numeric.step(0) : 0;
+        const int64_t last = n ? v.numeric.step(n - 1) : -1;
+        const int64_t hi = last == INT64_MAX ? last : last + 1;
         if (n) {
             ImPlotSpec line;
             if (S->look.plot) line.LineColor = ImGui::ColorConvertU32ToFloat4(S->look.plot);
-            if (n <= kSeriesRawMax) {
+            if (n <= kSeriesRawMax && !v.numeric.axis()) {
                 ImPlot::PlotLine("##line", v.numeric.samples().data(), (int)n, 1.0, (double)v.numeric.start(), line);
             } else {
-                if (v.draw_dirty) decimate_series(v, 2048);
+                if (v.draw_dirty) decimate_series(v, n <= kSeriesRawMax ? n : 2048);
                 ImPlot::PlotLine("##line", v.xs.data(), v.ys.data(), (int)v.xs.size(), line);
             }
             v.draw_dirty = false;
             if (ImPlot::IsPlotHovered() && !(ev && g.down)) {
                 const ImPlotPoint mp = ImPlot::GetPlotMousePos();
-                const double rel = std::round(mp.x - (double)v.numeric.start());
-                const size_t i = (size_t)std::clamp(rel, 0.0, (double)(n - 1));
-                const double x = (double)(v.numeric.start() + i), y = v.numeric.samples()[i];
+                const size_t i = v.numeric.nearest(mp.x);
+                const double x = (double)v.numeric.step(i), y = v.numeric.samples()[i];
                 ImPlotSpec spec;
                 spec.Marker = ImPlotMarker_Circle;
                 spec.MarkerSize = 4.0f;
                 ImPlot::PlotScatter("##hover", &x, &y, 1, spec);
-                ImGui::SetTooltip("step %llu\nvalue %.6g", (unsigned long long)(v.numeric.start() + i),
+                ImGui::SetTooltip("step %llu\nvalue %.6g", (unsigned long long)v.numeric.step(i),
                                   (double)v.numeric.samples()[i]);
-                v.panel_events.set_hover_item((int64_t)(v.numeric.start() + i));
+                v.panel_events.set_hover_item((int64_t)v.numeric.step(i));
                 if (ev) {
-                    const int64_t step = (int64_t)(v.numeric.start() + i);
+                    const int64_t step = (int64_t)v.numeric.step(i);
                     v.panel_events.emit_hover(S->events, v.name, step, [&] { return step_detail(v, step); });
                 }
             } else {
@@ -1178,8 +1179,12 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (plot_gesture(S, v, mx)) {
                 const bool had = v.sel_s1 > v.sel_s0;
                 if (g.selecting && g.moved) {
-                    const int64_t s0 = std::max(lo, (int64_t)std::ceil(std::min(g.d0x, g.d1x)));
-                    const int64_t s1 = std::min(hi, (int64_t)std::floor(std::max(g.d0x, g.d1x)) + 1);
+                    const auto bound = [lo, hi](double x) {
+                        if (x >= double(hi)) return hi;
+                        return x <= double(lo) ? lo : static_cast<int64_t>(x);
+                    };
+                    const int64_t s0 = bound(std::ceil(std::min(g.d0x, g.d1x)));
+                    const int64_t s1 = bound(std::floor(std::max(g.d0x, g.d1x)) + 1);
                     if (s1 > s0) {
                         v.sel_s0 = s0;
                         v.sel_s1 = s1;
@@ -1193,8 +1198,8 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                         v.sel_s0 = v.sel_s1 = 0;
                         emit(S->events, v.name, "select", "{}");
                     }
-                    if (hi > lo) {
-                        const int64_t step = std::clamp((int64_t)std::llround(mx), lo, hi - 1);
+                    if (n) {
+                        const int64_t step = v.numeric.step(v.numeric.nearest(mx));
                         emit(S->events, v.name, "pick", step_detail(v, step));
                     }
                 }
@@ -1207,8 +1212,10 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (v.link.axis() == 4 && n) {
                 std::vector<double> mx, my;
                 for (int64_t step : v.link.items()) {
-                    if (step < lo || step >= hi) continue;
-                    const float y = v.numeric.samples()[(size_t)(step - lo)];
+                    if (step < lo || step > last) continue;
+                    const size_t i = v.numeric.nearest(double(step));
+                    if (v.numeric.step(i) != step) continue;
+                    const float y = v.numeric.samples()[i];
                     if (!std::isfinite(y)) continue;
                     mx.push_back((double)step);
                     my.push_back(y);

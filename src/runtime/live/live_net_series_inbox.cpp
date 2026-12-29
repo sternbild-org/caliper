@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <utility>
 
 namespace caliper_live {
@@ -41,6 +42,11 @@ SeriesDelta NetSeriesInbox::decode(const wire::Series& s, bool timelines_listed)
 void NetSeriesInbox::push(SeriesDelta delta, uint64_t stamp) {
     const uint64_t end = delta.start + delta.values.size();
     series_stamp = stamp;
+    if (delta.replace_from) {
+        // Append offsets can go back across a restart. Only a step can cut this suffix.
+        pending.push_back(std::move(delta));
+        return;
+    }
     pending_end = std::max(pending_end, end);
     pending.push_back(std::move(delta));
     // Values below the window of the newest end can never show: drop them,
@@ -59,6 +65,14 @@ void NetSeriesInbox::drain(std::deque<SeriesDelta>& deltas, uint64_t& stamp) {
 bool NetSeriesInbox::apply(const NetDevice& device, const std::deque<SeriesDelta>& deltas, uint64_t seq,
                            uint64_t stamp, Snapshot* out) {
     constexpr uint64_t M = kSeriesRing;
+    // Reject an incomplete revision before any write to the line visible in this frame.
+    for (const auto& d : deltas) {
+        if (!d.replace_from) continue;
+        if (*d.replace_from < 0 || d.steps.empty() || d.steps.size() != d.values.size() ||
+            d.steps.front() < *d.replace_from ||
+            std::adjacent_find(d.steps.begin(), d.steps.end(), std::greater_equal<int64_t>()) != d.steps.end())
+            return false;
+    }
     if (!ring) {
         if (!ring.allocate(device, M * sizeof(float))) return false;
         float* r = (float*)ring.data();
@@ -69,6 +83,18 @@ bool NetSeriesInbox::apply(const NetDevice& device, const std::deque<SeriesDelta
     // Gaps read as NaN, overlaps replace values (live_series_ring.h).
     uint64_t copied = 0;
     for (const SeriesDelta& d : deltas) {
+        if (by_step != d.replace_from.has_value()) {
+            by_step = d.replace_from.has_value();
+            ring_total = 0;
+            has_series_steps = false;
+        }
+        if (by_step) {
+            series_replace_tail(values, step_ring.data(), M, ring_total, *d.replace_from,
+                                d.values.data(), d.steps.data(), d.values.size());
+            has_series_steps = true;
+            copied += d.values.size() * sizeof(float);
+            continue;
+        }
         const uint64_t prev_total = ring_total;
         if (!d.steps.empty()) has_series_steps = true;
         if (has_series_steps)

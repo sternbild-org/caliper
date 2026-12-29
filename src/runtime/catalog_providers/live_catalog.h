@@ -218,6 +218,7 @@ public:
         // step stamps when the producer sent `stamps` (INT64_MIN where absent).
         std::uint64_t series_total = 0;
         std::vector<std::int64_t> series_steps;
+        std::optional<std::int64_t> series_from;  // first replaced step of a complete step update
         // Why the view updates less often than it asks: the script's shared
         // cadence of its snapshots thinned it (cadence_note()); empty otherwise.
         std::string note;
