@@ -12,6 +12,7 @@
 #include <imgui_internal.h>   // SeparatorEx
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1314,7 +1315,6 @@ void draw_selection_details(const RunControls& rc, const ControlsLook& look) {
 // ---- the data view picker -------------------------------------------------------------------
 namespace {
 
-constexpr int64_t kMaxIndexEntries = 256;   // past this a dimension's index is a field
 constexpr uint64_t kPickWaitNs = 2000000000ull;
 const char* const kReductions[] = {CALIPER_NET_REDUCE_MEAN, CALIPER_NET_REDUCE_SUM, CALIPER_NET_REDUCE_MAX,
                                    CALIPER_NET_REDUCE_MIN, CALIPER_NET_REDUCE_NORM};
@@ -1365,10 +1365,6 @@ bool small_combo(const std::string& name, const char* id, const char* preview, f
     const ImVec2 pts[3] = {ImVec2(cx - 3.5f, cy - 1.5f), ImVec2(cx, cy + 2.0f), ImVec2(cx + 3.5f, cy - 1.5f)};
     ImGui::GetWindowDrawList()->AddPolyline(pts, 3, faint, 0, 1.0f);
     return open;
-}
-
-std::string choice_label(int what, int64_t index, const std::string& op) {
-    return what == 1 ? std::to_string(index) : what == 2 ? op : "all";
 }
 
 }  // namespace
@@ -1483,17 +1479,17 @@ float DataViewPicker::draw(Source* src, uint64_t key, const std::string& view, u
     if (choosable)
         for (const DimOffer& d : cur->dims) {
             Choice& c = st.choices[d.name];
-            const bool field = d.size > kMaxIndexEntries;
+            const bool has_index = d.size > 0;
             const float label_w = ImGui::CalcTextSize(d.name.c_str()).x;
-            place(label_w + 4.0f + combo_w + (field && c.what == 1 ? 64.0f : 0.0f));
+            place(label_w + 4.0f + combo_w + (has_index && c.what == 1 ? 64.0f : 0.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, faint);
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(d.name.c_str());
             ImGui::PopStyleColor();
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::PushID(d.name.c_str());
-            const std::string shown = field && c.what == 1 ? "index" : choice_label(c.what, c.index, c.op);
-            if (small_combo(prefix + d.name, "##dim", shown.c_str(), combo_w, faint)) {
+            const char* shown = c.what == 1 ? "index" : c.what == 2 ? c.op.c_str() : "all";
+            if (small_combo(prefix + d.name, "##dim", shown, combo_w, faint)) {
                 auto entry = [&](const std::string& label, const Choice& pick) {
                     if (caliper_ui::ControlPress::item(prefix + d.name + "=" + label, label.c_str(),
                             [&](auto id) { return ImGui::Selectable(id, c == pick); }) && !(c == pick)) {
@@ -1505,21 +1501,26 @@ float DataViewPicker::draw(Source* src, uint64_t key, const std::string& view, u
                 entry("all", Choice{});
                 ImGui::SeparatorText("reduce");
                 for (const char* op : kReductions) entry(op, Choice{2, 0, op});
-                ImGui::SeparatorText("index");
-                if (field) {
+                if (has_index) {
+                    ImGui::Separator();
                     if (caliper_ui::ControlPress::item(prefix + d.name + "=index", "index",
                             [&](auto id) { return ImGui::Selectable(id, c.what == 1); }) && c.what != 1) {
                         c = Choice{1, 0, ""};
                         send();
                     }
                     remember(prefix + d.name + "=index");
-                } else {
-                    for (int64_t i = 0; i < d.size; ++i) entry(std::to_string(i), Choice{1, i, ""});
+                    // The clipper reserves INT_MAX for unknown lengths. The field accepts 64-bit indices.
+                    ImGuiListClipper clip;
+                    const int count = static_cast<int>(std::min<int64_t>(d.size, INT_MAX - 1));
+                    clip.Begin(count, ImGui::GetTextLineHeightWithSpacing());
+                    while (clip.Step())
+                        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i)
+                            entry(std::to_string(i), Choice{1, i, ""});
                 }
                 ImGui::EndCombo();
             }
             remember(prefix + d.name);
-            if (field && c.what == 1) {
+            if (has_index && c.what == 1) {
                 ImGui::SameLine(0.0f, 4.0f);
                 ImGui::SetNextItemWidth(60.0f);
                 int64_t i = c.index;

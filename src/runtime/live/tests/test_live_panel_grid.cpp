@@ -2,6 +2,8 @@
 #include "runtime/live/live_panel_grid.h"
 
 #include "runtime/embed/embed_core.h"
+#include "runtime/live/live_controls.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/live/live_panel_store.h"
 #include "../../../../tests/support/headless_landing_ui.h"
 
@@ -95,3 +97,70 @@ TEST_CASE("a window that the person placed keeps its place when another kind of 
 }
 
 }  // namespace caliper_live_views
+
+namespace caliper_live {
+namespace {
+
+struct AxisSource final : Source {
+    int64_t count = 0;
+    std::string label() const override { return {}; }
+    std::string script() const override { return {}; }
+    uint64_t start_unix_ms() const override { return 0; }
+    int32_t producer_pid() const override { return 0; }
+    bool producer_alive() override { return true; }
+    bool sync(std::vector<SourceView>*) override { return false; }
+    bool take(uint64_t, uint64_t, Snapshot*) override { return false; }
+    void release_prev(uint64_t) override {}
+    void unclaim(uint64_t) override {}
+    void drew(uint64_t, uint64_t, uint64_t) override {}
+    uint64_t producer_dropped(uint64_t) override { return 0; }
+    void heartbeat() override {}
+
+    bool data_view_of(uint64_t, caliper_net::Json* resolved, caliper_net::Json* offer) override {
+        using caliper_net::Json;
+        *resolved = Json::object();
+        resolved->set("source", "scores");
+        resolved->set("index", Json::object()).set("head", 1);
+        *offer = Json::object();
+        Json& source = offer->set("sources", Json::array()).push(Json::object());
+        source.set("name", "scores");
+        Json& axis = source.set("dims", Json::array()).push(Json::object());
+        axis.set("name", "head");
+        axis.set("size", count);
+        return true;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("the picker offers a field and scrolls through all positions on each axis") {
+    HeadlessLandingUi ui;
+    AxisSource source;
+    DataViewPicker picker;
+    caliper_ui::ControlPress press;
+    source.count = 4;
+    auto draw = [&] {
+        ImGui::SetNextWindowSize({640, 400});
+        ImGui::Begin("axis");
+        picker.draw(&source, 1, "scores", CALIPER_LIVE_KIND_SERIES, 600, IM_COL32_WHITE, 0, 1);
+        CHECK((ImGui::GetItemFlags() & ImGuiItemFlags_Inputable) != 0);
+        ImGui::End();
+    };
+    ui.frame(draw);
+    source.count = 10000;
+    press.offer("picker:scores:head");
+    ui.frame(draw);
+    REQUIRE(press.finish());
+    ui.frame(draw);
+    CHECK(bar_widgets().count("picker:scores:head=0") == 1);
+    CHECK(bar_widgets().count("picker:scores:head=9999") == 0);
+    auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+    REQUIRE(!popups.empty());
+    ImGuiWindow* popup = popups.back().Window;
+    REQUIRE(popup != nullptr);
+    ImGui::SetScrollY(popup, popup->ScrollMax.y);
+    ui.frame(draw);
+    CHECK(bar_widgets().count("picker:scores:head=9999") == 1);
+}
+
+}  // namespace caliper_live
