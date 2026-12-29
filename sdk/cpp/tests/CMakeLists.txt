@@ -283,6 +283,7 @@ if(TARGET caliper_cpp_embed OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET li
         target_link_libraries(caliper_cpp_embed_tests PRIVATE Caliper::Caliper libcaliper caliper_test_run_marker)
         if(CALIPER_TEST_VULKAN_CUDA)
             target_link_libraries(caliper_cpp_embed_tests PRIVATE caliper_background glfw CUDA::cudart)
+            target_include_directories(caliper_cpp_embed_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
         endif()
     endif()
     if(APPLE)
