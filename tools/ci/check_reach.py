@@ -348,6 +348,31 @@ def ctest_filters(steps, profile):
     return filters
 
 
+def system_issues(mac, linux):
+    """Only a declared system difference can explain a one-sided registration."""
+    from tools.registry.registry import load_registry
+
+    differences = load_registry(Path("."), "system_differences")
+    declared = {test for row in differences.get("difference", []) for test in row.get("tests", [])}
+    mac, linux = set(mac), set(linux)
+    if not mac or not linux:
+        raise ValueError("Both full CTest inventories must contain tests")
+    for name in sorted(mac - linux - declared):
+        yield f"Mac only: {name}"
+    for name in sorted(linux - mac - declared):
+        yield f"Linux only: {name}"
+    for name in sorted(declared - mac - linux):
+        yield f"Unknown test: {name}"
+    for name in sorted(declared & mac & linux):
+        yield f"Both systems: {name}"
+
+
+def full_inventories():
+    mac = json.loads(Path("tools/ci/ctest-macos.gen.json").read_text())
+    linux = json.loads(Path("tools/ci/ctest-release.gen.json").read_text())
+    return mac, linux
+
+
 def inventory(build, profile, write, cpu_build=None):
     """Compare one configured tree with the portable list used by the docs job."""
     path = Path("tools/ci") / f"ctest-{profile}.gen.json"
@@ -355,7 +380,13 @@ def inventory(build, profile, write, cpu_build=None):
     listing = json.loads(listing)
     tests = registrations(listing)
     saved = None if write else json.loads(path.read_text())
-    if profile == "release":
+    if profile == "macos":
+        # The Mac job configures the release before it stages the app.
+        data = {
+            "tests": sorted(tests),
+            "packaged": sorted(name for name, labels in tests.items() if "packaged" in labels),
+        }
+    elif profile == "release":
         # Only the device and model gates depend on labels.
         gates = {"spark", "device", "acceptance"}
         data = {"tests": {name: sorted(gates.intersection(labels)) for name, labels in tests.items()}}
@@ -403,6 +434,11 @@ def inventory(build, profile, write, cpu_build=None):
                 changed = sorted(k for k in entries.keys() | expected.keys() if entries.get(k) != expected.get(k))
             if changed:
                 raise SystemExit(f"{path}: stale {section}: {', '.join(changed)}")
+        if profile in ("macos", "release"):
+            mac, linux = full_inventories()
+            issues = list(system_issues(mac["tests"], linux["tests"]))
+            if issues:
+                raise SystemExit("\n".join(issues))
     print(f"{path}: {len(tests)} CTest entries")
 
 
@@ -449,7 +485,11 @@ def report(folder):
     from tools.docs import bound_tables
     from tools.docs.readers import reach
 
+    mac, release = full_inventories()
+    issues = list(system_issues(mac["tests"], release["tests"]))
     rows = defaultdict(set)
+    for name in mac["packaged"]:
+        rows[name].add("Packaged Mac")
     # A truncated collector file cannot erase a declared preset.
     for name, _ in presets(json.loads(Path("CMakePresets.json").read_text()), []):
         rows[name]
@@ -457,6 +497,12 @@ def report(folder):
     sources = defaultdict(set)
     for job, platform in JOBS.items():
         data = json.loads((folder / f"{job}.json").read_text())
+        if job == COLLECTOR:
+            # Compare registrations, including skipped tests. Only a staged
+            # package adds entries to the full Mac release.
+            changed = (set(mac["tests"]) ^ data["tests"].keys()) - set(mac["packaged"])
+            if changed:
+                issues.append("Stale Mac inventory: " + ", ".join(sorted(changed)))
         for script, names in data["scripts"].items():
             scripts[script].update(names)
         for name, labels in data["tests"].items():
@@ -487,7 +533,6 @@ def report(folder):
 
     # The hosted builds omit sources that need the local CUDA toolkit.
     # A local selection never substitutes for a hosted result of the same entry.
-    release = json.loads(Path("tools/ci/ctest-release.gen.json").read_text())
     for name, labels in release["tests"].items():
         if name not in rows or {"spark", "device", "acceptance"}.intersection(labels):
             rows[name].update(reach.release_gates(labels))
@@ -526,7 +571,9 @@ def report(folder):
     print(bound_tables.render(reach.table("Preset or Test", rows, sorted(folder.glob("*.json")))), end="")
     missing = [name for name in rows if not rows[name]]
     if missing:
-        raise SystemExit("No check reaches:\n" + "\n".join(sorted(missing)))
+        issues.append("No check reaches:\n" + "\n".join(sorted(missing)))
+    if issues:
+        raise SystemExit("\n".join(issues))
 
 
 if __name__ == "__main__":
@@ -534,7 +581,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["record", "report", "inventory"])
-    parser.add_argument("--profile", choices=["release", "linux", "sender"])
+    parser.add_argument("--profile", choices=["release", "macos", "linux", "sender"])
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--cpu-build", type=Path, help="Linux CPU tree for the local release comparison")
     parser.add_argument("folder", type=Path)

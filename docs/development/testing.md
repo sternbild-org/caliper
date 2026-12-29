@@ -494,12 +494,14 @@ The file `registry/system_differences.toml` lists the system interfaces that req
 | Hidden application | Disable application activation and the Dock icon. | Keep the X11 window unmapped or omit the Wayland shell surface. | AppKit has an activation policy for the process. GLFW on X11 and Wayland controls visibility per window. | None |
 | Settings menu position | Put Settings in the application menu. | Put Settings first in the File menu. | GLFW supplies an application menu through AppKit only on the Mac. | None |
 | Pointer position at a press on Wayland | Read the pointer position at the button callback. | On Wayland, use the last position from a motion or enter event. | The Wayland pointer protocol defines that position as the location of the press. | None |
-| Live session activity | Request a latency-critical activity while the session is attached. | Attach the session without an activity request. | Foundation supplies NSProcessInfo activities to control the power policy of a Mac process. | None |
+| Process activity during a live run | Request a latency-critical activity while the session is attached. | Attach the session without an activity request. | Foundation supplies NSProcessInfo activities to control the power policy of a Mac process. | None |
 | Window image acquisition | Ask the Metal layer for a drawable. | Acquire a Vulkan swapchain image and handle VK_TIMEOUT. | CAMetalLayer returns a drawable or nil. Vulkan accepts a wait duration and returns a result code. | `caliper_no_image_tests` |
 | Device adapter | Use the Metal device and its command queue. | Use a CUDA context and CUDA streams on the NVIDIA device. | Metal exposes Apple GPU buffers. The CUDA driver exposes device addresses and streams on NVIDIA GPUs. | `caliper_device_metal`, `caliper_device_cuda`, `caliper_device_cuda_tests`, `caliper_device_refusal_tests` |
 | GPU program execution | Compile Metal shader source and run the program on Metal. | Run CUDA kernels and Vulkan shader modules. | Metal accepts Metal Shading Language. CUDA and Vulkan use different program formats and launch interfaces. | `caliper_shader_tests`, `caliper_wgsl_metal`, `caliper_wgsl_devices`, `caliper_wgsl_host`, `caliper_gfx_cuda_tests` |
 | GPU buffer exchange | Pass a Metal buffer to the producer. | Import CUDA memory into Vulkan through a file descriptor. | Metal exposes an MTLBuffer object. The Vulkan external memory interface accepts an opaque file descriptor on Linux. | `caliper_gfx_vulkan_tests` |
 <!-- END generated system differences -->
+
+The reach report compares the full Mac and Linux registrations. It ignores the result of each test for this comparison. The check fails if only one build registers a test and no row names it. Remove the name when both builds register the test or when neither build registers it.
 
 ### Inventory Update
 
@@ -516,7 +518,14 @@ cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHO
 
 For the release build, use the Linux configuration of the [local real-model gate](#local-real-model-gate). Add `-DCALIPER_BUILD_INSTRUMENTS=ON` and set `CALIPER_BUILDER_TEST_PYTHON` to the test interpreter. Keep the Secret Service headers available because CMake needs them for the keyring test.
 
-Run the commands below from the repository root. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. For a test driver, the command arguments identify the executable and its CTest registration. Without `--write`, it compares the configured tree with the saved list.
+On the Mac, configure the release preset with the same Python options and `CALIPER_BUILD_INSTRUMENTS=ON`. Set `CALIPER_PACKAGED_STAGED` to the staged app folder to include the package tests. Run the next command on the Mac.
+
+<!-- recipe -->
+```sh
+python tools/ci/check_reach.py inventory cmake-build-release --profile macos --write
+```
+
+Run the commands below from the repository root on Linux. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify local test sources that the CPU build omits. For a test driver, the command arguments identify the executable and its CTest registration. Without `--write`, it compares the configured tree with the saved list. For `macos` and `release`, it then checks the [system differences](#system-differences). The `linux` and `sender` profiles cover only the CPU jobs.
 
 <!-- recipe -->
 ```sh

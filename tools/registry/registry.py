@@ -3084,14 +3084,12 @@ def validate_system_differences(data: dict[str, Any]) -> None:
     if extra:
         raise ValueError(f"system_differences: unknown fields {sorted(extra)}")
     rows = data.get("difference", [])
-    if not isinstance(rows, list):
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise ValueError("system_differences: expected an array of tables")
     behaviors = set()
     declared = set()
     for index, row in enumerate(rows):
         context = f"system_differences.difference[{index}]"
-        if not isinstance(row, dict):
-            raise ValueError(f"{context}: expected a table")
         extra = row.keys() - {*fields, "tests"}
         if extra:
             raise ValueError(f"{context}: unknown fields {sorted(extra)}")
