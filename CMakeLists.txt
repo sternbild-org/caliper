@@ -557,6 +557,8 @@ set(CALIPER_LIVE_SOURCES
 # The Linux renderer adds these sources from a different CMake directory.
 set(CALIPER_LIVE_VALUE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_outbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_program_mailbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_publication.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_resource_inbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_scene_inbox.cpp"
@@ -581,7 +583,7 @@ if(APPLE)
     # on the mutex annotations of a libc++ that needs it, and a newer libc++ ignores it. A source property
     # reaches only the targets of this directory, thus a source of a target in a subdirectory needs the same
     # two calls in its own CMakeLists.txt.
-    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE})
+    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE} src/runtime/live/live_net_outbox.cpp)
     if(CMAKE_OBJCXX_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${CALIPER_THREAD_SAFETY_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
             "-Wthread-safety" "-Werror=thread-safety")
