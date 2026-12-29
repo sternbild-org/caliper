@@ -254,8 +254,9 @@ public:
     // The person hides an entity (and its subtree) in the view.
     void set_visible(EntityId e, bool visible);
 
-    bool set_classes(const std::vector<ClassEntry>& table, bool static_item = true, std::string* error = nullptr);
-    const std::vector<ClassEntry>& classes() const;
+    // Replaces the class table of the scene whole. An empty table empties it.
+    bool set_classes(const std::vector<ClassEntry>& table, std::string* error = nullptr);
+    const std::vector<ClassEntry>& classes() const { return classes_; }
     // The class table texture's 65,536 texels: an entry's colour, or palette colour id mod 16.
     void class_texels(uint32_t out[65536]) const;
     std::string class_label(uint32_t id) const;
@@ -338,7 +339,7 @@ private:
     std::vector<Entity> ents_;
     std::vector<uint32_t> gens_;        // per index; the root's is gens_[0]
     uint32_t generation_ = 1;
-    Part<std::vector<ClassEntry>> classes_;
+    std::vector<ClassEntry> classes_;
     uint64_t rev_ = 1, pose_rev_ = 1, classes_rev_ = 1;
     double scene_radius_ = -1;          // of the last update's 3-D bounds
     Aabb scene_bounds_;

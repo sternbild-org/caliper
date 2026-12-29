@@ -12,30 +12,24 @@
 #include <cstdlib>
 #include <cstring>
 #include <regex>
+#include <stdexcept>
 #include <vector>
 
 namespace caliper_builder::agent {
 
 namespace {
 
-// Variables that could make the sidecar's SDK use another credential, send its
-// requests elsewhere, add headers or log requests, or replace the Claude API
-// with a script. The sidecar removes the SDK's own too; removing them at spawn
-// means they never reach it.
-const char* const kOverrideVariables[] = {
-    "ANTHROPIC_AUTH_TOKEN",          "ANTHROPIC_BASE_URL",          "ANTHROPIC_CUSTOM_HEADERS",
-    "ANTHROPIC_PROFILE",             "ANTHROPIC_CONFIG_DIR",        "ANTHROPIC_IDENTITY_TOKEN",
-    "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID",
-    "ANTHROPIC_SERVICE_ACCOUNT_ID",  "ANTHROPIC_WORKSPACE_ID",      "ANTHROPIC_LOG",
-    "ANTHROPIC_WEBHOOK_SIGNING_KEY",
-    // The OpenAI SDK, which the sidecar uses for OpenAI-compatible servers, and
-    // Pydantic AI's gateway and telemetry; the sidecar removes them too.
-    "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "OPENAI_WEBHOOK_SECRET", "OPENAI_LOG",
-    "PYDANTIC_AI_GATEWAY_API_KEY", "LOGFIRE_TOKEN",
-    // The sidecar's test switch, which replaces the Claude API with a scripted
-    // file; the app never passes it on.
-    caliper_env::kAgentTestScript,
-};
+// The variables that never reach the sidecar: the list of presets.json, which
+// the sidecar removes too, and the sidecar's test switch, which replaces the
+// Claude API with a scripted file.
+const std::vector<std::string>& override_variables() {
+    static const std::vector<std::string> variables = [] {
+        std::vector<std::string> names = override_env(detail::kPresetsJson);
+        names.emplace_back(caliper_env::kAgentTestScript);
+        return names;
+    }();
+    return variables;
+}
 
 // The variables a key reaches the sidecar in; each spawn keeps only the one of
 // the provider chosen.
@@ -80,6 +74,14 @@ void wipe(std::string* s) {
     for (std::size_t i = 0; i < s->size(); ++i) p[i] = 0;
     s->clear();
     s->shrink_to_fit();
+}
+
+std::vector<std::string> override_env(const std::string& presets_json) {
+    const nlohmann::json names = nlohmann::json::parse(presets_json).value("override_env", nlohmann::json());
+    bool good = names.is_array() && !names.empty();
+    for (const auto& name : names) good = good && name.is_string() && !name.get_ref<const std::string&>().empty();
+    if (!good) throw std::runtime_error("The presets file has no list of the variables to remove.");
+    return names.get<std::vector<std::string>>();
 }
 
 const std::vector<ProviderPreset>& provider_presets() {
@@ -169,6 +171,8 @@ Error KeyStore::remove(const std::string& provider) {
 
 Error place_key_in_environment(KeyStore& store, const std::string& provider, acp::SpawnOptions* spawn) {
     if (!spawn) return {caliper_codes::kKeystoreFailed, "No spawn options were given."};
+    // Before the key is read: a table without the list throws here.
+    const std::vector<std::string>& overrides = override_variables();
     if (Error e = check_provider(provider)) return e;
     const KeyNeed need = key_need(provider);
     std::string key;
@@ -186,7 +190,7 @@ Error place_key_in_environment(KeyStore& store, const std::string& provider, acp
     const std::string variable = key.empty() ? std::string() : std::string(key_variable(provider));
 
     auto stripped = [&](const std::string& name) {
-        for (const char* o : kOverrideVariables)
+        for (const std::string& o : overrides)
             if (name == o) return true;
         for (const char* k : kKeyVariables)
             if (name == k) return true;
@@ -195,12 +199,12 @@ Error place_key_in_environment(KeyStore& store, const std::string& provider, acp
     auto& env = spawn->env;
     env.erase(std::remove_if(env.begin(), env.end(), [&](const acp::EnvVar& v) { return stripped(v.name); }),
               env.end());
-    auto add_removed = [&](const char* name) {
+    auto add_removed = [&](const std::string& name) {
         if (name == variable) return;
         if (std::find(spawn->env_remove.begin(), spawn->env_remove.end(), name) == spawn->env_remove.end())
             spawn->env_remove.emplace_back(name);
     };
-    for (const char* o : kOverrideVariables) add_removed(o);
+    for (const std::string& o : overrides) add_removed(o);
     for (const char* k : kKeyVariables) add_removed(k);
     if (!key.empty()) env.push_back(acp::EnvVar{variable, key});
     wipe(&key);
@@ -211,7 +215,7 @@ Error place_key_in_environment(KeyStore& store, const std::string& provider, acp
 void strip_key_environment(acp::SpawnOptions* spawn) {
     if (!spawn) return;
     auto stripped = [](const std::string& name) {
-        for (const char* o : kOverrideVariables)
+        for (const std::string& o : override_variables())
             if (name == o) return true;
         for (const char* k : kKeyVariables)
             if (name == k) return true;
@@ -220,11 +224,11 @@ void strip_key_environment(acp::SpawnOptions* spawn) {
     auto& env = spawn->env;
     env.erase(std::remove_if(env.begin(), env.end(), [&](const acp::EnvVar& v) { return stripped(v.name); }),
               env.end());
-    auto add_removed = [&](const char* name) {
+    auto add_removed = [&](const std::string& name) {
         if (std::find(spawn->env_remove.begin(), spawn->env_remove.end(), name) == spawn->env_remove.end())
             spawn->env_remove.emplace_back(name);
     };
-    for (const char* o : kOverrideVariables) add_removed(o);
+    for (const std::string& o : override_variables()) add_removed(o);
     for (const char* k : kKeyVariables) add_removed(k);
     pass_offline_switch(spawn);
 }
