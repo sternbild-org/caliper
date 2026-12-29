@@ -50,7 +50,7 @@ jobs:
       - uses: ./.github/actions/site-build
       - run: python tools/site/check_site.py
       - name: Install Vale
-        run: python tools/registry/vale_platform/install.py "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+        run: python3 -I tools/registry/vale_platform/install.py "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/docs/generate_piece_reference.py --check
       - run: python tools/registry/registry.py --check
