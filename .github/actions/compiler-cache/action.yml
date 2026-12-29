@@ -6,10 +6,12 @@ inputs:
       Name of the archive. The default is the job ID. The restore takes the newest archive whose name
       starts with this text and a hyphen.
     required: false
+    # An empty name isolates jobs by ID. A shared name lets two jobs reuse the same configuration.
     default: ''
 outputs:
   save-key:
     description: The primary key unless an exact archive already exists.
+    # The exact archive is immutable. A miss or a prefix hit needs a new archive under the primary key.
     value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
 runs:
   using: composite
