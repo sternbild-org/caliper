@@ -71,10 +71,14 @@ For the base kinds, SNAPSHOT has a `data` section with the payload for the kind.
 <!-- by hand: No common declaration specifies the payload shapes and statistics for this subset of snapshot kinds. -->
 | Kind | `data` | `stats` |
 |---|---|---|
-| Heatmap | `f32` `(H, W)` | `[min, max]` of the data before the pool and tile steps |
+| Heatmap | `f32` `(H, W)` | `[min, max]` of the data after the index and the reductions, as below |
 | Image | `u8` `(H, W, 4)`, RGBA | Empty |
 | Points | `f32` `(N, D)`, D = `points_dims` | `[aux min, aux max, x min, x max, y min, y max, z min, z max]` over the points sent. z is 0 for 2-D points |
 | Histogram | `f32` `(B,)`, bin counts | `[lo, hi]`, the range the bins cover |
+
+The range of a heatmap covers the data that its index and its reductions select. A zoom does not change this range, because a zoom is a change of the view and not of the data. A zoom is a `[start, stop]` range on a dim that the heatmap keeps. The tile and pool steps do not change the range.
+
+The ends of the range of a heatmap, of the values of points, and of each coordinate are the least and the greatest finite value. Both ends are `null` only when no value is finite.
 
 ### Snapshot Flags
 

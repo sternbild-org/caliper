@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <string>
@@ -634,6 +635,58 @@ TEST_CASE("a histogram with a reduction keeps each other dim") {
     std::vector<float> counts(snapshot.data.size / sizeof(float));
     std::memcpy(counts.data(), snapshot.data.data, snapshot.data.size);
     CHECK(std::accumulate(counts.begin(), counts.end(), 0.0f) == 2 * 2 * 2);
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("a zoom of a heatmap keeps the range of the index and the reduction") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "zoom_test";
+    sess.serve(serve_opts);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+
+    // Head 0 holds 0 to 3, and head 1 holds 10 to 40.
+    const std::vector<float> heads = {0.0f, 1.0f, 2.0f, 3.0f, 10.0f, 20.0f, 30.0f, 40.0f};
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinity = std::numeric_limits<float>::infinity();
+    const std::vector<float> with_nan = {nan, -10.0f, 20.0f, 7.0f}, with_infinity = {infinity, -10.0f, 20.0f, 7.0f};
+    const struct {
+        const char* name;
+        const std::vector<float>& data;
+        const char* view;
+        std::vector<float> values;
+        std::vector<double> range;
+    } cases[] = {
+        {"index", heads, R"({"index":{"head":1}})", {10.0f, 20.0f, 30.0f, 40.0f}, {10.0, 40.0}},
+        {"index and zoom", heads, R"({"index":{"head":1,"row":[0,1]}})", {10.0f, 20.0f}, {10.0, 40.0}},
+        {"reduction", heads, R"({"reduce":{"head":"mean"}})", {5.0f, 10.5f, 16.0f, 21.5f}, {5.0, 21.5}},
+        {"reduction and zoom", heads, R"({"index":{"row":[0,1]},"reduce":{"head":"mean"}})", {5.0f, 10.5f}, {5.0, 21.5}},
+        // A range on the dim that the reduction removes selects data, and it is no zoom.
+        {"part of a reduction", heads, R"({"index":{"head":[1,2]},"reduce":{"head":"mean"}})",
+         {10.0f, 20.0f, 30.0f, 40.0f}, {10.0, 40.0}},
+        {"tiles and zoom", heads, R"({"index":{"row":[0,1]},"tile":"head"})", {0.0f, 1.0f, 10.0f, 20.0f}, {0.0, 40.0}},
+        {"pool and zoom", heads, R"({"index":{"head":1,"row":[0,1]},"budget":{"max_extent":1}})", {15.0f}, {10.0, 40.0}},
+        {"zoom beside a NaN", with_nan, R"({"index":{"row":[1,2]}})", {20.0f, 7.0f}, {-10.0, 20.0}},
+        {"zoom beside an infinity", with_infinity, R"({"index":{"row":[1,2]}})", {20.0f, 7.0f}, {-10.0, 20.0}},
+    };
+    uint32_t id = 0;
+    for (const auto& c : cases) {
+        const std::string name = c.name;
+        CAPTURE(name);
+        const bool plain = c.data.size() == 4;
+        caliper::ShowOptions options;
+        options.rate_hz = 0.0;
+        options.dims = plain ? std::vector<std::string>{"row", "col"} : std::vector<std::string>{"head", "row", "col"};
+        options.data_view_json = c.view;
+        const auto tensor = caliper::TensorView::from_vector(
+            c.data, plain ? std::vector<int64_t>{2, 2} : std::vector<int64_t>{2, 2, 2});
+        const Heatmap heatmap = show_and_read(sess, viewer, ++id, tensor, "zoom " + std::to_string(id), options);
+        CHECK(heatmap.values == c.values);
+        CHECK(heatmap.stats == c.range);
+    }
 
     viewer.close();
     sess.close();
