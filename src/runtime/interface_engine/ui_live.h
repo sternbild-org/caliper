@@ -13,6 +13,7 @@
 namespace caliper_ui {
 
 class LiveWorker;
+class UiPanelPublication;
 // All members except the generation belong to the display thread.
 class UiLivePanel {
 public:
@@ -47,7 +48,7 @@ public:
         friend class UiLivePanel;
         friend class LiveWorker;
         LiveWorker* panel = nullptr;
-        std::uint64_t* frame_count = nullptr;
+        UiPanelPublication* publication = nullptr;
         UiPieceReplay::Anchor anchor;
         enum class Fallback { none, current, previous };
         Fallback fallback = Fallback::none;

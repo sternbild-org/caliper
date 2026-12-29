@@ -427,6 +427,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
 
+`ui_panel_publication` keeps the visible frame and a candidate with its input and effects. A linked placement records the count after promotion.
+
 `ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
 
 `ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.

@@ -134,6 +134,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_piece_context_scope.cpp
     ${_engine}/ui_panel_loading.cpp
     ${_engine}/ui_piece_frame.cpp
+    ${_engine}/ui_panel_publication.cpp
     ${_engine}/ui_imgui_key_marks.cpp
     ${_engine}/ui_text_layout.cpp
     ${_engine}/ui_piece_body.cpp

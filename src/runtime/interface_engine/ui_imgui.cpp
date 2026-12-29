@@ -19,6 +19,7 @@
 #include "runtime/interface_engine/ui_imgui_sliders.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"
+#include "runtime/interface_engine/ui_panel_publication.h"
 #include "runtime/interface_engine/ui_panel_status.h"
 #include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
@@ -3783,37 +3784,6 @@ void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const
     dl->PopClipRect();
 }
 
-namespace {
-
-bool audio_actions_match_clips(const UiAudioInfo& before,
-                               const UiAudioInfo& now,
-                               const std::vector<UiAudioAction>& actions) {
-    if (actions.empty()) return true;
-    if (!before.enabled || !now.enabled) return false;
-
-    // A play action selects the clip for any pause or seek that follows.
-    std::string_view active = now.active_source;
-    for (const auto& action : actions) {
-        if (action.kind == UiAudioAction::Kind::play) {
-            active = action.source;
-        } else if (active != action.source) {
-            return false;
-        }
-
-        if (action.source.empty()) continue;
-        const auto previous = before.clips.find(action.source);
-        const auto current = now.clips.find(action.source);
-        if (previous == before.clips.end() || current == now.clips.end()) return false;
-        const auto& a = previous->second;
-        const auto& b = current->second;
-        if (a.key != b.key || a.sample_rate != b.sample_rate ||
-            a.channels != b.channels || a.frames != b.frames) return false;
-    }
-    return true;
-}
-
-} // namespace
-
 struct UiPanelHost::Impl {
     std::optional<PieceContext> context{std::in_place};
     UiPieceInput input;
@@ -3823,7 +3793,6 @@ struct UiPanelHost::Impl {
         bool load = false;
         bool stopped = false;
         std::unique_ptr<UiPieceFrame> paused;
-        UiAudioInfo pending_audio;
         double started_ms = 0;
         double previous_tick = -1;
         double cadence_ms = caliper_ui::limits::kQualityFrameMs;
@@ -3835,51 +3804,7 @@ struct UiPanelHost::Impl {
     std::unique_ptr<Browser> browser;
     void discard_browser_work();
     UiImageTexturePool image_pool;
-    UiPieceReplay last_good_frame;
-    UiPieceReplay pending_frame;
-    std::shared_ptr<UiFrameInput> shown_input;
-    std::shared_ptr<UiFrameInput> pending_input;
-    std::shared_ptr<const UiSceneProvider::SourceSnapshot> shown_scene_sources;
-    std::shared_ptr<const UiSceneProvider::SourceSnapshot> pending_scene_sources;
-    UiPanelDrawOutput pending_output;
-    // Display snapshot at the script frame of a pending upload, its read
-    // dependencies, and any staged scan state.
-    nlohmann::json pending_states;
-    std::map<std::string, double> pending_params;
-    std::map<std::string, UiKeySpaceSnapshot> pending_key_spaces;
-    nlohmann::json pending_selections;
-    std::string pending_run;
-    std::optional<std::int64_t> pending_cursor_step;
-    std::set<std::string> pending_state_reads;
-    std::set<std::string> pending_param_reads;
-    std::set<std::string> pending_key_space_reads;
-    std::set<std::string> pending_mutated_mask_spaces;
-    std::map<std::string, std::shared_ptr<const void>> pending_mask_captures;
-    UiStagedScan pending_staged_scan;
-    UiStagedScan active_scan;
-
-    void clear_pending_upload() {
-        if (browser) browser->pending_audio = {};
-        pending_states = nullptr;
-        pending_params.clear();
-        pending_key_spaces.clear();
-        pending_selections = nullptr;
-        pending_run.clear();
-        pending_cursor_step.reset();
-        pending_state_reads.clear();
-        pending_param_reads.clear();
-        pending_key_space_reads.clear();
-        pending_mutated_mask_spaces.clear();
-        pending_mask_captures.clear();
-        pending_staged_scan.clear();
-    }
-    std::int64_t upload_start = 0;
-    std::function<bool()> uploads_done;
-    std::optional<std::int64_t> shown_step;
-    std::uint64_t shown_revision = 0;
-    std::uint64_t pending_revision = 0;
-    bool holding_last_good_frame = false;
-    nlohmann::json scan_writes = nlohmann::json::object();
+    UiPanelPublication publication;
     std::string program_id;
     std::string piece_hash;
     std::string source;
@@ -3889,10 +3814,9 @@ struct UiPanelHost::Impl {
     bool refused = false;
     UiDiagnostic refusal;
     std::optional<UiForeignReviewInfo> foreign_review;
-    std::uint64_t frames = 0;
 
     UiPieceFrame::Host frame_host() {
-        return {*context, input, image_pool, scene_provider, shown_scene_sources, program_id, vm.get(), limits};
+        return {*context, input, image_pool, scene_provider, publication.scene_sources(), program_id, vm.get(), limits};
     }
 };
 
@@ -3930,19 +3854,7 @@ void UiPanelHost::Impl::discard_browser_work() {
     }
     vm.reset();
     context.emplace();
-    last_good_frame.dismiss_overlays();
-    shown_input.reset();
-    shown_scene_sources.reset();
-    pending_frame.clear();
-    clear_pending_upload();
-    image_pool.discard_pending();
-    pending_input.reset();
-    pending_scene_sources.reset();
-    pending_output = {};
-    uploads_done = {};
-    scan_writes = nlohmann::json::object();
-    active_scan.clear();
-    holding_last_good_frame = false;
+    publication.discard_browser_work(image_pool);
     if (scene_provider) scene_provider->retire_piece();
     browser->panel_control.invalidate();
     browser->load = false;
@@ -3973,13 +3885,7 @@ void UiPanelHost::set_scene_provider(UiSceneProvider* provider) {
             if (replace) impl_->live->load(impl_->program_id, impl_->source, impl_->limits);
         } else
         {
-            impl_->pending_frame.clear();
-            impl_->clear_pending_upload();
-            impl_->image_pool.discard_pending();
-            impl_->pending_input.reset();
-            impl_->pending_scene_sources.reset();
-            impl_->pending_output = {};
-            impl_->uploads_done = {};
+            impl_->publication.discard_pending(impl_->image_pool, impl_->browser != nullptr);
         }
     }
     impl_->scene_provider = provider;
@@ -4011,21 +3917,9 @@ void UiPanelHost::set_piece(
     impl_->refused = false;
     impl_->refusal = UiDiagnostic{};
     impl_->foreign_review.reset();
-    impl_->frames = 0;
+    impl_->publication.set_frame_count(0);
     impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->shown_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_input.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->image_pool.unpin_all();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes.clear();
+    impl_->publication.replace_piece(impl_->image_pool, impl_->browser != nullptr);
     if (impl_->live) {
         impl_->live->load(impl_->program_id, impl_->source, impl_->limits);
         return;
@@ -4045,19 +3939,7 @@ void UiPanelHost::set_refused(std::string program_id, UiDiagnostic refusal) {
     impl_->refused = true;
     impl_->foreign_review.reset();
     impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->shown_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_input.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->image_pool.unpin_all();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes.clear();
+    impl_->publication.replace_piece(impl_->image_pool, impl_->browser != nullptr);
     impl_->refusal = std::move(refusal);
     if (impl_->refusal.code.empty())
         impl_->refusal.code = caliper_codes::kProgramUiError;
@@ -4073,19 +3955,7 @@ void UiPanelHost::set_foreign_review(UiForeignReviewInfo info) {
     impl_->has_piece = false;
     impl_->refused = true;
     impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->shown_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_input.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->image_pool.unpin_all();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes.clear();
+    impl_->publication.replace_piece(impl_->image_pool, impl_->browser != nullptr);
     impl_->refusal = UiDiagnostic{};
     impl_->refusal.code = caliper_codes::kProgramNeedsReview;
     impl_->refusal.message = info.piece_pin.empty()
@@ -4118,7 +3988,8 @@ UiPanelDrawOutput UiPanelHost::draw(
     UiLiveFrameBudget* display_budget) {
     (void)display_budget;
     UiPanelDrawOutput out;
-    out.frames = impl_->frames;
+    auto& publication = impl_->publication;
+    out.frames = publication.frame_count();
 
     auto* browser = impl_->browser.get();
     const bool viewer = browser && input.viewer_only;
@@ -4126,8 +3997,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         // A hidden canvas has no display frame. Keep the private frame open,
         // but retire its input and prevent a late popup from reopening.
         impl_->input.release();
-        impl_->last_good_frame.dismiss_overlays();
-        impl_->pending_frame.dismiss_overlays();
+        publication.dismiss_overlays();
         browser->panel_control.invalidate();
         return out;
     }
@@ -4151,7 +4021,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     if (impl_->live) {
         control_press();
         out = impl_->live->draw(content_min, content_max, input, look, display_budget);
-        impl_->frames = out.frames;
+        publication.set_frame_count(out.frames);
         control_press(input.panel_id);
         return out;
     }
@@ -4193,14 +4063,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     UiPieceContextScope parent;
     UiPieceRenderOwner render_owner(parent.imgui, browser && browser->paused ? browser->paused->render_frame_id() : -1);
     impl_->image_pool.prepare(parent.imgui);
-    if (impl_->last_good_frame.valid() && !impl_->last_good_frame.belongs_to(parent.imgui)) {
-        impl_->last_good_frame.clear();
-        impl_->image_pool.unpin_all();
-        impl_->shown_input.reset();
-        impl_->shown_scene_sources.reset();
-        impl_->shown_step.reset();
-        impl_->holding_last_good_frame = false;
-    }
+    publication.prepare_destination(parent.imgui, impl_->image_pool);
     const ImGuiViewport& viewport = *ImGui::GetWindowViewport();
     const ImRect surface_clip(viewport.Pos, ImVec2(viewport.Pos.x + viewport.Size.x,
                                                   viewport.Pos.y + viewport.Size.y));
@@ -4217,57 +4080,27 @@ UiPanelDrawOutput UiPanelHost::draw(
         ImGui::PopStyleVar(2);
         ImGui::PopID();
     };
-    auto project_popup = [&](UiPieceReplay& frame, std::vector<UiPieceInput::HitRect>& popup_rects) {
-        if (!frame.belongs_to(parent.imgui))
-            return UiPiecePopup::None;
-        std::vector<UiPieceOverlay> overlays;
-        UiPiecePopup popup;
-        if (browser && (impl_->vm->suspended() || !impl_->context->imgui)) {
-            popup = frame.recorded_popup(content_min, surface_clip, overlays);
-        } else
-        {
-            auto& piece = *impl_->context->imgui;
-            popup = frame.project_popup(piece, content_min, surface_clip, overlays);
-            if (popup == UiPiecePopup::Clipped) {
-                UiPieceInput::close_popups(piece);
-                frame.dismiss_popups();
-            }
-        }
-        for (const auto& overlay : overlays)
-            popup_rects.push_back({overlay.rect.Min, overlay.rect.Max});
-        return popup;
-    };
-    auto present = [&](UiPieceReplay& frame, bool publish_input = false) {
-        std::vector<UiPieceInput::HitRect> popup_rects;
-        const auto popup = project_popup(frame, popup_rects);
-        if (!frame.replay(host_child, content_min, body_clip, surface_clip)) {
-            impl_->input.release();
-            return false;
-        }
-        impl_->input.accept_hits(popup_rects, popup);
-        if (publish_input)
-            impl_->input.finish(*parent.imgui, *impl_->context->imgui);
-        return true;
-    };
+    const UiPanelPublication::Display display{
+        impl_->frame_host(), parent, browser != nullptr, [](const UiVm& vm) { return vm.suspended(); },
+        host_child, content_min, body_clip, surface_clip};
 
     if (browser && !browser->stopped) {
         std::vector<UiPieceInput::HitRect> hits;
-        const auto popup = project_popup(impl_->last_good_frame, hits);
+        const auto popup = publication.project_popup(display, hits);
         impl_->input.update_popup_hits(hits, popup);
         const auto before = impl_->input.dismissal();
         const bool hidden = host_child->Hidden || body_clip.GetWidth() <= 0 || body_clip.GetHeight() <= 0;
         impl_->input.collect_live(*parent.imgui, hidden || popup == UiPiecePopup::Clipped);
         if (before != impl_->input.dismissal()) {
-            impl_->last_good_frame.dismiss_overlays();
-            impl_->pending_frame.dismiss_overlays();
+            publication.dismiss_overlays();
         }
     }
     auto present_browser_hold = [&] {
-        out.shown_step = impl_->shown_step;
-        if (impl_->last_good_frame.valid()) {
+        out.shown_step = publication.step();
+        if (publication.has_frame()) {
             out.kept_last_good_frame = browser->stopped
-                ? impl_->last_good_frame.replay(host_child, content_min, body_clip, surface_clip)
-                : present(impl_->last_good_frame);
+                ? publication.replay_stopped(display)
+                : publication.present(display);
         }
         finish_child_scope();
         if (!input.held_mark_in_chrome) {
@@ -4304,55 +4137,29 @@ UiPanelDrawOutput UiPanelHost::draw(
     const auto current_snapshot = make_dispatch_snapshot(input);
     const auto source_step = ui_cursor_step(input);
     if (!resuming)
-        frame.start_sources(input, source_step, impl_->scene_provider, impl_->shown_scene_sources);
+        frame.start_sources(input, source_step, impl_->scene_provider, publication.scene_sources());
     auto check_sources = [&] {
         caliper_load::Span span{"gate.decision", input.panel_id};
         return frame.check_sources();
     };
     out.source_gate = check_sources();
-    out.shown_step = impl_->shown_step;
+    out.shown_step = publication.step();
     auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
         mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
     };
-    auto shown_cursor_step = [&] {
-        return impl_->shown_input ? ui_cursor_step(*impl_->shown_input) : std::nullopt;
-    };
     auto hold_frame = [&](const caliper::LoadStage* scan = nullptr) {
-        out.kept_last_good_frame = !out.source_gate.unavailable &&
-            present(impl_->last_good_frame);
-        out.loading = !out.source_gate.unavailable;
-        out.empty_state = out.source_gate.unavailable;
-        if (out.source_gate.unavailable) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-            impl_->last_good_frame.clear();
-            impl_->shown_input.reset();
-            impl_->shown_scene_sources.reset();
-            impl_->shown_step.reset();
-            out.shown_step.reset();
-            impl_->input.release();
-        }
-        out.widgets.clear();
-        out.state_writes.clear();
-        out.pick_write.reset();
-        out.pick_writes.clear();
-        out.hover_pick.reset();
-        out.hover_writes.clear();
-        out.cursor_writes.clear();
-        out.audio_actions.clear();
-        out.commands.clear();
-        out.commands_queued = 0;
+        publication.hold_frame(display, out);
         if (out.kept_last_good_frame) {
             if (scan) {
                 out.held_mark = true;
                 out.held_stage = *scan;
                 host_dl->PushClipRect(body_clip.Min, body_clip.Max, false);
                 draw_ui_recompute_bar(content_min, content_max, *scan, look, host_dl);
-                if (!input.held_mark_in_chrome && impl_->shown_step)
-                    draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, host_dl);
+                if (!input.held_mark_in_chrome && publication.step())
+                    draw_ui_held_mark(content_min, content_max, *publication.step(), out.held_stage, look, host_dl);
                 host_dl->PopClipRect();
             } else {
-                mark_other_step(out.source_gate, shown_cursor_step());
+                mark_other_step(out.source_gate, publication.cursor_step());
             }
         }
         finish_child_scope();
@@ -4363,98 +4170,26 @@ UiPanelDrawOutput UiPanelHost::draw(
     };
     // A candidate owns its textures until the uploads complete. No script runs while it waits. A newer snapshot
     // waits too: each complete snapshot is shown in its order, and the input that the candidate read takes effect.
-    const bool pending_run_changed = current_snapshot.run != impl_->pending_run;
-    if (impl_->pending_frame.valid() && (!impl_->pending_frame.belongs_to(parent.imgui) ||
-        out.source_gate.unavailable || pending_run_changed)) {
-        // A destination change or a run switch invalidates an outstanding upload.
-        impl_->pending_frame.clear();
-        impl_->clear_pending_upload();
-        impl_->image_pool.discard_pending();
-        impl_->pending_input.reset();
-        impl_->pending_scene_sources.reset();
-        impl_->pending_output = {};
-        impl_->uploads_done = {};
-        if (pending_run_changed) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-        }
-    }
-    const bool upload_pending = impl_->pending_frame.valid();
-    const bool source_wait = !out.source_gate.complete() &&
-        (out.source_gate.unavailable || !impl_->last_good_frame.valid() || !impl_->shown_input ||
-         (frame.has_external_input() && !impl_->shown_scene_sources));
+    const bool upload_pending = publication.check_pending(display, out.source_gate, current_snapshot.run);
+    const bool source_wait = publication.waiting_for_sources(out.source_gate, frame);
     if (!resuming && (upload_pending || source_wait)) {
         // Route dismissal against the visible frame before replay or promotion.
         if (impl_->context->imgui) {
             std::vector<UiPieceInput::HitRect> popup_rects;
             const auto popup = out.source_gate.unavailable || host_child->Hidden
-                ? UiPiecePopup::None : project_popup(impl_->last_good_frame, popup_rects);
+                ? UiPiecePopup::None : publication.project_popup(display, popup_rects);
             impl_->input.update_popup_hits(popup_rects, popup);
             impl_->input.dismiss_popups(*parent.imgui, *impl_->context->imgui);
         }
         else if (browser) {
             impl_->input.release();
         }
-        if (upload_pending && (!impl_->uploads_done || impl_->uploads_done()) &&
-            impl_->image_pool.uploads_ready() &&
-            impl_->pending_frame.uploads_ready()) {
-            if (caliper_load::file) caliper_load::record("gpu.upload_wait", impl_->program_id, impl_->upload_start, caliper_load::now());
-            impl_->image_pool.promote_pending();
-            impl_->last_good_frame = std::move(impl_->pending_frame);
-            impl_->pending_frame.clear();
-            impl_->shown_input = std::move(impl_->pending_input);
-            impl_->shown_scene_sources = std::move(impl_->pending_scene_sources);
-            const auto current_gate = out.source_gate;
-            out = std::move(impl_->pending_output);
-            // Keep display edits made while the frame waited. Compare against
-            // pre-overlay display states and keep staged scan writes separate.
-            const UiDispatchSnapshot pending_snapshot{
-                impl_->pending_states,
-                impl_->pending_params,
-                impl_->pending_key_spaces,
-                impl_->pending_selections,
-                impl_->pending_run,
-                impl_->pending_cursor_step,
-            };
-            const auto filter = filter_published_outputs(
-                pending_snapshot,
-                make_dispatch_snapshot(input),
-                impl_->pending_state_reads,
-                impl_->pending_param_reads,
-                impl_->pending_key_space_reads,
-                impl_->pending_staged_scan.active() ? &impl_->pending_staged_scan : nullptr,
-                out.state_writes,
-                out.pick_writes,
-                out.pick_write,
-                out.cursor_writes,
-                out.commands,
-                out.commands_queued,
-                impl_->pending_mutated_mask_spaces,
-                viewer && !out.hover_pick && out.hover_writes.empty() && out.audio_actions.empty());
-            if (browser && (filter.dropped_effects ||
-                            !audio_actions_match_clips(browser->pending_audio, input.audio, out.audio_actions))) {
-                out.audio_actions.clear();
-            }
-            const bool commit_masks = !filter.dropped_effects && !filter.dropped_picks && !filter.key_space_conflict;
-            if (commit_masks && impl_->scene_provider && !impl_->pending_mask_captures.empty()) {
-                impl_->scene_provider->set_key_spaces(&input.key_spaces);
-                for (const auto& [space, cap] : impl_->pending_mask_captures) {
-                    if (cap) impl_->scene_provider->apply_captured_key_mask(space, cap);
-                }
-                impl_->pending_mask_captures.clear();
-                impl_->scene_provider->set_key_spaces(nullptr);
-            }
-            if (!out.cursor_writes.empty()) impl_->context->slider_edits.publish();
-            impl_->clear_pending_upload();
-            impl_->shown_step = out.source_gate.step;
-            impl_->shown_revision = impl_->pending_revision;
-            out.shown_step = impl_->shown_step;
-            present(impl_->last_good_frame, true);
-            if (!impl_->last_good_frame.cacheable()) impl_->last_good_frame.clear();
+        if (upload_pending && publication.uploads_ready(impl_->image_pool)) {
+            const auto [current_gate, filter, commit_masks] = publication.promote(display, input, viewer, out);
             // The cursor or its snapshot can move on while the frame waits.
-            mark_other_step(current_gate, shown_cursor_step());
+            mark_other_step(current_gate, publication.cursor_step());
             finish_child_scope();
-            out.frames = ++impl_->frames;
+            out.frames = publication.advance();
             out.published = browser != nullptr;
             if (browser && impl_->scene_provider) {
                 if (!commit_masks) impl_->scene_provider->skip_key_mask_merge({""});
@@ -4477,23 +4212,16 @@ UiPanelDrawOutput UiPanelHost::draw(
         frame.set_input(input, size, browser != nullptr);
         const UiFrameInput* source_input = &input;
         if (!out.source_gate.complete()) {
-            source_input = impl_->shown_input.get();
+            source_input = publication.retained_input();
             frame.use_shown_sources(out.source_gate, *source_input);
             out.source_gate = check_sources();
         }
-        if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(frame.script_input())) ||
-            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input)))) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-        }
-        frame.prepare_script(impl_->scan_writes, out.source_gate, *source_input);
+        publication.prepare_script(frame, input, out.source_gate, *source_input);
         impl_->context->create();
         impl_->context->prepare(parent);
         if (!impl_->context->fonts.prepare(*parent.imgui, *impl_->context->imgui)) {
             impl_->input.release();
-            impl_->last_good_frame.clear();
-            impl_->shown_input.reset();
-            impl_->shown_scene_sources.reset();
+            publication.clear_shown();
             finish_child_scope();
             out.error.code = caliper_codes::kProgramUiError;
             out.error.message = "The piece could not load the panel fonts.";
@@ -4541,7 +4269,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     };
 
     UiFrameResult res;
-    out.retried_after_gc = impl_->holding_last_good_frame;
+    out.retried_after_gc = publication.holding();
     if (resuming) out.retried_after_gc = frame.was_retried();
     run_attempt(res);
     out.recovered_after_gc = out.retried_after_gc && res.ok();
@@ -4552,7 +4280,7 @@ UiPanelDrawOutput UiPanelHost::draw(
 
         // With a cached frame, the single post-GC retry runs on the next frame.
         const bool allow_same_frame_retry =
-            is_guard && !impl_->last_good_frame.valid() && !out.retried_after_gc;
+            is_guard && !publication.has_frame() && !out.retried_after_gc;
 
         if (allow_same_frame_retry && impl_->vm->collect_garbage_and_recover()) {
             out.retried_after_gc = true;
@@ -4578,8 +4306,7 @@ UiPanelDrawOutput UiPanelHost::draw(
 
     // A slice of another run stays private. A slice of an earlier step is shown in its order, before the next one starts.
     if (resuming && dispatch_snapshot.run != current_snapshot.run) {
-        impl_->scan_writes.clear();
-        impl_->active_scan.clear();
+        publication.clear_scan();
         if (frame.draw_backend()) {
             frame.draw_backend()->finish_key_mask_frame(false);
             unwind_attempt(true);
@@ -4610,15 +4337,15 @@ UiPanelDrawOutput UiPanelHost::draw(
     if (!res.ok()) {
         const bool can_hold_last_good =
             is_ui_runaway_guard_code(res.error.code) &&
-            impl_->last_good_frame.valid() &&
-            !impl_->holding_last_good_frame;
+            publication.has_frame() &&
+            !publication.holding();
         finish_piece_frame();
-        if (can_hold_last_good && present(impl_->last_good_frame)) {
+        if (can_hold_last_good && publication.present(display)) {
             finish_child_scope();
             // Keep pooled textures pinned for the replayed frame and allow the
             // next frame to retry after a full collection.
             impl_->image_pool.end_frame(/*keep_existing_pins=*/true, /*pin_used=*/false);
-            impl_->holding_last_good_frame = true;
+            publication.hold_for_retry();
             impl_->vm->collect_garbage_and_recover();
             out.kept_last_good_frame = true;
             out.error = std::move(res.error);
@@ -4627,12 +4354,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         }
 
         finish_child_scope();
-        impl_->last_good_frame.clear();
-        impl_->input.release();
-        impl_->shown_input.reset();
-        impl_->shown_scene_sources.reset();
-        impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/false);
-        impl_->holding_last_good_frame = false;
+        publication.fail(impl_->input, impl_->image_pool);
         out.error = std::move(res.error);
         out.error_card = true;
         draw_ui_error_card(content_min, content_max, out.error, look);
@@ -4666,18 +4388,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (res.scan) {
-        const bool stale = resuming && scan_stage_stale(dispatch_snapshot, current_snapshot,
-                impl_->active_scan.active() ? &impl_->active_scan : nullptr,
-                res.state_reads, res.param_reads, res.key_space_reads, res.state_writes);
-        if (stale) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-        } else {
-            impl_->active_scan.record_stage(dispatch_snapshot,
-                                            res.state_reads, res.param_reads,
-                                            res.key_space_reads, res.state_writes);
-            for (const auto& write : res.state_writes) impl_->scan_writes[write.id] = write.value;
-        }
+        const bool stale = publication.stage_scan(resuming, dispatch_snapshot, current_snapshot, res);
         frame.draw_backend()->finish_key_mask_frame(false);
         unwind_attempt(true);
         finish_piece_frame();
@@ -4692,34 +4403,16 @@ UiPanelDrawOutput UiPanelHost::draw(
         return out;
     }
     out.plots3d = frame.draw_backend()->take_plots3d();
-    struct PendingMaskGuard {
-        UiSceneProvider* provider = nullptr;
-        bool active = false;
-        void finish(bool commit) {
-            if (std::exchange(active, false) && provider) provider->finish_key_mask_frame(commit);
-        }
-        ~PendingMaskGuard() { finish(false); }
-    } key_mask_guard{impl_->scene_provider, impl_->scene_provider && frame.draw_backend()->release_key_mask_frame()};
+    UiPanelPublication::PendingMaskGuard key_mask_guard{
+        impl_->scene_provider, impl_->scene_provider && frame.draw_backend()->release_key_mask_frame()};
     out.area_links = frame.draw_backend()->finalize_areas();
     frame.draw_backend()->analyze_text_layout(out.clipped_text, out.overlapping_text);
     const auto scene_snapshot = impl_->scene_provider
         ? impl_->scene_provider->snapshot_sources(input.panel_id) : nullptr;
     frame.check_retention(bool(scene_snapshot));
-    auto flush_scan_writes = [&]() {
-        for (const auto& [id, value] : impl_->scan_writes.items()) {
-            const std::string write_id = id;
-            auto current = std::find_if(out.state_writes.begin(), out.state_writes.end(),
-                                        [&](const auto& write) { return write.id == write_id; });
-            if (current == out.state_writes.end()) out.state_writes.push_back({write_id, value});
-        }
-        impl_->scan_writes.clear();
-        impl_->active_scan.clear();
-    };
     // GPU queue order is the barrier for source textures and scene buffers.
     // The destination acknowledges registered image uploads.
-    const bool new_source = out.source_gate.total > 0 &&
-        (!impl_->last_good_frame.valid() || impl_->shown_revision != active_input->source_revision ||
-         impl_->shown_step != out.source_gate.step);
+    const bool new_source = publication.new_source(out.source_gate, active_input->source_revision);
     auto done = new_source && impl_->scene_provider
         ? impl_->scene_provider->end_panel_frame() : std::function<bool()>{};
     const bool wait_for_sources = new_source &&
@@ -4743,87 +4436,20 @@ UiPanelDrawOutput UiPanelHost::draw(
         return out;
     }
 
+    UiPanelPublication::Candidate next{frame, candidate, res, out, dispatch_snapshot, scene_snapshot, key_mask_guard};
     if (wait_for_sources) {
-        impl_->pending_frame = std::move(candidate);
-        impl_->image_pool.end_frame(true, true);
-        impl_->pending_revision = active_input->source_revision;
-        impl_->pending_input = frame.retain_input();
-        impl_->pending_scene_sources = scene_snapshot;
-        if (caliper_load::file) impl_->upload_start = caliper_load::now();
-        impl_->uploads_done = std::move(done);
-        out.state_writes = std::move(res.state_writes);
-        impl_->pending_states = dispatch_snapshot.states;
-        impl_->pending_params = dispatch_snapshot.params;
-        impl_->pending_key_spaces = dispatch_snapshot.key_spaces;
-        impl_->pending_selections = dispatch_snapshot.selections;
-        impl_->pending_run = dispatch_snapshot.run;
-        impl_->pending_cursor_step = dispatch_snapshot.cursor_step;
-        impl_->pending_state_reads = std::move(res.state_reads);
-        impl_->pending_param_reads = std::move(res.param_reads);
-        impl_->pending_key_space_reads = std::move(res.key_space_reads);
-        impl_->pending_mutated_mask_spaces = impl_->scene_provider
-            ? impl_->scene_provider->mutated_key_mask_spaces() : std::set<std::string>{};
-        impl_->pending_mask_captures.clear();
-        if (impl_->scene_provider) {
-            for (const auto& space : impl_->pending_mutated_mask_spaces) {
-                if (auto cap = impl_->scene_provider->capture_key_mask_selection(space))
-                    impl_->pending_mask_captures.emplace(space, std::move(cap));
-            }
-        }
-        key_mask_guard.finish(false);
-        impl_->pending_staged_scan = std::move(impl_->active_scan);
-        impl_->active_scan.clear();
-        impl_->scan_writes.clear();
-        out.pick_write = std::move(res.pick_write);
-        out.pick_writes = std::move(res.pick_writes);
-        out.hover_pick = std::move(res.hover_pick);
-        out.hover_writes = std::move(res.hover_writes);
-        out.cursor_writes = std::move(res.cursor_writes);
-        out.audio_actions = std::move(res.audio_actions);
-        if (browser && !out.audio_actions.empty()) browser->pending_audio = active_input->audio;
-        out.commands = std::move(res.commands);
-        out.commands_queued = res.commands_queued;
-        impl_->pending_output = out;
+        publication.stage(display, next, std::move(done));
         hold_frame();
         return out;
     }
 
     bool commit_masks = true;
     if (resuming) {
-        const auto filter = filter_published_outputs(
-            dispatch_snapshot, current_snapshot, res.state_reads, res.param_reads, res.key_space_reads,
-            impl_->active_scan.active() ? &impl_->active_scan : nullptr, res.state_writes, res.pick_writes,
-            res.pick_write, res.cursor_writes, res.commands, res.commands_queued,
-            impl_->scene_provider ? impl_->scene_provider->mutated_key_mask_spaces() : std::set<std::string>{},
-            viewer && !res.hover_pick && res.hover_writes.empty() && res.audio_actions.empty());
-        if (filter.dropped_effects ||
-            !audio_actions_match_clips(active_input->audio, input.audio, res.audio_actions)) {
-            res.audio_actions.clear();
-        }
-        commit_masks = !filter.dropped_effects && !filter.dropped_picks && !filter.key_space_conflict;
-        if (impl_->scene_provider) {
-            if (!commit_masks) impl_->scene_provider->skip_key_mask_merge({""});
-            impl_->scene_provider->skip_key_mask_merge(filter.skipped_mask_spaces);
-        }
-        if (filter.dropped_effects) {
-            res.hover_pick.reset();
-            res.hover_writes.clear();
-        }
-        impl_->scan_writes.clear();
-        impl_->active_scan.clear();
+        commit_masks = publication.filter_resumed(dispatch_snapshot, current_snapshot, res, impl_->scene_provider,
+                                                  viewer, input, active_input);
     }
     key_mask_guard.finish(commit_masks);
-    impl_->shown_step = out.source_gate.step;
-    impl_->shown_revision = active_input->source_revision;
-    impl_->shown_input = frame.retain_input();
-    impl_->shown_scene_sources = scene_snapshot;
-    out.shown_step = impl_->shown_step;
-    impl_->holding_last_good_frame = false;
-    present(candidate, publish_input);
-    if (cacheable)
-        impl_->last_good_frame = std::move(candidate);
-    else
-        impl_->last_good_frame.clear();
+    publication.publish(display, next, publish_input, cacheable);
 
     if (out.slow_frame) {
         host_dl->PushClipRect(body_clip.Min, body_clip.Max, false);
@@ -4837,11 +4463,10 @@ UiPanelDrawOutput UiPanelHost::draw(
     finish_child_scope();
     impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/cacheable);
 
-    ++impl_->frames;
-    out.frames = impl_->frames;
+    out.frames = publication.advance();
     out.published = browser != nullptr;
     out.state_writes = std::move(res.state_writes);
-    flush_scan_writes();
+    publication.flush_scan_writes(out);
     out.pick_write = std::move(res.pick_write);
     out.pick_writes = std::move(res.pick_writes);
     out.hover_pick = std::move(res.hover_pick);
@@ -4877,9 +4502,9 @@ UiPanelDrawOutput UiLivePanel::draw_linked(UiPanelHost& host, ImVec2 min, ImVec2
     if (!impl.live || impl.refused || impl.foreign_review)
         return host.draw(min, max, input, look, false, display_budget);
     host.control_press();
-    placement.frame_count = &impl.frames;
+    placement.publication = &impl.publication;
     auto out = impl.live->draw(min, max, input, look, display_budget, &placement);
-    impl.frames = out.frames;
+    impl.publication.set_frame_count(out.frames);
     host.control_press(input.panel_id);
     return out;
 }
@@ -4939,27 +4564,14 @@ void UiPanelHost::reset_frames() {
         impl_->discard_browser_work();
         impl_->vm = std::make_unique<UiVm>();
         impl_->browser->load = impl_->has_piece;
-        impl_->frames = 0;
+        impl_->publication.set_frame_count(0);
     }
     if (impl_->live && impl_->has_piece) {
         impl_->live->load(impl_->program_id, impl_->source, impl_->limits);
         return;
     }
     impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->image_pool.discard_pending();
-    impl_->shown_input.reset();
-    impl_->pending_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->pending_output = {};
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes = nlohmann::json::object();
+    impl_->publication.reset_frames(impl_->image_pool, impl_->browser != nullptr);
 }
 
 const UiDiagnostic& UiPanelHost::diagnostic() const {
@@ -4968,7 +4580,7 @@ const UiDiagnostic& UiPanelHost::diagnostic() const {
 }
 
 std::uint64_t UiPanelHost::frames_drawn() const {
-    return impl_->frames;
+    return impl_->publication.frame_count();
 }
 
 std::size_t UiPanelHost::collect_garbage() {
