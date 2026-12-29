@@ -8,7 +8,8 @@ import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescrip
 const sdk = JSON.parse(readFileSync('sdk/js/package.json', 'utf8'));
 const web = JSON.parse(readFileSync('web/package.json', 'utf8'));
 const entries = new Set(Object.keys(sdk.exports).map(key => sdk.name + key.slice(1)));
-const resolver = createTypeScriptImportResolver({ project: ['web/tsconfig.json', 'sdk/js/tsconfig.json'] });
+const webResolver = createTypeScriptImportResolver({ project: 'web/tsconfig.json' });
+const sdkResolver = createTypeScriptImportResolver({ project: 'sdk/js/tsconfig.json' });
 
 function inside(file, folder) {
   const relative = path.relative(folder, file);
@@ -23,6 +24,7 @@ export const entryPoints = {
   create(context) {
     const file = context.filename;
     const fromWeb = inside(file, 'web');
+    const resolver = fromWeb ? webResolver : sdkResolver;
     const tests = inside(file, 'web/test') || inside(file, 'web/src/mock');
 
     function check(node) {
@@ -48,8 +50,8 @@ export const entryPoints = {
     }
 
     return {
-      'ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression': node => check(node.source),
-      TSImportType: node => check(node.source ?? node.argument?.literal ?? node.argument),
+      'ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType':
+        node => check(node.source),
       TSExternalModuleReference: node => check(node.expression),
       'CallExpression[callee.name="require"]': node => check(node.arguments[0]),
     };
