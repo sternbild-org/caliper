@@ -484,7 +484,7 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 | Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` (done) | None. It writes the update marks of a data view today. | Caller | Owner First |
 | Window Calls | `_window_calls.py`, `test_window_calls.py` (done) | Loaded native module. It writes the frame time of the window today. | Main | Owner First |
 | Route Calls | `_route_calls.py`, `test_route_calls.py` (done) | None. It writes the route state today. | Caller | Owner First |
-| Server Calls | `_server_calls.py`, `test_server_calls.py` | None | Caller | Move |
+| Server Calls | `_server_calls.py`, `test_server_calls.py` (done) | None | Caller | Move |
 | Package Interface | `__init__.py`, `test_import.py` | None | Caller | Center |
 
 The list `__all__` had 53 names on 23 December 2026, and each name stays importable from `caliper`. The route state gets one owner. The other modules of the package read and change that state only through the operations of Route Registry.
