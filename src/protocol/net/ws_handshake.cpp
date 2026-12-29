@@ -45,6 +45,8 @@ const char* status_text(int status) {
     }
 }
 
+std::string status_body(int status) { return std::string(status_text(status)) + "\n"; }
+
 namespace {
 
 constexpr const char* kWsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";

@@ -9,7 +9,7 @@
 
 namespace caliper_net {
 using namespace sockets;
-using ws_handshake::status_text;
+using ws_handshake::status_body;
 
 namespace {
 
@@ -364,7 +364,7 @@ void Conn::read_head(const uint8_t* p, size_t n, std::vector<Event>& ev) {
 void Conn::server_bad_head(int status, std::vector<Event>& ev) {
     phase_ = Phase::Decide;
     exchange_.bad_request();
-    respond(status, "text/plain; charset=utf-8", std::string(status_text(status)) + "\n", {});
+    respond(status, "text/plain; charset=utf-8", status_body(status), {});
     flush(ev);
 }
 

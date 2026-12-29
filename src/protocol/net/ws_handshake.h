@@ -9,6 +9,7 @@ using Headers = std::vector<std::pair<std::string, std::string>>;
 
 std::string lower(std::string s);
 const char* status_text(int status);
+std::string status_body(int status);   // the words of the status as the body of an answer
 std::string client_key();
 std::string upgrade_request(const WsUrl& url, const std::string& origin, const Headers& extra, const std::string& key);
 std::string upgrade_response(const HttpRequest& request, const Headers& extra);

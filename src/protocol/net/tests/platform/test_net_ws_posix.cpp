@@ -5,6 +5,7 @@
 // HTTP, a slow or silent client). No other process, no window.
 #include <doctest/doctest.h>
 
+#include "protocol/net/http_door.h"
 #include "protocol/net/net_sender.h"
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/sha1.h"
@@ -1039,6 +1040,54 @@ TEST_CASE("net/ws: plain HTTP is answered with a body; bad and oversized heads a
     resp = exchange("GET / HTTP/1.1\r\nX-Big: " + std::string(20000, 'x') + "\r\n\r\n");
     CHECK(resp.rfind("HTTP/1.1 431", 0) == 0);
     REQUIRE(p.until([&] { return server.connections() == 0; }));
+}
+
+TEST_CASE("net/ws: the sender and the door answer with the words of the status before the upgrade") {
+    const std::string token = "abcdefghijklmnopqrstuv";
+    const std::string stream = std::string("GET ") + CALIPER_NET_PATH + "?token=" + token;
+    const auto body = [](uint16_t port, Pump& p, const std::string& request, const std::function<void()>& serve) {
+        Raw peer(port);
+        peer.send_all(request + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n\r\n");
+        std::string answer;
+        bool eof = false;
+        p.until([&] {
+            serve();
+            answer += peer.recv_some(&eof);
+            return eof;
+        });
+        return answer.substr(answer.find("\r\n\r\n") + 4);
+    };
+    SUBCASE("sender") {
+        const std::string identity = wire::Identity{"clp-1-answers", "answers.py", 1, 1}.to_json().dump();
+        NetSender sender(0, token, "", identity, "{}", {{"gone.js", "/gone/gone.js", "text/javascript"}}, 2,
+                         CALIPER_NET_SERIES_RETAIN_MIN, CALIPER_NET_HANDSHAKE_TIMEOUT_MS,
+                         CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
+        Pump p(nullptr);
+        const auto ask = [&](const std::string& request) { return body(sender.port(), p, request, [] {}); };
+        CHECK(ask("GET /missing.js") == "Not Found\n");
+        CHECK(ask("GET /gone.js") == "Not Found\n");   // a known name without its file
+        CHECK(ask("POST /") == "Method Not Allowed\n");
+        CHECK(ask(stream) == "Upgrade Required\n");
+    }
+    SUBCASE("door") {
+        Server server;
+        std::string err;
+        REQUIRE(server.listen(0, &err));
+        HttpDoor door(token, server.port(), nullptr, "page\n");
+        Pump p(&server);
+        size_t handled = 0;
+        const auto ask = [&](const std::string& request) {
+            return body(server.port(), p, request, [&] {
+                for (; handled < p.sev.size(); ++handled)
+                    if (p.sev[handled].type == Type::Request)
+                        door.answer(server, p.sev[handled].conn, p.sev[handled].request);
+            });
+        };
+        CHECK(ask("GET /missing.js") == "Not Found\n");
+        CHECK(ask("POST /") == "Method Not Allowed\n");
+        CHECK(ask(stream) == "Upgrade Required\n");
+        CHECK(ask("NOT A REQUEST") == "Bad Request\n");   // the server answers before the door
+    }
 }
 
 TEST_CASE("net/ws: a watched request ends with its client, and another request waits for its answer") {

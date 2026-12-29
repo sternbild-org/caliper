@@ -4,6 +4,7 @@
 
 #include "protocol/base/load_log.h"
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/net/ws_handshake.h"
 
 #if defined(__ARM_NEON) && defined(__aarch64__) && defined(CALIPER_SENDER_NEON)
 #include <arm_neon.h>
@@ -1248,12 +1249,12 @@ void NetSender::respond_static(ConnId c, const HttpRequest& r) {
             server_->respond(c, 200, "text/html; charset=utf-8", kNotBuilt, h);
             return;
         }
-        server_->respond(c, 404, "text/plain; charset=utf-8", "Not Found\n", h);
+        server_->respond(c, 404, "text/plain; charset=utf-8", ws_handshake::status_body(404), h);
         return;
     }
     std::ifstream f(it->second.path, std::ios::binary);
     if (!f) {
-        server_->respond(c, 404, "text/plain; charset=utf-8", "Not Found\n", h);
+        server_->respond(c, 404, "text/plain; charset=utf-8", ws_handshake::status_body(404), h);
         return;
     }
     std::ostringstream ss;
@@ -1272,7 +1273,7 @@ void NetSender::handle(Event& e) {
                 server_->respond(e.conn, 403, "text/plain; charset=utf-8", "Forbidden: Host\n",
                                  {{"Cache-Control", "no-store"}});
             } else if (r.method != "GET") {
-                server_->respond(e.conn, 405, "text/plain; charset=utf-8", "Method Not Allowed\n",
+                server_->respond(e.conn, 405, "text/plain; charset=utf-8", ws_handshake::status_body(405),
                                  {{"Allow", "GET"}, {"Cache-Control", "no-store"}});
             } else if (r.path == CALIPER_NET_PATH) {
                 bool control = false;
@@ -1286,7 +1287,7 @@ void NetSender::handle(Event& e) {
                     ++refused_;
                     server_->reject(e.conn, st);
                 } else if (!r.websocket) {
-                    server_->respond(e.conn, 426, "text/plain; charset=utf-8", "Upgrade Required\n",
+                    server_->respond(e.conn, 426, "text/plain; charset=utf-8", ws_handshake::status_body(426),
                                      {{"Cache-Control", "no-store"}});
                 } else {
                     if (control) control_upgrades_.insert(e.conn);

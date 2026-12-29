@@ -4,6 +4,7 @@
 #include "caliper/live_net.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
+#include "protocol/net/ws_handshake.h"
 
 #include <algorithm>
 #include <cctype>
@@ -159,7 +160,7 @@ bool HttpDoor::answer(Server& server, ConnId c, const HttpRequest& r) {
         ++stats_.bad_method;
         auto h = nosniff;
         h.emplace_back("Allow", "GET");
-        server.respond(c, 405, "text/plain; charset=utf-8", "Method Not Allowed\n", h);
+        server.respond(c, 405, "text/plain; charset=utf-8", ws_handshake::status_body(405), h);
         return false;
     }
     if (is_stream(r.path)) {
@@ -179,7 +180,7 @@ bool HttpDoor::answer(Server& server, ConnId c, const HttpRequest& r) {
             ++stats_.not_upgrade;
             auto h = nosniff;
             h.emplace_back("Upgrade", "websocket");
-            server.respond(c, 426, "text/plain; charset=utf-8", "Upgrade Required\n", h);
+            server.respond(c, 426, "text/plain; charset=utf-8", ws_handshake::status_body(426), h);
             return false;
         }
         ++stats_.upgrades;
@@ -195,7 +196,7 @@ bool HttpDoor::answer(Server& server, ConnId c, const HttpRequest& r) {
     }
     if (!type) {
         ++stats_.not_found;
-        server.respond(c, 404, "text/plain; charset=utf-8", "Not Found\n", nosniff);
+        server.respond(c, 404, "text/plain; charset=utf-8", ws_handshake::status_body(404), nosniff);
         return false;
     }
     ++stats_.files;
