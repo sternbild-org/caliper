@@ -1120,18 +1120,14 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
         if (cancelled || r.timed_out) {
             r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
         } else {
-            // Both streams closed: the child is ending. Wait for it within a
-            // bounded reaping window, and end it if the settings go meanwhile.
-            const std::int64_t reap_ms = timeout_ms > 0 ? std::min<std::int64_t>(timeout_ms, 5000) : 5000;
-            watchdog.reset(reap_ms);
+            // The silence budget covers input. Only exit or shutdown ends this wait.
             while (!p->wait_for(50, &r.status)) {
                 bool c = false;
                 {
                     std::lock_guard<std::mutex> lock(shared->m);
                     c = shared->cancel;
                 }
-                if (c || watchdog.expired()) {
-                    r.timed_out = !c;
+                if (c) {
                     r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
                     break;
                 }

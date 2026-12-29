@@ -1143,6 +1143,37 @@ TEST_CASE("agent settings: probe_local_ollama enforces loopback-only addresses w
     CHECK(none.models.empty());
 }
 
+TEST_CASE("agent settings: the probe result waits for the child after both pipes close") {
+    const std::string dir = tmp_dir("probe-exit");
+    const std::string ready = dir + "/ready";
+    const std::string finish = dir + "/finish";
+    REQUIRE(::mkfifo(ready.c_str(), 0600) == 0);
+    REQUIRE(::mkfifo(finish.c_str(), 0600) == 0);
+    agent::MemoryKeyStore keys;
+    auto options = options_in(dir, &keys);
+    options.python = dir + "/probe";
+    write_executable_script(options.python,
+        "#!/bin/sh\n"
+        "echo '{}'\n"
+        "exec 1>&- 2>&-\n"
+        "echo ready > '" + ready + "'\n"
+        "read line <> '" + finish + "'\n"
+        "echo done > '" + dir + "/result'\n");
+
+    AgentSettings settings;
+    settings.start(options);
+    settings.choose_preset("ollama");
+    settings.set_model("local-model");
+    settings.probe(true);
+    REQUIRE(caliper_test::read_line(ready) == "ready");
+    settings.frame();
+    CHECK(settings.busy());
+    write_text(finish, "exit\n");
+    settle(settings);
+    CHECK(read_text(dir + "/result") == "done\n");
+    CHECK(settings.probe_answer().ran);
+}
+
 TEST_CASE("agent settings: probe timeout defaults to the progress watchdog silence limit") {
     EnvGuard env;
     env.set("CALIPER_PROBE_SILENCE_MS", nullptr);

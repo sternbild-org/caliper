@@ -96,6 +96,8 @@ You can change the base URL for a local preset or Custom. The other presets use 
 
 The settings never display a key or read one back. They save and remove keys through the key store, and they clear the field text when you save or cancel. A hidden app uses an in-memory key store, thus it never touches the Keychain.
 
+After the probe closes both output streams, the app waits for the child process to exit.
+
 The app reads the key for a probe and for the sidecar process. **Probe**, **List**, and overrides run `caliper-agent probe` as a child process. The app copies the chosen provider key into that child environment, as it does for the sidecar, in `ANTHROPIC_API_KEY` or `CALIPER_MODEL_API_KEY`. The app removes known key and endpoint variables, such as `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`. The app forwards `CALIPER_AGENT_OFFLINE` when set. A provider that needs no key runs its probe with no key variable at all.
 
 If the store cannot supply the key, or the provider requires a key without a store, the probe does not run. Its tag says why: No key, Malformed key, or Unreadable key. When the app quits during a probe, the app ends the probe child at once, and the frame never waits for it. Settings discard any answer that arrives after the model or address changed.
