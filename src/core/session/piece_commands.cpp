@@ -9,6 +9,7 @@
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
 #include "core/jobs/job_control.h"
+#include "core/loaders/paths.h"
 #include <core/command_keys.gen.h>
 #include "protocol/caliper_codes.gen.h"
 
@@ -589,8 +590,10 @@ CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint
                          const PieceLibrary& library, JobControl* control) {
     const std::optional<blueprint::PieceFrom> from = from_arg(args);
     const std::string match = str_arg(args, "match");
+    const bool glob = match.find_first_of("*?") != std::string::npos;
     auto wanted = [&](blueprint::PieceFrom f, const std::string& name) {
-        return (!from || *from == f) && (match.empty() || name.find(match) != std::string::npos);
+        if (from && *from != f) return false;
+        return glob ? glob_match(match, name) : name.find(match) != std::string::npos;
     };
     json list = json::array();
     Error usage_warning;

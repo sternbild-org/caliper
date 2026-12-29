@@ -3290,7 +3290,7 @@ summary = """\
     inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs \
     of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns \
     usage_warning."""
-args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Only the pieces of this source; every source when absent."}, "match": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Only the pieces whose names match this glob, such as glow_*; every piece when absent."}}}'''
+args = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {"from": {"type": "string", "enum": ["library", "workspace", "inline"], "description": "Only the pieces of this source; every source when absent."}, "match": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent."}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": ["pieces", "modules"], "properties": {"usage_warning": {"type": "string", "description": "Why saved instrument usage is incomplete. Absent after a complete scan."}, "modules": {"type": "array", "items": {"type": "string"}, "description": "The lib modules that a piece imports, as <name>@<version>, such as colormap@1."}, "pieces": {"type": "array", "items": {"$use": "piece_summary"}, "description": "The pieces, library first, then workspace and inline, by name and version."}}}'''
 examples = ['''{"from": "library"}''']
 

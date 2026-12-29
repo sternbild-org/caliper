@@ -4872,7 +4872,7 @@ Returns a job ID. Follow job events with events.wait for the result or failure. 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | Only the pieces of this source; every source when absent. |
-| `$.match` | Optional | string, minLength `1`, maxLength `64` | Only the pieces whose names match this glob, such as glow_*; every piece when absent. |
+| `$.match` | Optional | string, minLength `1`, maxLength `64` | Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent. |
 
 **Result**
 

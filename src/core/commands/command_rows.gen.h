@@ -859,7 +859,7 @@ inline constexpr const char* k84_examples[] = {
     R"json([{"piece":{"draw":{"camera":"none","passes":[{"fragment":"fs","kind":"render"}]},"files":{"draw":"@fragment fn fs(in: CaliperFullscreen) -> @location(0) vec4<f32> { return vec4<f32>(in.uv, 0.0, 1.0); }"},"name":"uv_field"}}])json",
 };
 inline constexpr const char* k85_args[] = {
-    R"json({"additionalProperties":false,"properties":{"from":{"description":"Only the pieces of this source; every source when absent.","enum":["library","workspace","inline"],"type":"string"},"match":{"description":"Only the pieces whose names match this glob, such as glow_*; every piece when absent.","maxLength":64,"minLength":1,"type":"string"}},"required":[],"type":"object"})json",
+    R"json({"additionalProperties":false,"properties":{"from":{"description":"Only the pieces of this source; every source when absent.","enum":["library","workspace","inline"],"type":"string"},"match":{"description":"Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent.","maxLength":64,"minLength":1,"type":"string"}},"required":[],"type":"object"})json",
 };
 inline constexpr const char* k85_result[] = {
     R"json({"additionalProperties":false,"properties":{"job":{"description":"Positive ID of the accepted job. Use this ID to follow its events.","minimum":1,"type":"integer"}},"required":["job"],"type":"object"})json",

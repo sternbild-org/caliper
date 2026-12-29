@@ -373,6 +373,28 @@ TEST_CASE("pieces: the library is read-only; piece.copy forks it into the worksp
     CHECK(err(*s, "piece.remove", {{"name", "nothing"}, {"version", 1}}) == "piece.not_found");
 }
 
+TEST_CASE("pieces: piece.list takes a glob or a part of the name") {
+    auto s = piece_session("piece_list_match");
+    for (const char* name : {"glow_red", "glow_blue", "my_glow_red", "uv_field"})
+        ok(*s, "piece.update", {{"piece", uv_field(name)}});
+    const auto names = [&](const std::string& match) {
+        std::set<std::string> out;
+        const json listed = ok(*s, "piece.list", {{"from", "workspace"}, {"match", match}});
+        for (const json& row : listed["pieces"]) out.insert(row["name"].get<std::string>());
+        return out;
+    };
+    using Names = std::set<std::string>;
+    // The pattern that the help of the command gives as its example.
+    const std::string help = find_command_descriptor("piece.list")->args["properties"]["match"]["description"];
+    REQUIRE(help.find("such as glow_*") != std::string::npos);
+    CHECK(names("glow_*") == Names{"glow_blue", "glow_red"});
+    CHECK(names("*_red") == Names{"glow_red", "my_glow_red"});
+    CHECK(names("glow_?ed") == Names{"glow_red"});
+    // A text without a wildcard finds each name that contains it.
+    CHECK(names("glow") == Names{"glow_blue", "glow_red", "my_glow_red"});
+    CHECK(names("blue*red").empty());
+}
+
 TEST_CASE("pieces: program.create pins a workspace piece with its hash and checks its bindings") {
     std::string ws;
     auto s = piece_session("piece_pins", &ws);
