@@ -45,6 +45,7 @@
 #include "app/pages/landing_projects_view.h"
 #include "app/pages/landing_recent_model.h"
 #include "app/pages/landing_run_preview.h"
+#include "app/pages/landing_sessions_view.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
 #endif
@@ -110,22 +111,6 @@ const char* key(const KeyCap& k) {
 }
 
 // ---- Small helpers ----------------------------------------------------------
-// std::string-backed InputText: the resize callback from imgui_stdlib.cpp,
-// which is not compiled into the imgui target.
-int grow_string(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* s = static_cast<std::string*>(data->UserData);
-        s->resize(static_cast<size_t>(data->BufTextLen));
-        data->Buf = s->data();
-    }
-    return 0;
-}
-
-bool any_popup_open() {
-    return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
-                                           ImGuiPopupFlags_AnyPopupLevel);
-}
-
 std::string gigabytes(uint64_t bytes) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.1f GB",
@@ -781,7 +766,7 @@ void LandingScreen::draw_body(const Context& ctx, const LandingInstrumentsView& 
             ImGui::SetCursorScreenPos(ImVec2(x0 - inset, y0));
             if (ImGui::BeginChild("##sessions_list", ImVec2(std::max(1.0f, x1 - x0 + 2.0f * inset), std::max(1.0f, y1 - y0)),
                                   ImGuiChildFlags_AlwaysUseWindowPadding, flags))
-                draw_sessions(ctx);
+                LandingSessionsView{sessions_, navigation_, observations_, editor_, has_live_ ? &live_ : nullptr}.draw_sessions(ctx);
             ImGui::EndChild();
             ImGui::PopStyleVar();
             break;
@@ -843,210 +828,8 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
     }
 }
 
-// Sessions (Attach Session): the live sessions of training scripts on this
-// machine, read from their session files (<app data>/live), and
-// the streams of caliper.serve() from their stream files (<app data>/streams/
-// <pid>.json, state "stream", attached by their stream URL), relisted once a
-// second, as a dense table like Instruments: script, pid, start
-// time, state and the views it shows. The live core's listing rules apply: a
-// killed script's row goes at the next listing, and an already-viewed one stays,
-// marked, and cannot be attached. ↑↓ move, Enter or a double click attaches; under the table the
-// Attach plate (disabled with the reason beside it when the row cannot
-// attach) and the stream link field.
-bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
-    return has_live_ && !live_.session.empty() && e.session == live_.session;
-}
-
 void LandingScreen::set_attaching(const std::string& link, std::function<void()> cancel) {
     sessions_.set_attaching(link, std::move(cancel));
-}
-
-void LandingScreen::draw_sessions(const Context& ctx) {
-    if (!ctx.sessions || !ctx.attach) {
-        section_heading("Sessions", nullptr);
-        faint_line("Live sessions are not available in this build.");
-        return;
-    }
-    caliper_live::SessionList& list = *ctx.sessions;
-    list.refresh();
-    const auto& rows = list.sessions();
-    {
-        char subtitle[64];
-        const int n = (int)rows.size();
-        std::snprintf(subtitle, sizeof subtitle, n == 1 ? "%d session" : "%d sessions", n);
-        section_heading("Sessions", subtitle);
-    }
-    ImFont* ui = sternbild::fonts().ui;
-    ImFont* mono = sternbild::fonts().mono;
-
-    // The selection follows the token, so a relist that reorders or drops rows
-    // keeps it; with none, the first row that can attach takes it.
-    int sel = list.find(sessions_.selected());
-    if (sel < 0 && !rows.empty()) {
-        sel = 0;
-        for (size_t i = 0; i < rows.size(); ++i) {
-            if (caliper_live::can_attach(rows[i]) || attached(rows[i])) {
-                sel = (int)i;
-                break;
-            }
-        }
-    }
-
-    // The section's keys, claimed like the other lists' so ImGui's nav cursor
-    // does not also act on them. While a field has the keys, they are its own.
-    bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
-    if (!any_popup_open() && !sessions_.input_active() && !editor_.active()) {
-        const ImGuiID owner = ImGui::GetID("##session_keys");
-        for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
-            ImGui::SetKeyOwner(k, owner);
-        int step = navigation_.step();
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) step += 1;
-        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) step -= 1;
-        sel = sessions_.step(sel, step, (int)rows.size());
-        attach = ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                 ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    }
-
-    // The footer is the plate and a padding above and below it, as in the
-    // Inspector (plus the stream link row when the host takes links); the
-    // table takes the rest of the section.
-    const float footer_h =
-        kPlate + 2.0f * metric::pad + (ctx.attach_url ? kPlate + metric::gap : 0.0f);
-    const float table_y = ImGui::GetCursorPosY();
-    const float table_h =
-        std::max(metric::row * 2.0f, ImGui::GetContentRegionAvail().y - footer_h);
-    if (list_table("##sessions", 5, ImVec2(0.0f, table_h),
-                               ImGuiTableFlags_SizingFixedFit)) {
-        ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Script", ImGuiTableColumnFlags_WidthFixed, 150.0f);
-        ImGui::TableSetupColumn(">Pid", ImGuiTableColumnFlags_WidthFixed, 56.0f);
-        ImGui::TableSetupColumn("Started", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-        ImGui::TableSetupColumn("Views", ImGuiTableColumnFlags_WidthStretch);
-        sternbild::table_header_row(/*top_rule=*/false);   // the heading's rule stands in for it
-
-        for (int i = 0; i < (int)rows.size(); ++i) {
-            const caliper_live::SessionEntry& e = rows[(size_t)i];
-            const bool selected = i == sel;
-            const bool here = attached(e);
-            const bool can = here || caliper_live::can_attach(e);
-            ImGui::PushID(e.session.c_str());
-            ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
-
-            ImGui::TableNextColumn();
-            const float cell_x = ImGui::GetCursorPosX();
-            bool double_clicked = false;
-            if (teal_row("##row", selected, &double_clicked)) sel = i;
-            remember_rect("session-row:" + e.session);
-            if (double_clicked && can) {
-                sel = i;
-                row_opened = true;
-            }
-            if (selected && sessions_.scroll_requested()) {
-                const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
-                const ImVec2 clip_max = ImGui::GetWindowDrawList()->GetClipRectMax();
-                if (ImGui::GetItemRectMin().y < clip_min.y ||
-                    ImGui::GetItemRectMax().y > clip_max.y)
-                    ImGui::SetScrollHereY(0.5f);
-            }
-
-            // Unavailable sessions still take selection. Keep their text legible on the teal surface.
-            const ImU32 ink = can ? col::parchment : col::secondary;
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(cell_x);
-            cell_text(e.script.empty() ? e.session.c_str() : e.script.c_str(), ui, font_size::ui, ink);
-            ImGui::TableNextColumn();
-            cell_text(std::to_string(e.pid).c_str(), mono, font_size::mono, ink, true);
-            ImGui::TableNextColumn();
-            const std::string started = caliper_live::clock_time(e.start_unix_ms) + "  " +
-                                        caliper_live::age_text(e.start_unix_ms);
-            cell_text(started.c_str(), mono, font_size::mono, col::secondary);
-            ImGui::TableNextColumn();
-            cell_text(here ? "attached" : caliper_live::state_text(e).c_str(), ui, font_size::ui,
-                      here && !selected ? col::live_mark : col::secondary);
-            ImGui::TableNextColumn();
-            cell_text(caliper_live::view_names(e).c_str(), mono, font_size::mono, col::secondary);
-            ImGui::PopID();
-        }
-        if (rows.empty())
-            empty_row(list.error().empty()
-                          ? "No live sessions. A script opens one on its first "
-                            "caliper.show() or caliper.serve(), and it is listed here while it runs."
-                          : list.error().c_str());
-        sternbild::end_table();
-    }
-    sessions_.select(rows, sel);
-
-    // Footer: Attach, disabled with the reason beside it when the selected
-    // row cannot attach.
-    ImGui::SetCursorPosY(table_y + table_h + metric::pad);
-    const caliper_live::SessionEntry* cur = sel >= 0 ? &rows[(size_t)sel] : nullptr;
-    const bool cur_attached = cur && attached(*cur);
-    const bool can = cur && (cur_attached || caliper_live::can_attach(*cur));
-    const float button_y = ImGui::GetCursorPosY();
-    const bool cancel_row = sessions_.cancel_row();
-    const bool cancel_link = sessions_.cancel_link();
-    ImGui::BeginDisabled(!can && !cancel_row);
-    const char* action = cancel_row ? "session:cancel" : "session:attach";
-    const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
-    if (caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter")))
-        attach = true;
-    remember_rect(action);
-    ImGui::EndDisabled();
-    bool cancel = cancel_row && attach;
-    if (!can && !cancel_row) {
-        const char* reason = "no session to attach to";
-        if (cur) {
-            switch (caliper_live::session_state(*cur)) {
-                case caliper_live::SessionState::Viewed:
-                    reason = "another viewer is attached (one per session)";
-                    break;
-                case caliper_live::SessionState::Incompatible:
-                    reason = "written by another Caliper version";
-                    break;
-                default:
-                    break;
-            }
-        }
-        // The plate gave its label's line to the row, so the reason sits on it.
-        ImGui::SameLine(0.0f, metric::gap);
-        ImGui::PushStyleColor(ImGuiCol_Text, col::faint);
-        ImGui::TextUnformatted(reason);
-        ImGui::PopStyleColor();
-    }
-
-    // A stream on this machine by its link (wire protocol v3), for a script
-    // that streams with caliper.serve(): Enter in the field or Attach link.
-    if (ctx.attach_url) {
-        ImGui::SetCursorPosY(button_y + kPlate + metric::gap);
-        ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x - 120.0f));
-        std::string text = sessions_.input();
-        const bool entered = caliper_ui::ControlPress::item("session:link", "##stream_link", [&](const char* id) {
-            return ImGui::InputTextWithHint(id, "or a stream link: http://127.0.0.1:<port>/?token=...",
-                                            text.data(), text.capacity() + 1,
-                                            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                            grow_string, &text);
-        });
-        sessions_.edit(std::move(text), ImGui::IsItemActive());
-        ImGui::SameLine(0.0f, metric::gap);
-        ImGui::BeginDisabled(sessions_.input().empty() && !cancel_link);
-        const bool clicked = caliper_ui::pressed(cancel_link ? "session:cancel" : "session:attach-link",
-                                                 sternbild::word_button(cancel_link ? "Cancel" : "Attach link"));
-        ImGui::EndDisabled();
-        if (entered || clicked) {
-            if (cancel_link) cancel = true;
-            else sessions_.request_link();
-        }
-    }
-
-    // A caliper.serve() stream's row attaches by its stream URL, as a pasted
-    // link does; the token in it is never shown. The attached session's row
-    // shows its page.
-    if (cancel) {
-        sessions_.cancel();
-    } else if ((attach || row_opened) && can) {
-        sessions_.request_row(*cur, cur_attached, static_cast<bool>(ctx.attach_url), navigation_);
-    }
 }
 
 void LandingScreen::remember_item(const std::string& name) {

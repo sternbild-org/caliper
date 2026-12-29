@@ -528,7 +528,7 @@ The test of the Save prompt gives an answer and reads the action with no window.
 | Projects View | `landing_projects_view` (done) | Width of the project buttons from the previous draw | Frame | Owner First |
 | Demo View | `landing_demo_view` (done) | None. It writes selection, requests and frame observations today. | Frame | Owner First |
 | Installed Instruments View | `landing_instruments_view` (done) | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
-| Sessions View | `landing_sessions_view` | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
+| Sessions View | `landing_sessions_view` (done) | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
 | Project Form View | `landing_project_form_view` (done) | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
 | Run Preview View | `landing_run_preview` (done) | None. It writes activation and Enter state today. | Frame | Owner First |
 | Landing Status View | `landing_status_view` | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |

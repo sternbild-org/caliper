@@ -57,7 +57,7 @@
 #include <vector>
 
 namespace caliper_host { class InstrumentLoader; struct InstrumentEntry; }
-namespace caliper_live { class SessionList; struct SessionEntry; }
+namespace caliper_live { class SessionList; }
 struct LandingInstrumentsView;
 
 // What the Inspector shows of a blueprint-based instrument, read from its blueprint by
@@ -284,9 +284,6 @@ private:
     void draw_command_bar(int running_jobs);
     void draw_body(const Context& ctx, const LandingInstrumentsView& instruments_view);
     void draw_rail(const Context& ctx, float x0, float y0, float x1, float y1);
-    void draw_sessions(const Context& ctx);
-    // The session list's row of the attached live session.
-    bool attached(const caliper_live::SessionEntry& e) const;
     void remember_item(const std::string& name);
     void remember_rect(const std::string& name);
     void draw_status_bar(const Context& ctx);
