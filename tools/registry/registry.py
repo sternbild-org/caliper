@@ -116,6 +116,7 @@ else:
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools.boundaries import git_base  # noqa: E402
+from tools.registry import retired_pages  # noqa: E402
 
 if __package__:
     from .registry_examples import attach_demo_versions, validate_examples, validate_examples_paths
@@ -407,7 +408,6 @@ _CMAKE_ADD_EXECUTABLE_RE = re.compile(
 _CUSTOM_ELEMENTS_DEFINE_RE = re.compile(
     r"""\bcustomElements\s*\.\s*define\s*\(\s*['"]([^'"]+)['"]"""
 )
-_MD_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 LIMITS_DOC_REL = "docs/reference/limits.md"
 LIMITS_PYTHON_REL = "sdk/python/caliper/_limits_gen.py"
@@ -1903,6 +1903,8 @@ def render_names_doc(data: dict[str, Any]) -> str:
             (
                 "A retired word has a replacement, and new text uses the replacement. "
                 "The scan reads the text files that Git tracks, tests included. "
+                "Vale checks Markdown source with rules from this registry. "
+                "The registry tool checks code and data files. "
                 "It skips third-party code, generated files, `registry/names.toml` and the fixtures of "
                 "the registry tests. "
                 "For a word with the rule No Use, `tools/registry/registry.py --check` fails on each use outside "
@@ -1994,71 +1996,7 @@ def _is_user_facing_literal(text: str) -> bool:
 
 def _compile_retired_term_regex(term: str, *, case_sensitive: bool) -> re.Pattern[str]:
     flags = 0 if case_sensitive else re.IGNORECASE
-    if term.endswith("."):
-        return re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(term), flags)
-    return re.compile(
-        r"(?<![A-Za-z0-9_./-])" + re.escape(term) + r"s?(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_])",
-        flags,
-    )
-
-
-def _strip_html_comments_line(line: str, in_comment: bool) -> tuple[str, bool]:
-    out: list[str] = []
-    i = 0
-    n = len(line)
-    while i < n:
-        if in_comment:
-            end = line.find("-->", i)
-            if end == -1:
-                return "".join(out), True
-            i = end + 3
-            in_comment = False
-            out.append(" ")
-        else:
-            start = line.find("<!--", i)
-            if start == -1:
-                out.append(line[i:])
-                break
-            out.append(line[i:start])
-            i = start + 4
-            in_comment = True
-    return "".join(out), in_comment
-
-
-def _strip_md_inline_code(line: str) -> str:
-    """Replace CommonMark inline code spans with spaces."""
-    out: list[str] = []
-    i = 0
-    n = len(line)
-    while i < n:
-        if line[i] != "`":
-            out.append(line[i])
-            i += 1
-            continue
-        j = i
-        while j < n and line[j] == "`":
-            j += 1
-        ticks = j - i
-        k = j
-        close_end = -1
-        while k < n:
-            if line[k] == "`":
-                m = k
-                while m < n and line[m] == "`":
-                    m += 1
-                if m - k == ticks:
-                    close_end = m
-                    break
-                k = m
-            else:
-                k += 1
-        if close_end != -1:
-            out.append(" ")
-            i = close_end
-        else:
-            out.append(line[i:j])
-            i = j
-    return "".join(out)
+    return re.compile(retired_pages.term_pattern(term), flags)
 
 
 def _format_line_list(line_numbers: list[int], limit: int = 5) -> str:
@@ -2181,39 +2119,6 @@ def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> 
         yield path, "".join(lines)
 
 
-def _markdown_prose_lines(text: str) -> list[tuple[int, str]]:
-    """Return the prose of each Markdown line, without fenced code, inline code and HTML comments."""
-    lines: list[tuple[int, str]] = []
-    fence_char: str | None = None
-    fence_len = 0
-    in_comment = False
-    for lineno, raw_line in enumerate(text.splitlines(), start=1):
-        if fence_char is not None:
-            stripped = raw_line.lstrip(" ")
-            rest = stripped.rstrip(" \t")
-            if (
-                len(raw_line) - len(stripped) <= 3
-                and len(rest) >= fence_len
-                and set(rest) == {fence_char}
-            ):
-                fence_char = None
-                fence_len = 0
-            continue
-        if not in_comment:
-            fence_match = _MD_FENCE_OPEN_RE.match(raw_line)
-            if fence_match is not None:
-                marker, info = fence_match.group(1), fence_match.group(2)
-                if not (marker[0] == "`" and "`" in info):
-                    fence_char = marker[0]
-                    fence_len = len(marker)
-                    continue
-        clean_line, in_comment = _strip_html_comments_line(raw_line, in_comment)
-        prose = _strip_md_inline_code(clean_line)
-        if prose.strip():
-            lines.append((lineno, prose))
-    return lines
-
-
 def _toml_strings(value: Any) -> list[str]:
     if isinstance(value, str):
         return [value]
@@ -2269,9 +2174,12 @@ def _scan_retired_texts(
         rules.append((entry_id, rx, texts, quick, case_sensitive))
 
     uses: dict[str, dict[str, _RetiredHit]] = {entry_id: {} for entry_id in retired}
+    pages: dict[str, str] = {}
     for rel_file, text in files:
         suffix = pathlib.PurePosixPath(rel_file).suffix
-        prose_lines: list[tuple[int, str]] | None = None
+        if suffix in NAMES_RETIRED_MARKDOWN_SUFFIXES:
+            pages[rel_file] = text
+            continue
         interface: list[str] | None = None
         line_starts: list[int] | None = None
         folded: str | None = None
@@ -2306,16 +2214,6 @@ def _scan_retired_texts(
                         f"{', '.join(repr(name) for name in sorted(positions))} at line "
                         f"{_format_line_list(line_numbers)}",
                     )
-            elif suffix in NAMES_RETIRED_MARKDOWN_SUFFIXES:
-                if prose_lines is None:
-                    prose_lines = _markdown_prose_lines(text)
-                found = [(num, len(rx.findall(line))) for num, line in prose_lines]
-                found = [(num, count) for num, count in found if count]
-                if found:
-                    uses[entry_id][rel_file] = _RetiredHit(
-                        Counter({texts[0]: sum(count for _, count in found)}),
-                        f"line {_format_line_list([num for num, _ in found])}",
-                    )
             else:
                 if interface is None:
                     interface = _interface_strings(suffix, rel_file, text)
@@ -2325,6 +2223,9 @@ def _scan_retired_texts(
                     uses[entry_id][rel_file] = _RetiredHit(
                         Counter({texts[0]: sum(found_counts)}), f"{strings} interface string(s)"
                     )
+    for entry_id, rel_file, counts, lines in retired_pages.counts(pages, retired):
+        prefix = ", ".join(map(repr, sorted(counts))) + " at " if retired[entry_id].get("names") else ""
+        uses[entry_id][rel_file] = _RetiredHit(counts, f"{prefix}line {_format_line_list(lines)}")
     return uses
 
 

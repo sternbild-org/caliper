@@ -69,7 +69,7 @@ Common prefixes, bundle identifiers, custom elements, program names, and file ex
 
 ## Retired Names
 
-A retired word has a replacement, and new text uses the replacement. The scan reads the text files that Git tracks, tests included. It skips third-party code, generated files, `registry/names.toml` and the fixtures of the registry tests. For a word with the rule No Use, `tools/registry/registry.py --check` fails on each use outside the allowed paths, which keep the word by design.
+A retired word has a replacement, and new text uses the replacement. The scan reads the text files that Git tracks, tests included. Vale checks Markdown source with rules from this registry. The registry tool checks code and data files. It skips third-party code, generated files, `registry/names.toml` and the fixtures of the registry tests. For a word with the rule No Use, `tools/registry/registry.py --check` fails on each use outside the allowed paths, which keep the word by design.
 
 For a word with the rule No New Use, the rename items of the plan still remove uses. `tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a move, a split or a removal passes. `tools/registry/registry.py --retired-uses` lists the remaining uses. [Naming](../development/code-conventions.md#naming) in Code Conventions gives the rule.
 
