@@ -1,6 +1,7 @@
 // Checks the offline installation, update, and removal of demos through Caliper CLI.
 #include "cli/tests/demo_support.h"
 #include "support/platform/test_proc_posix.h"
+#include <thread>
 #include <unistd.h>
 
 namespace {
@@ -679,6 +680,8 @@ TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture")
         int err_fds[2] = {-1, -1};
         REQUIRE(::pipe(out_fds) == 0);
         REQUIRE(::pipe(err_fds) == 0);
+        int exited[2];
+        REQUIRE(::pipe(exited) == 0);
 
         posix_spawn_file_actions_t fa;
         REQUIRE(::posix_spawn_file_actions_init(&fa) == 0);
@@ -687,6 +690,7 @@ TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture")
         REQUIRE(::posix_spawn_file_actions_adddup2(&fa, err_fds[1], STDERR_FILENO) == 0);
         REQUIRE(::posix_spawn_file_actions_addclose(&fa, out_fds[0]) == 0);
         REQUIRE(::posix_spawn_file_actions_addclose(&fa, err_fds[0]) == 0);
+        for (int fd : exited) REQUIRE(::posix_spawn_file_actions_addclose(&fa, fd) == 0);
 
         std::vector<std::string> argv_s = {exe};
         argv_s.insert(argv_s.end(), args.begin(), args.end());
@@ -723,28 +727,30 @@ TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture")
         // Reads both pipes until both close, or until the child exited: a process that it started
         // can keep a pipe open after the exit.
         int status = 0;
-        bool reaped = false;
-        while ((out_fds[0] >= 0 || err_fds[0] >= 0) && !reaped) {
-            reaped = ::waitpid(pid, &status, WNOHANG) == pid;
-            struct pollfd pfds[2]{};
-            int i_out = -1;
-            int i_err = -1;
-            nfds_t nfd = 0;
-            if (out_fds[0] >= 0) {
-                i_out = static_cast<int>(nfd);
-                pfds[nfd++] = {out_fds[0], POLLIN, 0};
+        // The waiter closes the last writer when the child exits, even if a descendant still owns an output pipe.
+        pid_t reaped;
+        std::thread waiter([&] {
+            do {
+                reaped = ::waitpid(pid, &status, 0);
+            } while (reaped < 0 && errno == EINTR);
+            ::close(exited[1]);
+        });
+        bool done = false;
+        while (!done) {
+            pollfd pfds[]{{exited[0], POLLIN, 0}, {out_fds[0], POLLIN, 0}, {err_fds[0], POLLIN, 0}};
+            if (::poll(pfds, 3, -1) < 0) {
+                if (errno == EINTR) continue;
+                break;
             }
-            if (err_fds[0] >= 0) {
-                i_err = static_cast<int>(nfd);
-                pfds[nfd++] = {err_fds[0], POLLIN, 0};
-            }
-            if (::poll(pfds, nfd, reaped ? 0 : 25) <= 0) continue;   // a poll slice
+            done = (pfds[0].revents & POLLHUP) != 0;
             auto drain = [](int& fd, std::string& dst) {
                 char buf[4096];
                 for (;;) {
                     const ssize_t n = ::read(fd, buf, sizeof(buf));
                     if (n > 0) {
                         dst.append(buf, static_cast<size_t>(n));
+                    } else if (n < 0 && errno == EINTR) {
+                        continue;
                     } else if (n == 0) {
                         ::close(fd);
                         fd = -1;
@@ -754,12 +760,15 @@ TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture")
                     }
                 }
             };
-            if (i_out >= 0 && (pfds[i_out].revents & (POLLIN | POLLHUP | POLLERR))) drain(out_fds[0], r.out);
-            if (i_err >= 0 && (pfds[i_err].revents & (POLLIN | POLLHUP | POLLERR))) drain(err_fds[0], r.err);
+            if (out_fds[0] >= 0 && (done || pfds[1].revents)) drain(out_fds[0], r.out);
+            if (err_fds[0] >= 0 && (done || pfds[2].revents)) drain(err_fds[0], r.err);
         }
         if (out_fds[0] >= 0) ::close(out_fds[0]);
         if (err_fds[0] >= 0) ::close(err_fds[0]);
-        if (!reaped) ::waitpid(pid, &status, 0);
+        ::close(exited[0]);
+        waiter.join();
+        REQUIRE(done);
+        REQUIRE(reaped == pid);
         r.code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         return r;
     };
