@@ -4121,6 +4121,16 @@ copies = [
     { file = "src/core/catalog/catalog_entry.h", pattern = 'static constexpr std::size_t max_warning = (?P<value>\d+);' },
 ]
 
+[limit.catalog_live_view_mib]
+summary = "Maximum size in MiB of a live view that the catalog copies to the CPU."
+source = "Input bound. Measure payload sizes and peak memory per snapshot copy for live sources."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "src/runtime/catalog_providers/live_catalog.h", pattern = 'std::uint64_t max_view_bytes = std::uint64_t\((?P<value>\d+)\) << 20;' },
+]
+
 [limit.catalog_max_providers]
 summary = "Maximum catalog providers registered simultaneously inside one Catalog."
 source = "32-provider bound in CatalogSampleLimits (catalog/catalog.h)."

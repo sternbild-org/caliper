@@ -415,6 +415,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `catalog_max_rank` | `8` | None | Axes in a catalog tensor. | Input bound. Measure tensor ranks and peak memory per entry across catalog providers. |
 | `catalog_max_warnings` | `16` | None | Warnings in one catalog entry. | Input bound. Measure warning counts and peak memory per entry across catalog providers. |
 | `catalog_max_warning_bytes` | `1024` | None | Bytes in one catalog warning. | Input bound. Measure warning lengths and peak memory per entry across catalog providers. |
+| `catalog_live_view_mib` | `64` | None | Maximum size in MiB of a live view that the catalog copies to the CPU. | Input bound. Measure payload sizes and peak memory per snapshot copy for live sources. |
 | `catalog_max_providers` | `32` | None | Maximum catalog providers registered simultaneously inside one Catalog. | 32-provider bound in CatalogSampleLimits (catalog/catalog.h). |
 | `mcp_max_message_bytes` | `8388608` | None | Maximum byte length of one Caliper MCP JSON-RPC line or command table payload. | 8 MiB message bound shared by mcp/server.h and mcp/app_client.h. |
 | `mcp_max_in_flight` | `32` | None | Maximum concurrent Caliper MCP requests active on worker threads. | Matches the 32 command slots in Caliper API (mcp/server.h). |
