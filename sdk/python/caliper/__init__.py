@@ -53,7 +53,7 @@ if os.environ.get(_env_gen.CALIPER_RUN_APP_PID):
 
 from ._convert import (CMAPS, SERIES_CAPACITY, _given_on, check_range, cmap_index, plan_histogram,
                        plan_points, plan_series, plan_show)
-from . import _dataview
+from . import _dataview, _series
 from ._dataview import DataViewError
 from ._ring import (DEFAULT_RATE_HZ, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE, KIND_POINTS,
                     KIND_SERIES, LOCK, Publisher, SnapshotRing, rate_interval)
@@ -582,7 +582,7 @@ def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=Non
     return _dispatch(name, rate, *args, named=named)
 
 
-def series(value, name: str = "series", rate=None, *, items=None):
+def series(value, name: str = "series", rate=None, *, items=None, step=None):
     """Append `value` to the series `name`.
 
     The value is a Python `int` or `float`, a 0-d tensor, or a tensor of several values. Pass
@@ -591,9 +591,15 @@ def series(value, name: str = "series", rate=None, *, items=None):
 
     The series is a ring of the last [`SERIES_CAPACITY`][caliper.SERIES_CAPACITY] (4096) float32
     values on the device of the value. A CPU series that later receives device values moves to the
-    device with one host-to-device copy of its history. The x axis is the append index. Values
+    device with one host-to-device copy of its history. The default x axis is the append index. Values
     offered while nothing is attached are not recorded. Every call appends on every attached route,
     and the view is republished at most `rate` times per second ([Rate Limit][rate-limit]).
+
+    With `step`, the x axis shows run steps. Supply one number or a tensor with one value.
+    Use the count of [`caliper.step`][caliper.step]. A gap adds no samples. If a step repeats
+    or decreases, the new value replaces all samples at or above that step. A viewer that
+    retains the series across a restart applies the same rule. The first call for a name
+    sets its axis for the life of the process.
 
     Args:
         value (float | torch.Tensor): The value or values to append.
@@ -601,19 +607,23 @@ def series(value, name: str = "series", rate=None, *, items=None):
         rate (float | None): Republications per second for this view.
         items (str | None): The item space that the series index numbers, for linked selection.
             A series has no dims, so this is a name only. See [`items`][caliper.items].
+        step (int | None): A nonnegative Python integer in the signed 64-bit wire field.
+            Omit this argument to append by index. This call does not advance the run.
 
     Returns:
         bool | ShowStats: As for [`show`][caliper.show]. A series also returns `True` when a
             server of [`serve`][caliper.serve] recorded the value.
 
     Raises:
-        ValueError: When `value` is an empty tensor or `name` is invalid.
+        ValueError: The name or step is invalid, the axis changes, the tensor is empty,
+            or a call with a step supplies more than one value.
     """
     _name_ok(name)
+    _series.check_axis(name, value, step)
     if items is not None:
         _CTL.view_items_call(name, "series", items)
     tap = _series_tap               # caliper.serve() keeps every value for late viewers
-    tapped = tap is not None and tap(name, value)
+    tapped = tap is not None and tap(name, value, step=step)
     for r in _routes or _auto_routes():
         if r.transport.attached() and not getattr(r, "taps_series", False):
             break
@@ -628,7 +638,7 @@ def series(value, name: str = "series", rate=None, *, items=None):
             if not r.transport.attached() or getattr(r, "taps_series", False):
                 continue
             if sp is None:
-                sp = plan_series(value)
+                sp = plan_series(value, step)
             ring = r.ring
             iv = ring.default_interval if rate is None else rate_interval(rate)
             if ring.append(name, sp, now, iv):

@@ -5,9 +5,10 @@
 
 import { decode, decodeFrame, encode, HEADER_BYTES, MAGIC } from '../protocol/codec.js';
 import {
-  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, STAMP_ABSENT, type DataView as DataViewSpec, type Message, type SeriesMsg,
+  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, STAMP_ABSENT, type DataView as DataViewSpec, type Message,
   type SessionIdentity, type SnapshotMsg, type ViewEntry, type ViewerEvent,
 } from '../protocol/messages.js';
+import { StepSamples, type SeriesUpdate } from '../series-samples.js';
 import { emit, type ConnectionState, type StreamClient, type StreamListener } from './stream.js';
 
 export interface ReplayOptions {
@@ -30,6 +31,7 @@ export interface RecordedSeries {
   values: Float32Array;
   /** Training step at which the replay shows each sample: its own, or for a sample without one that of the sample before it. */
   steps: Float64Array;
+  coordinates?: BigInt64Array;
   stamp_ns: number;
 }
 
@@ -95,6 +97,7 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
   let views: ViewEntry[] = [];
   const snapshots = new Map<string, RecordedSnapshot[]>();
   // The samples of each series by absolute index. A later message replaces the sample at an index, as in a viewer.
+  const byStep = new Map<string, StepSamples>();
   const seriesSamples = new Map<string, { samples: Map<number, { value: number; step?: number }>; stamp_ns: number }>();
 
   // The timeline is every recorded step of any view. At a step where a view has no data,
@@ -145,6 +148,12 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
         seriesSamples.set(msg.view, recorded);
       }
       recorded.stamp_ns = Math.max(recorded.stamp_ns, msg.stamp_ns);
+      const axis = (msg as SeriesUpdate).axis;
+      if (axis) {
+        const line = byStep.get(msg.view) ?? new StepSamples();
+        if (line.apply(axis, msg.values)) byStep.set(msg.view, line);
+        continue;
+      }
       for (const [i, value] of msg.values.entries()) {
         const index = msg.indices ? Number(msg.indices[i]) : msg.start + i;
         const step = msg.stamps ? recordedStep(msg.stamps, i * msg.stamps_t!) : recordedStep(msg.stamp);
@@ -156,6 +165,14 @@ export function parseRecording(input: Uint8Array | ArrayBuffer, fallbackScript =
 
   const series = new Map<string, RecordedSeries>();
   for (const [view, { samples, stamp_ns }] of seriesSamples) {
+    const line = byStep.get(view);
+    if (line) {
+      const steps = Float64Array.from(line.steps, Number);
+      for (const step of steps) stepSet.add(step);
+      series.set(view, { indices: steps.map((_, i) => i), values: Float32Array.from(line.values),
+        steps, coordinates: BigInt64Array.from(line.steps), stamp_ns });
+      continue;
+    }
     const sorted = [...samples].sort(([a], [b]) => a - b);
     const indices = Float64Array.from(sorted, ([index]) => index);
     let steps = indices;
@@ -241,10 +258,14 @@ function seriesCountAt(steps: Float64Array, target: number): number {
  * What a series view shows at a step: each sample at its absolute index, and NaN in a gap. One message carries at
  * most LIMITS.seriesMaxValues values, more than a viewer holds, thus a longer series sends its newest values.
  */
-function seriesAt(s: RecordedSeries, step: number): Pick<SeriesMsg, 'start' | 'total' | 'stamp_ns' | 'values'> {
+function seriesAt(s: RecordedSeries, step: number): Pick<SeriesUpdate, 'start' | 'total' | 'stamp_ns' | 'values' | 'axis'> {
   const count = seriesCountAt(s.steps, step);
   const total = s.indices[count - 1] + 1;
   const start = Math.max(0, total - LIMITS.seriesMaxValues);
+  if (s.coordinates) {
+    return { start, total, stamp_ns: s.stamp_ns, values: s.values.slice(start, total),
+      axis: { from: 0n, steps: s.coordinates.slice(start, total) } };
+  }
   const values = new Float32Array(total - start).fill(NaN);
   for (let i = count - 1; i >= 0 && s.indices[i] >= start; i--) values[s.indices[i] - start] = s.values[i];
   return { start, total, stamp_ns: s.stamp_ns, values };

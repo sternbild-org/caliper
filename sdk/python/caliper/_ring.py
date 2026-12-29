@@ -19,6 +19,7 @@ The names and field meanings below mirror caliper/live_views.h
 from __future__ import annotations
 
 from . import _device
+from ._series import StepWindow
 
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -68,6 +69,7 @@ class SnapshotMeta:
     points_dims: int = 0      # POINTS: 2 or 3
     label_count: int = 0      # POINTS: categorical classes in aux, 0 = continuous
     stats_count: int = 2      # floats of stats that are meaningful
+    series_steps: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -225,7 +227,9 @@ class _View:
     last: float = -math.inf                     # perf_counter of the last snapshot
     seq: int = 0                                # publishes so far (SnapshotMeta.seq)
     total: int = 0                              # SERIES: values appended
-    queued_total: int = 0                       # SERIES: series_total of the last snapshot
+    queued_total: int = 0                       # append count at the last snapshot, including rewinds
+    window: StepWindow | None = None
+    samples: Any = None                         # device ring separate from a pending step snapshot
 
 
 class SnapshotRing:
@@ -360,7 +364,13 @@ class SnapshotRing:
             v = self._upgrade_series(name, v, sp.device)
         slot = v.slots[0]
         cap = v.spec.shape[0]
-        sp.append(slot.payload, v.total % cap)
+        if sp.step is None:
+            sp.append(slot.payload, v.total % cap)
+        else:
+            if v.window is None:
+                v.samples = slot.payload.new_empty(slot.payload.shape)
+                v.window = StepWindow(cap)
+            sp.append(v.samples, v.window.append(sp.step))
         v.total += sp.count
         self.counters["appended"] += sp.count
         if v.pending:
@@ -376,11 +386,21 @@ class SnapshotRing:
 
     def _snapshot_series(self, name: str, v: _View) -> None:
         slot = v.slots[0]
+        steps = None
+        count = v.total
+        if v.window is not None:
+            steps = tuple(v.window.steps)
+            count = len(steps)
+            start = v.window.start
+            first = min(count, slot.payload.shape[0] - start)
+            slot.payload[:first].copy_(v.samples[start:start + first])
+            if first < count:
+                slot.payload[first:count].copy_(v.samples[:count - first])
         ev = slot.event
         if ev is not None:
             ev.record()
-        meta = SnapshotMeta(KIND_SERIES, 0, 0, time.monotonic_ns(), series_total=v.total,
-                            stats_count=0)
+        meta = SnapshotMeta(KIND_SERIES, 0, 0, time.monotonic_ns(), series_total=count,
+                            stats_count=0, series_steps=steps)
         v.queued_total = v.total
         v.pending.append((0, meta, ev))
         self._pending.add(name)
@@ -541,7 +561,10 @@ class SnapshotRing:
         old_payload, total, seq, last = v.slots[0].payload, v.total, v.seq, v.last
         nv = self._create_series(name, device)
         nv.slots[0].payload.copy_(old_payload)
-        nv.total = nv.queued_total = total
+        nv.total, nv.queued_total = total, v.queued_total
+        if v.window is not None:
+            nv.window = v.window
+            nv.samples = v.samples.to(device)
         nv.seq, nv.last = seq, last
         return nv
 

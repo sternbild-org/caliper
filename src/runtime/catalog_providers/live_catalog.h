@@ -218,6 +218,7 @@ public:
         // step stamps when the producer sent `stamps` (INT64_MIN where absent).
         std::uint64_t series_total = 0;
         std::vector<std::int64_t> series_steps;
+        std::optional<std::int64_t> series_from;  // first replaced step of a complete step update
         // Why the view updates less often than it asks: the script's shared
         // cadence of its snapshots thinned it (cadence_note()); empty otherwise.
         std::string note;
@@ -233,6 +234,7 @@ private:
     // What the frame thread knows of one stamped series (design: the display ring is the only
     // record of a scalar series, and the step history is reconciled with it each frame).
     struct SeriesTrack {
+        bool same_line(const ViewFrame& f) const;
         bool seen = false;
         std::uint64_t updates = 0;             // ViewFrame::updates at the last look
         std::uint64_t first = 0, total = 0;    // the window [first, total) at the last look

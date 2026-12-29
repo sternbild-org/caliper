@@ -396,7 +396,8 @@ void NetSource::on_message(const uint8_t* data, uint32_t n, bool text) {
             if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->ring.empty()) return;
             clock_.observe(m.stamp_ns, now_ns());
             // A seek in a recording replaces the series window (cursor set, or start 0 with fewer points).
-            if (m.cursor || (m.start == 0 && m.total < v->series_end)) {
+            if (!v->coordinates.empty() || m.cursor || (m.start == 0 && m.total < v->series_end)) {
+                v->coordinates.clear();
                 std::fill(v->ring.begin(), v->ring.end(), NAN);
                 v->series_end = 0;
             }
@@ -631,6 +632,32 @@ bool NetSource::sync(std::vector<caliper_live::SourceView>* out) {
     return true;
 }
 
+bool NetSource::apply_step_series(uint32_t sub, int64_t from, const std::vector<int64_t>& steps,
+                                  const std::vector<float>& values, uint64_t stamp) {
+    View* v = by_sub(sub);
+    if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->ring.empty() ||
+        !caliper_live::series_tail_valid(from, steps, values.size())) return false;
+    if (v->coordinates.empty()) {
+        v->coordinates.resize(kSeriesCapacity);
+        v->series_end = 0;
+    }
+    caliper_live::series_replace_tail(v->ring.data(), v->coordinates.data(), kSeriesCapacity, v->series_end,
+                                      from, values.data(), steps.data(), steps.size());
+    clock_.observe(stamp, now_ns());
+    v->series_stamp = stamp;
+    ++v->series_seq;
+    return true;
+}
+
+bool NetSource::series_steps(const std::string& name, uint64_t first, size_t count, std::vector<int64_t>* out) {
+    for (const auto& v : views_) {
+        if (v.name != name || v.coordinates.empty() || first > v.series_end || count > v.series_end - first) continue;
+        out->assign(v.coordinates.begin() + first, v.coordinates.begin() + first + count);
+        return true;
+    }
+    return false;
+}
+
 bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* out) {
     View* v = by_id(key);
     if (!v) return false;
@@ -644,6 +671,7 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
         s.shape[0] = (int64_t)kSeriesCapacity;
         s.borrow_host(v->ring.data(), v->ring.size() * sizeof(float));
         s.series_total = v->series_end;
+        if (!v->coordinates.empty()) s.step = v->coordinates[v->series_end - 1];
         s.seq = v->series_seq;
         s.stamp_ns = clock_.to_viewer(v->series_stamp);
         *out = s;

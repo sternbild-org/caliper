@@ -70,6 +70,7 @@ caliper_module_tests(live_net_values SOURCES
     src/runtime/live/tests/test_live_net_selection_map.cpp
     src/runtime/live/tests/test_live_net_selection_state.cpp
     src/runtime/live/tests/test_live_net_series_inbox.cpp
+    src/runtime/live/tests/test_series_by_step.cpp
     src/runtime/live/tests/test_live_net_snapshot_slots.cpp
     LIBS caliper_net caliper::sdk caliper_device)
 caliper_module_tests(live_panels SOURCES
@@ -83,6 +84,7 @@ caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_panel_link.cpp
     src/runtime/live/tests/test_live_audio_payload.cpp
     src/runtime/live/tests/test_live_value_payload.cpp
+    src/runtime/live/tests/test_series_axis.cpp
     src/runtime/live/tests/test_live_texture_payload.cpp
     src/runtime/live/tests/test_live_points_payload.cpp
     LIBS libcaliper caliper_test_run_marker)

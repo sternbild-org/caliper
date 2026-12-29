@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <vector>
 
 namespace caliper_live {
 
@@ -39,6 +41,27 @@ inline void series_step_ring_apply(int64_t* step_ring, uint64_t M, uint64_t prev
     const uint64_t newest = std::max(prev_total, end);
     const uint64_t lo = std::max<uint64_t>(start, newest > M ? newest - M : 0);
     for (uint64_t i = lo; i < end; ++i) step_ring[i % M] = steps ? steps[i - start] : INT64_MIN;
+}
+
+inline bool series_tail_valid(int64_t from, const std::vector<int64_t>& steps, size_t count) {
+    return from >= 0 && count && steps.size() == count && steps.front() >= from &&
+           std::adjacent_find(steps.begin(), steps.end(), std::greater_equal<int64_t>()) == steps.end();
+}
+
+// A complete step update replaces one suffix. The count is independent of the distance between steps.
+// Both arrays are in chronological order, including after a restart or a capacity cut.
+inline void series_replace_tail(float* ring, int64_t* steps, uint64_t capacity, uint64_t& count,
+                                int64_t from, const float* values, const int64_t* coordinates, uint64_t n) {
+    const uint64_t prefix = std::lower_bound(steps, steps + count, from) - steps;
+    const uint64_t add = std::min(n, capacity);
+    const uint64_t keep = std::min(prefix, capacity - add);
+    if (keep && keep != prefix) {
+        std::move(ring + prefix - keep, ring + prefix, ring);
+        std::move(steps + prefix - keep, steps + prefix, steps);
+    }
+    std::copy_n(values + (n - add), add, ring + keep);
+    std::copy_n(coordinates + (n - add), add, steps + keep);
+    count = keep + add;
 }
 
 }  // namespace caliper_live
