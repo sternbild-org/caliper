@@ -5016,12 +5016,12 @@ copies = [
 
 [limit.live_net_max_replies]
 summary = "Maximum unread CONTROL_REPLY messages retained between UI frames."
-source = "256-reply queue bound in src/runtime/live/live_net_source.mm."
+source = "256-reply queue bound in src/runtime/live/live_net_control_exchange.h."
 status = "active"
 class = "tuning"
 value = 256
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_control_exchange.h", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
 ]
 
 [limit.live_net_max_program_answers]

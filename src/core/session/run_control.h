@@ -14,7 +14,7 @@
 //
 // The app may control the script only when its viewer connection allows it:
 // the stream announced the capability `controls`, WELCOME carried control
-// true and the session lists `controls` (live_net_source.mm, access_locked).
+// true and the session lists `controls` (live_net_control_exchange.cpp, access_locked).
 // When it does not, every request fails with run.control_not_allowed and the
 // reason the connection gives. No request waits for the script: a value or an
 // action reaches the script at its next step, and what it did comes back as
