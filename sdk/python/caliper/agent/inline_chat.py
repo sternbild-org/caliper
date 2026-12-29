@@ -45,6 +45,11 @@ from typing import Any
 
 from pydantic_ai import BinaryContent
 
+from .._limits_gen import (
+    AGENT_WIDGET_MAX_CATALOG_IDS,
+    AGENT_WIDGET_MAX_SEGMENT_BYTES,
+    AGENT_WIDGET_MAX_SEGMENTS,
+)
 from .tools import PREVIEW_ARG, Command, ToolSpec, choose_strict, derive_tools
 
 SCOPE_FILE = "widget_scopes.json"
@@ -52,7 +57,7 @@ MAX_SCOPE_FILE_BYTES = 64 << 10
 MAX_META_BYTES = 64 << 10
 MAX_META_DEPTH = 16
 MAX_SCOPE = 64
-MAX_CATALOG_IDS = 16
+MAX_CATALOG_IDS = AGENT_WIDGET_MAX_CATALOG_IDS
 MAX_PROMPT_IMAGES = 4
 # The most a prompt image may hold: the base64 text of one then stays under the
 # 5 MB that one image of a Claude API request takes (caliper_api.py has the same).
@@ -78,7 +83,8 @@ _ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")              # blueprint ids: panel
 _LOADER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _CATALOG_ID = re.compile(r"^(table|tensor|live|feed|metric|run):[^\x00-\x1f]{1,256}$")
 _PREVIEW_ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")      # the command table's preview id
-_PROPERTY_PATH = re.compile(r"^[a-z_][a-z0-9_]{0,63}(\.[a-z_][a-z0-9_]{0,63}){0,7}$")
+_PROPERTY_NAME = rf"[a-z_][a-z0-9_]{{0,{AGENT_WIDGET_MAX_SEGMENT_BYTES - 1}}}"
+_PROPERTY_PATH = re.compile(rf"^{_PROPERTY_NAME}(\.{_PROPERTY_NAME}){{0,{AGENT_WIDGET_MAX_SEGMENTS - 1}}}$")
 _COMMAND = re.compile(r"^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$")
 
 

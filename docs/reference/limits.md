@@ -542,7 +542,9 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `agent_widget_meta_max_bytes` | `64 KiB` | None | Maximum byte size for widget scope files and session metadata in Caliper AI. | Bounds untrusted widget metadata in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_widget_meta_max_depth` | `16` | None | Maximum JSON nesting depth accepted in widget session metadata by Caliper AI. | Bounds recursive metadata validation in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_widget_max_scope` | `64` | None | Maximum tool names allowed in one widget session scope in Caliper AI. | Bounds scoped tool lists in `sdk/python/caliper/agent/inline_chat.py`. |
-| `agent_widget_max_catalog_ids` | `16` | None | Maximum catalog identifiers attached to one widget session target in Caliper AI. | Bounds target context references in `sdk/python/caliper/agent/inline_chat.py`. |
+| `agent_widget_max_segment_bytes` | `64` | None | Maximum bytes in one ASCII name in a widget property path. | Input bound. Measure name lengths and peak validation memory for widget targets. |
+| `agent_widget_max_segments` | `8` | None | Maximum names in a dotted widget property path. | Input bound. Measure path depths and peak traversal memory for widget targets. |
+| `agent_widget_max_catalog_ids` | `16` | None | Maximum catalog identifiers attached to one widget session target in Caliper AI. | Input bound. Measure catalog identifiers per dropped file and peak memory per widget target. |
 | `agent_widget_max_prompt_images` | `4` | None | Maximum images accepted in one widget prompt by Caliper AI. | Bounds prompt image attachments in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_widget_max_handoff_reason` | `500` | None | Maximum character length of a widget handoff reason in Caliper AI. | Bounds handoff messages shown in Caliper App in `sdk/python/caliper/agent/inline_chat.py`. |
 | `agent_error_max_chars` | `500` | None | Maximum characters retained in model error summaries by Caliper AI. | Bounds scrubbed provider error text in `sdk/python/caliper/agent/_provider_errors.py` and `sdk/python/caliper/agent/ollama_native.py`. |

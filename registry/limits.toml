@@ -6644,14 +6644,34 @@ copies = [
     { file = "sdk/python/caliper/agent/inline_chat.py", pattern = '^MAX_SCOPE = (?P<value>\d+)$' },
 ]
 
+[limit.agent_widget_max_segment_bytes]
+summary = "Maximum bytes in one ASCII name in a widget property path."
+source = "Input bound. Measure name lengths and peak validation memory for widget targets."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^AGENT_WIDGET_MAX_SEGMENT_BYTES = (?P<value>\d+)$' },
+]
+
+[limit.agent_widget_max_segments]
+summary = "Maximum names in a dotted widget property path."
+source = "Input bound. Measure path depths and peak traversal memory for widget targets."
+status = "active"
+class = "input_safety"
+value = 8
+copies = [
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^AGENT_WIDGET_MAX_SEGMENTS = (?P<value>\d+)$' },
+]
+
 [limit.agent_widget_max_catalog_ids]
 summary = "Maximum catalog identifiers attached to one widget session target in Caliper AI."
-source = "Bounds target context references in `sdk/python/caliper/agent/inline_chat.py`."
+source = "Input bound. Measure catalog identifiers per dropped file and peak memory per widget target."
 status = "active"
 class = "input_safety"
 value = 16
 copies = [
-    { file = "sdk/python/caliper/agent/inline_chat.py", pattern = '^MAX_CATALOG_IDS = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^AGENT_WIDGET_MAX_CATALOG_IDS = (?P<value>\d+)$' },
 ]
 
 [limit.agent_widget_max_prompt_images]
