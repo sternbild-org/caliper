@@ -1,9 +1,10 @@
-"""Read Caliper Net wire constants. In-memory members do not declare JSON keys.
+"""Read Caliper Net constants and the keys declared by Caliper Py messages.
 
 One Command Path item 14, Checked Input, supplies the missing message
-declarations. Until then this reader checks only declared fields.
+declarations. Field names do not establish when the sender includes a key.
 """
 
+import ast
 import re
 from itertools import groupby
 from pathlib import Path
@@ -11,6 +12,8 @@ from pathlib import Path
 from tools.docs.readers import Table
 
 HEADER = "sdk/c/include/caliper/live_net.h"
+PYTHON = "sdk/python/caliper/_wire_messages.py"
+CONTROLS = "sdk/python/caliper/_wire_controls.py"
 
 
 def number(symbol: str, value: str) -> int:
@@ -19,16 +22,16 @@ def number(symbol: str, value: str) -> int:
     return int(value.rstrip("uU"), 0)
 
 
-def kinds(header: str) -> list[tuple[str, str]]:
-    enum = re.search(r"typedef\s+enum\s+CaliperNetKind\s*\{([^}]*)\}", header)
+def enum_members(header: str, name: str, prefix: str) -> list[tuple[str, int]]:
+    enum = re.search(rf"typedef\s+enum\s+{name}\s*\{{([^}}]*)\}}", header)
     if not enum:
-        raise ValueError(f"{HEADER}: missing CaliperNetKind")
+        raise ValueError(f"{HEADER}: missing {name}")
     rows = []
     for entry in enum[1].strip().removesuffix(",").split(","):
-        match = re.fullmatch(r"CALIPER_NET_KIND_(\w+)\s*=\s*(\S+)", entry.strip())
+        match = re.fullmatch(rf"CALIPER_NET_{prefix}_(\w+)\s*=\s*(\S+)", entry.strip())
         if not match:
-            raise ValueError(f"{HEADER}: invalid CaliperNetKind member {entry!r}")
-        rows.append((match[1].capitalize(), str(number(*match.groups()))))
+            raise ValueError(f"{HEADER}: invalid {name} member {entry!r}")
+        rows.append((match[1], number(*match.groups())))
     return rows
 
 
@@ -59,8 +62,34 @@ def budgets(defines: dict[str, str]) -> list[tuple[str, str]]:
     return [(f"{value:,}", f"{limits[key]:,}") for key, value in defaults.items()]
 
 
+def declared_fields(module: ast.Module, name: str) -> list[str]:
+    """Read instance fields in declaration order. ClassVar marks class constants."""
+    for node in module.body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            return [field.target.id for field in node.body if isinstance(field, ast.AnnAssign)
+                    and isinstance(field.target, ast.Name)
+                    and not (isinstance(field.annotation, ast.Subscript)
+                             and ast.unparse(field.annotation.value) == "ClassVar")]
+    raise ValueError(f"missing declaration of {name}")
+
+
+def message_keys(root: Path, name: str) -> Table:
+    source = CONTROLS if name in {"ControlReply", "Selection"} else PYTHON
+    module = ast.parse((root / source).read_text(encoding="utf-8"), filename=source)
+    keys = declared_fields(module, name)
+    if name == "Ping":
+        # PONG must echo the same fields. It inherits them from PING.
+        pong = next((c for c in module.body if isinstance(c, ast.ClassDef) and c.name == "Pong"), None)
+        if not pong or [ast.unparse(b) for b in pong.bases] != ["Ping"] or declared_fields(module, "Pong"):
+            raise ValueError(f"{PYTHON}: Pong must inherit the Ping fields")
+    return Table(("Key",), [(key,) for key in keys], [source], code={"Key"})
+
+
 def read(name: str, root: Path) -> Table:
+    if name.startswith("keys "):
+        return message_keys(root, name.removeprefix("keys "))
     source = (root / HEADER).read_text(encoding="utf-8")
+    # Only declarations supply wire values. Examples in comments can also look like directives.
     header = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
     defines = {}
     for line in header.splitlines():
@@ -71,8 +100,17 @@ def read(name: str, root: Path) -> Table:
     if name == "connections" or name == "states":
         rows = states(defines, "RUN_LIVE" if name == "connections" else "RUN_NONE")
         return Table(("State",), rows, [HEADER], code={"State"})
+    if name == "types":
+        members = enum_members(header, "CaliperNetMessageType", "MSG")
+        rows = [(f"0x{value:04x}", key.lower()) for key, value in members]
+        return Table(("Id", "Name"), rows, [HEADER], code={"Id", "Name"})
     if name == "kinds":
-        return Table(("Kind", "Id"), kinds(header), [HEADER])
+        members = enum_members(header, "CaliperNetKind", "KIND")
+        return Table(("Kind", "Id"), [(k.capitalize(), str(v)) for k, v in members], [HEADER])
+    if name == "detail-limits":
+        keys = ("MAX_DETAIL_ITEMS", "MAX_DETAIL_FIELDS", "DETAIL_TEXT_MAX")
+        rows = [(f"CALIPER_NET_{key}", str(number(key, defines.get(key, "")))) for key in keys]
+        return Table(("Constant", "Maximum"), rows, [HEADER], code={"Constant"})
     if name == "extensions":
         rows = [(key.removeprefix("KIND_").capitalize(), str(number(key, value)))
                 for key, value in defines.items() if key.startswith("KIND_")]

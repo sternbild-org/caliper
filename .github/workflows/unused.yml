@@ -4,6 +4,7 @@ on:
   pull_request:
   merge_group:
   push:
+    # Pushes to main verify the merge group and save shared caches directly on untested pushes.
     branches: [main]
 
 permissions:
@@ -42,6 +43,8 @@ jobs:
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        # Only an explicit true or false can select the source checks. Fail on any other result.
+        # Locate sanitizer_expectations.py recursively under tools in BASE_SHA because older bases store it outside tools/sanitizers (e96add9a1d).
         run: |
           # The checker comes from the event base, thus a change cannot select its own jobs.
           # An empty revision would read the checker of the change from the index.
@@ -74,10 +77,12 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
+      # Ninja needs the MSVC developer environment.
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
       # The presets use Ninja. GLFW needs the window system headers at configure time.
       - if: runner.os == 'Windows'
+        # Accept the unattended install and omit progress updates from the job log.
         run: choco install ninja -y --no-progress
       - if: runner.os == 'macOS'
         run: brew install ninja
@@ -131,6 +136,7 @@ jobs:
           name: members-${{ runner.os }}
           retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
+          # The default warn accepts an absent platform list, but membership requires every list.
           if-no-files-found: error
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.emsdk.outputs.handoff-key != ''
@@ -146,6 +152,7 @@ jobs:
   membership:
     needs: sources
     if: ${{ !cancelled() && needs.sources.result == 'success' }}
+    # This job reads text lists with Git and Python and needs no native toolchain or GPU.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -156,6 +163,7 @@ jobs:
         with:
           pattern: members-*
           path: members
+          # Flat extraction places Linux.txt, macOS.txt and Windows.txt directly in members for the membership command below.
           merge-multiple: true
       - name: CMake Membership
         run: |
@@ -167,6 +175,7 @@ jobs:
     needs: queue
     # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
     if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
+    # Vulture and Knip need only Git, Python and Node, with no native toolchain or GPU.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -181,6 +190,7 @@ jobs:
         with:
           node-version: '26'  # Match the compiler and test environment of Caliper JS.
       - name: Knip
+        # Knip inspects files statically and needs no package lifecycle scripts such as the esbuild install script.
         run: |
           npm ci --ignore-scripts
           npm run unused
