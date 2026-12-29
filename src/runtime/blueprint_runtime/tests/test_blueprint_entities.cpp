@@ -31,6 +31,9 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
+#include "runtime/blueprint_runtime/tests/arcs_test_panel.h"
+#include "runtime/blueprint_runtime/tests/entity_test_scene.h"
+#include "runtime/blueprint_runtime/tests/inline_ui_piece.h"
 
 #include "runtime/catalog_providers/catalog_providers.h"
 
@@ -75,116 +78,6 @@ using caliper_host::BlueprintLayoutPanel;
 using caliper_host::BlueprintRuntime;
 
 namespace {
-
-constexpr int kRows = 128, kCols = 16;
-
-const char* const kBlueprint = R"(caliper_blueprint = 4
-[[source]]
-id = "act"
-catalog = "live:act"
-[[source]]
-id = "loss"
-catalog = "metrics"
-[[source]]
-id = "marks"
-catalog = "live:marks"
-[[panel]]
-id = "world"
-primitive = "scene"
-title = "Activation Terrain"
-options = { up = "+z" }
-[[panel.entity]]
-path = "terrain"
-draw = "surface"
-bind = "act"
-options = { colormap = "viridis" }
-[[panel.entity]]
-path = "loss"
-draw = "lines"
-bind = { x = "loss.step", z = "loss.value" }
-options = { mode = "strip", y = "max", own = ["z"], width_px = 2.0 }
-[[panel.entity]]
-path = "marks"
-draw = "points"
-bind = "marks"
-options = { colormap = "magma", size_px = 6.0 }
-)";
-
-double height_at(int r, int c) {
-    if (r >= 84 && r < 96 && c >= 1 && c < 6) return NAN;   // the hole, on the slope that faces the camera
-    return 1.2 + 0.8 * std::sin(r / 14.0) * std::cos(c / 3.0) + r / 160.0;
-}
-
-// The resolved arrays of the three entities, as the resolver gives them for a panel with entities.
-PanelData world_data(int rows = kRows) {
-    PanelData d;
-    d.panel = "world";
-    d.primitive = blueprint::Primitive::scene;
-    std::vector<float> h(static_cast<size_t>(rows) * kCols);
-    std::vector<float> x(static_cast<size_t>(rows));
-    for (int r = 0; r < rows; ++r) {
-        x[size_t(r)] = float(r * 16);
-        for (int c = 0; c < kCols; ++c) h[size_t(r) * kCols + size_t(c)] = float(height_at(r, c));
-    }
-    EntityData terrain;
-    terrain.path = "terrain";
-    terrain.generation = 1;
-    terrain.slots = {f32("height", "act", {rows, kCols}, h), f32("x", "act", {rows}, x)};
-    // The rows come from a window: their steps travel with the height.
-    terrain.slots[0].steps = f32("steps", "act", {rows}, x).tensor;
-    std::vector<double> step, loss;
-    for (int r = 0; r < rows; ++r) {
-        step.push_back(r * 16.0);
-        loss.push_back(2.0 * std::exp(-r / 40.0) + 0.2);
-    }
-    EntityData line;
-    line.path = "loss";
-    line.generation = 1;
-    line.slots = {column("x", "loss.step", step), column("z", "loss.value", loss)};
-    std::vector<float> pos, val;
-    for (int k = 0; k < 24; ++k) {
-        const int r = (k * 37) % rows, c = (k * 5) % kCols;
-        const double hh = std::isfinite(height_at(r, c)) ? height_at(r, c) : 1.0;
-        pos.insert(pos.end(), {float(r * 16), float(c), float(hh + 0.15)});
-        val.push_back(float(k));
-    }
-    EntityData marks;
-    marks.path = "marks";
-    marks.generation = 1;
-    marks.slots = {f32("positions", "marks", {24, 3}, pos), f32("values", "marks", {24}, val)};
-    d.entities = {terrain, line, marks};
-    d.generation = 1;
-    return d;
-}
-
-struct Source : BlueprintPanelSource {
-    int rows = kRows;
-    uint64_t rev = 1;
-    PanelData resolve(const blueprint::Blueprint&, std::string_view) override { return world_data(rows); }
-    uint64_t revision() const override { return rev; }
-    uint64_t generation(const blueprint::Blueprint&, std::string_view) override { return 1; }
-};
-
-struct Events : caliper_builder::EventSink {
-    std::vector<caliper_builder::Event> got;
-    std::uint64_t push(caliper_builder::Event e) override {
-        got.push_back(std::move(e));
-        return got.size();
-    }
-};
-
-// Direct draws need a callable layer, and a runtime with no layer can fall back to the live core.
-BlueprintRuntime::SceneLayer canvas_layer(BlueprintOffscreen* c) {
-    auto layer = c->scene_layer();
-    REQUIRE_MESSAGE(layer, "No scene layer for " << c->renderer_name());
-    return layer;
-}
-
-void dump(const Image& img, const char* name) {
-    if (const char* dir = std::getenv(caliper_env::kBlueprintTestDump); dir && *dir && !img.px.empty())
-        caliper_host::export_write_png_atomic(std::string(dir) + "/" + name, img.px.data(), uint32_t(img.w),
-                                              uint32_t(img.h));
-}
 
 // Pixels of colour, not grey: the colormapped surface, line and points.
 bool colourful(uint32_t p) {
@@ -638,19 +531,7 @@ TEST_CASE("entities: view_camera angles open the panel at those angles with its 
     c->with_context([&] { rt.reset(); });
 }
 
-// ---- Programs of pieces in a scene panel (design/programmable-graphics.md, Picking and Text) --------
-
 namespace {
-
-namespace ex = caliper_test_pieces;
-namespace cp = caliper_builder::programs;
-
-// The attention arcs piece with its hash, as the blueprint holds it inline.
-blueprint::Piece hashed_arcs() {
-    blueprint::Piece p = ex::ring_arcs();
-    p.hash = cp::piece_hash(p);
-    return p;
-}
 
 template <typename T>
 caliper_draw::ResourceVersion version_of(const char* id, const std::vector<T>& v, std::int64_t step) {
@@ -661,17 +542,6 @@ caliper_draw::ResourceVersion version_of(const char* id, const std::vector<T>& v
     r.bytes = reinterpret_cast<const std::uint8_t*>(v.data());
     r.size = v.size() * sizeof(T);
     return r;
-}
-
-template <typename T>
-void keep_version(caliper_builder::StepHistory& h, const char* resource, const std::vector<T>& v, std::int64_t step) {
-    caliper_builder::ResourceVersion r;
-    r.step = step;
-    r.count = std::uint32_t(v.size());
-    r.stride = std::uint32_t(sizeof(T));
-    const auto* b = reinterpret_cast<const std::uint8_t*>(v.data());
-    r.bytes = std::make_shared<const std::vector<std::uint8_t>>(b, b + v.size() * sizeof(T));
-    h.append_resource("tower_arcs", resource, 4, {}, std::move(r));
 }
 
 // One frame of a runtime on the recording backend, which updates the versions it shows.
@@ -699,81 +569,6 @@ struct RecordingHost {
             for (caliper_gfx::Frame& f : frames) gfx.submit(std::move(f));
     }
 };
-
-// A program ID at the pointer does not exclude a nearer entity in the pick window
-// (Pieces, Selection and Picking). Use the frame's IDs to find an arc free of other geometry.
-struct ArcPixels {
-    using Id = std::array<std::uint32_t, 2>;   // RG32Uint holds the program and item, top row first
-    std::uint32_t width, height, program;
-    std::vector<std::uint8_t> ids, depth;
-
-    explicit ArcPixels(caliper_live_views::SceneView& view)
-        : width(view.width()), height(view.height()) {
-        const auto draws = view.draw_runtimes();
-        REQUIRE(draws.size() == 1);   // tower_arcs is the only program in these panels
-        program = draws.front()->pick_id();
-        REQUIRE(program != 0);   // zero is the clear ID
-        auto& gfx = view.backend();
-        auto read = [&](caliper_gfx::Texture target, std::vector<std::uint8_t>& bytes, size_t stride) {
-            const auto rb = gfx.read_texture(target, 0, 0, width, height);
-            REQUIRE(rb);
-            REQUIRE(gfx.wait(gfx.last_use(target)));   // the copy must finish before take_readback
-            REQUIRE(gfx.take_readback(rb, &bytes));
-            REQUIRE(bytes.size() == size_t(width) * height * stride);
-        };
-        read(view.id_target(), ids, sizeof(Id));
-        read(view.depth_target(), depth, sizeof(float));   // Depth32Float breaks ties at whole points
-    }
-
-    Id texel(std::uint32_t x, std::uint32_t y) const {
-        Id id;
-        std::memcpy(id.data(), ids.data() + (size_t(y) * width + x) * sizeof(id), sizeof(id));
-        return id;
-    }
-
-    std::optional<std::uint32_t> item(float x, float y) const {
-        // A panel coordinate at the far edge can round to the target extent.
-        if (x >= float(width) || y >= float(height)) return {};
-        const Id id = texel(std::uint32_t(x), std::uint32_t(y));
-        if (id[0] != program) return {};
-        const auto w = caliper_scene::pick_window(x, y, caliper_scene::PickWindow{}.radius, width, height);
-        const auto r = caliper_scene::window_region(w, width, height);
-        for (auto j = r.y; j < r.y + r.height; ++j)
-            for (auto i = r.x; i < r.x + r.width; ++i) {
-                const auto other = texel(i, j)[0];
-                if (other != 0 && other != program) return {};
-            }
-
-        // ImGui floors mouse positions. At a pixel boundary equally close texels can
-        // name different arcs. Require the window to resolve to the exact target item.
-        auto region = [&](const std::vector<std::uint8_t>& bytes, size_t stride) {
-            std::vector<std::uint8_t> out(size_t(r.width) * r.height * stride);
-            for (std::uint32_t j = 0; j < r.height; ++j)
-                std::memcpy(out.data() + size_t(j) * r.width * stride,
-                            bytes.data() + (size_t(r.y + j) * width + r.x) * stride, r.width * stride);
-            return out;
-        };
-        const auto z = region(depth, sizeof(float));
-        const auto hit = caliper_scene::decode_frame_pick(region(ids, sizeof(Id)), &z, w, r,
-                                                         [&](std::uint32_t p) { return p == program; });
-        if (!hit || hit->item != id[1]) return {};
-        return id[1];
-    }
-};
-
-// A normalized pick addresses the center of the texel.
-bool arc_pixel(caliper_live_views::SceneView& view, float* u, float* v, std::uint32_t* item) {
-    const ArcPixels pixels(view);
-    for (std::uint32_t y = 0; y < pixels.height; ++y)
-        for (std::uint32_t x = 0; x < pixels.width; ++x)
-            if (const auto arc = pixels.item(float(x) + 0.5f, float(y) + 0.5f)) {
-                *u = (float(x) + 0.5f) / float(pixels.width);
-                *v = (float(y) + 0.5f) / float(pixels.height);
-                *item = *arc;
-                return true;
-            }
-    return false;
-}
 
 }  // namespace
 
@@ -962,35 +757,6 @@ TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its 
 
 namespace {
 
-// A source of no data: a scene panel of programs alone reads none.
-struct NoData : BlueprintPanelSource {
-    PanelData resolve(const blueprint::Blueprint&, std::string_view) override { return PanelData{}; }
-    uint64_t revision() const override { return 1; }
-    uint64_t generation(const blueprint::Blueprint&, std::string_view) override { return 1; }
-};
-
-// One scene panel `world` whose program tower_arcs draws the inline attention arcs: on the live
-// scene `model` when `live`, else in the panel's own scene.
-blueprint::Blueprint arcs_blueprint(bool live) {
-    std::string text = "caliper_blueprint = 4\n[[panel]]\nid = \"world\"\nprimitive = \"scene\"\n";
-    if (live) text += "bind = { scene = \"live:model\" }\n";
-    blueprint::Blueprint s = parse(text);
-    const blueprint::Piece piece = hashed_arcs();
-    s.pieces.push_back(piece);
-    blueprint::Program prog;
-    prog.id = "tower_arcs";
-    blueprint::PieceRef pin;
-    pin.name = piece.name;
-    pin.version = piece.version;
-    pin.hash = piece.hash;
-    pin.from = blueprint::PieceFrom::inline_piece;
-    prog.piece = pin;
-    prog.panel = "world";
-    prog.bind = {{"attn0", "live:blocks.0.attn.weights"}, {"attn1", "live:blocks.1.attn.weights"}};
-    s.programs.push_back(prog);
-    return s;
-}
-
 // A core with an offscreen canvas and the live scene `model`, as an attachment opens them; a
 // close destroys the scene's view and its backend, as a detach does.
 struct LiveCore {
@@ -1019,72 +785,6 @@ struct LiveCore {
         core = nullptr;
     }
     ~LiveCore() { close(); }
-};
-
-// The runtime of an arcs blueprint on the canvas, with its history of the arcs at step 0.
-struct ArcsPanel {
-    BlueprintOffscreen* c;
-    NoData source;
-    Events events;
-    caliper_builder::StepHistory history;
-    caliper_builder::ValueStore values;
-    std::unique_ptr<BlueprintRuntime> rt;
-    ex::ArcResources res = ex::arc_resources();
-    ArcsPanel(BlueprintOffscreen* canvas, const blueprint::Blueprint& s, BlueprintRuntime::SceneLayer layer) : c(canvas) {
-        history.configure(s);
-        values.reset(s);
-        publish_step(res.arcs, 0);
-        c->with_context([&] { rt = std::make_unique<BlueprintRuntime>(c->textures()); });
-        rt->set_scene_layer(std::move(layer));
-        rt->set_source(&source);
-        rt->set_instruments(&events, nullptr);
-        rt->set_instrument_state(&values, &history);
-        rt->set_blueprint(s);
-    }
-    ~ArcsPanel() {
-        c->with_context([&] { rt.reset(); });
-    }
-    void publish_step(const std::vector<ex::Arc>& arcs, std::int64_t step) {
-        keep_version(history, "heads", res.heads, step);
-        keep_version(history, "arcs", arcs, step);
-        keep_version(history, "labels", res.labels, step);
-    }
-    void draw(int frames = 1) {
-        render(1200, 520, [&](const ImRect& area) { rt->draw(area, c->look()); }, frames);
-    }
-    // Draws until the view of the panel runs its program; that view, or null.
-    caliper_live_views::SceneView* running() {
-        for (;;) {
-            draw();
-            caliper_live_views::SceneView* v = rt->scene_view_of("world");
-            if (!v || v->draw_runtimes().empty()) continue;
-            const auto& status = v->draw_runtimes()[0]->status();
-            if (!status.error.ok()) return nullptr;
-            if (status.state == caliper_draw::DrawState::running) return v;
-        }
-    }
-    const caliper_builder::Event* pick_event() const {
-        for (const caliper_builder::Event& e : events.got)
-            if (e.kind == caliper_builder::EventKind::pick) return &e;
-        return nullptr;
-    }
-    // Asks for a pick at an arc's pixel of the view, as a click does, and draws until the pick
-    // event. The event must identify that exact item.
-    nlohmann::json pick(caliper_live_views::SceneView& view, int frames_before_answer = 0,
-                        const std::function<void()>& meanwhile = nullptr) {
-        float u = 0, v = 0;
-        std::uint32_t expected = 0;
-        REQUIRE(arc_pixel(view, &u, &v, &expected));
-        events.got.clear();
-        REQUIRE(rt->pick_scene("world", u, v));
-        for (int k = 0; k < frames_before_answer; ++k) draw();
-        if (meanwhile) meanwhile();
-        while (!pick_event()) draw();
-        REQUIRE(pick_event() != nullptr);
-        CAPTURE(pick_event()->fields.dump());
-        CHECK(pick_event()->fields.at("item") == expected);
-        return pick_event()->fields;
-    }
 };
 
 double field_of(const nlohmann::json& f, const char* name) {
@@ -1309,12 +1009,6 @@ struct DragFrame {
     caliper_scene::Mat4 program_clip;   // the clip-from-world matrix of the programs' frame
     std::vector<std::uint8_t> pixels;   // the panel's picture, on every 15th frame
 };
-
-// The camera in the words of drawn_camera_text(), without the size of the target.
-std::string camera_now(const caliper_live_views::SceneView& v) {
-    const std::string t = v.camera_text();
-    return t.substr(0, t.find(" target_px"));
-}
 
 constexpr int kReadBackEvery = 15;   // drag() reads the picture back after every 15th frame
 
@@ -2039,19 +1733,6 @@ TEST_CASE("programs: a runtime that goes takes its history back also after anoth
 }
 
 namespace {
-
-blueprint::Piece make_inline_ui_piece(std::string name, std::string luau_src) {
-    blueprint::Piece p;
-    p.name = std::move(name);
-    p.version = 1;
-    p.description = "Inline UI piece test fixture";
-    blueprint::Ui ui_spec;
-    ui_spec.frame_ms = 8.0;
-    p.ui = ui_spec;
-    p.files["ui.luau"] = std::move(luau_src);
-    p.hash = caliper_builder::programs::piece_hash(p);
-    return p;
-}
 
 blueprint::Piece make_gain_draw_piece() {
     blueprint::Piece p;
