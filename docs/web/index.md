@@ -16,7 +16,7 @@ flowchart LR
 ## Package Entry Points
 
 The private [Caliper JS package](../development/caliper-js-package.md#entry-points) registers the two live elements when a browser imports `@caliper/view`.
-The `protocol`, `colors` and `client` entry points work without a DOM. Only tests and mock pages use `testing`.
+The `protocol`, `colors` and `client` entry points work without a DOM.
 
 ## Browser Architecture
 

@@ -13,7 +13,8 @@ The other entry points work without a DOM and register no elements.
 - Use `@caliper/view/protocol` for the wire codec, message constants, command types and generated wire names, codes and versions.
 - Use `@caliper/view/colors` for the palette and colormap functions.
 - Use `@caliper/view/client` for `connect`, the `StreamClient` type and the audio query check.
-- Use `@caliper/view/testing` only in tests and mock pages. It supplies `StaticSource` and `emit` for streams without a server.
+  The `hasAdapter` function checks for a WebGPU adapter before the first mount.
+  The `LOADER_FILE` constant gives the file name of the loader in the app bundle.
 
 Each file in `sdk/js/entry/` exports names from the modules that own them. All other package paths are private.
 
