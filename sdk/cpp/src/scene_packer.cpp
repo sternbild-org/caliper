@@ -1093,11 +1093,13 @@ SceneBatch build_segmentation_batch(const std::string& scene, const std::string&
     std::vector<uint32_t> px_u32(raw.size());
     for (size_t i = 0; i < raw.size(); ++i) px_u32[i] = static_cast<uint32_t>(raw[i]);
 
+    // A u8 mask keeps its width. Each other mask holds the u16 class IDs of the conversion.
+    const DType id_dtype = pixels_cpu.dtype == DType::U8 ? DType::U8 : DType::U16;
     std::vector<uint32_t> info(20, 0);
     info[0] = w;
     info[1] = h;
     info[2] = 1;
-    info[3] = static_cast<uint32_t>(dtype_size(pixels_cpu.dtype));
+    info[3] = static_cast<uint32_t>(dtype_size(id_dtype));
     for (int k = 0; k < 4; ++k) info[4 + 4 * k + k] = f32_bits(1.0f);
 
     PackedResource px_res;

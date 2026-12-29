@@ -9,11 +9,25 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
 
 namespace {
+
+// The bytes of a resource of the shared 3.2 fixtures. Caliper Py packs them, and the tests of the native reader
+// (caliper_live_tests and caliper_live_net_values_tests) restore the source arrays from them.
+std::vector<uint8_t> fixture_resource(const std::string& name) {
+    std::ifstream file(std::string(CALIPER_WIRE_FIXTURES_DIR) + "/v3_2/resource_scene_" + name + ".bin", std::ios::binary);
+    REQUIRE(file.good());
+    const std::vector<uint8_t> frame((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    wire::Message message;
+    REQUIRE(wire::decode(frame.data(), frame.size(), &message).ok());
+    const auto& resource = std::get<wire::Resource>(message);
+    return {resource.data.data, resource.data.data + resource.data.size};
+}
 
 // A subscriber to a 3-D scene. It gives each update with the resources that came before it.
 struct SceneViewer {
@@ -226,4 +240,23 @@ TEST_CASE("edges without a vertex give no segment") {
     CHECK(batch.words("segments").empty());
     CHECK(batch.words("picks").empty());
     CHECK(batch.words("source_indices") == std::vector<uint32_t>{0, 1});
+}
+
+TEST_CASE("a converted segmentation mask carries the width of its class IDs") {
+    SceneViewer to;
+    // The mask of the fixture, as i32. The packer converts it to u16.
+    const std::vector<int32_t> wide = {0, 300, 65535, 7};
+    REQUIRE(to.scene.segmentation("wide", caliper::TensorView::from_vector(wide, {2, 2})));
+    const auto converted = to.next();
+    CHECK(converted.words("info")[3] == 2);
+    CHECK(converted.resources.at("info") == fixture_resource("image_segmentation_u16_bundle_info"));
+    CHECK(converted.resources.at("pixels") == fixture_resource("image_segmentation_u16_bundle_pixels"));
+
+    // A u8 mask keeps its width.
+    const std::vector<uint8_t> narrow = {0, 1, 1, 2, 2, 0};
+    REQUIRE(to.scene.segmentation("narrow", caliper::TensorView::from_vector(narrow, {2, 3})));
+    const auto kept = to.next();
+    CHECK(kept.words("info")[3] == 1);
+    CHECK(kept.resources.at("info") == fixture_resource("image_segmentation_bundle_info"));
+    CHECK(kept.resources.at("pixels") == fixture_resource("image_segmentation_bundle_pixels"));
 }
