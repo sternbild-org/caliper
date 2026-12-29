@@ -393,6 +393,7 @@ class SeriesPlan:
     value: Any
     count: int
     device: Any
+    step: int | None = None
 
     def append(self, payload, start: int) -> None:
         """Write the values at [start, start + count) mod capacity, on the device."""
@@ -410,10 +411,10 @@ class SeriesPlan:
             payload[:self.count - first].copy_(v[first:])
 
 
-def plan_series(value) -> SeriesPlan:
+def plan_series(value, step=None) -> SeriesPlan:
     import torch
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return SeriesPlan(float(value), 1, torch.device(_device.HOST))
+        return SeriesPlan(float(value), 1, torch.device(_device.HOST), step)
     v = _as_tensor(value)
     if _device.uses_stream(v.device):
         v = v.to(_device.HOST)      # a series slot has no claim that protects a later append of a stream
@@ -424,7 +425,7 @@ def plan_series(value) -> SeriesPlan:
         v = v[-SERIES_CAPACITY:]
     if v.dtype != torch.float32:
         v = v.float()
-    return SeriesPlan(v, v.numel(), v.device)
+    return SeriesPlan(v, v.numel(), v.device, step)
 
 
 SERIES_KIND = KIND_SERIES

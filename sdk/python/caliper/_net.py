@@ -67,6 +67,8 @@ from ._env_gen import (
     CALIPER_RUN_LINK_FILE,
 )
 from ._machine_budget import control_queue_bytes
+from ._convert import SERIES_CAPACITY
+from ._series import StepWindow
 from ._names_gen import PRODUCT_TITLES
 from ._net_ring import Group, NetRing, Pending, Retained, STAGE_SETS, ViewState, canonical
 from ._ring import KIND_HEATMAP, KIND_POINTS, KIND_SERIES, SnapshotMeta, Slot
@@ -398,16 +400,31 @@ class _History:
     def __init__(self):
         import numpy as np
         self._np = np
-        self.buf = np.empty(4096, dtype=np.float32)
-        self.stamps = np.empty((4096, 2), dtype=np.int64)
+        self.window = None
+        self.buf = np.empty(SERIES_CAPACITY, dtype=np.float32)
+        self.stamps = np.empty((SERIES_CAPACITY, 2), dtype=np.int64)
         self.has_stamps = False
         self.total = 0                       # values appended so far
         self.stamp_ns = 0
 
     def first(self) -> int:
+        if self.window is not None:
+            return self.total - len(self.window.steps)
         return max(0, self.total - self.buf.shape[0])
 
-    def append(self, vals, stamp_ns: int, stamps=None) -> None:
+    def append(self, vals, stamp_ns: int, stamps=None, *, by_step=False) -> None:
+        if by_step:
+            if self.window is None:
+                self.window = StepWindow(SERIES_CAPACITY)
+            for value, (step, _) in zip(vals, stamps, strict=True):
+                i = self.window.append(int(step))
+                self.buf[i] = value
+                self.stamps[i] = step, _wire.STAMP_ABSENT
+            # The delivery cursor counts calls, including same-length replacements.
+            self.total += len(vals)
+            self.stamp_ns = stamp_ns
+            self.has_stamps = True
+            return
         np = self._np
         n = len(vals)
         if n == 0:
@@ -446,11 +463,16 @@ class _History:
         self.total += n
         self.stamp_ns = stamp_ns
 
+    def _position(self, start: int) -> int:
+        if self.window is not None:
+            start = self.window.start + start - self.first()
+        return start % self.buf.shape[0]
+
     def values(self, start: int, stop: int):
         """Values with absolute indices [start, stop), start >= first()."""
         np = self._np
         cap = self.buf.shape[0]
-        a, b = start % cap, stop - start
+        a, b = self._position(start), stop - start
         if a + b <= cap:
             return self.buf[a:a + b]
         return np.concatenate((self.buf[a:], self.buf[:b - (cap - a)]))
@@ -459,7 +481,7 @@ class _History:
         """Stamps (M, 2) with absolute indices [start, stop), start >= first()."""
         np = self._np
         cap = self.stamps.shape[0]
-        a, b = start % cap, stop - start
+        a, b = self._position(start), stop - start
         if a + b <= cap:
             return self.stamps[a:a + b]
         return np.concatenate((self.stamps[a:], self.stamps[:b - (cap - a)]))
@@ -1331,7 +1353,7 @@ class _Producer:
                     stamps.append((item[2], item[3]))
             else:
                 if floats:
-                    self.history(st).append(floats, stamp, stamps or None)
+                    self.history(st).append(floats, stamp, stamps or None, by_step=st.by_step)
                     floats, stamps = [], []
                 if not item.ready():
                     busy = True
@@ -1346,11 +1368,11 @@ class _Producer:
                             c_stamps[at:at + cnt, 0] = step
                             c_stamps[at:at + cnt, 1] = wall
                             at += cnt
-                    h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps)
+                    h.append(item.buf.numpy()[:item.n], item.stamp_ns, c_stamps, by_step=st.by_step)
             q.popleft()
             got = True
         if floats:
-            self.history(st).append(floats, stamp, stamps or None)
+            self.history(st).append(floats, stamp, stamps or None, by_step=st.by_step)
         return got, busy
 
     def _snapshot_view(self, p: Pending | _AudioPending) -> ViewState | None:

@@ -269,6 +269,7 @@ class SeriesState:
     held: bool = False                           # a chunk of it waits in the open tick
     scalars: bool = False                        # refs are all 0-d tensors
     seen: float = -math.inf                      # perf_counter of its last tensor value
+    by_step: bool = False
 
 
 @dataclass(eq=False)
@@ -861,16 +862,20 @@ class NetRing:
         return False
 
     # -- series (caliper.series, before its route loop) -------------------------
-    def tap(self, name: str, value) -> bool:
+    def tap(self, name: str, value, *, step=None) -> bool:
         """Retain one series call: a number or a tensor of values. Returns True
         while a viewer watches the series."""
         while (s := self.series.get(name)) is None:     # again when another thread forgets it at once
             self._view(name, KIND_SERIES, time.perf_counter(), KIND_SERIES, {"sources": []})
-        step = getattr(self._immediate, "step", None)
         if step is None:
-            step = _run_step()
+            step = getattr(self._immediate, "step", None)
+            if step is None:
+                step = _run_step()
+            wall_ns = time.time_ns()
+        else:
+            s.by_step = True
+            wall_ns = _wire.STAMP_ABSENT
         stamp_step = _wire.STAMP_ABSENT if step is None else step
-        wall_ns = time.time_ns()
         cls = value.__class__
         if (cls is float or cls is int) and not s.refs and not s.held:
             with self.lock:
