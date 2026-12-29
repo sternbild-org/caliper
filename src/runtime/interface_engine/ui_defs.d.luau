@@ -988,7 +988,6 @@ export type TensorViewState = {
 
 export type TensorViewDefaults = {
     read colormap: string,
-    read max_side: number,
     read max_cells: number,
 }
 

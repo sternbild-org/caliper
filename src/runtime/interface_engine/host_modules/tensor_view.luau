@@ -2,7 +2,6 @@
 -- Draws tensor grids with color scales and cell inspection.
 local DEFAULTS: TensorViewDefaults = table.freeze({
     colormap = "viridis",
-    max_side = 48,
     max_cells = 2304,
 })
 
@@ -341,14 +340,12 @@ local function draw(
         else DEFAULTS.max_cells
     local dw = gw
     local dh = gh
-    if dw > DEFAULTS.max_side or dh > DEFAULTS.max_side or dw * dh > max_cells_cap then
+    if gw * gh > max_cells_cap then
         truncated = true
-        local scale_side = DEFAULTS.max_side / math.max(dw, dh)
-        local area = dw * dh
-        local scale_cells = if is_finite(area) and area > 0 then math.sqrt(max_cells_cap / area) else scale_side
-        local sc = math.min(scale_cells, scale_side)
-        dw = math.max(1, math.min(DEFAULTS.max_side, math.floor(gw * sc)))
-        dh = math.max(1, math.min(DEFAULTS.max_side, math.floor(gh * sc)))
+        -- Scale both sides together. A one-cell strip still has to fit the budget.
+        local scale = math.sqrt(max_cells_cap / gw) / math.sqrt(gh)
+        dw = math.clamp(math.floor(gw * scale), 1, max_cells_cap)
+        dh = math.clamp(math.floor(gh * scale), 1, math.floor(max_cells_cap / dw))
     end
 
     local disp_n = dw * dh

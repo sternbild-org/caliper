@@ -1410,3 +1410,26 @@ return {
     CHECK_FALSE(trunc_is_nan);
     CHECK_FALSE(trunc_has_val);
 }
+
+TEST_CASE("a tensor grid samples by cell count on either axis") {
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(
+--!strict
+return { draw = function(_ctx: UiContext): ()
+    canvas.begin("grid", 400, 240)
+    local cells = table.create(10000, 0 / 0)
+    local wide = tensor_view.draw("wide", 0, 0, 200, 120, cells, { width = 128, height = 2 })
+    local tall = tensor_view.draw("tall", 200, 0, 200, 120, cells, { width = 2, height = 128 })
+    local strip = tensor_view.draw("strip", 0, 120, 400, 120, cells, { width = #cells, height = 1, max_cells = 128 })
+    canvas.finish()
+    state.set("full", not wide.truncated and not tall.truncated and wide.nan_count == 256 and tall.nan_count == 256)
+    state.set("sample", strip.truncated and strip.nan_count == 128)
+end }
+)luau"), vm.diagnostic().message);
+    RecordingBackend backend;
+    const auto result = vm.frame({}, backend);
+    REQUIRE_MESSAGE(result.ok(), result.error.message);
+    REQUIRE(result.state_writes.size() == 2);
+    CHECK(result.state_writes[0].value == true);
+    CHECK(result.state_writes[1].value == true);
+}
