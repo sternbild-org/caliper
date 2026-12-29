@@ -63,7 +63,9 @@ Ask in chat hands the request, target, conversation so far, and preview diff to 
 | NO CALIPER API | [Caliper API](http-api.md) does not run in this app. The prompt does not start it | Start the app with `--api`, or send a message in the side chat, which starts Caliper API |
 | NO API FILE | Caliper API runs, but the app cannot make the `api-agent-<pid>-<n>.json` file, which gives the agent its address and token | Read the reason under the prompt row. Make the app-data folder writable, or free disk space |
 
-**Layout.** The prompt row, diff, and action row sit inside the panel. As the panel gets smaller, the reply line goes first. Then the diff folds lines after the first into "+N" and the model label goes. Below the minimum height, the surface fills the panel.
+**Layout.** An answer without an edit wraps in the panel. If the answer needs more space, scroll in the answer or select **Text**. The prompt and actions stay in view.
+
+For an edit, the panel hides the one-line reply first when space decreases. Then the diff folds lines after the first into "+N" and the model label goes. Below the minimum height, the surface fills the panel.
 
 ## App Settings
 

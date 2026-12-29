@@ -10,6 +10,9 @@
 // origin with the preview's group, and nothing left after Reject.
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/inline_chat_surface.h"
+#include "runtime/blueprint_runtime/blueprint_layout.h"
+#include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "../../../../tests/support/interface_engine/imgui_frame.h"
 
 #include "blueprint_test_workspace.h"
 
@@ -812,4 +815,37 @@ TEST_CASE("widget surface: abandoned after its session closed, the surface sends
         CHECK(host.after_close == (with_abandon ? 0 : 1));
         s->close();
     }
+}
+
+TEST_CASE("A panel uses its height for a wrapped answer and keeps the actions in view") {
+    WidgetScript script;
+    WidgetScriptTurn answer;
+    answer.steps = {step(0, WidgetScriptStep::Kind::message, "One\nTwo\nThree\nFour\nFive\nSix\nSeven")};
+    script.turns.push_back(answer);
+    Rig r("panel-answer", script);
+    r.ask("List the readings.");
+    r.surface->update();
+    REQUIRE(r.surface->state() == WidgetState::preview);
+
+    caliper_ui::test::ImGuiFrame frame;
+    const BlueprintLook look;
+    r.surface->frame(look);
+    BlueprintPanelFrame panel;
+    panel.id = "curves";
+    panel.rect = ImRect(0, 0, 720, 584);
+    panel.header = ImRect(0, 0, 720, blueprint_panel_strip_height(look, true, panel.rect.GetHeight()));
+    // All seven lines fit here. Text opens the full reply only when it overflows.
+    CHECK(r.surface->reserve(panel) >= 7 * look.small_size);
+    CHECK(r.surface->card_actions() == std::vector<WidgetAction>{WidgetAction::refine, WidgetAction::close});
+
+    // Even a large line count leaves the actions and part of the answer on the smallest panel.
+    const auto m = WidgetLayoutMetrics::for_text_scale(look.text_scale);
+    const auto minimum = BlueprintLayoutMetrics::for_text_scale(look.text_scale);
+    const auto in = widget_layout_input(*r.surface, {0, 0, minimum.min_panel_w, minimum.min_panel_h},
+                                        panel.header.GetHeight(), 10000);
+    const auto layout = layout_widget_surface(in, m, [](const std::string& s, WidgetFont) { return ImGui::CalcTextSize(s.c_str()).x; });
+    CHECK(layout.reply.h >= look.small_size);
+    CHECK(layout.actions.h == m.button);
+    CHECK(layout.actions.y >= layout.reply.bottom());
+    CHECK(in.panel.contains(layout.actions));
 }

@@ -858,25 +858,38 @@ WidgetLayout layout_widget_surface(const WidgetLayoutInput& in, const WidgetLayo
 
     // The card under the row: tag, reply, diff, actions.
     bool reply = in.reply;
+    float reply_h = m.line;
+    float card_pad = m.gap;
     int diff_lines = in.full_diff ? std::min(in.full_diff_lines, m.max_full_lines)
                                   : std::min(in.diff_lines, m.max_diff_lines);
     auto card_height = [&](bool with_reply, int lines, bool folded) {
         if (in.tag.empty() && !with_reply && lines <= 0 && in.card_actions.empty()) return 0.0f;
-        float h = m.gap;
+        float h = card_pad;
         if (!in.tag.empty()) h += m.line;
-        if (with_reply) h += m.line * (float)std::max(1, in.reply_lines);
+        if (with_reply) h += reply_h;
         h += m.line * (float)(lines + (folded ? 1 : 0));
         if (!in.card_actions.empty()) h += m.gap + m.button;
-        return h + m.gap;
+        return h + card_pad;
     };
     auto folded_for = [&](int lines) { return !in.full_diff && in.diff_lines > lines; };
     auto band_for = [&](bool with_reply, int lines) {
         const float card = card_height(with_reply, lines, folded_for(lines));
         return m.gap + m.row + (card > 0 ? m.gap + card : 0.0f) + m.gap;
     };
-    // What collapses first as the panel shrinks: the reply, then the diff
-    // lines past the first.
-    if (band_for(reply, diff_lines) + m.min_content > avail) reply = false;
+    // Keep the actions outside the answer's scroll area. If even one line
+    // needs the whole panel, give up the content and then the card padding.
+    if (reply) {
+        float extra = avail - band_for(true, diff_lines);
+        if (extra >= m.min_content) {
+            extra -= m.min_content;
+        } else if (!diff_lines && (in.reply_lines > 1 || in.state == WidgetState::preview)) {
+            // Share a shortage equally between the top and bottom padding.
+            if (extra < 0.0f) card_pad = std::max(0.0f, card_pad + std::floor(extra / 2.0f));
+        } else {
+            reply = false;
+        }
+        reply_h += std::min(std::max(0.0f, extra), m.line * (float)std::max(0, in.reply_lines - 1));
+    }
     while (diff_lines > 1 && band_for(reply, diff_lines) + m.min_content > avail) --diff_lines;
     float band = band_for(reply, diff_lines);
     if (band + m.min_content > avail) {
@@ -889,15 +902,14 @@ WidgetLayout layout_widget_surface(const WidgetLayoutInput& in, const WidgetLayo
     if (const float card = card_height(reply, diff_lines, folded_for(diff_lines)); card > 0.0f) {
         float y = L.prompt.bottom() + m.gap;
         L.card = {x0, y, w, card};
-        y += m.gap;
+        y += card_pad;
         if (!in.tag.empty()) {
             L.tag = {x0 + m.pad, y, std::max(0.0f, w - 2.0f * m.pad), m.line};
             y += m.line;
         }
         if (reply) {
-            const float rh = m.line * (float)std::max(1, in.reply_lines);
-            L.reply = {x0 + m.pad, y, std::max(0.0f, w - 2.0f * m.pad), rh};
-            y += rh;
+            L.reply = {x0 + m.pad, y, std::max(0.0f, w - 2.0f * m.pad), reply_h};
+            y += reply_h;
         }
         L.diff_shown = in.full_diff ? 0 : diff_lines;
         L.diff_folded = folded_for(diff_lines);
@@ -1064,23 +1076,22 @@ std::string WidgetSurface::reply_body() const {
 }
 
 int WidgetSurface::reply_lines(float card_width, bool row) const {
-    // An answer without a change is the card's content: its reply wraps over
-    // up to six lines in a panel and four under a row, elided past them, with
-    // Text for the whole of it. So does the reply of a turn cut at its limit,
-    // which says that the change is not finished, and the cause that keeps
-    // the agent from its start, which holds a path. Otherwise the reply is
-    // one elided line.
-    reply_overflow_ = false;
+    // Answers, incomplete turns and startup errors wrap. An edit summary
+    // takes one line above the diff.
+    if (row) reply_overflow_ = false;
     const std::string body = reply_body();
     const bool wraps = state_ == WidgetState::unavailable || (state_ == WidgetState::preview && (edits_ <= 0 || limit_));
     if (!look_ || !wraps || body.empty()) return 1;
     const BlueprintLook& L = *look_;
-    const float w = std::max(40.0f, card_width);
+    if (card_width <= 0.0f) return 1;
     ImFont* f = L.ui ? L.ui : ImGui::GetFont();
-    const float h = f->CalcTextSizeA(L.small_size, FLT_MAX, w, body.c_str(), body.c_str() + body.size()).y;
+    const float h = f->CalcTextSizeA(L.small_size, FLT_MAX, card_width, body.c_str(), body.c_str() + body.size()).y;
     const float lh = f->CalcTextSizeA(L.small_size, FLT_MAX, 0.0f, "Ag").y;
+    // The first line includes the card's vertical inset. The remaining
+    // text uses the font's advance, measured in units of the layout line.
+    if (!row) return 1 + (int)std::ceil(std::max(0.0f, h - lh) / WidgetLayoutMetrics::for_text_scale(L.text_scale).line);
     const int need = std::max(1, (int)std::ceil(h / std::max(1.0f, lh) - 0.01f));
-    const int most = row ? 4 : 6;
+    const int most = 4;
     reply_overflow_ = need > most;
     return std::min(need, most);
 }
@@ -1113,7 +1124,17 @@ WidgetLayout WidgetSurface::layout_in(const WidgetRect& panel, float strip, bool
     if (row) m.min_content = 0.0f;   // under a row nothing else shares the space
     const float card_w = panel.w - 4.0f * m.pad;
     const int lines = reply_lines(card_w, row);
-    return layout_widget_surface(widget_layout_input(*this, panel, strip, lines), m, look_measure(L));
+    auto in = widget_layout_input(*this, panel, strip, lines);
+    auto layout = layout_widget_surface(in, m, look_measure(L));
+    if (!row && !in.full_diff) {
+        const bool overflow = in.reply && lines > 1 && layout.reply.h < lines * m.line;
+        if (overflow != reply_overflow_) {
+            reply_overflow_ = overflow;
+            in.card_actions = card_actions();
+            layout = layout_widget_surface(in, m, look_measure(L));
+        }
+    }
+    return layout;
 }
 
 float WidgetSurface::reserve(const BlueprintPanelFrame& f) const {
@@ -1166,8 +1187,8 @@ void WidgetSurface::draw_block(const WidgetRect& panel, float strip, const ImRec
     const BlueprintLook& L = *look_;
     const float s = L.text_scale;
     const WidgetLayoutMetrics metrics = WidgetLayoutMetrics::for_text_scale(s);
-    WidgetLayoutInput in = widget_layout_input(*this, panel, strip, reply_lines(panel.w - 4.0f * metrics.pad, at_row));
     const WidgetLayout lay = layout_in(panel, strip, at_row);
+    const WidgetLayoutInput in = widget_layout_input(*this, panel, strip);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::PushClipRect(band.Min, band.Max, true);
     ImGui::PushID("##widget.surface");
@@ -1313,13 +1334,26 @@ void WidgetSurface::draw_block(const WidgetRect& panel, float strip, const ImRec
         if (!lay.reply.empty()) {
             const ImRect r = rr(lay.reply);
             const std::string body = reply_body();
-            if (in.reply_lines > 1) {
+            if (!at_row && reply_overflow_) {
+                // Show whole lines at both ends of the scroll range.
+                const float height = r.GetHeight() < small_h ? r.GetHeight() : std::floor(r.GetHeight() / small_h) * small_h;
+                ImGui::SetCursorScreenPos(v2(r.Min.x, r.Min.y + std::floor((r.GetHeight() - height) * 0.5f)));
+                if (ImGui::BeginChild("##widget.reply", v2(r.GetWidth(), height), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground)) {
+                    ImGui::PushFont(L.ui, L.small_size);
+                    ImGui::PushStyleColor(ImGuiCol_Text, L.secondary);
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextUnformatted(body.data(), body.data() + body.size());
+                    ImGui::PopTextWrapPos();
+                    ImGui::PopStyleColor();
+                    ImGui::PopFont();
+                }
+                ImGui::EndChild();
+            } else if (r.GetHeight() > metrics.line) {
                 // An answer: wrapped over its lines, clipped to them.
-                const float lh = r.GetHeight() / (float)in.reply_lines;
                 ImGui::PushClipRect(r.Min, r.Max, true);
                 ImFont* f = L.ui ? L.ui : ImGui::GetFont();
-                const std::string shown = reply_overflow_ ? elided_reply(r.GetWidth(), in.reply_lines) : body;
-                dl->AddText(f, L.small_size, v2(r.Min.x, std::round(r.Min.y + (lh - small_h) * 0.5f)), L.secondary,
+                const std::string shown = reply_overflow_ ? elided_reply(r.GetWidth(), (int)(r.GetHeight() / metrics.line)) : body;
+                dl->AddText(f, L.small_size, v2(r.Min.x, std::round(r.Min.y + (metrics.line - small_h) * 0.5f)), L.secondary,
                             shown.c_str(), shown.c_str() + shown.size(), r.GetWidth());
                 ImGui::PopClipRect();
             } else {
