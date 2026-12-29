@@ -143,11 +143,12 @@ class AppBundleTest(unittest.TestCase):
             contents / "Resources" / "examples" / "mnist" / "mnist.py",
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.caliper.toml",
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.blueprint.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "9" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "9" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "ui.luau",
         ]
+        for name in ("mnist_class_axes", "mnist_digit_inspector"):
+            # Each piece folder of the demo holds one version, the one that the blueprint pins.
+            versions = list((contents / "Resources" / "examples" / "mnist" / "pieces" / name).iterdir())
+            self.assertEqual(len(versions), 1, f"versions of {name}: {versions}")
+            required_files += [versions[0] / "piece.toml", versions[0] / "ui.luau"]
         for path in required_files:
             self.assertTrue(path.is_file(), f"missing bundle file: {path}")
             self.assertGreater(path.stat().st_size, 0, f"empty bundle file: {path}")

@@ -63,22 +63,32 @@ void HeadlessPageUi::frame(const std::function<void()>& draw) {
     }
 }
 
-std::string drawn_words(const ImRect& area) {
-    const auto letter = [](const ImDrawVert& from, const ImDrawVert& to) {
+std::vector<DrawnGlyph> drawn_glyphs(const ImRect& area) {
+    const auto find = [](const ImDrawVert& from, const ImDrawVert& to) -> const ImFontGlyph* {
         auto& pool = ImGui::GetIO().Fonts->Builder->BakedPool;
         for (int k = 0; k < pool.Size; ++k)
             for (const auto& glyph : pool[k].Glyphs)
                 if (glyph.Visible && glyph.U0 == from.uv.x && glyph.V0 == from.uv.y && glyph.U1 == to.uv.x && glyph.V1 == to.uv.y)
-                    return std::string(1, static_cast<char>(glyph.Codepoint));
-        return std::string();
+                    return &glyph;
+        return nullptr;
     };
-    std::string words;
+    std::vector<DrawnGlyph> glyphs;
     for (const auto* list : ImGui::GetDrawData()->CmdLists)
         for (const auto& cmd : list->CmdBuffer)
             for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {   // a glyph has two triangles, the first with both corners
                 const auto at = [&](unsigned k) { return list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + k]]; };
-                if (area.Contains(at(i).pos)) words += letter(at(i), at(i + 2));
+                const ImVec2 a = at(i).pos, b = at(i + 2).pos;
+                const ImRect ink(ImMin(a, b), ImMax(a, b));    // The glyphs of a vertical text have a turn.
+                if (!area.Contains(a) || !ImRect(cmd.ClipRect).Contains(ink.GetCenter())) continue;
+                if (const ImFontGlyph* glyph = find(at(i), at(i + 2)))
+                    glyphs.push_back({static_cast<ImWchar>(glyph->Codepoint), ink});
             }
+    return glyphs;
+}
+
+std::string drawn_words(const ImRect& area) {
+    std::string words;
+    for (const DrawnGlyph& glyph : drawn_glyphs(area)) words += static_cast<char>(glyph.letter);
     return words;
 }
 

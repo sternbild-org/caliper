@@ -276,9 +276,13 @@ local function draw_probability_scale(x: number, y: number, width: number, cmap:
     colorbar.draw(x, y, width, theme.row_height, cmap, 0, if low == high then 0 else 1,
         { orientation = "horizontal", show_labels = false })
     local label_y = y + theme.row_height
-    canvas.text(x, label_y, string.format("%.9g", low), theme.secondary, { mono = true, size = theme.small_size })
-    canvas.text(x + width, label_y, string.format("%.9g", high), theme.secondary,
-        { mono = true, size = theme.small_size, align_x = 1 })
+    local low_text, high_text = string.format("%.9g", low), string.format("%.9g", high)
+    local left: CanvasTextOpts = { mono = true, size = theme.small_size }
+    local right: CanvasTextOpts = { mono = true, size = theme.small_size, align_x = 1 }
+    local low_w, high_w = canvas.text_size(low_text, left), canvas.text_size(high_text, right)
+    -- The low number shows first. The high one shows only when it does not cover the low one.
+    if low_w <= width then canvas.text(x, label_y, low_text, theme.secondary, left) end
+    if low_w + theme.space_1 + high_w <= width then canvas.text(x + width, label_y, high_text, theme.secondary, right) end
 end
 
 local function draw_categorical_map(

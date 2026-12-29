@@ -1,10 +1,11 @@
-// The pieces of the demo with a row of controls, drawn at their panel sizes in an app window of 800 by 600 points. Each
-// control must end inside its panel, and a press on it must work.
+// The pieces of the demo, drawn at their panel sizes in an app window of 800 by 600 points, and three of them also in Build
+// at 1440 by 900 points. Each control must end inside its panel, a press on it must work, and no text may cover another one.
 #include "runtime/interface_engine/ui_frame.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_look.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 
+#include "../../../../tests/support/demo_piece.h"
 #include "../../../../tests/support/headless_page_ui.h"
 
 #include <doctest/doctest.h>
@@ -14,7 +15,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -46,11 +46,7 @@ struct Panel {
     caliper_ui::UiPanelDrawOutput out;
 
     Panel(const char* piece, float width, float height) : body(24.0f, 24.0f, 24.0f + width, 24.0f + height) {
-        // Each piece folder holds one version, the one that the demo blueprints pin.
-        const std::filesystem::directory_iterator versions(
-            std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples" / "mnist" / "pieces" / piece);
-        REQUIRE(versions != std::filesystem::directory_iterator());
-        std::ifstream file(versions->path() / "ui.luau", std::ios::binary);
+        std::ifstream file(caliper_test::demo_piece(piece), std::ios::binary);
         host.set_piece(piece, piece, std::string(std::istreambuf_iterator<char>(file), {}));
         REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
         input.panel_id = piece;
@@ -108,6 +104,20 @@ struct Panel {
                 CAPTURE(widget.label);
                 check_inside(control(widget.label), body);
             }
+    }
+
+    // The words of the panel. The middle of a glyph must stand in no other one.
+    std::string check_words() {
+        caliper_ui::UiPieceContextScope piece(host);
+        const auto glyphs = caliper_test::drawn_glyphs(body);
+        for (std::size_t i = 0; i < glyphs.size(); ++i)
+            for (std::size_t k = i + 1; k < glyphs.size(); ++k) {
+                const auto &a = glyphs[i], &b = glyphs[k];
+                if (!a.ink.Contains(b.ink.GetCenter()) && !b.ink.Contains(a.ink.GetCenter())) continue;
+                FAIL_CHECK("'" << static_cast<char>(a.letter) << "' and '" << static_cast<char>(b.letter) << "' stand on ("
+                               << a.ink.Min.x << ", " << a.ink.Min.y << ")");
+            }
+        return caliper_test::drawn_words(body);
     }
 
     void press(const ImRect& rect) {
@@ -201,14 +211,27 @@ TEST_CASE("Stroke Evidence shows the complete label of its size selector") {
     panel.check_segments({{"square_size", 1}, {"square_size", 3}, {"square_size", 5}, {"square_size", 6}});
 }
 
-TEST_CASE("Decision Boundary keeps each step of its blend in its panel") {
-    Panel panel("morph_boundary_stage", 517.0f, 465.0f);
+namespace {
+
+// A blend of two digits with the stored scan of an earlier evaluation, which has one flip at 0.5.
+void give_blend(Panel& panel) {
     panel.input.tensors["bank"] = {{280, 224}, "f32", std::vector<double>(80 * 28 * 28, 0.5)};
     panel.input.tensors["meta"] = {{80, 4}, "f32", std::vector<double>(80 * 4)};
-    // The stored scan has one flip at 0.5.
     panel.input.states["flip_scan"] = nlohmann::json::array({
         panel.input.run, "100 1 32 72 linear", "0.5 4 9 0.51 3.2",
         "0 1 0 0 0 0 0 0 4 0 0 0 0 0", "1 0 1 0 0 0 0 0 0 0 0 0 0 4"});
+    panel.input.states["morph_alpha"] = 0.4;
+}
+
+bool has(const std::string& words, std::string_view part) {
+    return words.find(part) != std::string::npos;
+}
+
+}  // namespace
+
+TEST_CASE("Decision Boundary keeps each step of its blend in its panel") {
+    Panel panel("morph_boundary_stage", 517.0f, 465.0f);
+    give_blend(panel);
     panel.draw();
     panel.check_controls();
     const std::pair<const char*, double> steps[] = {
@@ -225,4 +248,70 @@ TEST_CASE("Decision Boundary keeps each step of its blend in its panel") {
     panel.press(panel.control("Pause"));
     panel.draw();
     panel.control("Play");
+}
+
+TEST_CASE("Decision Boundary shows the longest title that fits above each picture") {
+    for (const bool build : {false, true}) {
+        CAPTURE(build);
+        Panel panel("morph_boundary_stage", build ? 602.0f : 517.0f, build ? 758.0f : 465.0f);
+        give_blend(panel);
+        panel.draw();
+        panel.draw();    // The second frame shows the stored scan.
+        const std::string words = panel.check_words();
+        CAPTURE(words);
+        CHECK(has(words, build ? "Adigit0(#0)" : "Adigit0"));
+        CHECK(has(words, "x(0.4000)"));
+        CHECK(has(words, "Blendedx(0.4000)") == build);
+        CHECK(has(words, "Flip4->9"));
+        CHECK(has(words, "DeltaB-A"));
+        CHECK(has(words, "Bdigit0"));
+        CHECK(has(words, "alpha=1.000"));    // The last picture is inside the panel.
+        CHECK(has(words, "Probability") == build);
+    }
+}
+
+TEST_CASE("Digit Probe leaves out the high number of a scale that is too narrow for both") {
+    const std::pair<ImVec2, bool> layouts[] = {{{527, 465}, true}, {{589, 758}, true}, {{240, 465}, false}};
+    for (const auto& [size, both] : layouts) {
+        CAPTURE(size.x);
+        Panel panel("mnist_transform_probe", size.x, size.y);
+        for (int page = 0; page < 8; ++page)
+            panel.input.tensors["images_" + std::to_string(page)] = {{64, 784}, "f32", std::vector<double>(64 * 784, 0.5)};
+        panel.input.tensors["labels"] = {{512}, "f32", std::vector<double>(512)};
+        panel.input.series["loss"] = {{39.0}, {0.1}};
+        panel.input.can_evaluate = false;
+        // A complete map of a 6 x 6 cover. A cell holds the top class and the bits of the probability.
+        std::string row;
+        for (int column = 0; column < 23; ++column) row += column % 2 ? "03f7d0000" : "032541fef";
+        auto& map = panel.input.states["shown_map"] = nlohmann::json::array({panel.input.run, "1 0 0 6 6 40"});
+        for (int line = 0; line < 23; ++line) map.push_back(row);
+        panel.draw();
+        const std::string words = panel.check_words();
+        CAPTURE(words);
+        CHECK(has(words, "1.2347285e-08"));
+        CHECK(has(words, "0.98828125") == both);
+    }
+}
+
+TEST_CASE("Test Digit Inspector shows the labels of its axes when the plot has room for them") {
+    for (const bool build : {false, true}) {
+        CAPTURE(build);
+        Panel panel("mnist_digit_inspector", 272.0f, build ? 727.0f : 434.0f);
+        std::vector<double> labels(512), logits(512 * 10, -2.0);
+        for (int i = 0; i < 512; ++i) {
+            labels[i] = i % 10;
+            logits[i * 10 + i % 10] = 4.0;
+        }
+        panel.input.tensors["labels"] = panel.input.tensors["selected_labels"] = {{512}, "f32", labels};
+        panel.input.tensors["logits"] = {{512, 10}, "f32", logits};
+        panel.input.tensors["trajectory"] = {{12, 10}, "f32", std::vector<double>(120, 0.1)};
+        panel.input.tensors["image_top"] = panel.input.tensors["image_bot"] = {{14, 28}, "f32", std::vector<double>(14 * 28, 0.5)};
+        panel.input.series["accuracy"] = {{0, 100, 200, 400}, {0.4, 0.7, 0.8, 0.9}};
+        panel.draw();
+        const std::string words = panel.check_words();
+        CAPTURE(words);
+        CHECK(has(words, "Confusionstep"));
+        CHECK(has(words, "Predicted(0..9)") == build);
+        CHECK(has(words, "True(0top..9)") == build);
+    }
 }

@@ -7,6 +7,8 @@
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm.h"
 
+#include "../../../../tests/support/demo_piece.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <implot.h>
@@ -1501,8 +1503,8 @@ public:
     void abort_viewport() override {}
 };
 
-constexpr char kCurrentClassAxesPiece[] = "examples/mnist/pieces/mnist_class_axes/9/ui.luau";
-constexpr char kDigitInspectorPiece[] = "examples/mnist/pieces/mnist_digit_inspector/5/ui.luau";
+constexpr char kCurrentClassAxesPiece[] = "mnist_class_axes";
+constexpr char kDigitInspectorPiece[] = "mnist_digit_inspector";
 
 // One piece of the Class Separation instrument with its inputs, drawn frame by frame.
 struct ClassSeparationPiece {
@@ -1535,10 +1537,9 @@ struct ClassSeparationPiece {
         lag_left = lag;
     }
 
-    explicit ClassSeparationPiece(const std::string& relative) {
-        namespace fs = std::filesystem;
-        std::ifstream in(fs::path(CALIPER_TEST_SOURCE_ROOT) / relative, std::ios::binary);
-        REQUIRE_MESSAGE(in.good(), relative);
+    explicit ClassSeparationPiece(const char* name) {
+        std::ifstream in(caliper_test::demo_piece(name), std::ios::binary);
+        REQUIRE_MESSAGE(in.good(), name);
         std::ostringstream text;
         text << in.rdbuf();
         REQUIRE_MESSAGE(vm.load(text.str()), vm.diagnostic().code << ": " << vm.diagnostic().message);

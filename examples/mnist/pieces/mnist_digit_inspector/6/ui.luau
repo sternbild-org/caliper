@@ -125,6 +125,15 @@ local function recompute_confusion(logits: { number }, n: number): ()
 	end
 end
 
+-- The labels of the axes, when the plot is as high as its Y label is long. The title, the numbers of the X axis and
+-- the X label take one row each.
+local function axis_labels(height: number, x_label: string, y_label: string): (string?, string?)
+	if height - 3 * theme.row_height < ui.text_width(y_label) then
+		return nil, nil
+	end
+	return x_label, y_label
+end
+
 return {
 	draw = function(ctx: UiContext): ()
 		local sel_idx = state_typed.int("selected_digit", 0, 0, 511)
@@ -362,10 +371,11 @@ return {
 		local _, charts_h = ui.avail_size()
 		-- Share the space below the class scores with the curve and its tabs.
 		local cm_h = math.min(math.clamp(ctx.height * 0.26, 132, 195), (charts_h - theme.row_height - theme.space_3) / 2)
+		local cm_x_label, cm_y_label = axis_labels(cm_h, "Predicted (0..9)", "True (0 top..9)")
 		if plot.begin(cm_title, {
 			height = cm_h,
-			x_label = "Predicted (0..9)",
-			y_label = "True (0 top..9)",
+			x_label = cm_x_label,
+			y_label = cm_y_label,
 			x_min = 0.0,
 			x_max = 10.0,
 			y_min = 0.0,
@@ -459,14 +469,15 @@ return {
 		end
 		local _aw, rem_h = ui.avail_size()
 		local plot_h = math.max(64, rem_h - 6)
+		local x_label, y_label = axis_labels(plot_h, "Step", if curve_tab == 1 then "Accuracy" elseif curve_tab == 2 then "NLL Loss" else "Prob")
 
 		if curve_tab == 1 then
 			local acc_s = batch
 			if acc_s ~= nil and #acc_s.x > 0 then
 				if plot.begin("Batch Accuracy###acc_plot", {
 					height = plot_h,
-					x_label = "Step",
-					y_label = "Accuracy",
+					x_label = x_label,
+					y_label = y_label,
 					y_min = 0.0,
 					y_max = 1.02,
 					legend = false,
@@ -493,8 +504,8 @@ return {
 			if loss_s ~= nil and #loss_s.x > 0 then
 				if plot.begin("Training Loss###loss_plot", {
 					height = plot_h,
-					x_label = "Step",
-					y_label = "NLL Loss",
+					x_label = x_label,
+					y_label = y_label,
 					legend = false,
 				}) then
 					if #loss_s.x == 1 then
@@ -553,8 +564,8 @@ return {
 				end
 				if plot.begin(title .. "###trace_plot", {
 					height = plot_h,
-					x_label = "Step",
-					y_label = "Prob",
+					x_label = x_label,
+					y_label = y_label,
 					y_min = 0.0,
 					y_max = 1.05,
 					legend = true,

@@ -1,6 +1,9 @@
 --!strict
 -- Linear mode: the blend of mixup, x = lambda * x_i + (1 - lambda) * x_j with lambda = 1 - alpha, Zhang, Cisse, Dauphin and Lopez-Paz, ICLR 2018.
 local PLOT_MODES: { string } = { "Probabilities", "Logits & Margin", "fc1 Drift" }
+-- The text of a title above a picture of the blend, and of the probability beside it.
+local TITLE: CanvasTextOpts = { mono = true, size = 11, align_x = 0.5, align_y = 0.0 }
+local PERCENT: CanvasTextOpts = { mono = true, size = 14, align_x = 0.0, align_y = 0.0 }
 
 type MorphSample = {
 	a: number,
@@ -1086,6 +1089,17 @@ local function plot_cache_for(plot_mode: number, active_flip: FlipPoint?, ta: nu
 	return built
 end
 
+-- The first title that fits between the middles of the gaps beside its picture. A title without room does not show.
+local function draw_title(x: number, width: number, gap: number, color: number, titles: { string }): ()
+	for _, title in titles do
+		local title_w = canvas.text_size(title, TITLE)
+		if title_w <= width + gap - theme.space_1 then
+			canvas.text(x + width * 0.5, 5.0, title, color, TITLE)
+			return
+		end
+	end
+end
+
 return {
 	draw = function(ctx: UiContext): ()
 		local avail_w, _avail_h = ui.avail_size()
@@ -1445,7 +1459,10 @@ return {
 		local hero_h = 158.0
 		local box_s = math.clamp(math.floor(cw * 0.088), 62, 84)
 		local live_s = math.clamp(math.floor(cw * 0.104), 74, 96)
-		local metric_w = math.clamp(math.floor(cw * 0.21), 138, 198)
+		-- In a narrow panel, the metrics give the pictures the room that their longest line does not need.
+		local metric_line = canvas.text_size("Logit dZ unavailable", TITLE)
+		local metric_room = cw - 24.0 - 4 * box_s - live_s - 4 * 8.0
+		local metric_w = math.max(math.min(math.clamp(math.floor(cw * 0.21), 138, 198), metric_room), metric_line + theme.space_1)
 
 		local h_inp = canvas.begin("hero_stage", cw, hero_h)
 		canvas.rect_filled(0, 0, cw, hero_h, theme.deep)
@@ -1481,9 +1498,7 @@ return {
 		local pred_col = if scored_alpha >= 0 then class_color(pred_c) else theme.secondary
 
 		-- Card 1: Start A
-		canvas.text(x_a + box_s * 0.5, 5.0, string.format("A  digit %d (#%d)", ta, idx_a), class_color(ta), {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+		draw_title(x_a, box_s, gap_x, class_color(ta), { string.format("A  digit %d (#%d)", ta, idx_a), string.format("A  digit %d", ta), "A" })
 		canvas.rect_filled(x_a, top_y, box_s, box_s, theme.ground, { id = "card_a" })
 		canvas.image(x_a + 2, top_y + 2, box_s - 4, box_s - 4, td_a, { colormap = "greys", min = 0.0, max = 1.0 })
 		canvas.rect(x_a + 0.5, top_y + 0.5, box_s - 1.0, box_s - 1.0, class_color(ta), 2.0)
@@ -1502,9 +1517,7 @@ return {
 		canvas.line(x_cur - 10.0, mid_y + 4.0, x_cur - 5.0, mid_y, theme.rule, 1.5)
 
 		-- Card 2: Live Blended x(alpha)
-		canvas.text(x_cur + live_s * 0.5, 5.0, string.format("Blended x(%.4f)", cur_alpha), pred_col, {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+		draw_title(x_cur, live_s, gap_x, pred_col, { string.format("Blended x(%.4f)", cur_alpha), string.format("x(%.4f)", cur_alpha), "Blended" })
 		canvas.rect_filled(x_cur, live_y, live_s, live_s, theme.ground)
 		canvas.image(x_cur + 2, live_y + 2, live_s - 4, live_s - 4, td_cur, { colormap = "greys", min = 0.0, max = 1.0 })
 		canvas.rect(x_cur + 1.0, live_y + 1.0, live_s - 2.0, live_s - 2.0, pred_col, 2.5)
@@ -1515,9 +1528,8 @@ return {
 			canvas.text(x_met, my, string.format("Pred %d", pred_c), pred_col, {
 				mono = true, size = 18, align_x = 0.0, align_y = 0.0,
 			})
-			canvas.text(x_met + 76.0, my + 3.0, string.format("%.1f%%", pred_p * 100.0), theme.text, {
-				mono = true, size = 14, align_x = 0.0, align_y = 0.0,
-			})
+			local percent_w = canvas.text_size("100.0%", PERCENT)
+			canvas.text(math.min(x_met + 76.0, x_flip - theme.space_2 - percent_w), my + 3.0, string.format("%.1f%%", pred_p * 100.0), theme.text, PERCENT)
 			canvas.text(x_met, my + 23.0, string.format("2nd  %d   %.1f%%", sec_c, sec_p * 100.0), class_color(sec_c), {
 				mono = true, size = 11, align_x = 0.0, align_y = 0.0,
 			})
@@ -1544,12 +1556,9 @@ return {
 		end
 
 		-- Card 3: Exact Flip Chimera x(alpha*)
-		local flip_hdr = if active_flip
+		draw_title(x_flip, box_s, gap_x, theme.accent, { if active_flip
 			then string.format("Flip %d->%d", active_flip.from_c, active_flip.to_c)
-			else "Min Conf"
-		canvas.text(x_flip + box_s * 0.5, 5.0, flip_hdr, theme.accent, {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+			else "Min Conf" })
 		canvas.rect_filled(x_flip, top_y, box_s, box_s, theme.ground, { id = "card_flip" })
 		if flip_img_alpha >= 0.0 then
 			canvas.image(x_flip + 2, top_y + 2, box_s - 4, box_s - 4, td_flip, {
@@ -1572,9 +1581,7 @@ return {
 		end
 
 		-- Card 4: Pixel Delta (B - A) in dark-centered diverging berlin colormap
-		canvas.text(x_diff + box_s * 0.5, 5.0, "Delta B - A", theme.secondary, {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+		draw_title(x_diff, box_s, gap_x, theme.secondary, { "Delta B - A", "B - A" })
 		canvas.rect_filled(x_diff, top_y, box_s, box_s, theme.ground)
 		canvas.image(x_diff + 2, top_y + 2, box_s - 4, box_s - 4, td_diff, {
 			colormap = "berlin", min = -1.0, max = 1.0,
@@ -1585,9 +1592,7 @@ return {
 		})
 
 		-- Card 5: Target B
-		canvas.text(x_b + box_s * 0.5, 5.0, string.format("B  digit %d (#%d)", tb, idx_b), class_color(tb), {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+		draw_title(x_b, box_s, gap_x, class_color(tb), { string.format("B  digit %d (#%d)", tb, idx_b), string.format("B  digit %d", tb), "B" })
 		canvas.rect_filled(x_b, top_y, box_s, box_s, theme.ground, { id = "card_b" })
 		canvas.image(x_b + 2, top_y + 2, box_s - 4, box_s - 4, td_b, { colormap = "greys", min = 0.0, max = 1.0 })
 		canvas.rect(x_b + 0.5, top_y + 0.5, box_s - 1.0, box_s - 1.0, class_color(tb), 2.0)
@@ -1778,7 +1783,8 @@ return {
 			width = cw,
 			height = plot_h,
 			x_label = "Blend alpha (0 = Start A, 1 = Target B)",
-			y_label = y_lbl,
+			-- The title, the numbers of the X axis and its label take one row each. A Y label that is longer than the rest does not show.
+			y_label = if plot_h - 3 * theme.row_height >= ui.text_width(y_lbl) then y_lbl else nil,
 			x_min = x_lo,
 			x_max = x_hi,
 			y_min = y_lo,
