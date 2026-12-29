@@ -3349,6 +3349,36 @@ copies = [
     { file = "src/core/workspace/workspace_files.h", pattern = 'kBundledFilesBytes = 2 \* 1024 \* 1024;' },
 ]
 
+[limit.instrument_service_slots]
+summary = "Service slots in a Caliper C++ instrument descriptor, including the final null pointer."
+source = "InstrumentMeta::services in caliper/caliper.hpp holds 15 pointers. A null pointer ends the list."
+status = "active"
+class = "input_safety"
+value = 15
+copies = [
+    { file = "sdk/instrument/include/caliper/caliper.hpp", pattern = 'const char\* services\[(?P<value>\d+)\];' },
+]
+
+[limit.feed_channel_name_bytes]
+summary = "Bytes in a feed channel display name, including the final zero byte."
+source = "CaliperFeedChannelInfo::name in caliper/services/feed_v1.h holds 64 bytes. The string needs one byte for its terminator."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "sdk/instrument/include/caliper/services/feed_v1.h", pattern = 'char\s+name\[(?P<value>\d+)\];' },
+]
+
+[limit.feed_channel_units_bytes]
+summary = "Bytes in a feed channel unit label, including the final zero byte."
+source = "CaliperFeedChannelInfo::units in caliper/services/feed_v1.h holds 16 bytes. The string needs one byte for its terminator."
+status = "active"
+class = "input_safety"
+value = 16
+copies = [
+    { file = "sdk/instrument/include/caliper/services/feed_v1.h", pattern = 'char\s+units\[(?P<value>\d+)\];' },
+]
+
 [limit.instrument_subfolders_max]
 summary = "Maximum workspace or search subfolders scanned for blueprint instruments."
 source = "4,096-folder directory scan guard shared by instrument_loader.h and instrument_files.h."
