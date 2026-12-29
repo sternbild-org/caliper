@@ -188,7 +188,7 @@ CONTROLS then carries the key `interventions`, an object with these keys:
 
 The producer includes `points` when a peer attaches and when the point table or tensor shapes change. The producer omits `points` on later CONTROLS messages while the table stays unchanged. When `points` is absent, a receiver keeps the last `points` table of the current session. When `points` is present, its value must be an array, and null or any other type is invalid. A hub puts the latest `points` table into its stored CONTROLS frame for late viewers.
 
-In CONTROL, `set.point` holds 1 to 255 bytes, `set.op` 1 to 63 bytes, and `from_step` and `until_step` are integers from 0 to 2^53 − 1 or null. The op `ablate` is the only one built; the script refuses another op, and a range or a point it does not know, in its CONTROL_REPLY. CONTROL_REPLY answers an `intervene` as it answers the other ops.
+In CONTROL, `set.point` holds 1 to 255 bytes, `set.op` 1 to 63 bytes, and `from_step` and `until_step` are integers from 0 to 2^53 − 1 or null. The script implements only the `ablate` intervention op. In CONTROL_REPLY, the script refuses other intervention ops, unknown ranges and unknown points. CONTROL_REPLY answers an `intervene` as it answers the other ops.
 
 ## `control_reply`
 
