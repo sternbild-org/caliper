@@ -319,13 +319,14 @@ CommandOutput set(const CommandContext& context, RunControl& control, const Comm
     if (Error e = check(state, control, true)) return CommandOutput::fail(std::move(e));
     json args = context.invocation.args;
     json recorded_args;
+    constexpr std::size_t kMaxVectorElements = 16384;
     const auto buf_it = context.invocation.buffers.find("vector");
     if (buf_it != context.invocation.buffers.end() && buf_it->second) {
         if (args.contains("vector")) {
             return CommandOutput::fail(fail(caliper_codes::kCommandInvalidArgs,
                                             "Supply vector either as a buffer or as JSON, not both.", "args.vector"));
         }
-        if (Error e = validate_f32_buffer(*buf_it->second, 16384, "args.vector"))
+        if (Error e = validate_f32_buffer(*buf_it->second, kMaxVectorElements, "args.vector"))
             return CommandOutput::fail(std::move(e));
         recorded_args = args;
         recorded_args["vector_bytes"] = buf_it->second->size();
@@ -356,7 +357,7 @@ CommandOutput set(const CommandContext& context, RunControl& control, const Comm
             context.invocation.source_panel);
         if (tr.error) return CommandOutput::fail(std::move(tr.error));
         std::vector<std::uint8_t> raw;
-        if (Error e = tensor_to_f32_bytes(tr.tensor, 16384, "args.vector", &raw, nullptr))
+        if (Error e = tensor_to_f32_bytes(tr.tensor, kMaxVectorElements, "args.vector", &raw, nullptr))
             return CommandOutput::fail(std::move(e));
         recorded_args = args;
         const std::size_t n = raw.size() / sizeof(float);
@@ -473,16 +474,18 @@ Error check_intervention_spec(const nlohmann::json& spec, const std::string& whe
             if (!value.is_number_integer() || !seen.insert(value.get<int>()).second)
                 return fail(caliper_codes::kCommandInvalidArgs, "Positions must be unique.", where + ".positions");
     }
+    constexpr std::size_t kMaxSourcePromptBytes = 4096;
     for (const auto* key : {"point","dictionary","source_prompt"}) {
         if (!spec.contains(key)) continue;
         const auto& value = spec[key].get_ref<const std::string&>();
-        const std::size_t limit = std::string(key) == "source_prompt" ? 4096 : 255;
+        const std::size_t limit = std::string(key) == "source_prompt" ? kMaxSourcePromptBytes : 255;
         if (value.size() > limit || value.find('\0') != std::string::npos)
             return fail(caliper_codes::kCommandInvalidArgs,
                         "Text exceeds its UTF-8 byte limit or contains a zero character.", where + "." + key);
     }
     try {
-        if (spec.dump().size() > 262144)
+        constexpr std::size_t kMaxSpecBytes = 262144;
+        if (spec.dump().size() > kMaxSpecBytes)
             return fail(caliper_codes::kCommandInvalidArgs, "The specification exceeds 256 KiB.", where);
     } catch (const std::exception&) {
         return fail(caliper_codes::kCommandInvalidArgs, "The specification must contain valid UTF-8.", where);

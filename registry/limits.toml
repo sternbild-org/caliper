@@ -2287,6 +2287,37 @@ copies = [
     { file = "sdk/js/protocol/messages.ts", pattern = 'maxString:\s*(?P<value>\d+),\s*maxList:' },
 ]
 
+[limit.intervention_max_vector_elements]
+summary = "Maximum elements in an intervention vector from a buffer or tensor."
+source = "Input bound. Measure vector lengths and peak memory for conversion to JSON."
+status = "active"
+class = "input_safety"
+value = 16384
+copies = [
+    { file = "src/core/session/intervene_commands.cpp", pattern = 'constexpr std::size_t kMaxVectorElements = (?P<value>\d+);' },
+    { file = "registry/commands.toml", pattern = '"vector": \{"anyOf": \[\{"type": "array", "items": \{"type": "number"\}, "minItems": 1, "maxItems": (?P<value>\d+)\}' },
+]
+
+[limit.intervention_max_prompt_bytes]
+summary = "Maximum UTF-8 bytes in the source prompt of a patch intervention."
+source = "Input bound. Measure prompt sizes and peak memory during patch validation."
+status = "active"
+class = "input_safety"
+value = 4096
+copies = [
+    { file = "src/core/session/intervene_commands.cpp", pattern = 'constexpr std::size_t kMaxSourcePromptBytes = (?P<value>\d+);' },
+]
+
+[limit.intervention_max_spec_bytes]
+summary = "Maximum bytes in one intervention specification as JSON."
+source = "Input bound. Measure serialized sizes and peak parser memory per intervention."
+status = "active"
+class = "input_safety"
+value = 262144
+copies = [
+    { file = "src/core/session/intervene_commands.cpp", pattern = 'constexpr std::size_t kMaxSpecBytes = (?P<value>\d+);' },
+]
+
 [limit.eval_input_elements_max]
 summary = "Maximum float32 element count accepted in one run.eval input tensor."
 source = "Bounded by piece_ui_cmd_buffer_bytes_max (16 MiB = 4,194,304 float32 values) over a Caliper Net v3.2 binary input section; easily carries a 3x512x512 RGB image (786,432 values, 3 MiB) while staying under wire_max_frame_bytes (64 MiB). Inputs up to 16,384 elements keep the inline base64 path."
