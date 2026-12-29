@@ -380,3 +380,58 @@ TEST_CASE("stream attach: Stop of a run ends its attach without a failure, also 
     CHECK(run.app.wait() == 0);
     CHECK(run.app.text.find("[live] attach failed:") == std::string::npos);
 }
+
+TEST_CASE("stream attach: refusal after an empty session list restores the previous stream once") {
+    hub_test::HubRunner hub;
+    hub_test::World world;
+    auto producer = hub_test::producer(world, hub, "previous", 1);
+    hub_test::sync(world, *producer);
+    SilentStream stream;
+    if (!stream.start(hub.url(), {}, "worker idle;")) return;
+    auto& app = stream.app;
+    REQUIRE(app.read_until("[ui] done"));
+    REQUIRE(stream.server.accept(stream.connection));
+    namespace wire = hub_test::wire;
+    auto receive = [&]() -> wire::Message {
+        for (;;) {
+            for (const auto& event : stream.server.poll(-1)) {
+                REQUIRE(event.type == caliper_net::Event::Type::Message);
+                wire::Message message;
+                REQUIRE(wire::decode(event.data.data(), event.data.size(), &message).ok());
+                return message;
+            }
+        }
+    };
+    REQUIRE(std::holds_alternative<wire::Hello>(receive()));
+    wire::Welcome welcome;
+    welcome.role = CALIPER_NET_ROLE_HUB;
+    stream.send(welcome);
+    stream.send(wire::Sessions{});
+    // The receiver holds the first answer until the window takes it. A
+    // reply to the next message proves the pending handoff finished.
+    stream.send(wire::Ping{1});
+    REQUIRE(std::holds_alternative<wire::Pong>(receive()));
+    stream.server.close(stream.connection, CALIPER_NET_CLOSE_ROLE_REFUSED);
+    stream.wait_closed();
+
+    const std::string failure = "[live] attach failed:";
+    while (!app.eof && app.text.find(failure) == std::string::npos &&
+           app.text.find("[live] session ended:") == std::string::npos)
+        app.read_some(-1);
+    const auto refused = app.text.find(failure);
+    REQUIRE(refused != std::string::npos);
+    CHECK(app.text.find("the server does not take viewers", refused) != std::string::npos);
+    const std::string original = "[live] attached: fake_train.py (pid 1)";
+    while (!app.eof && app.text.find(original, refused) == std::string::npos) app.read_some(-1);
+    REQUIRE(app.text.find(original, refused) != std::string::npos);
+    hub_test::sync(world, *producer);
+    REQUIRE(app.stop());
+    CHECK(app.wait() == 0);
+    CHECK(app.text.find(failure, refused + 1) == std::string::npos);
+    CHECK(app.text.find("[live] session ended:") == std::string::npos);
+    const auto first = app.text.find(original);
+    REQUIRE(first < refused);
+    CHECK(app.text.find("[live] attached:", first + 1) == app.text.find(original, refused));
+    CHECK(app.text.find("[live] attached:", app.text.find(original, refused) + 1) == std::string::npos);
+    CHECK(app.text.find(hub_test::kToken) == std::string::npos);
+}
