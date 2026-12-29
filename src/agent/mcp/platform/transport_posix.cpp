@@ -91,6 +91,9 @@ HttpResponse exchange(int port, const HttpRequest& request, const HttpLimits& li
     const int send_flags = 0;
 #endif
 
+    // Shorter socket polls detect cancellation sooner but wake the thread more often.
+    constexpr int kCancelPollMs = 100;
+
     // Connect.
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -107,7 +110,7 @@ HttpResponse exchange(int port, const HttpRequest& request, const HttpLimits& li
             const int left = ms_left(connect_deadline);
             if (left == 0) return fail(caliper_codes::kHttpConnectTimeout, "No connection to " + where + " in time.");
             pollfd p{sock.fd, POLLOUT, 0};
-            const int r = ::poll(&p, 1, std::min(left, 100));
+            const int r = ::poll(&p, 1, std::min(left, kCancelPollMs));
             if (r < 0 && errno != EINTR) return fail(caliper_codes::kHttpConnectFailed, std::string("poll failed: ") + std::strerror(errno) + ".");
             if (r > 0) break;
         }
@@ -126,14 +129,14 @@ HttpResponse exchange(int port, const HttpRequest& request, const HttpLimits& li
     bool send_broken = false;
     while (sent < wire.size()) {
         if (cancelled()) return fail(caliper_codes::kHttpCancelled, "The request was cancelled.");
-        int wait_ms = 100;
+        int wait_ms = kCancelPollMs;
         if (has_total_cap) {
             const int left_total = ms_left(deadline);
             if (left_total == 0) return fail(caliper_codes::kHttpTimeout, "The request to " + where + " was not sent in time.");
             wait_ms = std::min(wait_ms, left_total);
         }
         if (watchdog.expired()) return fail(caliper_codes::kHttpTimeout, "Sending the request to " + where + " stalled.");
-        wait_ms = std::min(wait_ms, static_cast<int>(std::clamp<int64_t>(watchdog.remaining_ms(), 1, 100)));
+        wait_ms = std::min(wait_ms, static_cast<int>(std::clamp<int64_t>(watchdog.remaining_ms(), 1, kCancelPollMs)));
         pollfd p{sock.fd, POLLOUT, 0};
         const int r = ::poll(&p, 1, wait_ms);
         if (r < 0) {
@@ -165,7 +168,7 @@ HttpResponse exchange(int port, const HttpRequest& request, const HttpLimits& li
     char chunk[16384];
     while (!eof) {
         if (cancelled()) return fail(caliper_codes::kHttpCancelled, "The request was cancelled.");
-        int wait_ms = 100;
+        int wait_ms = kCancelPollMs;
         if (has_total_cap) {
             const int left_total = ms_left(deadline);
             if (left_total == 0) return fail(caliper_codes::kHttpTimeout, "No complete answer from " + where + " in time.");
