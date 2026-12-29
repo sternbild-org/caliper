@@ -103,7 +103,8 @@ caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
 # compiler through the session. The core suite needs no compiler.
 if(TARGET caliper_builder_session)
     add_executable(caliper_piece_commands_tests tests/commands/test_piece_commands.cpp
-        tests/commands/test_luau_checks.cpp)
+        tests/commands/test_luau_checks.cpp
+        tests/commands/test_state_scopes.cpp)
     if(UNIX)
         target_sources(caliper_piece_commands_tests PRIVATE tests/commands/platform/test_piece_links_posix.cpp)
     endif()
