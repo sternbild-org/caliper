@@ -10,13 +10,14 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 ## `hello`
 
-<!-- by hand: No common schema declares which fields a producer must send in HELLO. -->
+<!-- BEGIN checked messages keys Hello -->
 | Key | Type | Meaning |
 |---|---|---|
 | `role` | string | `viewer` or `producer` |
 | `capabilities` | array of strings, optional | The [capabilities](wire-protocol.md#versioning) of the client. The default is none. A viewer announces `controls` for controls, `selection` for linked selections and `session_ends` for end reasons and the lost state. |
 | `software` | object, optional | `{"name", "version"}` of the client, for display and logs |
 | `session` | object, required for a producer | The session identity of the producer: `id` (1 to 63 characters of `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`), `script` (the name of the script), `pid`, and `start_unix_ms` (wall-clock milliseconds when the process started to stream) |
+<!-- END checked messages keys Hello -->
 
 ## `welcome`
 
@@ -31,17 +32,18 @@ Each message gives the keys of its metadata. Keys marked optional may be absent.
 
 ## `bye`
 
-<!-- by hand: No schema declares the keys and types of BYE. -->
+<!-- BEGIN checked messages keys Bye -->
 | Key | Type | Meaning |
 |---|---|---|
 | `reason` | string | `normal` (done), `shutdown` (the owner of the stream or the hub ends without a normal close), `cancelled` (a stop request), `replaced` (a producer resumed its session on a new connection) or `error` (after a fatal error) |
 | `message` | string, optional | Human-readable text |
+<!-- END checked messages keys Bye -->
 
 The sender closes the WebSocket right after BYE.
 
 ## `error`
 
-<!-- by hand: No schema declares the keys and types of ERROR. -->
+<!-- BEGIN checked messages keys Error -->
 | Key | Type | Meaning |
 |---|---|---|
 | `code` | string | An [error code](wire-protocol.md#error-codes) |
@@ -49,20 +51,23 @@ The sender closes the WebSocket right after BYE.
 | `fatal` | boolean, optional | True when the sender closes the connection next. Default false |
 | `in_reply_to` | integer, optional | The type of the message that caused the error |
 | `request_id`, `sub`, `view`, `session` | optional | The fields of that message that identify what failed |
+<!-- END checked messages keys Error -->
 
 ## `ping` and `pong`
 
-<!-- by hand: No schema declares the nonce field for PING and PONG. -->
+<!-- BEGIN checked messages keys Ping -->
 | Key | Type | Meaning |
 |---|---|---|
 | `nonce` | integer (uint32) | Chosen by the sender of PING and echoed by PONG |
+<!-- END checked messages keys Ping -->
 
 ## `sessions`
 
-<!-- by hand: No schema declares the type and required presence of the session list. -->
+<!-- BEGIN checked messages keys Sessions -->
 | Key | Type | Meaning |
 |---|---|---|
 | `sessions` | array of objects | Every session the server holds. From a producer to a hub, its own session |
+<!-- END checked messages keys Sessions -->
 
 Each session object has the identity keys `id`, `script`, `pid` and `start_unix_ms`, and these keys:
 
@@ -98,7 +103,8 @@ The entry of a producer has the identity keys, `state`, `views` and `capabilitie
 
 ## `attach`
 
-<!-- by hand: No schema declares the required nullable session field of ATTACH. -->
+<!-- BEGIN checked messages keys Attach -->
 | Key | Type | Meaning |
 |---|---|---|
 | `session` | string or null | The session id to attach to, or null to detach. The key is required |
+<!-- END checked messages keys Attach -->

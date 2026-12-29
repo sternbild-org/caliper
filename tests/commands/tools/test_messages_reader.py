@@ -15,6 +15,28 @@ class MessagesReader(unittest.TestCase):
         self.header = self.root / "sdk/c/include/caliper/live_net.h"
         self.header.parent.mkdir(parents=True)
 
+    def test_keys_exclude_the_message_id_and_method_locals(self):
+        module = self.root / messages.PYTHON
+        module.parent.mkdir(parents=True)
+        module.write_text("""
+class Event:
+    TYPE: int
+    view: str
+    type: str
+    def send(self):
+        local: int
+""")
+        self.assertEqual(messages.read("keys Event", self.root).rows, [("`view`",), ("`type`",)])
+
+    def test_echoes_share_the_ping_fields(self):
+        module = self.root / messages.PYTHON
+        module.parent.mkdir(parents=True)
+        module.write_text("class Ping: nonce: int\nclass Pong(Ping): TYPE: int\n")
+        self.assertEqual(messages.read("keys Ping", self.root).rows, [("`nonce`",)])
+        module.write_text("class Ping: nonce: int\nclass Pong(Ping): extra: int\n")
+        with self.assertRaisesRegex(ValueError, "Pong"):
+            messages.read("keys Ping", self.root)
+
     def test_run_and_session_states_use_distinct_groups_of_wire_strings(self):
         self.header.write_text("""
 #define CALIPER_NET_RUN_LIVE "open"

@@ -1,16 +1,19 @@
-"""Read Caliper Net wire constants. In-memory members do not declare JSON keys.
+"""Read Caliper Net constants and the keys declared by Caliper Py messages.
 
 One Command Path item 14, Checked Input, supplies the missing message
-declarations. Until then this reader checks only declared fields.
+declarations. Field names do not establish when the sender includes a key.
 """
 
+import ast
 import re
 from itertools import groupby
 from pathlib import Path
 
 from tools.docs.readers import Table
+from tools.registry.registry_markdown import md_code
 
 HEADER = "sdk/c/include/caliper/live_net.h"
+PYTHON = "sdk/python/caliper/_wire_messages.py"
 
 
 def number(symbol: str, value: str) -> int:
@@ -59,7 +62,46 @@ def budgets(defines: dict[str, str]) -> list[tuple[str, str]]:
     return [(f"{value:,}", f"{limits[key]:,}") for key, value in defaults.items()]
 
 
+def declared_fields(module: ast.Module, name: str) -> list[str]:
+    """Read only annotated fields of a module-level class, without its message ID."""
+    for node in module.body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            return [field.target.id for field in node.body if isinstance(field, ast.AnnAssign)
+                    and isinstance(field.target, ast.Name) and field.target.id != "TYPE"]
+    raise ValueError(f"missing declaration of {name}")
+
+
+def message_keys(root: Path, name: str) -> Table:
+    module = ast.parse((root / PYTHON).read_text(encoding="utf-8"), filename=PYTHON)
+    keys = declared_fields(module, name)
+    if name == "Ping":
+        # PONG must echo the same fields. It inherits them from PING.
+        pong = next((c for c in module.body if isinstance(c, ast.ClassDef) and c.name == "Pong"), None)
+        if not pong or [ast.unparse(b) for b in pong.bases] != ["Ping"] or declared_fields(module, "Pong"):
+            raise ValueError(f"{PYTHON}: Pong must inherit the Ping fields")
+    elif name == "Series":
+        keys = keys[:keys.index("values")]  # The first section follows the base metadata.
+    elif name == "Snapshot":
+        # Omit the two payload sections and the extensions after the base point fields.
+        keys = [key for key in keys[:keys.index("colors")] if key not in {"data", "aux"}]
+
+    if "timelines" in keys:
+        keys.remove("timelines")  # The timeline list belongs to 3.2.
+
+    # The reference groups the error context and the two ends of a range.
+    cells = list(map(md_code, keys))
+    if name == "Error":
+        start = keys.index("request_id")
+        cells[start:] = [", ".join(cells[start:])]
+    elif name == "Snapshot":
+        start = keys.index("vmin")
+        cells[start:start + 2] = [", ".join(cells[start:start + 2])]
+    return Table(("Key",), [(cell,) for cell in cells], [PYTHON])
+
+
 def read(name: str, root: Path) -> Table:
+    if name.startswith("keys "):
+        return message_keys(root, name.removeprefix("keys "))
     source = (root / HEADER).read_text(encoding="utf-8")
     header = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
     defines = {}
