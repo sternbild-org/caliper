@@ -1,3 +1,4 @@
+// Manages the private ImGui and ImPlot contexts of a UI piece.
 #pragma once
 
 #include "runtime/interface_engine/ui_imgui_internal.h"

@@ -607,9 +607,8 @@ void SceneTree::reset() {
     Entity root;
     root.parent = kNone;
     ents_[0] = std::move(root);
-    if (classes_.any()) ++classes_rev_;   // the texels change only when a table goes
-    classes_.stamped.reset();
-    classes_.fixed.reset();
+    if (!classes_.empty()) ++classes_rev_;   // the texels change only when a table goes
+    classes_.clear();
     ++rev_;
     ++pose_rev_;
     scene_radius_ = -1;
@@ -623,31 +622,25 @@ void SceneTree::set_visible(EntityId e, bool visible) {
     ++rev_;
 }
 
-bool SceneTree::set_classes(const std::vector<ClassEntry>& table, bool static_item, std::string* error) {
+bool SceneTree::set_classes(const std::vector<ClassEntry>& table, std::string* error) {
     if (table.size() > kMaxClasses) return fail(error, "a class table has at most 4,096 entries");
     for (const ClassEntry& c : table) {
         if (c.id > kMaxClassId) return fail(error, "a class id is 0 to 65,535");
         if (c.label.size() > kMaxLabelBytes) return fail(error, "a class label is at most 63 bytes");
     }
-    (static_item ? classes_.fixed : classes_.stamped) = table;
+    classes_ = table;
     ++classes_rev_;
     ++rev_;
     return true;
 }
 
-const std::vector<ClassEntry>& SceneTree::classes() const {
-    static const std::vector<ClassEntry> none;
-    const auto* t = classes_.get();
-    return t ? *t : none;
-}
-
 void SceneTree::class_texels(uint32_t out[65536]) const {
     for (uint32_t id = 0; id < 65536; ++id) out[id] = kPalette[id % 16];
-    for (const ClassEntry& c : classes()) out[c.id] = c.rgba;
+    for (const ClassEntry& c : classes_) out[c.id] = c.rgba;
 }
 
 std::string SceneTree::class_label(uint32_t id) const {
-    for (const ClassEntry& c : classes())
+    for (const ClassEntry& c : classes_)
         if (c.id == id) return c.label;
     return std::to_string(id);
 }

@@ -1,4 +1,5 @@
 #pragma once
+// The job event interfaces let workers publish status updates for each job.
 // A job owns its published record for exactly its lifetime in the tray.
 // The command layer supplies the record implementation, but a build can omit
 // that layer. A worker can report from any thread or outlive the ring.

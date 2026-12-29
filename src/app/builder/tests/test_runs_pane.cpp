@@ -434,6 +434,14 @@ TEST_CASE("runs panel: the Parameters and Arguments fields") {
     CHECK_FALSE(caliper_host::parse_run_params("lr=1 lr=2", &pairs, &problem));
     CHECK(problem == "Parameter lr is given twice.");
     CHECK_FALSE(caliper_host::parse_run_params("=1", &pairs, &problem));
+    // The limit of a name counts bytes, and a letter can take two of them.
+    std::string name = "n";
+    for (int letter = 0; letter < 31; ++letter) name += "\xc3\xa9";
+    REQUIRE(name.size() == cb::blueprint::limits::kTargetNameBytes);
+    REQUIRE(caliper_host::parse_run_params(name + "=1", &pairs, &problem));
+    CHECK(pairs == json::array({{{"name", name}, {"value", 1}}}));
+    CHECK_FALSE(caliper_host::parse_run_params(name + "\xc3\xa9=1", &pairs, &problem));
+    CHECK(problem == "A parameter name has at most 63 bytes of UTF-8.");
     CHECK_FALSE(caliper_host::parse_run_params("note=\"open", &pairs, &problem));
 
     std::vector<std::string> args;
