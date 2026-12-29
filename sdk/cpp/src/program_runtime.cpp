@@ -476,8 +476,10 @@ bool parse_and_validate_piece(const wire::Program& msg, ProgramRecord& p, Json* 
                 }
             } else {
                 const Json* cv = x.find("count");
-                if (!cv || !cv->get_u64(&u) || u < 1) {
-                    return fail(caliper_codes::kProgramBadResource, "Buffer resource requires positive count.");
+                // The producer applies the limits to the count that this member holds.
+                if (!cv || !cv->get_u64(&u) || u < 1 || u > UINT32_MAX) {
+                    return fail(caliper_codes::kProgramBadResource,
+                                "The buffer '" + r.id + "' needs a count from 1 to " + std::to_string(UINT32_MAX) + ".");
                 }
                 r.count = static_cast<uint32_t>(u);
             }
