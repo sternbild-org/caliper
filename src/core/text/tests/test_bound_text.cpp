@@ -3,14 +3,14 @@
 // grammar.
 #include <doctest/doctest.h>
 
-#include <core/blueprint/annotation.h>
 #include <core/text/bound_text.h>
 
 #include <string>
 
-using caliper_builder::blueprint::limits::kFormatChars;
-using caliper_builder::blueprint::limits::kFormatFields;
 using caliper_builder::text::format_bound_text;
+using caliper_builder::text::kMaxFields;
+using caliper_builder::text::kMaxFormatChars;
+using caliper_builder::text::kMaxPrecision;
 using caliper_builder::text::parse_bound_text;
 using caliper_builder::text::ParsedText;
 using nlohmann::json;
@@ -24,10 +24,6 @@ std::string one(const std::string& format, const json& value) {
     REQUIRE_MESSAGE(!e, e.message);
     return format_bound_text(t, {{"v", value}});
 }
-
-// The largest precision, kMaxPrecision of bound_text.cpp (blueprint_bound_text_max_precision in
-// docs/reference/limits.md).
-constexpr int kMaxPrecision = 20;
 
 // A format of one field with `digits` digits after the point.
 std::string fixed(int digits) { return "{v:." + std::to_string(digits) + "f}"; }
@@ -124,20 +120,20 @@ TEST_CASE("each refusal of the grammar") {
 }
 
 TEST_CASE("the limits of a format and of its output") {
-    CHECK(refusal(std::string(kFormatChars, 'a')).empty());
-    CHECK(refusal(std::string(kFormatChars + 1, 'a')) == "blueprint.bad_format");
+    CHECK(refusal(std::string(kMaxFormatChars, 'a')).empty());
+    CHECK(refusal(std::string(kMaxFormatChars + 1, 'a')) == "blueprint.bad_format");
     // The limit counts characters, not bytes, so as many two-byte letters fit.
     std::string wide;
-    for (std::size_t i = 0; i < kFormatChars; ++i) wide += "\xC3\xA9";
+    for (std::size_t i = 0; i < kMaxFormatChars; ++i) wide += "\xC3\xA9";
     CHECK(refusal(wide).empty());
     std::string most_fields;
-    for (std::size_t i = 0; i < kFormatFields; ++i) most_fields += "{v}";
+    for (std::size_t i = 0; i < kMaxFields; ++i) most_fields += "{v}";
     CHECK(refusal(most_fields).empty());
     CHECK(refusal(most_fields + "{v}") == "blueprint.bad_format");
 
     // The output has the limit of the format (bound_text.h). The last character of a cut output is an ellipsis.
     const std::string field = "{v}", ellipsis = "\xE2\x80\xA6";
-    const std::string head(kFormatChars - field.size(), 'x');
+    const std::string head(kMaxFormatChars - field.size(), 'x');
     ParsedText t;
     REQUIRE(!parse_bound_text(head + field, {"v"}, &t));
     CHECK(format_bound_text(t, {{"v", "yes"}}) == head + "yes");

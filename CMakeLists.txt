@@ -916,6 +916,8 @@ target_compile_features(caliper_shortcuts PUBLIC cxx_std_17)
 # the same sources without a session or a loading UI.
 set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/platform/recent_lock_${_recent_api}.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_filter.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/demo_feature_guidance.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)

@@ -309,7 +309,8 @@ def test_activation_evidence_ends_with_its_program_or_watch(producer, monkeypatc
         producer.watch.remove()
         assert not _publish._TENSORS and not _publish._VERSIONS
     elif action == "replacement":
-        replacement = torch.nn.Sequential(OrderedDict(main=torch.nn.Identity()))
+        layer = torch.nn.Identity()
+        replacement = torch.nn.Sequential(OrderedDict(main=layer))
         P.attach(replacement, None)
         producer.watch.remove()
         assert P._STATE["model"] is replacement
@@ -332,7 +333,7 @@ def test_activation_evidence_ends_with_its_program_or_watch(producer, monkeypatc
         producer.model.main(torch.tensor([99.]))
         old_hook(producer.model.main, (), torch.tensor([99.]))
         assert not P.inference_pending()
-        replacement.main(torch.ones(1))
+        layer(torch.ones(1))
         assert P.inference_pending()
 
 

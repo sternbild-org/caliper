@@ -109,6 +109,10 @@ const ProviderPreset* find_preset(const std::string& id);
 // sidecar computes it (caliper/agent/presets.py).
 std::string custom_key_account(const std::string& base_url);
 
+// The variables of a presets table that never reach the sidecar, its member
+// override_env. Throws for a table without the list or with an empty name.
+std::vector<std::string> override_env(const std::string& presets_json);
+
 // Whether a provider id is one the store knows, and whether it takes a key.
 bool is_provider(const std::string& provider);
 KeyNeed key_need(const std::string& provider);
