@@ -366,12 +366,18 @@ std::vector<float> floats(const wire::Section& s) {
 TEST_CASE("net/hub: a PING before HELLO gives the sender refusal") {
     Runner hub;
     Client peer;
-    World32 world{{&peer}};
+    World32 world(hub);
     REQUIRE(peer.connect(hub.url()));
-    REQUIRE(world.until([&] { return peer.open || peer.closed; }));
-    REQUIRE(peer.open);
+    world.peers.push_back(&peer);
+    REQUIRE(world.until([&] { return peer.open; }));
     peer.send(wire::Ping{1});
-    REQUIRE(world.until([&] { return peer.closed; }));
+    // The fatal refusal closes this peer. Poll it apart from the peers that must stay open.
+    world.peers.clear();
+    world.ends = 1;
+    REQUIRE(world.until([&] {
+        peer.poll();
+        return !peer.ended.empty();
+    }));
     const auto* error = peer.last<wire::Error>();
     REQUIRE(error);
     CHECK(error->code == CALIPER_NET_ERR_BAD_REQUEST);
