@@ -274,10 +274,6 @@ The report combines native instantiations at one source range.
 A Python function needs a separate statement in its body to show a call.
 The report excludes test code and the diagnostic code of test macros.
 
-You can also supply the tab-separated table of definitions without a run.
-Keep the Mac table `never-run-mac.tsv` beside its `results/definition-evidence.tsv` file.
-That file identifies definitions without counters in files that have profiles.
-
 The report identifies gaps in inventories and coverage data.
 If you omit `--coverage`, the report identifies the gap and still lists files.
 No entry changes the exit status.

@@ -5,7 +5,6 @@ of the same revision. A finding is information and does not fail the command.
 """
 
 import argparse
-import csv
 import json
 import subprocess
 import tomllib
@@ -100,7 +99,7 @@ def file_report(builds, folder, tracked):
     for job in check_reach.JOBS if folder else ():
         path = folder / f"{job}.json"
         if not path.is_file():
-            print(f"Gap in test registrations — {path}")
+            print(f"Gap in test registrations: {path}")
             complete = False
             continue
         inventory = json.loads(path.read_text())
@@ -108,18 +107,18 @@ def file_report(builds, folder, tracked):
         collector |= "suites" in inventory
 
     if not folder:
-        print("Gap in test registrations — no Reach of Checks inventories")
+        print("Gap in test registrations: no Reach of Checks inventories")
     files = set()
     for build in builds:
         # A path list is the portable output of check_cmake_membership.py --build.
         members = cmake.members(build) if build.is_dir() else map(Path, build.read_text().splitlines())
         files.update(file for file in members if file.suffix in cmake.UNITS | {".wgsl", ".luau", ".rs", ".comp"})
     if not builds:
-        print("Gap in native files — no CMake inventory")
+        print("Gap in native files: no CMake inventory")
     if collector:
         files.update(package_sources())
     else:
-        print("Gap in package tests — no pytest, Playwright or Node inventory")
+        print("Gap in package tests: no pytest, Playwright or Node inventory")
     products = {file for file in files & tracked if product(file)}
     yield from file_gaps(products, tests & tracked, tracked, complete=complete)
 
@@ -159,39 +158,15 @@ def python_definitions(data):
                 yield Path(path), line, 0, name, "No run"
 
 
-def table_definitions(path):
-    """Read the existing never-run table. A file profile can lack a definition counter."""
-    evidence = {}
-    detail = path.parent / "results/definition-evidence.tsv"
-    mac = path.name == "never-run-mac.tsv"
-    if mac and detail.is_file():
-        with detail.open(encoding="utf-8") as source:
-            evidence = {int(row["mac_id"]): row["evidence"] for row in csv.DictReader(source, delimiter="\t")}
-    with path.open(encoding="utf-8") as source:
-        rows = csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE)
-        for number, row in enumerate(rows, 1):
-            if row["search"] == "Test diagnostic lambda":
-                continue
-            status = row["evidence"]
-            if mac and status == "Profile present":
-                status = evidence.get(number)
-            recorded = status in {"File traced", "Profile present", "Counter present"}
-            yield (Path(row["file"]), int(row["first_line"]), int(row["column"]), row["function"],
-                   "No run" if recorded else "Coverage gap")
-
-
 def coverage_report(paths, tracked):
     """Read full exports. Summary reports have no function records."""
     if not paths:
-        print("Coverage gap — no report supplied")
+        print("Coverage gap: no report supplied")
     native = []
     definitions = []
     for path in paths:
         if not path.is_file():
-            print(f"Coverage gap — {path}")
-            continue
-        if path.suffix == ".tsv":
-            definitions.extend(table_definitions(path))
+            print(f"Coverage gap: {path}")
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("type") == "llvm.coverage.json.export":
@@ -204,7 +179,7 @@ def coverage_report(paths, tracked):
             if entries and all("functions" in entry for entry in entries):
                 definitions.extend(python_definitions(data))
                 continue
-        print(f"Coverage gap — {path} has no function inventory")
+        print(f"Coverage gap: {path} has no function inventory")
 
     definitions.extend(native_definitions(native))
     for file, line, column, name, result in definitions:
@@ -216,10 +191,10 @@ def coverage_report(paths, tracked):
         if not product(file):
             continue
         if file not in tracked:
-            print(f"Coverage gap — {file} is outside this revision")
+            print(f"Coverage gap: {file} is outside this revision")
             continue
         location = f"{file}:{line}" + (f":{column}" if column else "")
-        yield file, f"{result} — {location} {name}"
+        yield file, f"{result}: {location} {name}"
 
 
 def main():
@@ -228,12 +203,12 @@ def main():
                         help="CMake build folder or exported membership list. Repeat for other builds.")
     parser.add_argument("--reach", type=Path, help="Folder of Reach of Checks inventories.")
     parser.add_argument("--coverage", action="append", type=Path, default=[],
-                        help="llvm-cov export JSON, coverage.py JSON or a never-run TSV. Repeat for each input.")
+                        help="Full JSON output of llvm-cov export or coverage json. Repeat for each input.")
     args = parser.parse_args()
     tracked = set(map(Path, check_reach.tracked("src", "sdk", "web")))
     rows = defaultdict(list)
     for file, reason in file_report(args.build, args.reach, tracked):
-        rows[module(file)].append(f"{reason} — {file}")
+        rows[module(file)].append(f"{reason}: {file}")
     for file, line in coverage_report(args.coverage, tracked):
         rows[module(file)].append(line)
     for folder, lines in sorted(rows.items()):
