@@ -202,6 +202,11 @@ def main(args) -> dict:
     captures = Path(args.capture_dir).resolve()
     captures.mkdir(parents=True, exist_ok=True)
     args.app, args.mcp = staged_app(args, work)
+    return check_replies(args, work, captures)
+
+
+def check_replies(args, work: Path, captures: Path) -> dict:
+    """Run the same requests and checks with the app and Caliper MCP of either package."""
     replies = []
     with stock_session(args, work, captures) as (s, run, _):
         rid = run["id"]
