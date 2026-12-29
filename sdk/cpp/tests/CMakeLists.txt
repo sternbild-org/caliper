@@ -3,6 +3,31 @@
 set(_cpp_test_scratch "${CMAKE_CURRENT_BINARY_DIR}/scratch")
 file(MAKE_DIRECTORY "${_cpp_test_scratch}")
 
+# Windows has no rpath, thus the DLLs go next to the programs of this folder. One step copies them for all programs.
+# A build links several programs at the same time, and two copies of one file at the same time can fail: cmake -E
+# removes the old file before it writes, and the other copy then does not find its file. Only the link of a program
+# waits for the step. With add_dependencies, each compile would also wait until the two DLLs are linked.
+if(WIN32)
+    set(_cpp_test_dlls $<TARGET_FILE:caliper_cpp>)
+    if(TARGET caliper_cpp_embed)
+        list(APPEND _cpp_test_dlls $<TARGET_FILE:caliper_embed>)
+    endif()
+    set(_cpp_test_torch_dlls)
+    if(MSVC AND CALIPER_WITH_TORCH)
+        set(_cpp_test_torch_dlls COMMAND ${CMAKE_COMMAND}
+            "-DSRC_DIR=${LIBTORCH_DIR}/lib" "-DDST_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_SOURCE_DIR}/cmake/copy_torch_dlls.cmake")
+    endif()
+    set(_cpp_test_dlls_stamp "${CMAKE_CURRENT_BINARY_DIR}/dlls.stamp")
+    add_custom_command(OUTPUT "${_cpp_test_dlls_stamp}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_cpp_test_dlls} "${CMAKE_CURRENT_BINARY_DIR}"
+        ${_cpp_test_torch_dlls}
+        COMMAND ${CMAKE_COMMAND} -E touch "${_cpp_test_dlls_stamp}"
+        DEPENDS ${_cpp_test_dlls}
+        COMMENT "Copying the DLLs of the programs in cpp/tests")
+    add_custom_target(caliper_cpp_test_dlls DEPENDS "${_cpp_test_dlls_stamp}")
+endif()
+
 # The portable format tests need no canvas or embed runtime.
 add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp test_png.cpp test_rgba_image.cpp)
 target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
@@ -23,10 +48,7 @@ add_test(NAME caliper_cpp_wire_tests COMMAND caliper_cpp_wire_tests)
 set_tests_properties(caliper_cpp_wire_tests PROPERTIES LABELS "cpp;wire" TIMEOUT 0)
 caliper_headless_test(caliper_cpp_wire_tests)
 if(WIN32)
-    add_custom_command(TARGET caliper_cpp_wire_tests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:caliper_cpp> $<TARGET_FILE_DIR:caliper_cpp_wire_tests>
-        COMMENT "Copying caliper_cpp.dll next to caliper_cpp_wire_tests")
+    set_property(TARGET caliper_cpp_wire_tests APPEND PROPERTY LINK_DEPENDS "${_cpp_test_dlls_stamp}")
     set_tests_properties(caliper_cpp_wire_tests PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:caliper_cpp>")
 endif()
@@ -79,10 +101,7 @@ add_test(NAME caliper_cpp_audio_tests COMMAND caliper_cpp_sending_tests --test-s
 set_tests_properties(caliper_cpp_audio_tests PROPERTIES LABELS "cpp;sending;audio" TIMEOUT 0)
 caliper_headless_test(caliper_cpp_sending_tests KEEP_MAC TESTS caliper_cpp_sending_tests caliper_cpp_audio_tests)
 if(WIN32)
-    add_custom_command(TARGET caliper_cpp_sending_tests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:caliper_cpp> $<TARGET_FILE_DIR:caliper_cpp_sending_tests>
-        COMMENT "Copying caliper_cpp.dll next to caliper_cpp_sending_tests")
+    set_property(TARGET caliper_cpp_sending_tests APPEND PROPERTY LINK_DEPENDS "${_cpp_test_dlls_stamp}")
     set_tests_properties(caliper_cpp_sending_tests PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:caliper_cpp>")
 endif()
@@ -223,21 +242,10 @@ if(CALIPER_WITH_TORCH)
         endif()
     endif()
     if(WIN32)
-        add_custom_command(TARGET caliper_cpp_torch_tests POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                $<TARGET_FILE:caliper_cpp> $<TARGET_FILE_DIR:caliper_cpp_torch_tests>
-            COMMENT "Copying caliper_cpp.dll next to caliper_cpp_torch_tests")
+        set_property(TARGET caliper_cpp_torch_tests APPEND PROPERTY LINK_DEPENDS "${_cpp_test_dlls_stamp}")
         set_tests_properties(caliper_cpp_torch_tests PROPERTIES
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:caliper_cpp>")
-    endif()
-    if(MSVC)
-        add_custom_command(TARGET caliper_cpp_torch_tests POST_BUILD
-            COMMAND ${CMAKE_COMMAND}
-                "-DSRC_DIR=${LIBTORCH_DIR}/lib"
-                "-DDST_DIR=$<TARGET_FILE_DIR:caliper_cpp_torch_tests>"
-                -P "${CMAKE_SOURCE_DIR}/cmake/copy_torch_dlls.cmake"
-            COMMENT "Copying PyTorch DLLs to caliper_cpp_torch_tests directory")
     endif()
 endif()
 
@@ -326,22 +334,9 @@ if(TARGET caliper_cpp_embed)
         ENVIRONMENT "CALIPER_DATA_DIR=${_cpp_test_scratch}/embed_app_data"
     )
     if(WIN32)
-        add_custom_command(TARGET caliper_cpp_embed_tests POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                $<TARGET_FILE:caliper_cpp> $<TARGET_FILE_DIR:caliper_cpp_embed_tests>
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                $<TARGET_FILE:caliper_embed> $<TARGET_FILE_DIR:caliper_cpp_embed_tests>
-            COMMENT "Copying caliper_cpp.dll and caliper_embed.dll next to caliper_cpp_embed_tests")
+        set_property(TARGET caliper_cpp_embed_tests APPEND PROPERTY LINK_DEPENDS "${_cpp_test_dlls_stamp}")
         set_tests_properties(caliper_cpp_embed_abi_tests caliper_cpp_embed_tests PROPERTIES
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:caliper_cpp>;PATH=path_list_prepend:$<TARGET_FILE_DIR:caliper_embed>")
-    endif()
-    if(MSVC AND CALIPER_WITH_TORCH)
-        add_custom_command(TARGET caliper_cpp_embed_tests POST_BUILD
-            COMMAND ${CMAKE_COMMAND}
-                "-DSRC_DIR=${LIBTORCH_DIR}/lib"
-                "-DDST_DIR=$<TARGET_FILE_DIR:caliper_cpp_embed_tests>"
-                -P "${CMAKE_SOURCE_DIR}/cmake/copy_torch_dlls.cmake"
-            COMMENT "Copying PyTorch DLLs to caliper_cpp_embed_tests directory")
     endif()
 endif()
