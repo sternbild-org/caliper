@@ -18,9 +18,6 @@ def validate(data: dict[str, Any]) -> None:
 
 def documents(root: Path, data: dict[str, Any]) -> dict[str, Any]:
     """Return one self-contained draft 2020-12 document per message."""
-    # Commands such as --check-retired do not need the documentation packages.
-    from jsonschema import Draft202012Validator, SchemaError
-
     inputs = registry_commands.attach(root, {"defaults": {}, **data})
 
     def parse(group: str) -> dict[str, Any]:
@@ -28,10 +25,6 @@ def documents(root: Path, data: dict[str, Any]) -> dict[str, Any]:
                 for name, text in data[group].items()}
 
     def checked(name: str, schema: Any, *, message: bool = False) -> dict[str, Any]:
-        try:
-            Draft202012Validator.check_schema(schema)
-        except SchemaError as error:
-            raise ValueError(f"{SOURCE}: {name}: {error.json_path}: {error.message}") from error
         return registry_commands.check_schema(schema, name, definitions, document=True, arguments=message)
 
     try:
