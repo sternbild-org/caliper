@@ -37,6 +37,6 @@ const std::vector<AgentPreset> presets = {
                          [("Last", "run -v 'two words'"), ("First", "other")])
 
     def test_unknown_enumerators_cannot_disappear_from_the_table(self):
-        self.source("compute/live/live_source.h", "enum class SessionState { New, NEXT(State) };")
+        self.source("compute/live/discovery.h", "enum class SessionState { New, NEXT(State) };")
         with self.assertRaisesRegex(ValueError, "SessionState"):
             native_tables.read("session states", self.root)

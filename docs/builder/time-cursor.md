@@ -166,7 +166,7 @@ The browser session shows the same cursor as Caliper App. The session applies cu
 
 ## Transport Control
 
-The control kind `transport` binds `cursor`. It shows, from left to right, a step back, Play or Hold, a step forward, Live, a speed menu and the step as text. The speed menu shows only when the cursor is placed, in a hold or in a replay. While the view follows the live run, the control reserves its place and draws no menu. The text reads "No kept steps yet", "Live <step>", "Playing <step> / <latest>" during playback, or "Held <step> / <latest>" in a hold. The option `speed` sets the speed at open, with a default of 10. With `keys = true`, the default, Space plays or holds, the arrow keys step, Home goes to the first kept step and End goes live.
+The control kind `transport` binds `cursor`. It shows, from left to right, a step back, Play or Hold, a step forward, Live, a speed menu and the step as text. The speed menu shows only when the cursor is placed, in a hold or in a replay. While the view follows the live run, the control reserves its place and draws no menu. The text reads "No kept steps yet", "Live &lt;step&gt;", "Playing &lt;step&gt; / &lt;latest&gt;" during playback, or "Held &lt;step&gt; / &lt;latest&gt;" in a hold. The option `speed` sets the speed at open, with a default of 10. With `keys = true`, the default, Space plays or holds, the arrow keys step, Home goes to the first kept step and End goes live.
 
 ## Run Pause and Cursor
 

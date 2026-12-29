@@ -13,6 +13,7 @@ Read commands use the `read` effect.
 [Feature Dictionary Commands](../reference/mcp-commands.md#feature-dictionary-commands), [Attribution Trace Commands](../reference/mcp-commands.md#attribution-trace-commands) and [Activation Patch Commands](../reference/mcp-commands.md#activation-patch-commands) list the arguments.
 [Tools](mcp-server.md#tools) says where to read the limits and the defaults.
 The feature commands read the registered dictionary, the summary of one feature and its ranked example windows.
+
 `trace.run` computes an attribution graph, `trace.status` reports its progress and the state of hosted inference, and `trace.read` reads the graph in pages.
 The command table gives `trace.run` default thresholds of 0.8 for nodes and 0.98 for edges.
 Set `node_threshold` and `edge_threshold` to change them.
@@ -82,7 +83,7 @@ For graphs above 512 nodes (up to 8,192 nodes), `trace.label_text` has shape `(8
 
 `attribution_graph@1` fits token columns horizontally and layer bands vertically in an orthographic projection.
 Nodes within each `(layer, position)` cell sort in descending influence order.
-When the projected node radius falls below two physical pixels, the draw shader renders a single-pixel density marker that preserves the node color and pick ID.
+When the projected node radius falls below two physical pixels, the draw shader renders a single-pixel density marker. The marker preserves the node color and pick ID.
 A closer zoom restores full node shapes once the radius reaches two pixels.
 
 ### Output Bars
@@ -115,7 +116,7 @@ It also registers actions `run`, `apply_clamp`, `reset`, and `generate`.
 Values accept up to 4,096 UTF-8 bytes without embedded NUL characters.
 The Caliper App run bar and `ui.input_text` widgets inside `primitive = "ui"` panels edit `param:prompt`.
 Read-only `ui.text_mono` widgets or bound-text `primitive = "text"` panels display `param:output.baseline`, `param:output.steered`, and `param:output.status`.
-When you press Return or leave the prompt field, the app retraces the graph, updates output bars, regenerates continuations, and refreshes examples at the next run boundary.
+When you press Return or leave the prompt field, the app retraces the graph at the next run boundary. At that boundary, it also updates output bars, regenerates continuations and refreshes examples.
 
 ## Structured Wire Metadata
 
