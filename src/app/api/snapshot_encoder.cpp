@@ -43,7 +43,7 @@ std::string envelope_text(const CommandResult& r) {
     try {
         return dump(caliper_builder::command_result_to_json(r));
     } catch (...) {
-        return command_error_json(r.id, caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.", "");
+        return command_error_json(r.id, caliper_codes::kCommandHandlerFailed, caliper_builder::kCommandResultJsonError, "");
     }
 }
 
@@ -82,7 +82,7 @@ struct SnapshotEncoder::State {
             try {
                 if (auto value = job->deferred->try_write(error)) text = dump(*value);
             } catch (...) {
-                error = caliper_builder::Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
+                error = caliper_builder::Error(caliper_codes::kCommandHandlerFailed, caliper_builder::kCommandResultJsonError);
             }
             lock.lock();
             job->text = std::move(text);
