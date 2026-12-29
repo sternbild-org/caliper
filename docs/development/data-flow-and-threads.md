@@ -165,8 +165,10 @@ A later success of the blueprint control removes its refusal.
 The app hub checks the viewer, the stream and the producer before it submits a run control.
 The hub keeps the packet, and the command claims the route as its last step.
 If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
-A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
-The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
+The packet of a claimed route keeps its place in the send queue of the producer.
+If the producer connection ends, the route can end before the hub sends the packet.
+For an active route, the end of the command wakes the hub.
+The hub then sends the packet or returns the reason of the refusal to the viewer.
 The hub thread owns the socket and returns the reply with the viewer's request ID.
 A stand-alone relay has no workspace or journal.
 
