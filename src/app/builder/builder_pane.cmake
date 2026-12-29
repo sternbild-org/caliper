@@ -209,6 +209,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
     # One case reads the process list of the Mac.
     caliper_headless_test(caliper_builder_pane_tests KEEP_MAC TESTS caliper_builder_pane)
+    caliper_headless_test(caliper_builder_pane_tests KEEP_PROGRAM TESTS caliper_builder_components)
     # Workspace changes, browser access and API commands in the hidden app.
     if(TARGET caliper AND NOT WIN32)
         add_test(NAME caliper_builder_app COMMAND caliper_builder_pane_tests --test-suite=app)
