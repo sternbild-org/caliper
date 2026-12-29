@@ -3,7 +3,9 @@
 
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
+#include "runtime/interface_engine/ui_replay.h"
 #include "../../../../tests/support/interface_engine/panel_surface.h"
+#include "../../../../tests/support/interface_engine/piece_display.h"
 
 #include <doctest/doctest.h>
 #include <imgui_internal.h>
@@ -14,11 +16,13 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <vector>
 
 using caliper_ui::test::drew_color;
 using caliper_ui::test::PanelSurface;
+using caliper_ui::test::PieceDisplay;
 using caliper_ui::test::popup_clip;
 using caliper_ui::test::wrote;
 
@@ -1688,4 +1692,79 @@ end }
         CHECK_FALSE(wrote(draw(false, true), "clicked"));
         CHECK(wrote(draw(false, true), "clicked"));
     }
+}
+
+TEST_CASE("ui_piece: the published pen takes both buttons before a private frame can run") {
+    using caliper_ui::UiPieceInput;
+    PieceDisplay context;
+    auto& host = *context.imgui;
+    host.IO.ConfigInputTrickleEventQueue = false;
+    UiPieceInput pad;
+    const auto draw = [&](bool reserve = false) {
+        context.new_frame();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({400, 300});
+        ImGui::Begin("Pad", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+        ImGui::SetCursorScreenPos({20, 20});
+        ImGui::BeginChild("Body", {200, 200});
+        pad.observe(host, *ImGui::GetCurrentWindow(), {20, 20});
+        if (reserve) UiPieceInput::reserve_escape(host);
+        pad.collect_live(host, false);
+        pad.accept_hits({}, caliper_ui::UiPiecePopup::None);
+        pad.accept_pen({{10, 10}, {110, 110}});
+        ImGui::EndChild();
+        ImGui::End();
+        context.end_frame();
+    };
+    draw();
+    auto button = ImGuiMouseButton_Left;
+    bool cancel = false, reserve = false;
+    SUBCASE("Left endpoint") {}
+    SUBCASE("Right endpoint") { button = ImGuiMouseButton_Right; }
+    SUBCASE("Right press and Escape in one display") { button = ImGuiMouseButton_Right; cancel = true; }
+    SUBCASE("A higher priority command owns Escape") { cancel = reserve = true; }
+    host.IO.AddMousePosEvent(60, 60);
+    host.IO.AddMouseButtonEvent(button, true);
+    if (cancel) host.IO.AddKeyEvent(ImGuiKey_Escape, true);
+    draw(reserve);
+    CHECK(UiPieceInput::keyboard_owner(host) == &pad);
+    CHECK(UiPieceInput::pen_cancelled(host) == (cancel && !reserve));
+    host.IO.AddMousePosEvent(350, 240);
+    host.IO.AddMouseButtonEvent(button, false);
+    if (cancel) host.IO.AddKeyEvent(ImGuiKey_Escape, false);
+    draw();
+    CHECK_FALSE(UiPieceInput::pen_cancelled(host));
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> piece(
+        ImGui::CreateContext(), ImGui::DestroyContext);
+    ImGui::SetCurrentContext(&host);
+    int press = 0, escape = 0, release = 0, batch = 0;
+    ImVec2 point;
+    while (pad.pending_action()) {
+        ++batch;
+        pad.begin(host, *piece);
+        REQUIRE_FALSE(piece->InputEventsQueue.empty());
+        for (const auto& event : piece->InputEventsQueue) {
+            if (event.Type == ImGuiInputEventType_MousePos) point = {event.MousePos.PosX, event.MousePos.PosY};
+            if (event.Type == ImGuiInputEventType_MouseButton) {
+                CHECK(event.MouseButton.Button == button);
+                if (event.MouseButton.Down) {
+                    press = batch;
+                    CHECK(point.x == 60);
+                } else {
+                    release = batch;
+                    if (!cancel) CHECK(point.x == 350);
+                }
+            }
+            if (event.Type == ImGuiInputEventType_Key && event.Key.Key == ImGuiKey_Escape && event.Key.Down)
+                escape = batch;
+        }
+        piece->IO.ClearEventsQueue();
+    }
+    CHECK(press > 0);
+    CHECK(release > press);
+    if (cancel && !reserve) CHECK(escape > press);
+    else CHECK(escape == 0);
+    host.IO.AddKeyEvent(ImGuiKey_Escape, true);
+    draw();
+    CHECK_FALSE(UiPieceInput::pen_cancelled(host));
 }

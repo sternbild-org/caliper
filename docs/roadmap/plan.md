@@ -946,6 +946,43 @@ The four groups of `ui_panel_publication` stay in `test_ui_limits_recovery.cpp` 
 
 The groups of `ui_panel_publication` and `ui_panel_host` stay in `test_ui_private_context.cpp` until the rows Panel Publication and Panel Host of the component table above are done.
 
+**`src/runtime/interface_engine/tests/test_interface_engine.cpp`**
+
+<!-- by hand: Each group follows the subject that its cases prove. -->
+| Case Group | Component | Test File | Step |
+|---|---|---|---|
+| VM Frame Contract | Interface Engine | `test_interface_engine.cpp` | Center |
+| Graphics Integration | Interface Engine | `test_interface_engine.cpp` | Center |
+| Image Pipeline | Interface Engine | `test_interface_engine.cpp` | Center |
+| Frame Properties and Widget Bridge | Interface Engine | `test_interface_engine.cpp` | Center |
+| Piece Validation | `ui_piece_check` | `test_ui_piece_check.cpp` | Follow |
+| Limits and Interrupts | `ui_vm` | `test_ui_vm.cpp` | Follow |
+| Run State Context | `ui_vm` | `test_ui_vm.cpp` | Follow |
+| Piece Lint | `ui_lint` | `test_ui_lint.cpp` | Follow |
+| Layout and Controls | `ui_widgets_library` | `test_ui_widgets_library.cpp` | Follow |
+| Source Snapshots | `ui_sources_library` | `test_ui_sources_library.cpp` | Follow |
+| Pick Calls | `ui_picks_library` | `test_ui_picks_library.cpp` | Follow |
+| Command Calls | `ui_cmd_library` | `test_ui_cmd_library.cpp` | Follow |
+| Canvas Scope, Pointer and Bounds | `ui_canvas_library` | `test_ui_canvas_library.cpp` | Follow |
+| Plot Interaction and Heatmap | `ui_plot_library` | `test_ui_plot_library.cpp` | Follow |
+| Cursor Calls | `ui_cursor_library` | `test_ui_cursor_library.cpp` | Follow |
+| Scene Scope and Provider | `ui_scene_library` | `test_ui_scene_library.cpp` | Follow |
+| Panel Canvas | `ui_imgui_canvas` | `test_ui_imgui_canvas.cpp` | Follow |
+| Disabled Controls | `ui_imgui` | `test_ui_imgui.cpp` | Follow |
+| Pen Before a Private Frame | `ui_input` | `test_ui_input.cpp` | Follow |
+| Class Bars | Interface Engine | `test_ui_furniture.cpp` | Center |
+| Bundled Pieces | MNIST Demo | `tests/interface/interface_engine/test_mnist_pieces.cpp` | Center |
+| Layer Panels | MNIST Demo | `tests/interface/interface_engine/test_layer_panels.cpp` | Center |
+| Digit Canvas | MNIST Demo | `tests/interface/interface_engine/test_digit_canvas.cpp` | Center |
+| Stroke Evidence | MNIST Demo | `tests/interface/interface_engine/test_stroke_evidence_panel.cpp` | Center |
+| Digit Occlusion | MNIST Demo | `tests/interface/interface_engine/test_digit_occlusion.cpp` | Center |
+| Decision Boundary | MNIST Demo | `tests/interface/interface_engine/test_decision_boundary.cpp` | Center |
+| Class Separation | MNIST Demo | `tests/interface/interface_engine/test_class_separation.cpp` | Center |
+| Panel Recovery | `ui_panel_host` | `test_ui_panel_host.cpp` | Follow |
+| Foreign Review | `ui_foreign_review_card` | `test_ui_foreign_review_card.cpp` | Follow |
+
+The groups of `ui_panel_host` and `ui_foreign_review_card` stay in `test_interface_engine.cpp` until the rows Panel Host and Foreign Review Card of the component table above are done. The files of the MNIST demo stand beside the tests of its other panels.
+
 ##### Reads That Follow an Item
 
 A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.

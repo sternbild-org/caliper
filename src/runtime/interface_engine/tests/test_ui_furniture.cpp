@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_vm.h"
 
+#include "../../../../tests/support/interface_engine/recording_backend.h"
 #include "../../../../tests/support/interface_engine/test_tooltip_output.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -14,6 +15,7 @@
 #include <implot.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -1409,4 +1411,42 @@ return {
     CHECK(trunc_col >= 4);
     CHECK_FALSE(trunc_is_nan);
     CHECK_FALSE(trunc_has_val);
+}
+
+TEST_CASE("class_bars: the fill of each vertical bar has the height of its score") {
+    struct BarBackend final : caliper_ui::test::RecordingBackend {
+        std::vector<std::array<float, 4>> fills;
+        void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t) override { fills.push_back({x, y, w, h}); }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        canvas.begin("bars", 600, 200)
+        class_bars.draw(0, 0, 600, 200, sources.tensor("scores"), {
+            index_base = 0, pred_class = 3, title = "Live Probabilities", orientation = "vertical",
+        })
+        canvas.finish()
+    end,
+}
+)luau"), vm.diagnostic().message);
+    const std::vector<double> scores = {0.02, 0.0, 0.05, 0.5, 0.01, 0.12, 0.03, 0.2, 0.06, 0.01};
+    caliper_ui::UiFrameInput input;
+    input.width = 600;
+    input.height = 200;
+    input.tensors["scores"] = {{10}, "f32", scores};
+    const auto out = vm.frame(input, backend);
+    REQUIRE_MESSAGE(out.ok(), out.error.message);
+    // The ground of the panel comes first, then the track and the fill of each class.
+    REQUIRE(backend.fills.size() == 1 + 2 * scores.size());
+    for (std::size_t c = 0; c < scores.size(); ++c) {
+        CAPTURE(c);
+        const auto& track = backend.fills[1 + 2 * c];
+        const auto& fill = backend.fills[2 + 2 * c];
+        CHECK(track[3] > 100.0f);
+        CHECK(fill[0] == track[0]);
+        CHECK(fill[2] == track[2]);
+        CHECK(fill[3] / track[3] == doctest::Approx(scores[c]).epsilon(1e-4));
+        CHECK(fill[1] + fill[3] == doctest::Approx(track[1] + track[3]).epsilon(1e-4));
+    }
 }
