@@ -62,7 +62,11 @@ Four rules hold across Caliper App, Caliper SDK, and every instrument.
 
 ### Instrument ABI
 
-Instruments written in C++ call Caliper through Instrument ABI. They invoke plain C functions with optional [C++ Sugar](../instruments/cpp-sugar.md) and pass no C++ types across the boundary. On macOS and Linux builds with `CALIPER_WITH_VULKAN`, Caliper App loads each library in a separate instrument host. `caliper shot`, Windows, and embed hosts keep in-process loading. The contract stays stable across compilers and standard libraries. That process boundary isolates a native instrument crash from Caliper App. [Trust Model](../instruments/trust-model.md) describes the fault rules. Users who want custom visuals without native binaries author instruments as TOML blueprints and WGSL [Pieces](../agents/pieces.md).
+Instruments written in C++ call Caliper through Instrument ABI. They invoke plain C functions with optional [C++ Sugar](../instruments/cpp-sugar.md) and pass no C++ types across the boundary. The contract stays stable across compilers and standard libraries.
+
+On macOS and Linux builds with `CALIPER_WITH_VULKAN`, Caliper App loads each library in a separate instrument host. `caliper shot`, Windows, and embed hosts keep in-process loading. That process boundary isolates a native instrument crash from Caliper App. [Trust Model](../instruments/trust-model.md) describes the fault rules.
+
+Users who want custom visuals without native binaries author instruments as TOML blueprints and WGSL [Pieces](../agents/pieces.md).
 
 ### No ML Framework in Caliper App
 
