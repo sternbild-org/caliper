@@ -171,7 +171,7 @@ else:
 
 if __package__:
     from . import registry_command_bindings, registry_command_docs, registry_command_keys
-    from . import registry_commands, registry_devices, registry_events
+    from . import registry_commands, registry_devices, registry_events, registry_inputs
 else:
     import registry_command_bindings
     import registry_command_docs
@@ -179,6 +179,7 @@ else:
     import registry_commands
     import registry_devices
     import registry_events
+    import registry_inputs
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -193,6 +194,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "devices",
     "events",
     "commands",
+    "inputs",
     "cli",
 )
 
@@ -3269,6 +3271,12 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=registry_command_bindings.TYPESCRIPT_REL,
                        render=registry_command_bindings.render_typescript),
         ),
+    ),
+    "inputs": RegistryHandler(
+        name="inputs",
+        validate=registry_inputs.validate,
+        attach=registry_commands.attach,
+        full_targets=(FullTarget(rel=registry_inputs.HEADER, render=registry_inputs.render),),
     ),
     "cli": RegistryHandler(
         name="cli",

@@ -1,6 +1,7 @@
 # Host services that also run without a renderer. Shared libraries load these
 # archives through the embed interface, so each needs relocatable code.
 include(src/core/workspace/target.cmake)
+include(src/core/commands/checked_input.cmake)
 # The instrument host converts timestamps even when the builder is off.
 include(src/core/platform/time.cmake)
 include(src/core/platform/signal_handler.cmake)

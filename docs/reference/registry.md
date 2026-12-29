@@ -34,6 +34,7 @@ The generator writes these bound code files:
 - From `registry/devices.toml`, `tools/registry/registry.py` generates `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py`, `sdk/js/devices.gen.ts`, `sdk/instrument/include/caliper/services/device_v1.h`, `sdk/cpp/include/caliper/caliper.hpp`, `sdk/python/caliper/_load_stages.py`, `sdk/python/caliper/loader_host.py`, and `sdk/cpp/include/caliper/embed.hpp`.
 - From `registry/events.toml`, `tools/registry/registry.py` generates `src/core/events_gen.h` and `src/core/events_json.gen.h`.
 - From `registry/commands.toml`, `tools/registry/registry.py` generates `src/core/commands/command_table.json`, `src/core/commands/command_rows.gen.h`, `src/core/command_keys.gen.h`, `src/core/commands/former_names.gen.h`, `src/app/api/command_callers.gen.h`, `sdk/python/caliper/agent/_commands_gen.py`, `sdk/python/caliper/_probes_gen.py`, `sdk/python/caliper/_trace_defaults_gen.py`, `sdk/js/commands.gen.ts`, and `src/core/blueprint/schema/caliper-blueprint-v4.schema.json`.
+- From `registry/inputs.toml`, `tools/registry/registry.py` generates `src/core/commands/input_rows.gen.h`.
 - From `registry/cli.toml`, `tools/registry/registry.py` generates `src/cli/usage_gen.h`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
@@ -61,6 +62,7 @@ Each row below links to the canonical source file on GitHub and lists its genera
 | Device Kinds | [`registry/devices.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/devices.toml) | Public device values, DLPack device types and adapter folders. | None (verified in place) |
 | Command Events | [`registry/events.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/events.toml) | Event kinds, public fields and state records for jobs and the app. | [Run Control and Events](../agents/run-control-and-events.md), [Caliper Net](wire-protocol.md) |
 | Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use and approval need. | [MCP Command Reference](mcp-commands.md) |
+| Checked Input | [`registry/inputs.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/inputs.toml) | Schemas and refusal codes for values that enter Caliper. | None (verified in place) |
 | Caliper CLI | [`registry/cli.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/cli.toml) | Invocations, options and usage text for Caliper CLI. | [Caliper CLI](cli.md) |
 
 ## Generated Reference Pages

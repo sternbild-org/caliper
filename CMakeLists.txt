@@ -370,6 +370,7 @@ if(WIN32)
         CALIPER_HAVE_FILE_RENAME_INFO_EX)
 endif()
 function(caliper_loader_settings target)
+    target_link_libraries(${target} PRIVATE caliper_checked_input)
     # Use the same names as the instrument build, including the optional lib prefix.
     target_compile_definitions(${target} PRIVATE
         CALIPER_LIBRARY_PREFIX="${CMAKE_SHARED_LIBRARY_PREFIX}"

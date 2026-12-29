@@ -67,6 +67,7 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Commands",
         "Commands with their parameters, results, job use and approval need.",
     ),
+    "inputs": ("Checked Input", "Schemas and refusal codes for values that enter Caliper."),
     "cli": (
         "Caliper CLI",
         "Invocations, options and usage text for Caliper CLI.",

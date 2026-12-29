@@ -1,0 +1,44 @@
+# Each schema describes values after the reader decodes them. A version string
+# becomes three numbers, just as a numeric environment variable becomes a number.
+# Use command schema references to fixed limits and versions for registry values.
+schema_version = 1
+
+[defs]
+positive_uint32 = '''
+{"type":"integer","minimum":1,"maximum":4294967295,
+ "description":"The uint32_t abi_epoch field of the Instrument ABI starts at 1. The current epoch is ${versions.abi_epoch}."}
+'''
+positive_int32 = '''
+{"type":"integer","minimum":1,"maximum":2147483647,
+ "description":"The data.schema field must fit the positive int32_t range of the stored data stamp. Zero denotes an absent schema."}
+'''
+unsigned_int32 = '''
+{"type":"integer","minimum":0,"maximum":2147483647,
+ "description":"Each decimal part of instrument.version and compat.min_host must fit a signed 32-bit int in semver_cmp."}
+'''
+version = '''
+{"type":"object","required":["major","minor","patch"],"additionalProperties":false,
+ "properties":{
+   "major":{"$ref":"#/$defs/unsigned_int32"},
+   "minor":{"$ref":"#/$defs/unsigned_int32"},
+   "patch":{"$ref":"#/$defs/unsigned_int32"}
+ }}
+'''
+
+[[inputs]]
+name = "instrument_manifest"
+code = "instrument.bad_manifest"
+schema = '''
+{"type":"object","properties":{
+  "instrument":{"type":"object","properties":{
+    "version":{"$ref":"#/$defs/version"}
+  }},
+  "compat":{"type":"object","properties":{
+    "abi_epoch":{"$ref":"#/$defs/positive_uint32"},
+    "min_host":{"$ref":"#/$defs/version"}
+  }},
+  "data":{"type":"object","properties":{
+    "schema":{"$ref":"#/$defs/positive_int32"}
+  }}
+}}
+'''
