@@ -220,7 +220,7 @@ void AppApi::stop() {
     if (!server_) return;
     // Every agent's file and token go with the API, and the browser session.
     while (!agent_files_.empty()) revoke_agent_file(agent_files_.front().path);
-    server_->end_session("the app stopped its API");
+    server_->end_session(caliper_api::Server::kStopped);
     server_->stop();
     server_.reset();
     if (!file_text_.empty()) caliper_net::remove_hub_file(file_, file_text_);

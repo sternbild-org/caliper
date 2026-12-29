@@ -1671,7 +1671,7 @@ void Server::stop() {
     for (const auto& connection : m.connections) revoke_token(connection.second);
     impl_.reset();
     // Quit: the browser session and any unused launch code go with the server.
-    end_session("the app stopped its API");
+    end_session(kStopped);
 }
 
 uint16_t Server::port() const { return impl_ ? impl_->hub->port() : 0; }
