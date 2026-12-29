@@ -33,9 +33,9 @@ options = { format = "Step {step:,d}  Token {token:d}  Value {value:.3f}", field
 | `si.3` | `12.3k` |
 | `s` | The value as text |
 
-The doubled braces `{{` and `}}` write a literal brace. A field binds a source, a column in the form `<source>.<column>`, or a [reference](state-and-references.md#reference-forms). A source gives its value at the cursor: a tensor of one element, or the last point of a series. A larger tensor shows its shape, such as `[16]`. A field without a value shows a dash. A format that does not fit the type of its value shows `?`.
+The doubled braces `{{` and `}}` write a literal brace. A field binds a source, a column in the form `<source>.<column>`, or a [reference](state-and-references.md#reference-forms). A source gives its value at the cursor: a tensor of one element, or the last point of a series. A larger tensor shows its shape, such as `[16]`. A column gives the number in the last row at the cursor. A field shows a dash if it has no value or the column has no number in that row. A format that does not fit the type of its value shows `?`.
 
-An unknown field name, an open brace and a nested brace are `blueprint.bad_format`. So is a format that does not fit a type that the validator knows. A format has at most 1,024 characters and at most 16 fields. The output has at most 1,024 characters, and a longer output ends with an ellipsis. The draw path formats bound text again when a value changes.
+An unknown column gives the panel error `resolve.unknown_column`. An unknown field name, an open brace and a nested brace are `blueprint.bad_format`. So is a format that does not fit a type that the validator knows. A format has at most 1,024 characters and at most 16 fields. The output has at most 1,024 characters, and a longer output ends with an ellipsis. The draw path formats bound text again when a value changes.
 
 ## Text Places
 

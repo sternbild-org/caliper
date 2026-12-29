@@ -201,6 +201,7 @@ struct PreparedPanel {
     PreparedHistogram histogram;
     PreparedTable table;
     PreparedText text;
+    caliper_builder::TextColumns text_columns;
     PreparedUi ui;
     // A scene panel (blueprint version 1): the live scene it draws, as catalog.list
     // names it ("model" for live:model), and its options. The runtime draws
