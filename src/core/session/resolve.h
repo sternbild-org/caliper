@@ -136,6 +136,11 @@ struct EntityData {
     }
 };
 
+// The number in the last visible row of each source.column binding, or null.
+using TextColumns = std::map<std::string, nlohmann::json>;
+
+bool text_column_binding(const blueprint::Blueprint& blueprint, const std::string& binding);
+
 struct PanelData {
     std::vector<caliper::BoundSource> sources;
     Error error;
@@ -145,9 +150,10 @@ struct PanelData {
     std::vector<EntityData> entities;  // scene panels: one per entity, in blueprint order
     // The generations of the served roots the panel binds, mixed in binding
     // order, with the cursor and the versions of the references it reads;
-    // 0 when it reads neither. Equal to panel_generation() for as long as
+    // 0 without those inputs. Equal to panel_generation() for as long as
     // none of those sources and references changes.
     std::uint64_t generation = 0;
+    TextColumns text_columns;  // shared by the panel's bound text and annotations
 };
 
 // ---- Sources that the app serves ------------------------------------------
@@ -351,14 +357,14 @@ TensorResult resolve_source_tensor(const blueprint::Blueprint* blueprint, std::s
 
 // The generation that resolve_panel() would give panel `panel_id` now, from
 // the sources' generation() alone: a few map lookups and one cheap call per
-// served root, with no data read. 0 when the panel binds no served source or
+// served root, with no data read. 0 when the panel has no variable input or
 // does not exist. The blueprint runtime calls it once per frame for a panel it
 // shows, and resolves the panel again only when it differs from the
 // generation of the data it drew.
 //
 // `chain`, when given, is the one resolve_panel() takes: while the cursor is
 // held, a panel that reads kept steps (a source that keeps steps, or a
-// window) mixes in the cursor's step, so that a move of the cursor changes
+// window) or a bound text column mixes in the cursor's step. A move changes
 // the generation. Without it the cursor is taken as live.
 //
 // With a value store in `chain`, the versions of every reference that the

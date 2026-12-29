@@ -203,6 +203,11 @@ std::string format_value(const FieldFormat& f, const json& v) {
         if (auto it = v.find("shape"); it != v.end() && it->is_array()) return shape_text(*it);
         return "?";
     }
+    // Consecutive integer stamps above 2^53 can have the same double representation.
+    if (v.is_number_integer() && (f.type == 'd' || f.type == 's')) {
+        const std::string digits = v.dump();
+        return f.grouping ? group_digits(digits) : digits;
+    }
     if (v.is_number()) return f.type == 's' ? plain_number(v.get<double>()) : format_number(f, v.get<double>());
     if (f.type != 's') return "?";
     if (v.is_string()) return v.get<std::string>();
