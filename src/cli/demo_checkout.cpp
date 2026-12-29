@@ -157,7 +157,7 @@ bool DemoCheckout::prepare(Mode mode, const DemoSpec& demo, const DemoInstallOpt
     }
 
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoCancelled;
         return false;
     }
     actual_commit = head();
