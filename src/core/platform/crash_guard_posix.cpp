@@ -165,7 +165,9 @@ struct AltStack {
     void*  mem = nullptr;
     size_t size = 0;
     AltStack() {
-        size = std::max<size_t>(static_cast<size_t>(SIGSTKSZ), 64 * 1024);
+        // More space for the signal handler costs memory on each guarded thread.
+        constexpr size_t kMinAltStackBytes = 64 * 1024;
+        size = std::max(static_cast<size_t>(SIGSTKSZ), kMinAltStackBytes);
         mem = std::malloc(size);
     }
     ~AltStack() {
