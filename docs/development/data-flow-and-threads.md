@@ -263,7 +263,8 @@ After the drain, the frame thread updates the live catalog and the programs. It 
 The frame thread takes one view of the step history before it reads the graph or a page.
 Each instrument reads its own sources and cursor from this view.
 The history lock ends before a provider call, evaluation or reply encoding.
-If the receiver writes during the read, it copies the ring indexes and shares the tensor and resource data.
+The first write during a read copies the maps of ring pointers.
+The receiver copies only the rings that it changes and shares the tensor and resource data.
 The frame releases the view after resolution. A page with a private cursor takes its own view.
 
 The step history owns the list of the kept steps and the version of the list. A read of the list goes over the steps that changed since the last read, and the frames share the list. A frame compares the version, thus a frame with no new step reads no step. A list that a frame holds never changes.
