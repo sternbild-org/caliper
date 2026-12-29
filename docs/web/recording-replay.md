@@ -22,18 +22,23 @@ For each view, `ReplaySource` supplies the latest snapshot at or before the sele
 
 A series view shows its samples up to the selected step, each at its absolute index. The gaps in a decimated series stay empty. The timeline holds only recorded steps, and a sample without a step shows with the sample before it. If no sample of a series has a step, the sample indices are the steps.
 
-## Rerun Probe Recording
+## Rerun Recordings
 
-The optional example `examples/python/rerun_recording.py` converts one MNIST probe recording to a local `.calrec` file. It uses the Caliper Py encoder from this checkout. Use a separate Python environment for the Rerun SDK. Disable analytics before the first use of the SDK.
+The optional example `examples/python/rerun_recording.py` converts an MNIST probe or a Rerun DNA recording to a local `.calrec` file. It uses the Caliper Py encoder from this checkout. Use a separate Python environment for the Rerun SDK. Disable analytics before the first use of the SDK.
 
 <!-- recipe -->
 ```sh
 python -m pip install rerun-sdk==0.47.0
 rerun analytics disable
 PYTHONPATH=sdk/python python examples/python/rerun_recording.py probe.rrd probe.calrec --sequence step
+PYTHONPATH=sdk/python python examples/python/rerun_recording.py dna.rrd dna.calrec --rank-time stable_time
 ```
 
 The probe must supply one row per entity at each selected step. It logs a tensor with axes `digit` and `class` at `/scores`, and a float32 grayscale image at `/digit`. Heatmaps keep both arrays at full precision. The `/projection` points carry class IDs. The scalar at `/accuracy` uses the sequence value as its sample index and step. Thus the first sample at step 1 leaves index 0 empty.
+
+The DNA example has a duration timeline. The `--rank-time` option sorts the distinct times and assigns step 0 to the first time. Each stamp keeps the duration in nanoseconds. The player advances one step per display frame, regardless of the time between samples.
+
+The `beads` and `strands` views keep the local coordinates. The `helix` view applies the rotation about the z axis to both groups. Point color shows radius. The `rotation` series gives the angle in radians. The example omits the original colors, line strips, text, log times and storage metadata.
 
 ## Static Page Setup
 
