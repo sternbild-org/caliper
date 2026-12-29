@@ -39,3 +39,71 @@ TEST_CASE("ui_piece: static type-check refuses type errors with exact 1-based li
         CHECK_FALSE(res.diagnostic.message.empty());
     }
 }
+
+TEST_CASE("ui_piece: a call takes a table with a declared type and one without") {
+    struct Option {
+        const char* type;
+        const char* field;
+        const char* value;
+        const char* call;
+        const char* required = "";
+    };
+    // `wrong` is a value that no field of the list accepts.
+    const char* const wrong = "{ {} }";
+    const Option options[] = {
+        {"SliderOpts", "logarithmic", "true", "local _v, _c = ui.slider('s', 1, 0, 2, opts)"},
+        {"SliderOpts", "format", "'%.1f'", "local _a, _b, _c = ui.range('s', 0, 1, 0, 2, opts)"},
+        {"InputTextOpts", "max_length", "8", "local _v, _c = ui.input_text('s', 'a', opts)"},
+        {"TableOpts", "borders", "true", "if ui.begin_table('t', 2, opts) then ui.end_table() end"},
+        {"TableSourceRowsOpts", "row_height", "20", "ui.table_source_rows('t', opts)"},
+        {"AreaOpts", "border", "true", "ui.area('a', 0, 0, 9, 9, opts, function() end)"},
+        {"PlotOpts", "height", "90", "if plot.begin('p', opts) then plot.finish() end"},
+        {"PlotScatter3DOpts", "z", "'depth'", "plot.scatter3d('p', 'points', opts)"},
+        {"PlotDragOpts", "size", "4", "local _x, _y, _c = plot.drag_point(1, 0, 0, opts)"},
+        {"DragOpts", "radius", "4", "local _x, _y, _d = canvas.drag('d', 0, 0, opts)"},
+        {"BrushOpts", "draw", "true", "local _k, _s = canvas.brush('b', opts)"},
+        {"LassoOpts", "draw", "true", "local _k, _s = canvas.lasso('l', opts)"},
+        {"CursorSetOpts", "step", "2", "cursor.set(opts)"},
+        {"AnimOpts", "duration", "0.5", "local _v = anim.value('v', 1, opts)"},
+        {"SceneOpts", "half_height", "1.5", "if scene.begin('v', 64, 64, opts) then scene.finish() end"},
+        {"TensorData", "dtype", "'f32'", "plot.heatmap('h', opts)", "shape = { 1, 1 }, values = { 0 }, "},
+        {"TensorData", "dtype", "'f32'", "ui.image('i', opts)", "shape = { 1, 1 }, values = { 0 }, "},
+        {"TensorData", "dtype", "'f32'", "canvas.image(0, 0, 9, 9, opts)", "shape = { 1, 1 }, values = { 0 }, "},
+    };
+    // The table stands on line 2, an assignment to its field on line 3 and the call on line 4.
+    const auto check = [](const std::string& table, const std::string& assignment, const Option& option) {
+        return caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n"
+            "    local " + table + "\n"
+            "    " + assignment + "\n"
+            "    " + option.call + "\n"
+            "end }\n");
+    };
+    for (const Option& option : options) {
+        const std::string type = option.type;
+        CAPTURE(type);
+        const std::string field = option.field;
+        const std::string start = std::string("{ ") + option.required + field + " = ";
+        const std::string filled = start + option.value + " }";
+        const std::string assignment = "opts." + field + " = " + option.value;
+        for (const auto& accepted : {
+                 check("opts = " + filled, "", option),
+                 check("opts = " + filled, assignment, option),
+                 check("opts: " + type + " = " + filled, assignment, option),
+             })
+            CHECK_MESSAGE(accepted.ok(), accepted.diagnostic.message);
+
+        const std::string refused = start + wrong + " }";
+        const auto undeclared = check("opts = " + refused, "", option);
+        CHECK(undeclared.diagnostic.code == caliper_codes::kPieceUiTypeError);
+        CHECK(undeclared.diagnostic.line == 4);
+        const auto declared = check("opts: " + type + " = " + refused, "", option);
+        CHECK(declared.diagnostic.code == caliper_codes::kPieceUiTypeError);
+        CHECK(declared.diagnostic.line == 2);
+        // A text names a source in place of tensor data. No call takes a text in place of its options.
+        const auto text = check("opts = 'text'", "", option);
+        CHECK(text.ok() == (type == "TensorData"));
+        if (!text.ok())
+            CHECK(text.diagnostic.line == 4);
+    }
+}

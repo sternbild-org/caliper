@@ -676,6 +676,8 @@ When a UI piece completes a frame, the page applies its `state.set` and `cursor.
 
 The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). `piece.check` rejects unknown keys or mismatched field types before any panel frame executes. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
 
+A call takes its option table or a `TensorData` table in the call, from a variable with the declared type, or from a variable with no declared type. Declare the type of the variable if the script sets a field with fixed text values after it makes the table. Declare `{ GestureMark }` or `{ TableHeaderSwatch }` for a variable that holds a list of these records.
+
 `CanvasInput` also provides `pressed`, `dragging`, `buttons_pressed`, `origin_x`, `origin_y`, and `hit`, and `ImageInput` omits those six fields. On the left mouse button, `pressed` is `true` on the button-down frame, while `clicked` is `true` only on release without drag. `origin_x` and `origin_y` record the press position inside the canvas box, and `dragging` is `true` during an active left-button drag. `hit` holds the topmost hit ID from the previous frame of that canvas, or `nil` when no shape matched.
 
 <!-- BEGIN generated ui_luau types -->

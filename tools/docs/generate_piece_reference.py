@@ -457,8 +457,14 @@ def render_markdown(parsed: dict) -> str:
     return "\n".join(lines)
 
 
+def script_types(text: str) -> str:
+    """Name each parameter type as a script declares it. A script cannot name the read-only view of a type."""
+    return re.sub(r"\breadonly<(\w+)>", r"\1", text)
+
+
 def render_call_card(text: str, colormap_source: str) -> str:
     """Read public module fields, including overloads and named furniture types."""
+    text = script_types(text)
     match = re.search(r"constexpr std::string_view kUiColormapNames\[\] = \{(.*?)\};", colormap_source, re.S)
     if not match:
         raise ValueError("no public UI colormap names parsed")
