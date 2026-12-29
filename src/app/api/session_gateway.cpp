@@ -80,7 +80,7 @@ public:
             if constexpr (std::is_same_v<Reply, CommandResult>) completed_ = reply.completed;
             return envelope_text(std::move(reply));
         } catch (...) {
-            return command_error_json("", caliper_codes::kCommandShutdown, "The command layer went away before this completed.",
+            return command_error_json("", caliper_codes::kCommandShutdown, kCommandShutdownText,
                                       "");
         }
     }

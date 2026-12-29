@@ -27,6 +27,8 @@
 
 namespace caliper_api {
 
+inline constexpr char kCommandShutdownText[] = "The command layer went away before this completed.";
+
 class SnapshotEncoder {
 public:
     SnapshotEncoder();

@@ -139,7 +139,7 @@ public:
                 r = result_.get();
             } catch (...) {
                 envelope_ = command_error_json("", caliper_codes::kCommandShutdown,
-                                               "The command layer went away before this completed.", "");
+                                               kCommandShutdownText, "");
                 answered_ = true;
                 return true;
             }
