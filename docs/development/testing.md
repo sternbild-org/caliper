@@ -829,6 +829,20 @@ The full check also verifies the disk image checksum, signature and integrity. S
 
 `caliper_host_names_no_instrument` (label `boundary`) runs `tools/boundaries/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. Its baseline permits the five MNIST titles in `src/runtime/loading/workspace_loading.cpp`. A new title or a stale entry fails the check. CMake registers the test only when it finds Python 3.
 
+## Command Schema Conformance
+
+The standalone CTest project in `tests/commands/schema_suite/` compiles the validator from `src/core/commands/schema.cpp`. Supply a local copy of the JSON Schema Test Suite. Set `SUITE` to its absolute path and record its revision with the test results.
+
+<!-- recipe -->
+```sh
+git -C "$SUITE" rev-parse HEAD
+cmake -S tests/commands/schema_suite -B build/schema-suite -DJSON_SCHEMA_TEST_SUITE="$SUITE"
+cmake --build build/schema-suite
+ctest --test-dir build/schema-suite --output-on-failure
+```
+
+CTest reads one file from `tests/draft2020-12/` for each validation keyword of the command layer. The registry expands local references first. Annotations do not affect the verdict. A missing file, an empty group, a refused schema or a different verdict fails the test. A group can use keywords outside the command subset. The report identifies these groups for review.
+
 ## Builder Suites
 
 With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also compiles the [headless builder modules](module-map.md#headless-builder-modules). CTest then runs those tests beside the tests of Caliper App. CTest names the module entries `builder_<module>`, such as `builder_blueprint`, `builder_loaders` and `builder_session`. Other entries run Caliper MCP (`caliper-mcp`), `caliper-acp-harness`, and `caliper-builder-host` as child processes against a stub agent. `builder_agent_py` runs the pytest suite of Caliper AI (`caliper-agent`). The command `ctest --test-dir cmake-build-release -R '^builder_'` runs only these suites.

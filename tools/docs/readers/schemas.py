@@ -11,11 +11,12 @@ import tomllib
 from pathlib import Path
 
 from tools.docs.generate_piece_reference import SCHEMA_REL
-from tools.docs.readers import Table
+from tools.docs.readers import Table, commands
+from tools.registry import registry_commands
 
 PRESETS = "sdk/python/caliper/agent/presets.json"
 SCOPES = "src/core/commands/inline_chat_scopes.json"
-COMMANDS = "registry/commands.toml"
+COMMANDS = registry_commands.SOURCE_REL
 LIBRARY = "src/compute/programs/library/pieces"
 
 
@@ -235,9 +236,8 @@ def panel_arrays(definitions):
 
 
 def taxonomies(root, definitions):
-    commands = tomllib.loads((root / COMMANDS).read_text(encoding="utf-8"))["commands"]
-    patches = {c["name"]: json.loads(c["args"])["properties"]["patch"]["properties"]
-               for c in commands if c["name"] in ("panel.patch", "control.patch")}
+    arguments = commands.arguments(root, "panel.patch", "control.patch")
+    patches = {name: args["properties"]["patch"]["properties"] for name, args in arguments.items()}
     panel_key, panels = panel_records(definitions)
     kinds = definitions["control"]["properties"]["kind"]["enum"]
     for command, field, values in (("panel.patch", panel_key, panels), ("control.patch", "kind", kinds)):
@@ -268,8 +268,10 @@ def frozen_panels(root):
 def cursor(root):
     registry = tomllib.loads((root / COMMANDS).read_text(encoding="utf-8"))
     # The retired-name check uses this reader on both sides of the rename.
-    definitions = registry["defs"] if "defs" in registry else registry["fragments"]
-    state = json.loads(definitions["cursor_state"])
+    if "defs" in registry:
+        state = registry_commands.fragment_schemas(registry_commands.attach(root, registry))["cursor_state"]
+    else:
+        state = json.loads(registry["fragments"]["cursor_state"])
     rows = [(key, prop["type"], "Yes" if key in state["required"] else "No", prop["description"])
             for key, prop in state["properties"].items()]
     return Table(("Field", "Type", "Required", "Command Description"), rows, [COMMANDS], {"Field", "Type"})

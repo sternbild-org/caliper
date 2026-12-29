@@ -3,11 +3,9 @@
 Each call owns its parsed data and raises ValueError for inconsistent declarations.
 """
 
-import json
-import tomllib
 from pathlib import Path
 
-from tools.docs.readers import Table
+from tools.docs.readers import Table, commands
 from tools.registry.registry_commands import SOURCE_REL
 
 
@@ -24,11 +22,10 @@ def expansion_rows(expansions: dict) -> list[tuple[str, str, str]]:
 
 def read(name: str, root: Path) -> Table:
     if name == "scores reply":
-        commands = tomllib.loads((root / SOURCE_REL).read_text(encoding="utf-8"))["commands"]
-        for command in commands:
-            if command["name"] == "run.eval":
-                expansions = json.loads(command["args"])["properties"]["expand"]["properties"]
-                return Table(("Expansion", "Keys", "Batch Rows"), expansion_rows(expansions),
-                             [SOURCE_REL], code={"Expansion", "Keys"})
-        raise ValueError(f"{SOURCE_REL}: missing run.eval")
+        args = commands.arguments(root, "run.eval")
+        if "run.eval" not in args:
+            raise ValueError(f"{SOURCE_REL}: missing run.eval")
+        expansions = args["run.eval"]["properties"]["expand"]["properties"]
+        return Table(("Expansion", "Keys", "Batch Rows"), expansion_rows(expansions),
+                     [SOURCE_REL], code={"Expansion", "Keys"})
     raise ValueError(f"unknown interpretation table {name!r}")
