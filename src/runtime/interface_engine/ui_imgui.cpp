@@ -252,10 +252,10 @@ ImGuiUiBackend::~ImGuiUiBackend() {
     plot_.restore_input_map();
 }
 
-void ImGuiUiBackend::before_item() {
+void ImGuiUiBackend::before_item(float width) {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    flow_.before_item();
+    flow_.before_item(width);
 }
 
 void ImGuiUiBackend::record_last_item(const char* kind, const std::string& label) {
@@ -545,7 +545,8 @@ ImU32 look_color(ImU32 v, ImU32 fallback) {
 // ---- Layout helpers ---------------------------------------------------------
 
 void ImGuiUiBackend::row_begin() {
-    before_item();
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
     flow_.begin_group(true);
 }
 
@@ -566,7 +567,8 @@ void ImGuiUiBackend::column_end() {
 }
 
 void ImGuiUiBackend::group_begin() {
-    before_item();
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
     flow_.begin_group(false);
 }
 
@@ -576,7 +578,7 @@ void ImGuiUiBackend::group_end() {
 }
 
 void ImGuiUiBackend::field_row_begin(std::string_view label, std::optional<std::string_view> value_text) {
-    before_item();
+    before_item(controls::labeled_row_width());
     fields_.begin(*this, look_, flow_, label, value_text);
 }
 
@@ -791,7 +793,7 @@ std::pair<int, bool> ImGuiUiBackend::tabs(
     std::string_view id,
     const std::vector<std::string>& items,
     std::optional<int> current) {
-    before_item();
+    before_item(controls::tabs_width(look_, items));
     const std::string id_str = id.empty() ? std::string("##tabs") : std::string(id);
     const bool in_row = flow_.in_row();
     const auto result = controls::tabs(look_, id_str, items, current, in_row);
@@ -933,32 +935,32 @@ void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool m
 }
 
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::button_width(label_str, width));
     const auto result = controls::button(panel_id_, label_str, width, height);
     record_last_item("button", label_str);
     return result;
 }
 
 bool ImGuiUiBackend::small_button(std::string_view label) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::button_width(label_str, 0.0f));
     const auto result = controls::small_button(panel_id_, label_str);
     record_last_item("small_button", label_str);
     return result;
 }
 
 std::pair<bool, bool> ImGuiUiBackend::checkbox(std::string_view label, bool value) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::checkbox_width(label_str));
     const auto result = controls::checkbox(panel_id_, label_str, value);
     record_last_item("checkbox", label_str);
     return result;
 }
 
 std::pair<bool, bool> ImGuiUiBackend::toggle(std::string_view label, bool value) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::toggle_width(label_str, look_));
     const auto result = controls::toggle(panel_id_, label_str, value, look_);
     record_last_item("toggle", label_str);
     return result;
@@ -978,7 +980,7 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
     double min_v,
     double max_v,
     const UiSliderOptions& opts) {
-    before_item();
+    before_item(sliders::width(label));
     return sliders::draw(*this, fields_, slider_edits, look_, label, value, min_v, max_v, opts);
 }
 
@@ -996,7 +998,7 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
     int min_v,
     int max_v,
     const UiSliderOptions& opts) {
-    before_item();
+    before_item(sliders::width(label));
     return sliders::draw(*this, fields_, slider_edits, look_, label, value, min_v, max_v, opts);
 }
 
@@ -1007,7 +1009,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
     double min_v,
     double max_v,
     const UiSliderOptions& opts) {
-    before_item();
+    before_item(sliders::width(label));
     return sliders::range(*this, fields_, look_, label, lo, hi, min_v, max_v, opts);
 }
 
@@ -1015,8 +1017,8 @@ std::pair<std::string, bool> ImGuiUiBackend::input_text(
     std::string_view label,
     std::string_view value,
     const UiInputTextOptions& opts) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::field_width(label_str));
     auto result = controls::input_text(panel_id_, label_str, value, opts);
     record_last_item("input_text", label_str);
     return result;
@@ -1026,8 +1028,8 @@ std::pair<int, bool> ImGuiUiBackend::combo(
     std::string_view label,
     int current,
     const std::vector<std::string>& items) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::field_width(label_str));
     const auto result = controls::combo(panel_id_, label_str, current, items);
     if (!items.empty())
         record_last_item("combo", label_str);
@@ -1038,7 +1040,7 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
     std::string_view label,
     int current,
     const std::vector<std::string>& items) {
-    before_item();
+    before_item(controls::segmented_width(look_, items));
     const std::string label_str(label);
     const auto result = controls::segmented(look_, label_str, items, current);
     if (result.bounds)
@@ -1047,8 +1049,8 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
 }
 
 bool ImGuiUiBackend::selectable(std::string_view label, bool selected) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::label_width(label_str));
     const auto result = controls::selectable(panel_id_, label_str, selected, tables_.open());
     record_last_item("selectable", label_str);
     return result;

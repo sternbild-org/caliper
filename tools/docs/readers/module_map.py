@@ -134,7 +134,7 @@ def top_comment(file: Path, text: str) -> str:
         body, end, _ = text[2:].partition("*/")
         if not end:
             raise ValueError(f"{file}: unclosed file comment")
-        return " ".join(line.lstrip().removeprefix("*") for line in body.splitlines())
+        return "\n".join(line.lstrip().removeprefix("*") for line in body.splitlines())
     if file.suffix == ".html" and text.startswith("<!--"):
         return text[4:].partition("-->")[0]
     prefix = {".luau": "--", ".sh": "#"}.get(file.suffix, "//")
@@ -146,12 +146,17 @@ def top_comment(file: Path, text: str) -> str:
         if not line.startswith(prefix):
             break
         lines.append(line.removeprefix(prefix))
-    return " ".join(lines)
+    return "\n".join(lines)
 
 
 def description(source: Path, root: Path) -> tuple[str, str]:
     text = (root / source).read_text(encoding="utf-8-sig")
-    comment = " ".join(top_comment(source, text).split())
+    # A line of one repeated sign frames the comment and is not a part of its text.
+    lines = [line for line in top_comment(source, text).splitlines() if not re.fullmatch(r"\s*([=*-])\1+\s*", line)]
+    # A title line that an empty line follows is a sentence of its own.
+    if len(lines) > 1 and re.search(r"[^\s.:!?]\s*$", lines[0]) and not lines[1].strip():
+        lines[0] = lines[0].rstrip() + "."
+    comment = " ".join(" ".join(lines).split())
     # A period inside a file name or a qualified name does not end the sentence.
     end = re.search(r"\S[.!?](?= |$)", comment)
     if not end:

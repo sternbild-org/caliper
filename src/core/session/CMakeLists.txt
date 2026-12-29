@@ -186,3 +186,11 @@ if(TARGET caliper_builder_session_tests)
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
 endif()
+# The stop test of the stand-in host is in the subprocess suite, because the hosted linux job runs that suite and does
+# not build the session suite.
+if(BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_builder_subprocess_tests PRIVATE tests/platform/test_stand_in_stop_linux.cpp)
+    add_dependencies(caliper_builder_subprocess_tests caliper-builder-host)
+    target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
+        CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>")
+endif()

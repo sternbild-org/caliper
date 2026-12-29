@@ -52,9 +52,8 @@ const isPace = (v: unknown) => v === PACE_RECORDED || v === PACE_EVEN;
 
 /** Lines of a text message, decoded as UTF-8. */
 export function textLines(m: TextMsg): string[] {
-  const dec = new TextDecoder();
   const out: string[] = [];
-  for (let i = 0; i + 1 < m.offsets.length; i++) out.push(dec.decode(m.text.subarray(m.offsets[i], m.offsets[i + 1])));
+  for (let i = 0; i + 1 < m.offsets.length; i++) out.push(utf8Strict.decode(m.text.subarray(m.offsets[i], m.offsets[i + 1])));
   return out;
 }
 

@@ -1,3 +1,4 @@
+// Input routes mouse, keyboard and focus events to the instrument surface.
 #pragma once
 
 #include "runtime/instrument_process/input_queue.h"

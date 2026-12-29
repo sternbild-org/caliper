@@ -1,3 +1,4 @@
+// Checks Metal tensor views and references to exportable storage.
 #include "../torch_fixture.h"
 // Device gates, with the test-only CALIPER_TEST_FORCE_NO_GPU knob folded in.
 static bool mps_ok() {

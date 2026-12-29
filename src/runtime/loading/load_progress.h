@@ -1,3 +1,4 @@
+// LoadProgress combines the progress of individual stages into a report for one load.
 #pragma once
 
 #include <core/source_gate.h>
