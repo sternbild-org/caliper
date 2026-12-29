@@ -283,7 +283,6 @@ private:
     void draw_command_bar(int running_jobs);
     void draw_body(const Context& ctx, const LandingInstrumentsView& instruments_view);
     void draw_rail(const Context& ctx, float x0, float y0, float x1, float y1);
-    void draw_run_preview(const Context& ctx);
     void draw_sessions(const Context& ctx);
     // The session list's row of the attached live session.
     bool attached(const caliper_live::SessionEntry& e) const;

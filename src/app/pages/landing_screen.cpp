@@ -44,6 +44,7 @@
 #include "app/pages/landing_project_form_view.h"
 #include "app/pages/landing_projects_view.h"
 #include "app/pages/landing_recent_model.h"
+#include "app/pages/landing_run_preview.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
 #endif
@@ -764,7 +765,9 @@ void LandingScreen::draw_body(const Context& ctx, const LandingInstrumentsView& 
                 .has_run = ctx.run_preview || has_live_,
                 .draw_demo = [&] { demo_view.draw_featured_demo(*mnist); },
                 .draw_questions = [&] { demo_view.draw_demo_questions(mnist->demo); },
-                .draw_run = [&] { draw_run_preview(ctx); },
+                .draw_run = [&] {
+                    draw_landing_run_preview(ctx, has_live_ ? &live_ : nullptr, navigation_, observations_);
+                },
             }, x0, y0, x1, y1);
             break;
         }
@@ -842,65 +845,6 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
         ImGui::PopFont();
         y += kRailRow;
     }
-}
-
-void LandingScreen::draw_run_preview(const Context& ctx) {
-    RunPreview fallback;
-    if (!ctx.run_preview) {
-        if (live_.script != live_.session) fallback.script = live_.script;
-        fallback.state = live_.lost ? "lost" : live_.ended ? "ended" : "attached";
-    }
-    const RunPreview& run = ctx.run_preview ? *ctx.run_preview : fallback;
-    const bool active = run.state == "starting" || run.state == "running" || run.state == "pausing" ||
-                        run.state == "paused" || run.state == "stepping" || run.state == "connected" ||
-                        run.state == "attached";
-    section_heading(active && !run.detached ? "Current Run" : "Recent Run", nullptr);
-    ImFont* ui = sternbild::fonts().ui;
-    std::string name = run.workspace;
-    if (!run.script.empty() && run.script != run.workspace) {
-        if (!name.empty()) name += " / ";
-        name += run.script;
-    }
-    if (run.detached) name += " (" + run.id + ")";
-    if (!name.empty()) cell_wrapped(name.c_str(), ui, font_size::ui, col::parchment);
-    if (!run.state.empty()) {
-        const std::string status = title_case_word(run.state) + (run.detached ? " (detached)" : "");
-        cell_wrapped(status.c_str(), ui, font_size::ui, active ? col::live_mark : col::secondary);
-    }
-    if (run.step) {
-        const std::string step = "Checkpoint " + std::to_string(*run.step);
-        cell_wrapped(step.c_str(), ui, font_size::ui, col::primary_action);
-    }
-    auto sample = [&](const std::optional<RunPreview::Sample>& point, const char* format, double unit) {
-        if (!point || !std::isfinite(point->value)) return;
-        char text[88];
-        std::snprintf(text, sizeof text, format, point->value * unit);
-        std::string label(text);
-        if (point->step && point->step != run.step) label += " at step " + std::to_string(*point->step);
-        cell_wrapped(label.c_str(), ui, font_size::ui, col::primary_action);
-    };
-    sample(run.accuracy, "Batch accuracy %.1f%%", 100.0);
-    sample(run.loss, "Batch loss %.4g", 1.0);
-
-    if (ctx.connect_run || ctx.reopen_run_workspace) {
-        if (!run.instrument.empty()) cell_wrapped(run.instrument.c_str(), ui, font_size::ui, col::parchment);
-        const char* label = run.instrument.empty() ? "Reopen Workspace" : "Reopen Instrument";
-        if (ctx.connect_run) label = "Connect to Run";
-        ImGui::PushID(run.id.c_str());
-        if (caliper_ui::pressed(ctx.connect_run ? "home:connect-run" : "home:reopen-run", sternbild::key_button("", label))) {
-            navigation_.request_run();
-            navigation_.clear_enter();
-        }
-        remember_item(ctx.connect_run ? "home:connect-run" : "home:reopen-run");
-        ImGui::PopID();
-    } else if (has_live_) {
-        if (caliper_ui::pressed("home:live-page", sternbild::key_button(kLivePageKey, "Live Page"))) {
-            navigation_.request_live();
-            navigation_.clear_enter();
-        }
-        remember_item("home:live-page");
-    }
-    ImGui::Dummy(ImVec2(0.0f, metric::pad));
 }
 
 // Sessions (Attach Session): the live sessions of training scripts on this
