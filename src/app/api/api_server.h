@@ -425,6 +425,8 @@ public:
     // the log (the page came back to the app, the page closed, quit); its
     // tokens are then 401 on every endpoint. stop() ends it too.
     void end_session(const std::string& why);
+    // The `why` of a session that ends because the app stops the server.
+    static constexpr const char* kStopped = "the app stopped its API";
     // True while a browser access token is valid.
     bool session_open() const;
     // The connection of the live browser session, or "" for none.

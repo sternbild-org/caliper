@@ -553,6 +553,12 @@ def test_bad_data_view(dv):
     assert e.value.code == w.ERR_BAD_DATA_VIEW
 
 
+def test_a_view_without_a_source_has_no_data_view():
+    with pytest.raises(w.MessageError) as e:
+        w.resolve_data_view({**ATTN, "sources": []}, None)
+    assert (e.value.code, e.value.message) == (w.ERR_BAD_DATA_VIEW, f"view {ATTN['name']!r} offers no source")
+
+
 def test_budget_clamped():
     r = w.resolve_data_view(ATTN, {"budget": {"max_extent": 10 ** 9}})
     assert r["budget"]["max_extent"] == w.LIMIT_MAX_EXTENT

@@ -8,6 +8,7 @@
 import type { DataView } from './protocol/messages.js';
 import type { ViewFacts } from './views/info.js';
 import { isStreamUrl, resolvePageUrl } from './client/replay.js';
+import { LOG_PREFIX } from './client/socket.js';
 
 export interface WasmSelect {
   view: string;
@@ -160,7 +161,7 @@ export async function mountWasm(container: HTMLElement, options: WasmOptions): P
     if ('onDataView' in handle) handle.onDataView = options.onDataView;
     return handle;
   } catch (e) {
-    console.warn('caliper-view: the WebAssembly views failed to mount; using the TypeScript views', e);
+    console.warn(`${LOG_PREFIX} the WebAssembly views failed to mount; using the TypeScript views`, e);
     container.replaceChildren();
     return null;
   }

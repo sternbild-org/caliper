@@ -1,3 +1,4 @@
+// Checks intervention messages against shared fixtures and validation rules.
 import { CALIPER_WIRE_FIXTURES } from '../env.gen.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

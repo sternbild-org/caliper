@@ -1,3 +1,4 @@
+// Uses the main region pass to set selection bits without a separate shader.
 #include "runtime/draw/platform/region_program.h"
 
 namespace caliper_draw {
