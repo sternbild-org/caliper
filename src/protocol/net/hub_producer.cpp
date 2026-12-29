@@ -253,7 +253,7 @@ void Hub::Impl::evict_oldest_ended() {
     if (oldest.empty()) return;
     ++c.sessions_evicted;
     remove_session(oldest, /*reattach=*/true);
-    log("session " + oldest + " forgotten");
+    log(kForgottenSessionPrefix + oldest + kForgottenSessionSuffix);
     broadcast_sessions();
 }
 

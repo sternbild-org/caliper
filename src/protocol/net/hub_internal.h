@@ -38,6 +38,9 @@ inline uint64_t now_us() {
     return (uint64_t)duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+inline constexpr char kForgottenSessionPrefix[] = "session ";
+inline constexpr char kForgottenSessionSuffix[] = " forgotten";
+
 constexpr double kDefaultRate = CALIPER_NET_DEFAULT_RATE_HZ;
 constexpr double kLimitRate = CALIPER_NET_LIMIT_RATE_HZ;
 // Each viewer subscription gets max_rate messages per second on average, with

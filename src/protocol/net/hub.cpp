@@ -462,7 +462,7 @@ void Hub::Impl::tick() {
             if (old.empty()) break;
             ++c.sessions_evicted;
             remove_session(old, true);
-            log("session " + old + " forgotten");
+            log(kForgottenSessionPrefix + old + kForgottenSessionSuffix);
             broadcast_sessions();
         }
     }
