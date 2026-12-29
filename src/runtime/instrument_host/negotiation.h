@@ -1,3 +1,4 @@
+// The host checks the requirements of an instrument against its capabilities and the stored data schema.
 #pragma once
 #include "runtime/instrument_host/instrument_manifest.h"
 #include <set>

@@ -1,3 +1,4 @@
+// Converts float tensor values to RGBA pixels with a color lookup table.
 #version 450
 // Vulkan port of the Metal cmap_f32 kernel (metal_renderer_mac.mm). The §16
 // cross-backend determinism contract requires BYTE-IDENTICAL output to the

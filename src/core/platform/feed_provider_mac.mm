@@ -1,5 +1,5 @@
 #include "core/platform/feed_provider.h"
-#include "core/stores/feed_store.h"
+#include "core/platform/system_feed.h"
 
 #import <Foundation/Foundation.h>
 #import <IOKit/IOKitLib.h>
@@ -290,32 +290,32 @@ void sample_loop() {
         @autoreleasepool {
             float v;
             if (g_prov.has_cpu) {
-                if (sample_cpu(&v)) publish("sys.cpu.util", t, v);
-                else read_failed(&g_prov.warned_cpu, "sys.cpu.util");
+                if (sample_cpu(&v)) publish(system_feed::cpu.id, t, v);
+                else read_failed(&g_prov.warned_cpu, system_feed::cpu.id);
             }
             if (g_prov.has_mem) {
-                if (sample_mem(&v)) publish("sys.mem.used", t, v);
-                else read_failed(&g_prov.warned_mem, "sys.mem.used");
+                if (sample_mem(&v)) publish(system_feed::memory.id, t, v);
+                else read_failed(&g_prov.warned_mem, system_feed::memory.id);
             }
             // thermal state never fails (public API)
-            publish("sys.thermal.state", t, (float)thermal_state());
+            publish(system_feed::thermal.id, t, (float)thermal_state());
             if (g_prov.has_gpu) {
-                if (sample_gpu(&v)) publish("sys.gpu.util", t, v);
-                else read_failed(&g_prov.warned_gpu, "sys.gpu.util");
+                if (sample_gpu(&v)) publish(system_feed::gpu.id, t, v);
+                else read_failed(&g_prov.warned_gpu, system_feed::gpu.id);
             }
             if (g_prov.has_fan) {
                 if (smc_read_flt(g_prov.smc_conn, "F0Ac", &v))
-                    publish("sys.fan.rpm", t, v);
-                else read_failed(&g_prov.warned_fan, "sys.fan.rpm");
+                    publish(system_feed::fan.id, t, v);
+                else read_failed(&g_prov.warned_fan, system_feed::fan.id);
             }
             if (g_prov.has_temp) {
                 if (smc_read_flt(g_prov.smc_conn, "TB0T", &v))
-                    publish("sys.temp.battery", t, v);
-                else read_failed(&g_prov.warned_temp, "sys.temp.battery");
+                    publish(system_feed::temperature.id, t, v);
+                else read_failed(&g_prov.warned_temp, system_feed::temperature.id);
             }
             if (g_prov.has_power) {
-                if (sample_power(&v)) publish("sys.power.battery", t, v);
-                else read_failed(&g_prov.warned_power, "sys.power.battery");
+                if (sample_power(&v)) publish(system_feed::power.id, t, v);
+                else read_failed(&g_prov.warned_power, system_feed::power.id);
             }
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
@@ -393,23 +393,15 @@ void feed_provider_start(FeedStore& store, FeedReadResult on_read) {
         }
     }
 
-    // Register the readable channels (once; the store refuses duplicates, so a
-    // re-start after a stop on the SAME persistent store is a no-op here). The
-    // 4096-sample ring capacity is passed explicitly at every call site (§2).
-    struct Reg { bool on; const char* id; const char* name; const char* units; };
-    const Reg regs[] = {
-        {g_prov.has_cpu,   "sys.cpu.util",     "CPU Utilization",     "%"},
-        {g_prov.has_mem,   "sys.mem.used", "Memory Used",     "%"},
-        {true,             "sys.thermal.state","Thermal State",       ""},
-        {g_prov.has_gpu,   "sys.gpu.util",     "GPU Utilization",     "%"},
-        {g_prov.has_fan,   "sys.fan.rpm",      "Fan Speed",           "rpm"},
-        {g_prov.has_temp,  "sys.temp.battery", "Battery Temperature", "degC"},
-        {g_prov.has_power, "sys.power.battery","Battery Power",       "W"},
-    };
-    for (const auto& r : regs) {
-        if (!r.on) continue;
-        store.add_channel(r.id, r.name, r.units, 10.0f, kRingCapacity);
-    }
+    system_feed::register_channels(store, kRingCapacity, kPeriodMs, {
+        {system_feed::cpu, g_prov.has_cpu},
+        {system_feed::memory, g_prov.has_mem},
+        {system_feed::thermal, true},
+        {system_feed::gpu, g_prov.has_gpu},
+        {system_feed::fan, g_prov.has_fan},
+        {system_feed::temperature, g_prov.has_temp},
+        {system_feed::power, g_prov.has_power},
+    });
     // Report the store's authoritative live count (add_channel refuses dups, so a
     // re-start on the persistent store adds nothing new — the count is unchanged).
     std::fprintf(stderr,

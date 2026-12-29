@@ -104,7 +104,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     const site = await serve(WEB, (name) => files.includes(name.slice(1)) ? path.join(wasm, name.slice(1)) : null);
     const metrics: { programs: Record<string, unknown> } = { programs: {} };
     try {
-      await page.goto(`${site.origin}/test/blank.html`);
+      await page.goto(site.origin);
       const result = await page.evaluate(async ({ base, frames, plan }) => {
         const { preloadCaliperViews } = await import(base + 'caliper-views-loader.js');
         const { factory, wasm } = await preloadCaliperViews(base);

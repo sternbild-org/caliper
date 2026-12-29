@@ -4,8 +4,9 @@
 # zero internet access or cached MNIST download, then exercises mnist_train with
 # CALIPER_TEST_NO_WINDOW=1 in:
 #   1. --mode none --steps 3 --print-lr (plus CALIPER_RUN_LINK_FILE atomic write)
-#   2. --mode offscreen --steps 3 --png ... (when HAVE_EMBED=ON; handles exit 77 GPU skip)
-#   3. --mode window --hidden --steps 3 --linger 0 --png ... (when HAVE_EMBED=ON and APPLE=ON)
+#   2. --mode app --wait 0 (the instruction that names the action of Caliper App)
+#   3. --mode offscreen --steps 3 --png ... (when HAVE_EMBED=ON; handles exit 77 GPU skip)
+#   4. --mode window --hidden --steps 3 --linger 0 --png ... (when HAVE_EMBED=ON and APPLE=ON)
 cmake_minimum_required(VERSION 3.18)
 
 foreach(var EXE DATA_DIR WORK_DIR)
@@ -177,7 +178,23 @@ if(NOT link_text MATCHES "^http://127\\.0\\.0\\.1:[0-9]+/\\?token=")
     message(FATAL_ERROR "CALIPER_RUN_LINK_FILE has unexpected contents: ${link_text}")
 endif()
 
-# 2. Offscreen mode (--mode offscreen --steps 3 --no-eval --png ...).
+# 2. App mode (--mode app --wait 0). No app attaches, so the example prints how to attach and ends with 3. The output
+# holds the link of the stream, and thus a failure does not print it.
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env
+        "CALIPER_DATA_DIR=${run_dir}/app-data"
+        "CALIPER_MNIST_DATA_DIR=${DATA_DIR}"
+        "CALIPER_TEST_NO_WINDOW=1"
+        "${EXE}" --mode app --wait 0 --no-eval --device cpu
+    RESULT_VARIABLE rc_app
+    OUTPUT_VARIABLE out_app
+    ERROR_VARIABLE err_app
+)
+if(NOT rc_app EQUAL 3 OR NOT out_app MATCHES "press F4 \\(Attach Session\\) and open this script's row")
+    message(FATAL_ERROR "mnist_train --mode app does not name the action of the app (exit ${rc_app})")
+endif()
+
+# 3. Offscreen mode (--mode offscreen --steps 3 --no-eval --png ...).
 if(HAVE_EMBED)
     set(off_png "${run_dir}/offscreen.png")
     execute_process(
@@ -209,7 +226,7 @@ if(HAVE_EMBED)
     endif()
 endif()
 
-# 3. Hidden window mode on macOS (--mode window --hidden --steps 3 --no-eval --linger 0 --png ...).
+# 4. Hidden window mode on macOS (--mode window --hidden --steps 3 --no-eval --linger 0 --png ...).
 if(HAVE_EMBED AND APPLE)
     set(win_png "${run_dir}/window.png")
     execute_process(
