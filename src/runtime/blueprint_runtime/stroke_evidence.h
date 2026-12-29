@@ -34,7 +34,7 @@ struct Bindings {
 
 struct Full {
     std::string id;
-    std::int64_t step;
+    std::int64_t step = 0;
     caliper_builder::TensorData frame;
     std::map<std::string, caliper_builder::TensorData> slots;
 };
@@ -44,7 +44,7 @@ struct Pair {
     Parent full;
     caliper_builder::EvaluationTensor scores;
     caliper_builder::TensorData frame;
-    int square;
+    int square = 0;
     bool combined() const { return full->id == scores.id; }
     std::int64_t position() const;
 };
@@ -88,7 +88,7 @@ private:
     using Ring = std::map<std::int64_t, caliper_builder::TensorData>;
     Ring parents_, children_;
     caliper_builder::AcceptedEvaluations baseline_;
-    bool combined_;
+    bool combined_ = false;
     using Live = caliper_builder::AcceptedEvaluations::Live;
     Live live_;
     Live snapshot(const Pair* pair) const;
@@ -205,13 +205,13 @@ private:
     struct Completion {
         Selection pair;
         std::string run;
-        std::int64_t latest;
+        std::int64_t latest = 0;
         bool stamped = true;
     };
     struct Edit {
         std::vector<float> pixels;
         std::string action;
-        bool reset_stamp;
+        bool reset_stamp = false;
         std::optional<caliper_ui::UiCommandCall> intent;
         std::vector<Stroke> strokes{};
         std::vector<std::vector<float>> rasters{};
