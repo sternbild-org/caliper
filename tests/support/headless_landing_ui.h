@@ -1,15 +1,17 @@
 #pragma once
 // A headless ImGui context for the start screen's tests (pages/landing_screen.h):
 // the house fonts and style, no renderer (textures are marked created at the
-// end of each frame), and clicks, right clicks and typing fed through ImGui's
-// event queue as the platform backend feeds a person's input.
+// end of each frame), named controls and ImGui input events.
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <doctest/doctest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include <functional>
+#include <string>
 
 struct HeadlessLandingUi {
     ImGuiContext* ctx = nullptr;
@@ -48,6 +50,18 @@ struct HeadlessLandingUi {
                 tex->SetTexID(ImTextureID_Invalid);
                 tex->SetStatus(ImTextureStatus_Destroyed);
             }
+        }
+    }
+
+    void press(const std::string& name, const std::function<void()>& draw_fn) {
+        caliper_ui::ControlPress control;
+        // A popup can still be hidden, or a field can need to commit its edit.
+        for (;;) {
+            control.offer(name);
+            frame(draw_fn);
+            const auto answer = control.answer("landing", {});
+            REQUIRE_MESSAGE(answer.error.empty(), answer.error);
+            if (answer.pressed) return;
         }
     }
 
