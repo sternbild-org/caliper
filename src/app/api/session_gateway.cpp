@@ -42,7 +42,7 @@ std::string envelope_text(const CommandResult& r) {
     try {
         return dump(caliper_builder::command_result_to_json(r));
     } catch (...) {
-        return command_error_json(r.id, caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.", "");
+        return command_error_json(r.id, caliper_codes::kCommandHandlerFailed, caliper_builder::kCommandResultJsonError, "");
     }
 }
 

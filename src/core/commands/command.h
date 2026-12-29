@@ -308,6 +308,8 @@ public:
     virtual void cancel() const {}   // Interrupt a blocking write on a disconnected socket.
 };
 
+inline constexpr char kCommandResultJsonError[] = "The result could not be written as JSON.";
+
 struct CommandResult {
     std::string id;
     bool ok = false;
