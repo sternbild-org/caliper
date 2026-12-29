@@ -945,10 +945,11 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 
 The synchronous tools and controls also use a step limit.
 
-<!-- by hand: synchronous_limit is local to guard_interrupt() in src/runtime/interface_engine/ui_vm.cpp. -->
+<!-- BEGIN checked ui_luau step-limit -->
 | Guard | Limit | Enforcement and Basis |
 |---|---|---|
 | `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
+<!-- END checked ui_luau step-limit -->
 
 On Luau `0.748`, the empty VM heap measured 257,280 B on Mac and 248,336 B in WebAssembly. The sandbox used eight safe libraries and `luaL_sandbox`.
 
@@ -976,6 +977,16 @@ Registered UI piece refusal, lint, and runtime codes (registry/codes.toml):
   program.ui_error          Runtime Luau error or missing draw export caught by UiCheckpoint
   program.ui_over_memory    Luau heap passed the 64 MiB heap guard, or native frame data passed the 128 MiB frame guard
   program.ui_over_limits    Frame exceeded a per-frame resource guard (source reads, commands, command arrays and buffers, scene views, source textures and scenes, area depth, pick masks)
+```
+
+The strict checker can treat `data` as optional inside a callback, even after `if data then`. This can occur when a single or multiple assignment sets `data` after its declaration. The checker reports `piece.ui_type_error: Expected this to be 'TensorData', but got 'TensorData?'`. If you must assign `data` again, copy its value into a new local variable inside the check. Use that variable in the callback. No cast is necessary.
+
+<!-- fragment: Supply data of type TensorData? and a function show that takes TensorData. -->
+```luau
+if data then
+    local value = data
+    ui.row(function() show(value) end)
+end
 ```
 
 ## Offscreen Gesture Replay and Gallery

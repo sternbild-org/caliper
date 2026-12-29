@@ -17,6 +17,20 @@ class UiLuauReader(unittest.TestCase):
         self.defs.parent.mkdir(parents=True)
         (self.root / UI_VM_REL).write_text('constexpr std::string_view kUiColormapNames[] = {"blue"};')
 
+    def test_step_limit_comes_from_the_file_constant(self):
+        source = self.defs.with_name("ui_frame_guard.cpp")
+        declaration = "constexpr std::uint64_t synchronous_limit = 12345;"
+        source.write_text(f"namespace {{\n{declaration}\n}}\n")
+        self.assertEqual(ui_luau.read("step-limit", self.root).rows, [("synchronous_limit", "12,345")])
+        source.write_text(f"""namespace {{
+// {declaration}
+const char* example = "{declaration}";
+void step() {{ {declaration} }}
+}}
+""")
+        with self.assertRaisesRegex(ValueError, "synchronous_limit"):
+            ui_luau.read("step-limit", self.root)
+
     def test_calls_keep_callback_arguments_and_each_overload(self):
         self.defs.write_text("""
 declare panel: {

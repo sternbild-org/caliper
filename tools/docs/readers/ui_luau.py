@@ -1,16 +1,18 @@
 """Read public module types from the Luau declarations that define the UI API.
 
-The backend header supplies the defaults for optional area fields.
+The backend header supplies the area defaults and the frame guard declares the step limit.
 """
 
 import re
 from pathlib import Path
 
+from tools.boundaries.check_test_design import CPP_STRING
 from tools.boundaries.native_source import strip_comments
 from tools.docs.generate_piece_reference import UI_DEFS_REL
 from tools.docs.readers import Table
 
 BACKEND = "src/runtime/interface_engine/ui_backend.h"
+FRAME_GUARD = "src/runtime/interface_engine/ui_frame_guard.cpp"
 
 
 def record_fields(record: str) -> dict[str, str]:
@@ -114,6 +116,15 @@ def source_views(declarations, records):
 
 
 def read(name: str, root: Path) -> Table:
+    if name == "step-limit":
+        source = strip_comments((root / FRAME_GUARD).read_text(encoding="utf-8"))
+        # Stop at the first nested scope so a function local cannot supply the limit.
+        limit = re.search(r"^namespace\s*\{[^{}]*?\bconstexpr\s+std::uint64_t\s+"
+                          r"(synchronous_limit)\s*=\s*(0|[1-9]\d*)\s*;", CPP_STRING.sub("", source), re.M)
+        if not limit:
+            raise ValueError(f"{FRAME_GUARD}: missing or invalid synchronous_limit")
+        return Table(("Guard", "Limit"), [(limit[1], f"{int(limit[2]):,}")], (FRAME_GUARD,), code={"Guard"})
+
     text = (root / UI_DEFS_REL).read_text(encoding="utf-8")
     records = dict(re.findall(r"^export type (\w+) = (.*?)(?=^export type |^declare |\Z)", text, re.M | re.S))
     named = dict(re.findall(r"^declare (\w+): (\w+)$", text, re.M))

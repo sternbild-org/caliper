@@ -9,6 +9,12 @@
 #include <utility>
 
 namespace caliper_ui {
+namespace {
+
+// Synchronous tools and controls have no opportunity to service Stop.
+constexpr std::uint64_t synchronous_limit = 16000000;
+
+}  // namespace
 
 namespace cmd = caliper_builder::cmd;
 
@@ -49,8 +55,6 @@ void UiFrameGuard::start_execution() {
 }
 
 void UiFrameGuard::step(lua_State* state) {
-    // Synchronous tools and controls have no opportunity to service Stop.
-    constexpr std::uint64_t synchronous_limit = 16000000;
     if (++synchronous_steps > synchronous_limit)
         fail(state, "Synchronous UI piece exceeded its step limit.");
 }
