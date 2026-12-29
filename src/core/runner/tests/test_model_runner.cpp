@@ -1225,7 +1225,7 @@ TEST_CASE("runner: a script that fails before it opens its stream leaves the las
         r.id = id;
         cb::RunEntry e;
         REQUIRE(!runner.start(r, &e));
-        REQUIRE(runner.wait_for(state_is(id, "failed"), 60000));
+        REQUIRE(runner.wait_for(state_is(id, "failed")));
     }
     const std::vector<cb::RunEntry> runs = runner.list();
     const cb::RunEntry* speaks = find(runs, "speaks");
