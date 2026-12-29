@@ -385,7 +385,7 @@ class ManagedRun:
         self._pkg = pkg
         watch_parent()
         with pkg.LOCK:
-            pkg._auto_tried = True       # the server carries the views, not the shared memory
+            pkg._ROUTES.set_auto_tried(True)       # the server carries the views, not the shared memory
         pkg.serve()
         self.restore_checkpoint(pkg, model, optimizer)
 

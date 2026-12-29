@@ -69,6 +69,7 @@ from ._env_gen import (
 from ._machine_budget import control_queue_bytes
 from ._names_gen import PRODUCT_TITLES
 from ._net_ring import Group, NetRing, Pending, Retained, STAGE_SETS, ViewState, canonical
+from ._route_registry import ROUTES
 from ._ring import KIND_HEATMAP, KIND_POINTS, KIND_SERIES, SnapshotMeta, Slot
 
 if TYPE_CHECKING:
@@ -2423,8 +2424,7 @@ class NetServer:
 
 
 class NetRoute:
-    """The route caliper/__init__.py keeps for the server (as ``_Route``).
-    Series reach it through ``caliper._series_tap``, not its ring."""
+    """The registry holds this route for the server. Series use its tap."""
     sync = False
     taps_series = True
 
@@ -2449,8 +2449,7 @@ class NetRoute:
 # ===========================================================================
 def current_server() -> NetServer | None:
     """The running server, or None."""
-    import caliper
-    s = getattr(caliper, "_server", None)
+    s = ROUTES.server()
     return s if s is not None and not s.closed else None
 
 
@@ -2485,9 +2484,7 @@ def _add_route(s) -> None:
     global _producer
     route = NetRoute(s)
     s._route = route
-    caliper._extra_routes.append(route)
-    caliper._set_routes()
-    caliper._series_tap = s.ring.tap
+    ROUTES.admit(route)
     sc = sys.modules.get("caliper._scene")      # 3.2 draft: list the scenes made before
     if sc is not None:
         sc.attach_ring(s.ring)
@@ -2516,7 +2513,7 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
             scope = _stream_scope()
             s = _make_server(port, control)
             _add_route(s)
-        caliper._server = s
+        ROUTES.set_server(s)
         sf = StreamFile(s, scope)
         s._stream_file = sf
         s.producer.stream_file = sf
@@ -2757,12 +2754,7 @@ def _close_admission(server: NetServer) -> None:
     a fixed amount of work, even if another thread continues its training."""
     import caliper
     with caliper.LOCK:
-        route = getattr(server, "_route", None)
-        if route in caliper._extra_routes:
-            caliper._extra_routes.remove(route)
-            caliper._set_routes()
-        if caliper._series_tap == server.ring.tap:
-            caliper._series_tap = None
+        ROUTES.stop_admission(server)
 
 
 def _unroute(server: NetServer) -> None:
@@ -2780,5 +2772,4 @@ def _unroute(server: NetServer) -> None:
             with caliper.LOCK:
                 if _producer is server:
                     _producer = None
-                if getattr(caliper, "_server", None) is server:
-                    caliper._server = None
+                ROUTES.forget_server(server)

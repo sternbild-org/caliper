@@ -56,7 +56,9 @@ from ._convert import (CMAPS, SERIES_CAPACITY, _given_on, check_range, cmap_inde
 from . import _dataview
 from ._dataview import DataViewError
 from ._ring import (DEFAULT_RATE_HZ, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE, KIND_POINTS,
-                    KIND_SERIES, LOCK, Publisher, SnapshotRing, rate_interval)
+                    KIND_SERIES, LOCK, rate_interval)
+from ._route_registry import ROUTES as _ROUTES
+from ._route_registry import _attach_transport as _attach_transport, _detach_transport as _detach_transport
 from ._versions_gen import PYTHON_PACKAGE
 
 if TYPE_CHECKING:
@@ -125,49 +127,6 @@ class ShowStats:
         return True
 
 
-# ---------------------------------------------------------------------------
-# module state: the active routes (transport + its ring)
-# ---------------------------------------------------------------------------
-class _Route:
-    """A transport and the ring that feeds it (session and test transports;
-    the in-process Window is its own route)."""
-    sync = False
-
-    def __init__(self, transport, rate: float = DEFAULT_RATE_HZ):
-        self.transport = transport
-        self.ring = SnapshotRing(transport, rate, on_pending=_publisher.kick)
-        bind_ring = getattr(transport, "_bind_ring", None)
-        if bind_ring is not None:
-            bind_ring(self.ring)
-        self.closed = False
-
-    def close(self) -> None:
-        with LOCK:
-            if self.closed:
-                return
-            self.closed = True
-            try:
-                self.ring.flush(timeout=1.0)
-            except Exception:
-                pass
-        # The transport marks its end first. A viewer keeps the views of an ended session, and drops
-        # a view that an open session removes.
-        close_fn = getattr(self.transport, "close", None)
-        if close_fn is not None:
-            close_fn()
-        with LOCK:
-            self.ring.close()
-
-
-_publisher = Publisher(LOCK)
-atexit.register(_publisher.stop)
-_routes: tuple = ()          # read without the lock on the hot path (atomic swap)
-_window = None               # the in-process Window (window or offscreen), or None
-_session_route: _Route | None = None
-_extra_routes: list = []     # _attach_transport() (tests, custom transports)
-_auto_tried = False
-
-
 def _terminate(signum, frame) -> None:
     # Unwind the interrupted operation before the exit handler takes its locks.
     # The shell convention for an exit due to a signal is 128 + its number.
@@ -182,62 +141,13 @@ def _terminate(signum, frame) -> None:
     raise SystemExit(128 + signum)
 
 
-def _set_routes() -> None:
-    global _routes
-    rs = []
-    if _session_route is not None and not _session_route.closed:
-        rs.append(_session_route)
-    if _window is not None and not _window.closed:
-        rs.append(_window)
-    rs.extend(r for r in _extra_routes if not r.closed)
-    _publisher.rings = [r.ring for r in rs if not r.sync]
-    _routes = tuple(rs)
-    _update_sigterm()
-
-
 def _update_sigterm() -> None:
     def active():
         # The network route stays alive through the drain after close()
         # clears the route list. A second stop must still reach it.
-        return _routes or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
+        return _ROUTES.current() or getattr(sys.modules.get(__name__ + "._net"), "_producer", None)
 
     _platform.update_sigterm(active, _terminate)
-
-
-def _auto_routes() -> tuple:
-    """First call with no transport: open the live session (attach to app)."""
-    global _auto_tried
-    if _auto_tried:
-        return _routes
-    with LOCK:
-        if _auto_tried:
-            return _routes
-        _auto_tried = True
-        if os.environ.get(_env_gen.CALIPER_SESSION, "1") == "0":
-            return _routes
-        try:
-            session()
-        except _SessionUnavailable as e:
-            warnings.warn(f"caliper: {e}; calls do nothing until caliper.window() or "
-                          "caliper.offscreen() is opened", RuntimeWarning, stacklevel=3)
-    return _routes
-
-
-def _attach_transport(transport, rate: float = DEFAULT_RATE_HZ) -> _Route:
-    """Route every call to ``transport`` too (implements caliper._ring.Transport)."""
-    with LOCK:
-        r = _Route(transport, rate)
-        _extra_routes.append(r)
-        _set_routes()
-        return r
-
-
-def _detach_transport(route: _Route) -> None:
-    with LOCK:
-        if route in _extra_routes:
-            _extra_routes.remove(route)
-        _set_routes()
-    route.close()
 
 
 def _sync_result(w, name: str, kind: int, t0: float):
@@ -306,7 +216,7 @@ def _send_final_reads() -> None:
     fails is skipped with a warning, and nothing raises into the script."""
     last = _CTL.n
     entries = _dataview.REGISTRY.fetchable()
-    for r in list(_routes):
+    for r in list(_ROUTES.current()):
         ring = r.ring
         untaken = getattr(ring, "untaken", None)
         if untaken is None:
@@ -350,14 +260,14 @@ def _dispatch(name, rate, make, a, b, c, d, e, *, named=False):
     args = (a, b, c, d, e)
     with LOCK:
         call = plan = None
-        for r in _routes:
+        for r in _ROUTES.current():
             if not _route_attached(r, name):
                 continue
             ring = r.ring
             iv = ring.default_interval if rate is None else rate_interval(rate)
             if not ring.due(name, iv, now):
                 continue
-            device = r.transport._stream_source_device(a) if r is _session_route else None
+            device = r.transport._stream_source_device(a) if r is _ROUTES.session() else None
             if device is not None and not r.transport._supports_stream(device):
                 continue
             if named and call is None:
@@ -380,7 +290,7 @@ def _dispatch(name, rate, make, a, b, c, d, e, *, named=False):
         if sync is not None:
             sync.complete(name)
             res = _sync_result(sync, name, plan.kind, now)
-    _after(_window)
+    _after(_ROUTES.window())
     return res if sync is not None else taken
 
 
@@ -463,7 +373,7 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
     named = dims is not None or data_view is not None
     args = ((_dv_show_call, t, cm, vmin, vmax, (_raw, name, dims, data_view)) if named
             else (plan_show, t, cm, vmin, vmax, _raw))
-    for r in _routes or _auto_routes():
+    for r in _ROUTES.current() or _ROUTES.auto_routes():
         if _route_attached(r, name):
             break
     else:
@@ -529,7 +439,7 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
     named = dims is not None or data_view is not None
     args = ((_dv_points_call, z, labels, classes, cm, (vmin, vmax, name, dims, data_view)) if named
             else (_points_plan, z, labels, classes, cm, (vmin, vmax)))
-    for r in _routes or _auto_routes():
+    for r in _ROUTES.current() or _ROUTES.auto_routes():
         if _route_attached(r, name):
             break
     else:
@@ -574,7 +484,7 @@ def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=Non
     named = dims is not None or data_view is not None
     args = ((_dv_hist_call, t, bins, name, dims, data_view) if named
             else (_hist_plan, t, bins, None, None, None))
-    for r in _routes or _auto_routes():
+    for r in _ROUTES.current() or _ROUTES.auto_routes():
         if _route_attached(r, name):
             break
     else:
@@ -612,9 +522,9 @@ def series(value, name: str = "series", rate=None, *, items=None):
     _name_ok(name)
     if items is not None:
         _CTL.view_items_call(name, "series", items)
-    tap = _series_tap               # caliper.serve() keeps every value for late viewers
+    tap = _ROUTES.series_tap()               # caliper.serve() keeps every value for late viewers
     tapped = tap is not None and tap(name, value)
-    for r in _routes or _auto_routes():
+    for r in _ROUTES.current() or _ROUTES.auto_routes():
         if r.transport.attached() and not getattr(r, "taps_series", False):
             break
     else:
@@ -624,7 +534,7 @@ def series(value, name: str = "series", rate=None, *, items=None):
     sync = None
     with LOCK:
         sp = None
-        for r in _routes:
+        for r in _ROUTES.current():
             if not r.transport.attached() or getattr(r, "taps_series", False):
                 continue
             if sp is None:
@@ -638,7 +548,7 @@ def series(value, name: str = "series", rate=None, *, items=None):
         if sync is not None:
             sync.complete(name)
             res = _sync_result(sync, name, KIND_SERIES, now)
-    _after(_window)
+    _after(_ROUTES.window())
     return res if sync is not None else taken
 
 
@@ -861,7 +771,7 @@ def offer(name: str, sources, kind: str = "heatmap", dims=None, *, data_view=Non
     opts = _dv_options(kind, options)
     entry = _dataview.REGISTRY.offer_view(name, sources, kind, dims, default=data_view, rate=rate,
                                           options=opts)
-    for r in _routes:
+    for r in _ROUTES.current():
         _list_offered(r.ring, [entry])
     return _dataview.REGISTRY.resolved(name)
 
@@ -912,7 +822,7 @@ def update(name: str | None = None):
             raise ValueError(f"no view {name!r} was offered")
         entries = [e]
     _programs.note_update([e.name for e in entries or _dataview.REGISTRY.fetchable() if not e.library])
-    for r in _routes or _auto_routes():
+    for r in _ROUTES.current() or _ROUTES.auto_routes():
         if _route_attached(r, name) or (
             name is None and getattr(r.transport, "n_attached", 0) > 0
             and hasattr(r.ring, "views")
@@ -926,7 +836,7 @@ def update(name: str | None = None):
             for src, s in list(e.sources.items()):
                 if s.get is not None and not s.live:
                     e.updated.add(src)
-                    for r in _routes:
+                    for r in _ROUTES.current():
                         _untaken(r, e.name, src)
         return False
     taken = False
@@ -1037,7 +947,7 @@ def _dv_dispatch(entry, source, tensor=None):
     update_call = tensor is None and not entry.library and not (src_obj is not None and src_obj.live)
     with LOCK:
         call = plan = net = None
-        for r in _routes:
+        for r in _ROUTES.current():
             if not _route_attached(r, name):
                 if update_call:
                     _untaken(r, name, source)
@@ -1056,7 +966,7 @@ def _dv_dispatch(entry, source, tensor=None):
                 continue
             if call is None:
                 call = _dataview.DataCall(entry, source, tensor, entry.options)
-            device = r.transport._stream_source_device(call.original()) if r is _session_route else None
+            device = r.transport._stream_source_device(call.original()) if r is _ROUTES.session() else None
             if device is not None:
                 ok = r.transport._supports_stream(device) and ring._take_stream(
                     name, device, now, _dv_call_plan, (call,))
@@ -1081,7 +991,7 @@ def _dv_dispatch(entry, source, tensor=None):
         if sync is not None:
             sync.complete(name)
             res = _sync_result(sync, name, plan.kind, now)
-    _after(_window)
+    _after(_ROUTES.window())
     return res if sync is not None else taken
 
 
@@ -1089,7 +999,7 @@ def _dv_hook(entry, source, t):
     """watch's hooks: ``t`` (None: fetch it) is source ``source`` of the grouped
     view ``entry``. A source no route needs records its shape (metadata) and
     returns; nothing happens while nothing is attached."""
-    for r in _routes:
+    for r in _ROUTES.current():
         if _route_attached(r, entry.name):
             break
     else:
@@ -1132,15 +1042,15 @@ def session(auto_launch: bool = False, viewer_path: str | None = None,
     Raises:
         RuntimeError: When the build has no session transport.
     """
-    global _session_route
     with LOCK:
-        if _session_route is not None and not _session_route.closed:
-            tr = _session_route.transport
+        route = _ROUTES.session()
+        if route is not None and not route.closed:
+            tr = route.transport
             if not tr.closed:
                 if auto_launch and not tr.viewer_alive():
                     tr.launch_viewer()
                 return tr
-            _session_route.close()
+            route.close()
         try:
             from .live import SessionTransport
         except ImportError as e:
@@ -1149,8 +1059,7 @@ def session(auto_launch: bool = False, viewer_path: str | None = None,
                 f"(caliper.live.SessionTransport is missing: {e})") from None
         tr = SessionTransport.open(auto_launch=auto_launch, viewer_path=viewer_path,
                                    script_name=script_name or _script_name())
-        _session_route = _Route(tr, DEFAULT_RATE_HZ)
-        _set_routes()
+        _ROUTES.set_session(tr)
         return tr
 
 
@@ -1197,18 +1106,16 @@ def window(width: int = 1280, height: int = 800, title: str = "caliper", *,
         RuntimeError: When called off the main thread.
     """
     _check_main_thread("window")
-    global _window
     from ._inproc import Window
     with LOCK:
-        w = _window
+        w = _ROUTES.window()
         if w is not None and not w.closed:
             if not w.sync and w.offscreen == offscreen:
                 return w
             w.close()
-        _window = Window(width, height, title, offscreen=offscreen, fps=fps, rate=rate,
-                         activate=activate, heartbeat=heartbeat, on_pending=_publisher.kick)
-        _set_routes()
-        return _window
+        _ROUTES.set_window(Window(width, height, title, offscreen=offscreen, fps=fps, rate=rate,
+                                 activate=activate, heartbeat=heartbeat, on_pending=_ROUTES.publisher().kick))
+        return _ROUTES.window()
 
 
 def offscreen(width: int = 256, height: int = 256):
@@ -1234,15 +1141,14 @@ def offscreen(width: int = 256, height: int = 256):
         RuntimeError: When called off the main thread.
     """
     _check_main_thread("offscreen")
-    global _window
     from ._inproc import Window
     with LOCK:
-        if _window is not None:
-            _window.close()
-            _window = None
-        _window = Window(width, height, offscreen=True, sync=True)
-        _set_routes()
-        return _window
+        w = _ROUTES.window()
+        if w is not None:
+            w.close()
+            _ROUTES.clear_window()
+        _ROUTES.set_window(Window(width, height, offscreen=True, sync=True))
+        return _ROUTES.window()
 
 
 def run(fn, *args, **kwargs):
@@ -1267,7 +1173,7 @@ def run(fn, *args, **kwargs):
         RuntimeError: When a window is open and the call is not on the main thread.
         Exception: Any exception of `fn`, re-raised on the calling thread.
     """
-    w = _window
+    w = _ROUTES.window()
     if w is not None and not w.closed and not w.offscreen:
         return w.run(fn, *args, **kwargs)
     return fn(*args, **kwargs)
@@ -1285,7 +1191,7 @@ def flush(timeout: float = 5.0) -> int:
         int: How many snapshots are still pending after `timeout`.
     """
     with LOCK:
-        return sum(r.ring.flush(timeout=timeout) for r in _routes if _has_viewer(r.transport))
+        return sum(r.ring.flush(timeout=timeout) for r in _ROUTES.current() if _has_viewer(r.transport))
 
 
 def _has_viewer(transport) -> bool:
@@ -1311,11 +1217,11 @@ def spin(seconds: float | None = None) -> None:
         RuntimeError: When a window is open and the call is not on the main thread.
     """
     flush()
-    w = _window
+    w = _ROUTES.window()
     if w is not None and not w.closed and not w.sync:
         w.loop(seconds)
         return
-    s = _session_route
+    s = _ROUTES.session()
     if s is not None and not s.closed:
         s.transport.wait_viewer(timeout=seconds)
         return
@@ -1332,14 +1238,8 @@ def close() -> None:
     On POSIX, a route on the main thread installs a SIGTERM handler if the script uses
     the default action. SIGTERM requests shutdown and exits through this cleanup.
     """
-    global _window, _session_route, _auto_tried
     with LOCK:
-        w, _window = _window, None
-        s, _session_route = _session_route, None
-        extras = list(_extra_routes)
-        _extra_routes.clear()
-        _auto_tried = False
-        _set_routes()
+        w, s, extras = _ROUTES.release()
     if w is not None:
         w.close()
     if s is not None:
@@ -1364,9 +1264,9 @@ def remove(name: str) -> bool:
         sc.forget(name)
     _CTL.forget_view(name)
     with LOCK:
-        for r in _routes:
+        for r in _ROUTES.current():
             r.ring.forget(name)
-        w = _window
+        w = _ROUTES.window()
         if w is not None and not w.closed:
             try:
                 found = w.core.live_view_remove(name) or found
@@ -1403,10 +1303,10 @@ def stats() -> dict:
     """
     with LOCK:
         out = {}
-        for r in _routes:
-            key = "window" if r is _window else ("session" if r is _session_route else repr(r))
+        for r in _ROUTES.current():
+            key = "window" if r is _ROUTES.window() else ("session" if r is _ROUTES.session() else repr(r))
             d = {"ring": dict(r.ring.counters)}
-            if r is _window and not r.closed:
+            if r is _ROUTES.window() and not r.closed:
                 d.update(r.stats())
             elif hasattr(r.transport, "stats"):
                 d["transport"] = r.transport.stats()
@@ -1418,7 +1318,7 @@ def stats() -> dict:
 # readback and compatibility (the in-process core)
 # ---------------------------------------------------------------------------
 def _require_window(what: str):
-    w = _window
+    w = _ROUTES.window()
     if w is None or w.closed:
         raise RuntimeError(f"caliper.{what}(): no live core (call caliper.offscreen() or "
                            "caliper.window() first)")
@@ -1516,7 +1416,7 @@ def view_count() -> int:
     Returns:
         int: The number of views. 0 without a core.
     """
-    w = _window
+    w = _ROUTES.window()
     return w.core.view_count() if w is not None and not w.closed else 0
 
 
@@ -1591,7 +1491,7 @@ def live_paused() -> bool:
     Returns:
         bool: `True` while paused. `False` without a core.
     """
-    w = _window
+    w = _ROUTES.window()
     return bool(w.core.live_paused()) if w is not None and not w.closed else False
 
 
@@ -1618,7 +1518,7 @@ def log_lines() -> list[str]:
     Returns:
         list[str]: The lines. `[]` without a core.
     """
-    w = _window
+    w = _ROUTES.window()
     return w.core.log_lines() if w is not None and not w.closed else []
 
 
@@ -1644,7 +1544,7 @@ atexit.register(_close_details)
 
 def _native_core():
     """The live ``_native.Core`` (or None), for benchmarks and tests."""
-    w = _window
+    w = _ROUTES.window()
     return w.core if w is not None and not w.closed else None
 
 
@@ -1712,8 +1612,6 @@ def widget(name: str, kind: str | None = None, *, height: int = 320):
 # network stream (caliper.serve: wire protocol v3 over a WebSocket on 127.0.0.1)
 # ---------------------------------------------------------------------------
 __all__ += ["serve"]
-_server = None                      # the running caliper._net.NetServer (read by the widget)
-_series_tap = None                  # its series tap while it runs
 
 
 def serve(port: int = 0, *, control: bool = True):
