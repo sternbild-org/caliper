@@ -137,7 +137,7 @@ void Hub::Impl::overflow(ConnId conn) {
     auto it = peers.find(conn);
     if (it == peers.end() || it->second.closing) return;
     ++c.overflow_closes;
-    close(conn, kCloseOverflow, "send queue full");
+    close(conn, kCloseOverflow, kSendQueueFull);
 }
 
 void Hub::Impl::close(ConnId conn, uint16_t code, const std::string& reason) {

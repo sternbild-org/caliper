@@ -946,7 +946,8 @@ private:
             std::string why = problem();
             if (!why.empty()) return fail_final(why);
             const auto& reason = e.reason;
-            const bool io_error = reason.rfind("send: ", 0) == 0 || reason.rfind("recv: ", 0) == 0;
+            const bool io_error = reason.rfind(caliper_net::kSendErrorPrefix, 0) == 0 ||
+                                  reason.rfind(caliper_net::kReceiveErrorPrefix, 0) == 0;
             // ws_connection.cpp rejects 1006 in peer frames and supplies local socket errors for this code.
             if (was_open && e.code == caliper_net::kCloseAbnormal)
                 return fail_final(io_error ? reason : "the connection ended without a close frame");

@@ -117,6 +117,10 @@ enum : uint16_t {
     kCloseTooBig = 1009,            // a message over max_message_bytes
 };
 
+inline constexpr char kSendQueueFull[] = "send queue full";
+inline constexpr char kSendErrorPrefix[] = "send: ";
+inline constexpr char kReceiveErrorPrefix[] = "recv: ";
+
 struct HttpRequest;
 
 struct Options {

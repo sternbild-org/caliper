@@ -225,7 +225,7 @@ void Conn::flush(std::vector<Event>& ev) {
                 // drop the unread data at the reset, so this read can find nothing
                 // there, and only the peer's own close, which writes its last
                 // messages before its close frame, keeps them (untested there).
-                const std::string why = "send: " + sock_error_text(e);
+                const std::string why = kSendErrorPrefix + sock_error_text(e);
                 if (!reading_ && peer_reset(e) && (phase_ == Phase::Open || phase_ == Phase::Closing))
                     read_some(ev);
                 die(ev, close_code_ ? close_code_ : kCloseAbnormal, why, sock_error_text(e));
@@ -316,7 +316,7 @@ void Conn::read_loop(std::vector<Event>& ev, size_t budget, InputReceipt* receip
             if (interrupted(e)) continue;   // a signal came first: read again
             if (receipt) receipt->remaining_ = 0;
             if (would_block(e)) return;
-            die(ev, kCloseAbnormal, "recv: " + sock_error_text(e), sock_error_text(e));
+            die(ev, kCloseAbnormal, kReceiveErrorPrefix + sock_error_text(e), sock_error_text(e));
             return;
         }
         last_input_ms_ = monotonic_ms();
@@ -462,7 +462,7 @@ void Conn::on_control(uint8_t op, const Bytes& payload, std::vector<Event>& ev) 
         // closes with 1008, as the hub closes a full send queue.
         output_.drop_unsent_pong();
         if (output_.queued_bytes() + payload.size() + 14 > opt_.max_queued_bytes) {
-            fail(kClosePolicy, "send queue full", ev);
+            fail(kClosePolicy, kSendQueueFull, ev);
             return;
         }
         send_control(0xA, std::string(payload.begin(), payload.end()), true);
