@@ -1,4 +1,4 @@
-// gfx_points_view.mm: the points live view's rows of the graphics suite (caliper_gfx_views_tests).
+// gfx_points_view.cpp: the points live view's rows of the graphics suite (caliper_gfx_views_tests).
 //
 // Each case applies a points snapshot to an offscreen core through caliper_core_live_apply, as both
 // transports do, runs frames, and reads the view's render target back. The cases cover what the
@@ -6,7 +6,7 @@
 // palette, and values through each colormap with fixed and automatic ranges, NaN values among them;
 // every point size class by count (7, 5.5, 4 and 3 pixels); the dimmed rest of a selection; a
 // single point; clouds of up to 4,000,000 points; and the three routes of a payload: a CPU tensor,
-// a shared-storage MTLBuffer and a private-storage one, as an MPS tensor is.
+// a shared buffer and a private buffer.
 //
 // The 2-D lattices place every point at a chosen sub-pixel phase (0.5 is a pixel centre), so that
 // the cases where a square's edges fall exactly on pixel centres are drawn on purpose. For lattice
@@ -28,10 +28,9 @@
 #include "runtime/embed/embed_core.h"
 #include "runtime/embed/render_stats.h"
 #include "gpu/colormaps/colormap_keys.h"      // reference_index: the CPU reference's colormap level
-#include "compute/gfx/metal_backend.h"
-#include "compute/gfx/recording_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#include "gpu/shaders/generated/uniforms.h"
+#include "compute/gfx/gfx.h"
+#include "support/gfx/picture_buffer.h"
+#include "support/gfx/point_sprites.h"
 #include "runtime/live/live_points.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/renderer/host_renderer.h"
@@ -50,8 +49,6 @@
 #include <stb_image_write.h>
 #include "../../support/match_reference.h"
 #pragma clang diagnostic pop
-
-#import <Metal/Metal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -90,7 +87,7 @@ struct Core {
         c.width = kCanvasW;
         c.height = kCanvasH;
         c.content_scale = 1.0f;
-        gpu = caliper_core_attach_canvas(core, nullptr, &c) == 1 && MTLCreateSystemDefaultDevice() != nil;
+        gpu = caliper_core_attach_canvas(core, nullptr, &c) == 1 && picture_test::available();
     }
     ~Core() { caliper_core_shutdown(core); }
     void frames(int n) { for (int i = 0; i < n; ++i) caliper_core_frame(core); }
@@ -301,31 +298,13 @@ Payload make_payload(const Case& c, int W, int H) {
     return p;
 }
 
-// A buffer of the payload's bytes after `junk` bytes of 0xAB, in shared or private storage.
-id<MTLBuffer> metal_buffer(id<MTLDevice> dev, const std::vector<float>& v, size_t junk, bool priv) {
-    std::vector<uint8_t> b(junk + v.size() * 4, 0xAB);
-    std::memcpy(b.data() + junk, v.data(), v.size() * 4);
-    id<MTLBuffer> shared = [dev newBufferWithBytes:b.data() length:b.size() options:MTLResourceStorageModeShared];
-    if (!priv) return shared;
-    id<MTLBuffer> out = [dev newBufferWithLength:b.size() options:MTLResourceStorageModePrivate];
-    id<MTLCommandQueue> q = [dev newCommandQueue];
-    @autoreleasepool {
-        id<MTLCommandBuffer> cb = [q commandBuffer];
-        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-        [blit copyFromBuffer:shared sourceOffset:0 toBuffer:out destinationOffset:0 size:b.size()];
-        [blit endEncoding];
-        [cb commit];
-        [cb waitUntilCompleted];
-    }
-    return out;
-}
-
 // What one case drew.
 struct Result {
     int width = 0, height = 0;
     std::vector<uint8_t> rgba;
     Payload payload;
     std::string error;
+    std::string adapter;
     bool drew_pieces = false;
     // What the gestures after the readback gave (draw_case's `after`): the events of the view's sink,
     // the hovered point, the selection's count, and the picture with the selection.
@@ -351,8 +330,8 @@ using After = std::function<void(Core& core, const char* name, Result* out)>;
 bool draw_case(const Case& c, Result* out, const After& after = {}) {
     Core core;
     if (!core.gpu) return false;
-    id<MTLDevice> dev = (__bridge id<MTLDevice>)core.core->renderer->native_device();
-    REQUIRE(bool(dev != nil));
+    REQUIRE(core.core->renderer->interop_device() == picture_test::device_kind);
+    if (auto* gfx = core.core->renderer->gfx()) out->adapter = gfx->caps().adapter;
     const char* name = "pts";
     int W = 0, H = 0;
     if (c.layout == Layout::Lattice) {
@@ -378,7 +357,7 @@ bool draw_case(const Case& c, Result* out, const After& after = {}) {
         REQUIRE((W > 0 && H > 0));
     }
     Payload p = make_payload(c, W, H);
-    id<MTLBuffer> pbuf = nil, abuf = nil;
+    picture_test::Buffer pbuf, abuf;
     CaliperTensor tp{}, ta{};
     CaliperLiveSnapshot s{};
     s.struct_size = sizeof s;
@@ -391,12 +370,12 @@ bool draw_case(const Case& c, Result* out, const After& after = {}) {
         if (!p.aux.empty()) ta = tensor(p.aux.data(), {(int64_t)c.n}, CALIPER_DEV_CPU);
     } else {
         const bool priv = c.route == Route::Private;
-        pbuf = metal_buffer(dev, p.pos, 64, priv);
-        tp = tensor((__bridge void*)pbuf, {(int64_t)c.n, 3}, CALIPER_DEV_METAL);
+        pbuf = picture_test::buffer(p.pos.data(), p.pos.size() * sizeof(float), 64, priv);
+        tp = tensor(pbuf.data, {(int64_t)c.n, 3}, picture_test::device_kind);
         s.data_offset = 64;
         if (!p.aux.empty()) {
-            abuf = metal_buffer(dev, p.aux, 128, priv);
-            ta = tensor((__bridge void*)abuf, {(int64_t)c.n}, CALIPER_DEV_METAL);
+            abuf = picture_test::buffer(p.aux.data(), p.aux.size() * sizeof(float), 128, priv);
+            ta = tensor(abuf.data, {(int64_t)c.n}, picture_test::device_kind);
             s.aux_offset = 128;
         }
     }
@@ -579,10 +558,10 @@ void capture_named(const std::string& name, int W, int H, const std::vector<uint
     CHECK(stbi_write_png(path.c_str(), W, H, 4, rgba.data(), W * 4) != 0);
 }
 
-TEST_CASE("gfx/Metal points view: points@1 matches the saved scene references" * doctest::test_suite("long")) {
+TEST_CASE("gfx/points view: points@1 matches the saved scene references" * doctest::test_suite("long")) {
     {
         Core probe;
-        if (!probe.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU");
+        if (!probe.gpu) CALIPER_SKIP_NO_GPU("no GPU for the offscreen core");
     }
     for (const Case& c : cases()) {
         if (!selected_case(c)) continue;
@@ -591,7 +570,7 @@ TEST_CASE("gfx/Metal points view: points@1 matches the saved scene references" *
         REQUIRE(draw_case(c, &p));
         b.width = p.width;
         b.height = p.height;
-        b.rgba = match_reference::picture("compare", uint32_t(b.width), uint32_t(b.height), nullptr);
+        b.rgba = match_reference::picture("compare", uint32_t(b.width), uint32_t(b.height), nullptr, p.adapter.c_str());
         CHECK_MESSAGE(p.drew_pieces, c.name, ": points@1 did not draw: ", p.error);
         REQUIRE(b.width == p.width);
         REQUIRE(b.height == p.height);
@@ -703,10 +682,10 @@ void gestures(Core& core, const char* name, Result* out) {
     caliper_live_views::set_event_sink(core.core, {});
 }
 
-TEST_CASE("gfx/Metal points view: picks, hovers and selections are the same for CPU and device payloads") {
+TEST_CASE("gfx/points view: picks, hovers and selections are the same for CPU and device payloads") {
     {
         Core probe;
-        if (!probe.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU");
+        if (!probe.gpu) CALIPER_SKIP_NO_GPU("no GPU for the offscreen core");
     }
     for (const Case& c : cases()) {
         if (!selected_case(c)) continue;
@@ -740,43 +719,18 @@ TEST_CASE("gfx/Metal points view: picks, hovers and selections are the same for 
     }
 }
 
-// How Metal rasterises a point sprite: one sprite of size s at a known sub-pixel centre, read back
+// How the device rasterizes a point sprite: one sprite of size s at a known sub-pixel centre, read back
 // along its centre row and column, against the exact square [c - s/2, c + s/2] with the centre
 // snapped to 1/256 of a pixel and a pixel covered when its centre lies inside (top-left rule). For
 // every whole and half size the sprite is the exact square; for a fractional size a pixel may differ
 // from it only within kSpriteSlack of the square's edge.
 constexpr float kSpriteSlack = 1.0f / 32.0f + 1.0f / 256.0f;
 
-TEST_CASE("gfx/Metal point sprites: whole and half sizes are exact squares, other sizes within the bound") {
-    id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-    if (dev == nil || caliper_test::force_no_gpu()) CALIPER_SKIP_NO_GPU("no Metal device");
-    static const char* kSrc = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct P { float4 pos [[position]]; float size [[point_size]]; };
-vertex P vs(uint vid [[vertex_id]], constant float4* a [[buffer(0)]]) {
-    P o; o.pos = float4(a[vid].x, a[vid].y, 0.5, 1.0); o.size = a[vid].z; return o;
-}
-fragment float4 fs(P in [[stage_in]]) { return float4(1.0); }
-)";
-    NSError* err = nil;
-    id<MTLLibrary> lib = [dev newLibraryWithSource:@(kSrc) options:nil error:&err];
-    REQUIRE_MESSAGE(bool(lib != nil), (err ? err.localizedDescription.UTF8String : "no library"));
-    MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
-    pd.vertexFunction = [lib newFunctionWithName:@"vs"];
-    pd.fragmentFunction = [lib newFunctionWithName:@"fs"];
-    pd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
-    pd.inputPrimitiveTopology = MTLPrimitiveTopologyClassPoint;
-    id<MTLRenderPipelineState> ps = [dev newRenderPipelineStateWithDescriptor:pd error:&err];
-    REQUIRE(bool(ps != nil));
+TEST_CASE("gfx/point sprites: whole and half sizes are exact squares, other sizes within the bound") {
+    if (!picture_test::available() || caliper_test::force_no_gpu()) CALIPER_SKIP_NO_GPU("no GPU for point sprites");
     // One sprite per 32 x 32 cell of a 1,024 x 1,024 target, 1,024 at a time.
     constexpr int kSide = 1024, kCell = 32, kPer = (kSide / kCell) * (kSide / kCell);
-    MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                  width:kSide height:kSide mipmapped:NO];
-    td.usage = MTLTextureUsageRenderTarget;
-    td.storageMode = MTLStorageModeShared;
-    id<MTLTexture> tex = [dev newTextureWithDescriptor:td];
-    id<MTLCommandQueue> q = [dev newCommandQueue];
+    const auto draw = picture_test::point_sprites(kSide);
     // The sizes: every whole and half size from 1.5, the smallest the points view draws (3 pixels at
     // the depth cues' least scale), to 14, then 3 to 14 in steps of 1/256; at eight sub-pixel phases
     // of the centre on each axis.
@@ -806,23 +760,7 @@ fragment float4 fs(P in [[stage_in]]) { return float4(1.0); }
             centre[2 * k] = std::floor((verts[4 * k] * 0.5f + 0.5f) * kSide * 256.0f + 0.5f) / 256.0f;
             centre[2 * k + 1] = std::floor((0.5f - verts[4 * k + 1] * 0.5f) * kSide * 256.0f + 0.5f) / 256.0f;
         }
-        @autoreleasepool {
-            MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
-            rp.colorAttachments[0].texture = tex;
-            rp.colorAttachments[0].loadAction = MTLLoadActionClear;
-            rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
-            rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-            id<MTLBuffer> vb = [dev newBufferWithBytes:verts.data() length:verts.size() * 4 options:MTLResourceStorageModeShared];
-            id<MTLCommandBuffer> cb = [q commandBuffer];
-            id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rp];
-            [enc setRenderPipelineState:ps];
-            [enc setVertexBuffer:vb offset:0 atIndex:0];
-            [enc drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:n];
-            [enc endEncoding];
-            [cb commit];
-            [cb waitUntilCompleted];
-            [tex getBytes:px.data() bytesPerRow:kSide * 4 fromRegion:MTLRegionMake2D(0, 0, kSide, kSide) mipmapLevel:0];
-        }
+        draw(verts, px);
         for (size_t k = 0; k < n; ++k) {
             const Sprite& sp = all[base + k];
             const bool whole = sp.s == std::floor(sp.s * 2.0f) / 2.0f;

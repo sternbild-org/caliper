@@ -1255,24 +1255,35 @@ set_tests_properties(caliper_live_views_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_live_views_tests")
 set_tests_properties(caliper_live_views_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 
+endif()  # APPLE (live tests)
+
 # caliper_gfx_views_tests — the graphics suite's rows of the live views drawn by an offscreen core
-# (tests/interface/gfx/gfx_points_view.mm), with saved PNG references under tests/match_references.
+# (tests/interface/gfx/gfx_points_view.cpp), with saved PNG references under tests/match_references.
 # Labelled gfx with caliper_gfx_tests. The points view draws with the library pieces, which only a build with
 # the builder part has.
-if(CALIPER_WITH_BUILDER)
-add_executable(caliper_gfx_views_tests interface/gfx/gfx_points_view.mm)
-target_link_libraries(caliper_gfx_views_tests PRIVATE caliper_test_support libcaliper caliper::sdk)
+if(CALIPER_WITH_BUILDER AND TARGET caliper_picture_buffer)
+add_executable(caliper_gfx_views_tests interface/gfx/gfx_points_view.cpp)
+target_link_libraries(caliper_gfx_views_tests PRIVATE caliper_test_support libcaliper caliper::sdk caliper_picture_buffer)
+if(APPLE)
+    target_sources(caliper_gfx_views_tests PRIVATE support/gfx/platform/point_sprites_mac.mm)
+    set_source_files_properties(support/gfx/platform/point_sprites_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_target_properties(caliper_gfx_views_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+else()
+    target_sources(caliper_gfx_views_tests PRIVATE support/gfx/platform/point_sprites_linux.cpp)
+    target_link_libraries(caliper_gfx_views_tests PRIVATE Vulkan::Headers caliper_device)
+endif()
 target_include_directories(caliper_gfx_views_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/third_party/stb)
 target_compile_definitions(caliper_gfx_views_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
     CALIPER_MATCH_SUITE="points_view")
 set_target_properties(caliper_gfx_views_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-set_source_files_properties(interface/gfx/gfx_points_view.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 add_test(NAME caliper_gfx_views_tests COMMAND caliper_gfx_views_tests --test-suite-exclude=long)
 set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 25 RESOURCE_LOCK gpu ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_views_tests;CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
+if(NOT APPLE)
+    set_property(TEST caliper_gfx_views_tests APPEND PROPERTY LABELS spark)
 endif()
-endif()  # APPLE (live tests)
+endif()
 
 # The hosted core needs a renderer object even for CPU data with no draw.
 if(TARGET caliper_catalog_providers_tests AND (TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend))
@@ -1632,7 +1643,7 @@ foreach(_mixed_test caliper_ui_tests caliper_ui_soak_tests)
     caliper_long_cases(${_mixed_test})
 endforeach()
 # Each long case of the two graphics programs draws with the library pieces.
-if(APPLE AND CALIPER_WITH_BUILDER)
+if(TARGET caliper_gfx_views_tests)
     caliper_long_cases(caliper_gfx_views_tests)
 endif()
 

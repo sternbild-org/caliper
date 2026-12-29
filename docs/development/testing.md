@@ -445,7 +445,7 @@ The browser rows, and `sdk/js/tests/colormap.spec.ts`, which checks the TypeScri
 
 ### Views Suite
 
-`caliper_gfx_views_tests` (`tests/interface/gfx/gfx_points_view.mm`) draws the points view through an offscreen core.
+`caliper_gfx_views_tests` (`tests/interface/gfx/gfx_points_view.cpp`) draws the points view through an offscreen core.
 It compares `points@1` with saved scene images in `tests/support/match_references/points_view/`.
 The cases cover 2-D lattices, point sizes, subpixel positions, colormaps, categorical colors, selections and 3-D depth cues.
 CPU, shared-storage and private-storage payloads use the same library piece.
