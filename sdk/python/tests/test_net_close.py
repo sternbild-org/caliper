@@ -108,6 +108,26 @@ def test_a_stop_after_the_event_loop_closed_has_no_work(server, monkeypatch, end
     assert server.closed and server.stats()["last_close"] is None
 
 
+def _block_writes(server, viewer):
+    """Queue a frame that cannot leave: the viewer reads nothing more, and the frame is larger than
+    the two socket buffers together. A buffer with a set size does not grow, thus the block does
+    not depend on the limits of the kernel."""
+    big = torch.randn(2048, 2048, device=DEV)
+    viewer.send(w.Hello("viewer"))
+    viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
+    ws, = server._listener.conns
+    sender = ws.transport.get_extra_info("socket")
+    sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 64 << 10)
+    assert (sender.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+            + viewer.s.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)) < big.nbytes
+    caliper.show(big, name="big", rate=0)  # The first call registers the offer.
+    viewer.expect(lambda m: isinstance(m, w.Views) and any(
+        v["name"] == "big" and v["sources"] for v in m.views), "the offer")
+    viewer.send(w.Subscribe(1, "big", 1, max_rate=240.0, data_view={"budget": {"max_extent": 2048}}))
+    viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == 1, "the subscription")
+    assert caliper.show(big, name="big", rate=0)
+
+
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
 def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, monkeypatch):
     """test_net_ws_posix.cpp has the case of the native sender."""
@@ -120,17 +140,8 @@ def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, mo
         drop(listener, ws, cause)
 
     monkeypatch.setattr(_net._Listener, "_drop", record_drop)
-    big = torch.randn(2048, 2048, device=DEV)
     with RawViewer(server) as viewer:
-        viewer.send(w.Hello("viewer"))
-        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
-        caliper.show(big, name="big", rate=0)  # The first call registers the offer.
-        viewer.expect(lambda m: isinstance(m, w.Views) and any(
-            v["name"] == "big" and v["sources"] for v in m.views), "the offer")
-        viewer.send(w.Subscribe(1, "big", 1, max_rate=240.0, data_view={"budget": {"max_extent": 2048}}))
-        # The viewer reads nothing more. One frame is larger than the socket buffers.
-        viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == 1, "the subscription")
-        caliper.show(big, name="big", rate=0)
+        _block_writes(server, viewer)
         viewer_closed.wait()
     assert len(blocked) == 1 and blocked[0] > 0
     assert not server.stats()["connections"]
@@ -142,31 +153,25 @@ def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, mo
 
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
 def test_write_interval_ends_a_close_that_the_peer_blocks(server, monkeypatch):
-    """The close keeps its reason and reports the loss, without an abort."""
-    big = torch.randn(2048, 2048, device=DEV)
-    show = lambda: caliper.show(big, name="big", rate=0)  # noqa: E731
+    """The close keeps its reason and reports the loss, without an abort. The watch of the
+    connection starts its first interval at the request of the close, thus the request is first."""
+    monkeypatch.setattr(_net, "WS_WRITE_TIMEOUT_MS", 50)
+    requested = asyncio.Event()
+    request, watch = _net._Listener._request, _net._Listener._watch_writes
 
-    async def go():
-        async with Client(server, max_queue=1) as c:
-            await c.subscribe(1, "big", {"budget": {"max_extent": 2048}}, max_rate=240, pump=show)
-            await c.expect(w.Snapshot, pump=show)
-            c.ws.transport.pause_reading()
-            try:
-                await _wait_for_stall(server, show, replacements=1)
-                ended = asyncio.create_task(asyncio.to_thread(server.close))
-                await asyncio.to_thread(server._ending.wait)
-                # The watch of the connection waits for its first interval. A
-                # second watch with a short interval starts after the request.
-                monkeypatch.setattr(_net, "WS_WRITE_TIMEOUT_MS", 50)
-                listener = server._listener
-                ws, = listener.conns
-                watch = asyncio.run_coroutine_threadsafe(listener._watch_writes(ws), server._loop)
-                await asyncio.wrap_future(watch)
-                await ended
-            finally:
-                c.ws.transport.abort()
+    def record_request(listener, ws, link, code, reason):
+        request(listener, ws, link, code, reason)
+        requested.set()
 
-    run(go())
+    async def watch_after_request(listener, ws):
+        await requested.wait()
+        await watch(listener, ws)
+
+    monkeypatch.setattr(_net._Listener, "_request", record_request)
+    monkeypatch.setattr(_net._Listener, "_watch_writes", watch_after_request)
+    with RawViewer(server) as viewer:
+        _block_writes(server, viewer)
+        server.close()
     end = server.stats()["last_close"]
     assert end.pop("unsent_bytes") > 0
     assert end == {"id": end["id"], "requested_code": 1000, "requested_reason": "normal", "code": 1006,
