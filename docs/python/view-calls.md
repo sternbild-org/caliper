@@ -9,7 +9,7 @@ The view calls of Caliper Py send snapshots to eligible routes.
 
 ## Call Cost
 
-The first call can open a session. Later calls check which routes can accept a snapshot. A network series can retain samples before a viewer connects. A static scene batch can also take a snapshot without a viewer. A scene call also runs argument checks on metadata and host values, and it copies tensors from non-host devices without queued copies to CPU. With no viewer of the scene attached, `scene.mesh`, `scene.lines` and `scene.points` cost a few microseconds ([Python Calls](../development/platform-and-memory.md#python-calls)).
+The first call can open a session. Later calls check which routes can accept a snapshot. A network series can retain samples before a viewer connects. A static scene batch, or `caliper.audio()` on an active network route with `CALIPER_AUDIO=1`, can also stage data without a viewer. A scene call also runs argument checks on metadata and host values, and it copies tensors from non-host devices without queued copies to CPU. With no viewer of the scene attached, `scene.mesh`, `scene.lines` and `scene.points` cost a few microseconds ([Python Calls](../development/platform-and-memory.md#python-calls)).
 
 ## Rate Limit
 
@@ -17,7 +17,7 @@ Each view has a rate limit for each route. The `rate` argument of the call sets 
 
 | `rate` | Meaning |
 |---|---|
-| `None` (default) | The default of the route: 60 snapshots per second (`DEFAULT_RATE_HZ`) for the session and the window, and every call for `offscreen()`. `window(rate=...)` changes the window default |
+| `None` (default) | 60 snapshots per second (`DEFAULT_RATE_HZ`) for the session, the window, and the network route. Every call for `offscreen()` and `caliper.audio()`. `window(rate=...)` changes the window default |
 | `> 0` | At most that many snapshots per second for this view |
 | `0` | A snapshot on every call, when a slot is free |
 
