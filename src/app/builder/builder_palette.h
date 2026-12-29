@@ -21,7 +21,6 @@ struct BuilderPalette {
         std::function<void(DragPayload, float, float)> press;
         std::function<void(const std::string&)> set_filter;
         std::function<void(const std::string&)> toggle_expanded;
-        std::function<void(bool)> set_show_all_runs;
         std::function<void(const nlohmann::json&)> select_piece;
         std::function<void()> draw_piece_actions;
         std::function<void()> open_file_prompt;

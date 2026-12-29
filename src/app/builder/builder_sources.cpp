@@ -172,7 +172,6 @@ const std::vector<PaneListItem>& BuilderSources::list_items() const {
         return false;
     };
     // rows_ holds a run's metrics together, newest run first (rebuild).
-    size_t runs_listed = 0, runs_total = 0;
     for (size_t i = 0; i < rows_.size();) {
         const PaneSource& r = rows_[i];
         if (r.group != PaneSource::Group::metric) {
@@ -186,7 +185,6 @@ const std::vector<PaneListItem>& BuilderSources::list_items() const {
         }
         size_t end = i;
         while (end < rows_.size() && rows_[end].group == PaneSource::Group::metric && rows_[end].run == r.run) ++end;
-        ++runs_total;
         PaneListItem run;
         run.kind = PaneListItem::Kind::run;
         run.run = r.run;
@@ -198,31 +196,20 @@ const std::vector<PaneListItem>& BuilderSources::list_items() const {
         const bool run_matches = !f.empty() && (lower(run.name).find(f) != std::string::npos ||
                                                 lower(r.experiment).find(f) != std::string::npos ||
                                                 std::to_string(r.run).find(f) == 0);
-        std::vector<const PaneSource*> shown;
-        for (size_t k = i; k < end; ++k)
-            if (f.empty() || run_matches || matches(rows_[k])) shown.push_back(&rows_[k]);
-        const bool listed = !f.empty() ? !shown.empty() : (show_all_runs_ || runs_listed < kPaneRunsShown);
-        if (listed) {
-            ++runs_listed;
-            run.open = !f.empty() || expanded("run:" + std::to_string(r.run));
-            items_.push_back(run);
-            if (run.open)
-                for (const PaneSource* m : shown) {
-                    PaneListItem it;
-                    it.source = m;
-                    it.nested = true;
-                    items_.push_back(it);
-                }
+        run.open = !f.empty() || expanded("run:" + std::to_string(r.run));
+        const size_t header = items_.size();
+        items_.push_back(std::move(run));
+        if (items_[header].open) {
+            for (size_t k = i; k < end; ++k) {
+                if (!f.empty() && !run_matches && !matches(rows_[k])) continue;
+                PaneListItem metric;
+                metric.source = &rows_[k];
+                metric.nested = true;
+                items_.push_back(metric);
+            }
+            if (items_.size() == header + 1) items_.pop_back();
         }
         i = end;
-    }
-    if (f.empty() && runs_total > kPaneRunsShown) {
-        // After the last run: Show all, or back to the newest few.
-        PaneListItem more;
-        more.kind = PaneListItem::Kind::more;
-        more.metrics = (int)runs_total;
-        more.name = show_all_runs_ ? "Show fewer" : "Show all";
-        items_.push_back(more);   // metrics are the last group
     }
     return items_;
 }
@@ -248,11 +235,6 @@ void BuilderSources::toggle_expanded(const std::string& key) {
 void BuilderSources::set_filter(std::string text) {
     if (text != filter_) items_dirty_ = true;
     filter_ = std::move(text);
-}
-
-void BuilderSources::set_show_all_runs(bool on) {
-    if (on != show_all_runs_) items_dirty_ = true;
-    show_all_runs_ = on;
 }
 
 }  // namespace caliper_host

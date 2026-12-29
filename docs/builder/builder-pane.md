@@ -58,7 +58,7 @@ Sources lists the open blueprint's own sources under Blueprint. Then it lists th
 
 The Builder pane shortens long source names to fit the row. It keeps whole UTF-8 characters before the ellipsis (…). If the ellipsis does not fit, the name stays hidden.
 
-Metrics are grouped by run, newest first. Each run is one line with its name, its number of metrics and its id. A click opens the run to its metrics, each named by its tag. Sources lists the newest five runs, and Show all lists every run. The filter searches every run by name, experiment or metric tag, and opens the runs it finds.
+Sources lists all metric runs, newest first. Each run is one line with its name, its number of metrics and its id. A click opens the run to its metrics, each named by its tag. The filter searches every run by name, experiment or metric tag, and opens the runs it finds.
 
 A click selects a row or a column and shows it in Properties. When you drag a row or column onto the canvas, the builder selects a default primitive. The binding must pass validation before the builder can add the panel.
 

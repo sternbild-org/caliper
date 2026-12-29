@@ -92,14 +92,12 @@ void BuilderPalette::draw_sources(const BlueprintRect& rect, bool scanning) cons
             ImDrawList* ldl = ImGui::GetWindowDrawList();
             const float row = m.row;
             const float w = ImGui::GetContentRegionAvail().x;
-            // Made again only when the rows, the filter, an expansion or Show
-            // all changed; a click below changes them after the loop.
+            // The cached rows stay valid until the pane applies a click after the loop.
             const std::vector<PaneListItem>& items = pane.list_items();
             int last_group = -1;
             const ImGuiIO& io = ImGui::GetIO();
             bool want_add = false;   // run after the rows: an add rebuilds them
             std::string want_toggle;  // a run opened or closed, after the rows
-            bool want_more = false;   // Show all or Show fewer, after the rows
             if (pieces.contains("usage_warning"))
                 ImGui::TextWrapped("%s", pieces.at("usage_warning").get_ref<const std::string&>().c_str());
             // The files the last drop refused: the file's name and the loader
@@ -133,7 +131,36 @@ void BuilderPalette::draw_sources(const BlueprintRect& rect, bool scanning) cons
                     if (hovered && !f.message.empty()) ImGui::SetTooltip("%s", f.message.c_str());
                 }
             }
-            for (const PaneListItem& item : items) {
+            auto draw_run = [&](const PaneListItem& item) {
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                const ImRect rowr(p, v2(p.x + w, p.y + row));
+                const std::string key = "run:" + std::to_string(item.run);
+                ImGui::PushID(key.c_str());
+                const bool clicked = caliper_ui::pressed(key, ImGui::InvisibleButton("##run", rowr.GetSize()));
+                const bool hovered = ImGui::IsItemHovered();
+                ImGui::PopID();
+                record(key, rowr);
+                if (hovered) ldl->AddRectFilled(rowr.Min, rowr.Max, L.plate_hover);
+                float x = rowr.Min.x + pad;
+                const float a = std::round(4.0f * s);
+                const ImVec2 c(x + a, rowr.GetCenter().y);
+                if (item.open) ldl->AddTriangleFilled(v2(c.x - a, c.y - a * 0.6f), v2(c.x + a, c.y - a * 0.6f), v2(c.x, c.y + a * 0.7f), L.secondary);
+                else ldl->AddTriangleFilled(v2(c.x - a * 0.6f, c.y - a), v2(c.x - a * 0.6f, c.y + a), v2(c.x + a * 0.7f, c.y), L.secondary);
+                x += std::round(18.0f * s);
+                const std::string right = std::to_string(item.metrics) + (item.metrics == 1 ? " metric" : " metrics") +
+                                          "  #" + std::to_string(item.run);
+                const float right_w = std::min(extent(L.mono, L.mono_size, right).x, w * 0.55f);
+                const float right_end = rowr.Max.x - pad;
+                put(ldl, L.ui, L.ui_size, v2(x, rowr.Min.y + (row - extent(L.ui, L.ui_size, "Ag").y) * 0.5f), L.text,
+                    fit(L.ui, L.ui_size, item.name, right_end - right_w - std::round(10.0f * s) - x));
+                const std::string sh = fit(L.mono, L.mono_size, right, right_w + 1.0f);
+                put(ldl, L.mono, L.mono_size,
+                    v2(right_end - extent(L.mono, L.mono_size, sh).x, rowr.Min.y + (row - extent(L.mono, L.mono_size, "Ag").y) * 0.5f), L.faint, sh);
+                if (hovered && !item.experiment.empty()) ImGui::SetTooltip("%s", item.experiment.c_str());
+                if (clicked) want_toggle = key;
+            };
+            for (auto it = items.begin(); it != items.end();) {
+                const PaneListItem& item = *it++;
                 const PaneSource::Group group =
                     item.kind == PaneListItem::Kind::source ? item.source->group : PaneSource::Group::metric;
                 if ((int)group != last_group) {
@@ -142,46 +169,17 @@ void BuilderPalette::draw_sources(const BlueprintRect& rect, bool scanning) cons
                     caps(L, ldl, v2(p.x + pad, p.y + std::round(row * 0.45f) - 1.0f), L.faint, pane_group_label(group));
                     ImGui::Dummy(v2(w, std::round(row * 1.15f)));
                 }
-                if (item.kind != PaneListItem::Kind::source) {
-                    // A run of metrics, which opens to them, or Show all.
-                    const ImVec2 p = ImGui::GetCursorScreenPos();
-                    const ImRect rowr(p, v2(p.x + w, p.y + row));
-                    if (!ImGui::IsRectVisible(rowr.Min, rowr.Max)) {   // scrolled away: its space only
-                        ImGui::Dummy(rowr.GetSize());
-                        continue;
-                    }
-                    const bool run = item.kind == PaneListItem::Kind::run;
-                    const std::string key = run ? "run:" + std::to_string(item.run) : std::string("runs:all");
-                    ImGui::PushID(key.c_str());
-                    const bool clicked = caliper_ui::pressed(key, ImGui::InvisibleButton("##run", rowr.GetSize()));
-                    const bool hovered = ImGui::IsItemHovered();
-                    ImGui::PopID();
-                    record(key, rowr);
-                    if (hovered) ldl->AddRectFilled(rowr.Min, rowr.Max, L.plate_hover);
-                    float x = rowr.Min.x + pad;
-                    if (run) {
-                        const float a = std::round(4.0f * s);
-                        const ImVec2 c(x + a, rowr.GetCenter().y);
-                        if (item.open) ldl->AddTriangleFilled(v2(c.x - a, c.y - a * 0.6f), v2(c.x + a, c.y - a * 0.6f), v2(c.x, c.y + a * 0.7f), L.secondary);
-                        else ldl->AddTriangleFilled(v2(c.x - a * 0.6f, c.y - a), v2(c.x - a * 0.6f, c.y + a), v2(c.x + a * 0.7f, c.y), L.secondary);
-                    }
-                    x += std::round(18.0f * s);
-                    // A run: its id and its number of metrics; Show all: the runs in all.
-                    const std::string right = run ? std::to_string(item.metrics) + (item.metrics == 1 ? " metric" : " metrics") +
-                                                        "  #" + std::to_string(item.run)
-                                                  : std::to_string(item.metrics) + " runs";
-                    const float right_w = std::min(extent(L.mono, L.mono_size, right).x, w * 0.55f);
-                    const float right_end = rowr.Max.x - pad;
-                    put(ldl, L.ui, L.ui_size, v2(x, rowr.Min.y + (row - extent(L.ui, L.ui_size, "Ag").y) * 0.5f), run ? L.text : L.secondary,
-                        fit(L.ui, L.ui_size, item.name, right_end - right_w - std::round(10.0f * s) - x));
-                    const std::string sh = fit(L.mono, L.mono_size, right, right_w + 1.0f);
-                    put(ldl, L.mono, L.mono_size,
-                        v2(right_end - extent(L.mono, L.mono_size, sh).x, rowr.Min.y + (row - extent(L.mono, L.mono_size, "Ag").y) * 0.5f), L.faint, sh);
-                    if (hovered && run && !item.experiment.empty()) ImGui::SetTooltip("%s", item.experiment.c_str());
-                    if (clicked) {
-                        if (run) want_toggle = key;
-                        else want_more = true;
-                    }
+                if (item.kind == PaneListItem::Kind::run) {
+                    // Only consecutive run headers have a fixed height. An open run can
+                    // insert source rows with columns and widgets between two headers.
+                    const auto first = it - 1;
+                    it = std::find_if(it, items.end(), [](const PaneListItem& next) {
+                        return next.kind == PaneListItem::Kind::source;
+                    });
+                    ImGuiListClipper clip;
+                    clip.Begin(static_cast<int>(it - first), row);
+                    while (clip.Step())
+                        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) draw_run(first[i]);
                     continue;
                 }
                 const PaneSource* r = item.source;
@@ -331,7 +329,6 @@ void BuilderPalette::draw_sources(const BlueprintRect& rect, bool scanning) cons
                 want_add = true;
             if (want_add) actions.add(std::nullopt);
             if (!want_toggle.empty()) actions.toggle_expanded(want_toggle);
-            if (want_more) actions.set_show_all_runs(!pane.show_all_runs());
         }
         ImGui::EndChild();
     }

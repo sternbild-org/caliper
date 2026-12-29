@@ -75,7 +75,7 @@
 //                        (BlueprintPage::item_rect: "page:browser", "page:run") or of the
 //                        builder pane (BuilderPane::item_rect:
 //                        "source:table:metrics", "run:12" (a run of
-//                        metrics in Sources), "runs:all" (its Show all),
+//                        metrics in Sources),
 //                        "primitive:series",
 //                        "prop:title", "bar:save", ...),
 //                        at the fractions fx, fy of it (0.5 0.5 by default); a

@@ -1251,7 +1251,6 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
             [this](DragPayload payload, float x, float y) { canvas_input_.press(std::move(payload), x, y); },
             [this](const std::string& text) { set_filter(text); },
             [this](const std::string& key) { toggle_expanded(key); },
-            [this](bool all) { set_show_all_runs(all); },
             [this](const json& pin) { piece_dialog_.select(pin); },
             [this] { draw_piece_actions(); },
             [this] { open_file_prompt(); },

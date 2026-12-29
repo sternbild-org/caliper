@@ -14,10 +14,8 @@
 //   - Sources (left, upper): the catalog's sources grouped by kind, and the
 //     open blueprint's own sources, each with its name and its shape or columns in
 //     the terse style of the panel headers; a filter; a tabular source's
-//     columns as children. Metrics are grouped by run, newest first, each run
-//     opening to its metrics, the newest kPaneRunsShown runs until Show all;
-//     the filter searches every run. The catalog is listed per kind, so that
-//     metrics never crowd the other kinds out of a list cut at its limit.
+//     columns as children. Sources lists every run, newest first.
+//     Each run opens to its metrics. The filter searches every run.
 //     The group Pieces lists every piece of piece.list (the library, the
 //     workspace and the open blueprint's inline pieces), each as <name>@<version>
 //     with its source and its one line; dragging one onto a scene panel, or
@@ -185,8 +183,6 @@ public:
     void set_filter(std::string text) { sources_.set_filter(std::move(text)); }
     bool expanded(const std::string& key) const { return sources_.expanded(key); }
     void toggle_expanded(const std::string& key) { sources_.toggle_expanded(key); }
-    bool show_all_runs() const { return sources_.show_all_runs(); }
-    void set_show_all_runs(bool on) { sources_.set_show_all_runs(on); }
 
     // The selection: one row, or one column of a tabular row. Selecting a
     // row focuses it in Properties; a piece row keeps the focus, so that Add

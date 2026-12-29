@@ -48,23 +48,19 @@ const char* pane_group_label(PaneSource::Group g);
 // entry without a name is left out; nothing throws on a malformed result.
 std::vector<PaneSource> pane_piece_rows(const nlohmann::json& piece_list_result);
 
-// One line of the Sources list as it is drawn. Metrics are grouped by run:
-// a run's line, newest run (highest id) first, opens to its metrics; only
-// the newest kPaneRunsShown runs are listed until "Show all", and a filter
-// searches every run. Every other row is a source line, as are a run's
-// metrics, which are nested under it.
+// Sources lists each run once, newest first. An open run shows its metrics
+// below the run name. A filter opens every run with a match.
 struct PaneListItem {
-    enum class Kind { source, run, more };
+    enum class Kind { source, run };
     Kind kind = Kind::source;
     const PaneSource* source = nullptr;   // source: the row
     bool nested = false;                  // source: a metric under its run
     std::int64_t run = -1;                // run
-    std::string name;                     // run: its name, or "Run <id>"; more: the label
+    std::string name;                     // run: its name, or "Run <id>"
     std::string experiment;               // run
-    int metrics = 0;                      // run: its metrics; more: the runs in all
+    int metrics = 0;                      // run: its metrics
     bool open = false;                    // run: its metrics are shown
 };
-constexpr size_t kPaneRunsShown = 5;
 
 // Each visible item borrows its source until the next rebuild.
 class BuilderSources {
@@ -80,14 +76,11 @@ public:
     void set_filter(std::string text);
     bool expanded(const std::string& key) const { return expanded_.count(key) != 0; }
     void toggle_expanded(const std::string& key);
-    bool show_all_runs() const { return show_all_runs_; }
-    void set_show_all_runs(bool on);
 
 private:
     std::vector<PaneSource> rows_;
     std::string filter_;
     std::set<std::string> expanded_;
-    bool show_all_runs_ = false;
     mutable std::vector<PaneListItem> items_;
     mutable bool items_dirty_ = true;
 };
