@@ -61,6 +61,8 @@ def test_busy_writer_refuses_the_whole_next_step(tmp_path, monkeypatch):
             recorder.submit(0, {})
             with pytest.raises(BufferError, match="step 1"):
                 recorder.submit(1, {"x": np.ones(1)})
+            with pytest.raises(ValueError, match="not open"):
+                recorder.submit(2, {})
         finally:
             release.set()
     with pa.ipc.open_file(path) as reader:

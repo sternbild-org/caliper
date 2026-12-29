@@ -19,9 +19,9 @@ It can reuse the tensors after the call. A worker builds the record batch, compr
 The caller never waits for a disk write in the loop. A device transfer to host memory can require a separate wait.
 
 Choose `capacity` from the available memory and the largest step. It counts accepted steps that still need a write, including the active write.
-Allow extra memory for the Arrow buffers. If no slot is free, `BufferError` identifies the step that the recorder refused.
-Stop capture at the first refusal and report the reason. The run can continue.
-Exit the context after the loop to drain accepted steps. A worker error reaches the next submission or the context exit.
+Allow extra memory for the Arrow buffers. If no slot is free, capture stops and `BufferError` identifies the first refused step.
+The worker finishes accepted steps and closes the file. Catch the error and report the reason to let the run continue.
+Exit the context after the loop to wait for the worker. A worker error reaches the next submission or the context exit.
 
 ## File Access
 

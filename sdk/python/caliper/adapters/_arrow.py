@@ -81,9 +81,9 @@ def _rows(step, tensors, evaluations):
 class Recorder(AbstractContextManager):
     """Copy host tensors on one producer thread and write them on a worker.
 
-    Capacity counts steps, including the step on disk. A full queue refuses
-    the new step immediately. Exit the context to drain all accepted steps
-    and report a worker error even if the producer submits no more steps.
+    Capacity counts steps, including the step on disk. A full queue stops
+    capture immediately. The worker drains accepted steps. Context exit
+    waits for the worker and reports any write error.
     """
 
     def __init__(self, path, *, run: str, seed: int | None, capacity: int):
@@ -134,8 +134,9 @@ class Recorder(AbstractContextManager):
         if self._last is not None and step <= self._last:
             raise ValueError(f"Step {step} must follow step {self._last}.")
         if not self._slots.acquire(blocking=False):
+            self._stop()
             raise BufferError(
-                f"The recording queue is full. It did not accept step {step}."
+                f"The recording queue is full. Capture stopped before step {step}."
             )
         try:
             self._pending.put(_rows(step, tensors, evaluations))
@@ -144,9 +145,13 @@ class Recorder(AbstractContextManager):
             raise
         self._last = step
 
+    def _stop(self):
+        if not self._closed:
+            self._closed = True
+            self._pending.put(None)
+
     def __exit__(self, exc_type, exc_value, traceback):
-        self._closed = True
-        self._pending.put(None)
+        self._stop()
         self._executor.shutdown()
         self._writer.result()
 
