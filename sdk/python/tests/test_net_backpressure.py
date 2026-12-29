@@ -333,3 +333,50 @@ def test_memory_flat_long_run(server, cadence, monkeypatch):
                 reader.cancel()
 
     run(go())
+
+
+def test_control_queue_close_reason(server, mode):
+    """A frame larger than the queue budget fills the queue before the writer can drain it."""
+    from websockets.exceptions import ConnectionClosed
+
+    async def go():
+        async with Client(server) as viewer:
+            frame = bytes(_net.MAX_CONTROL_BYTES + 1)
+            if mode == "native":
+                connection, = server.stats()["connections"]
+                assert not server.nio.send(connection["id"], frame)
+            else:
+                link, = server.producer.links
+                server._call_on_loop(lambda: link.push(frame))
+            with pytest.raises(ConnectionClosed) as closed:
+                while True:
+                    await viewer.ws.recv()
+            assert closed.value.rcvd.code == _net.CLOSE_OVERFLOW
+            assert closed.value.rcvd.reason == "control queue full"
+
+    run(go())
+
+
+@pytest.mark.parametrize("source", ["reader", "heartbeat"])
+def test_full_control_queue_on_input_or_ping(source, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(_net, "MAX_CONTROL_FRAMES", 0)
+    link = _net.Link(SimpleNamespace(identity={"id": "run"}, counters={"overflow_closed": 0}))
+    listener = _net._Listener(None)
+
+    async def go():
+        if source == "reader":
+            ws = SimpleNamespace(protocol=SimpleNamespace(close_sent=None),
+                                 recv=AsyncMock(side_effect=[w.encode(w.Attach("other"))]))
+            await listener._reader(ws, link)
+        else:
+            monkeypatch.setattr(w, "PING_INTERVAL_MS", 0)
+            assert not link.push(w.encode(w.Ping(1)))
+            await listener._heartbeat(link)
+
+    with pytest.raises(_net._Fatal) as failure:
+        run(go())
+    assert failure.value.code == _net.CLOSE_OVERFLOW
+    assert failure.value.reason == "control queue full"
