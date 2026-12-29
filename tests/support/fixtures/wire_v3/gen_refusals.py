@@ -470,7 +470,7 @@ def read(case: dict, files: dict[str, bytes]) -> None:
 
 
 def _program_digest(files: dict[str, bytes]) -> dict:
-    """Caliper C++ checks the same PROGRAM reply in test_cpp_wire.cpp."""
+    """Caliper C++ checks the same PROGRAM reply in test_wire_posix.cpp."""
     from caliper import _net_programs as programs
 
     frame = "v3_2/program_set_pixels.bin"
