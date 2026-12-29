@@ -198,6 +198,8 @@ jobs:
       - run: '"$CALIPER_PYTHON" -m pytest -p conftest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py'
         env:
           PYTHONPATH: sdk/python
+      # The wheel job packs these files, and Deploy Pages downloads them from the merge group of a commit of main.
+      # Thus a failed upload fails this job.
       - uses: actions/upload-artifact@v7
         with:
           name: caliper-views
@@ -209,7 +211,7 @@ jobs:
       # The checks' screenshots, Playwright's HTML report and the failed tests'
       # traces and screenshots (npx playwright show-trace reads a trace).
       - if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-report
         with:
           name: browser-views-report
           path: |
@@ -218,7 +220,6 @@ jobs:
             sdk/js/test-results
             web/playwright-report
             web/test-results
-          if-no-files-found: ignore
       # main-cache requests a handoff only for a queue miss after the job populates the cache.
       - if: steps.emsdk.outputs.handoff-key != ''
         uses: ./.github/actions/save-cache

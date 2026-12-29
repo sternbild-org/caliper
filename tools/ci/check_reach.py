@@ -269,6 +269,9 @@ def report(folder):
     rows = defaultdict(set)
     scripts = defaultdict(set)
     sources = defaultdict(set)
+    absent = [job for job in JOBS if not (folder / f"{job}.json").is_file()]
+    if absent:
+        raise SystemExit(f"No inventory from {', '.join(absent)}. A failed upload does not fail its job. Run that job again.")
     for job, platform in JOBS.items():
         data = json.loads((folder / f"{job}.json").read_text())
         for script, names in data["scripts"].items():
