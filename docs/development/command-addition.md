@@ -17,7 +17,7 @@ Follow these steps to add a minimal read or session command:
 3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
 5. Update any affected flag checks in `src/core/commands/tests/test_command_table.cpp` and permission checks in `src/core/commands/tests/test_permissions.cpp`.
-6. Run `python3 tools/registry/registry.py --check` to verify the generated outputs.
+6. Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Run `python3 tools/registry/registry.py --check` to verify the generated outputs. The check uses the draft 2020-12 meta-schema for each argument, result and definition. It also rejects keywords outside the subset of the command layer.
 7. With the documentation dependencies, run `python3 -m unittest tests.commands.tools.test_registry_command_schemas` to check the documents and examples.
 
 ## Transport and Agent Exposure

@@ -301,6 +301,15 @@ def _expand(node: Any, where: str, definitions: dict[str, Any], used: dict[str, 
 def check_schema(node: Any, where: str, definitions: dict[str, Any] | None = None, *,
                  document: bool = False, arguments: bool = False) -> dict[str, Any]:
     """Return a checked schema for the command layer or a self-contained JSON Schema document."""
+    if document:
+        # The package build expands schemas without the documentation dependencies.
+        from jsonschema import Draft202012Validator, SchemaError
+
+        try:
+            Draft202012Validator.check_schema(node)
+        except SchemaError as error:
+            _fail(where, f"{error.json_path}: {error.message}")
+
     used: dict[str, Any] = {}
     expanded = _expand(node, where, definitions or {}, used)
     if arguments and node_types(expanded) != ["object"]:
@@ -308,6 +317,12 @@ def check_schema(node: Any, where: str, definitions: dict[str, Any] | None = Non
     if document:
         return {"$schema": DRAFT, **node, "$defs": used}
     return expanded
+
+
+def check_documents(data: dict[str, Any]) -> None:
+    """Check every schema, even when no generated file uses a definition."""
+    fragment_schemas(data, documents=True)
+    build(data, documents=True)
 
 
 def node_types(node: dict[str, Any]) -> list[str]:

@@ -546,6 +546,7 @@ class RegistryHandler:
     block_targets: tuple[BlockTarget, ...] = ()
     check_copies: Callable[[pathlib.Path, dict[str, Any]], list[str]] | None = None
     validate_paths: Callable[[pathlib.Path, dict[str, Any]], None] | None = None
+    check_documents: Callable[[dict[str, Any]], None] | None = None
     # Adds the other registry files that this registry file refers to.
     attach: Callable[[pathlib.Path, dict[str, Any]], dict[str, Any]] | None = None
 
@@ -3253,6 +3254,7 @@ HANDLERS: dict[str, RegistryHandler] = {
     "commands": RegistryHandler(
         name="commands",
         validate=validate_commands,
+        check_documents=registry_commands.check_documents,
         attach=registry_commands.attach,
         block_targets=(
             BlockTarget("src/core/blueprint/schema/caliper-blueprint-v4.schema.json",
@@ -3368,6 +3370,8 @@ def check_registries(
     issues: list[str] = []
     rendered_full: dict[str, str] = {}
     for handler, data in loaded:
+        if handler.check_documents is not None:
+            handler.check_documents(data)
         source_rel = f"{REGISTRY_DIR_REL}/{handler.name}.toml"
         for target in handler.full_targets:
             expected = target.render(data)
