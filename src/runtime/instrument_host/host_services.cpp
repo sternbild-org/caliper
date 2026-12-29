@@ -59,18 +59,22 @@ void*  g_instrument_log_userdata = nullptr;
 
 // Reentrant time formatting: the docs promise log() is callable from instrument
 // worker threads, and plain std::localtime shares a static buffer.
-void log_impl(CaliperLogLevel level, const char* msg) {
+void log_impl(CaliperLogLevel given, const char* msg) {
+    // An instrument in C can give any value, and C++ defines no read of an enumeration outside its range.
+    uint32_t value = 0;
+    static_assert(sizeof value == sizeof given);
+    std::memcpy(&value, &given, sizeof value);
+    const CaliperLogLevel level = log_level(value);
     if (g_instrument_log_sink) {   // embedder installed a sink: route, don't touch stderr
         g_instrument_log_sink(g_instrument_log_userdata, level, msg ? msg : "");
         return;
     }
     static const char* kTag[] = {"DEBUG", "INFO ", "WARN ", "ERROR"};
-    int idx = (level >= 0 && level <= 3) ? (int)level : 1;
     std::time_t t = std::time(nullptr);
     const std::tm tm_buf = caliper::platform::local_time(t);
     char ts[16];
     std::strftime(ts, sizeof ts, "%H:%M:%S", &tm_buf);
-    std::fprintf(stderr, "[%s] [%s] %s\n", ts, kTag[idx], msg ? msg : "");
+    std::fprintf(stderr, "[%s] [%s] %s\n", ts, kTag[level], msg ? msg : "");
 }
 const CaliperLogV1 kLog = {sizeof(CaliperLogV1), &log_impl};
 

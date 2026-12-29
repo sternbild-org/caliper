@@ -308,9 +308,9 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `blueprint_max_state_choices` | `1024` | None | Maximum allowed choices declared on one blueprint state variable. | Blueprint state bound in src/core/blueprint/state.h. |
 | `blueprint_max_state_list_items` | `256` | None | Maximum items stored in one list-typed blueprint state variable. | Blueprint state bound in src/core/blueprint/state.h. |
 | `blueprint_slider_abs_max` | `1000000000000000` | None | Maximum absolute numeric magnitude allowed for blueprint slider bounds and values. | Prevents ImGui slider range overflow and int64 conversion failure across validate.cpp and blueprint_controls.cpp. |
-| `blueprint_bound_text_max_chars` | `1024` | None | Maximum template and formatted output character count for bound text panels. | Bound text formatter caps in src/core/text/bound_text.cpp. |
-| `blueprint_bound_text_max_fields` | `16` | None | Maximum bound fields referenced inside one bound text format string. | Bound text formatter cap in src/core/text/bound_text.cpp. |
-| `blueprint_bound_text_max_precision` | `20` | None | Maximum decimal precision digits allowed in a bound text format specifier. | Bound text formatter cap in src/core/text/bound_text.cpp. |
+| `blueprint_bound_text_max_chars` | `1024` | None | Maximum template and formatted output character count for bound text panels. | Bound text formatter caps in src/core/text/bound_text.h. |
+| `blueprint_bound_text_max_fields` | `16` | None | Maximum bound fields referenced inside one bound text format string. | Bound text formatter cap in src/core/text/bound_text.h. |
+| `blueprint_bound_text_max_precision` | `20` | None | Maximum decimal precision digits allowed in a bound text format specifier. | Bound text formatter cap in src/core/text/bound_text.h. |
 | `piece_max_fields` | `16` | None | Maximum fields declared inside one piece resource struct layout. | Piece manifest cap shared by blueprint/piece.h and producer_runtime.inc. |
 | `piece_buffer_count_max` | `33554432` | None | Maximum elements declared in one piece buffer resource. | 128 MiB WebGPU storage binding divided by 4-byte elements equals 33,554,432. |
 | `piece_private_resource_bytes` | `67108864` | None | Maximum byte size of one private derive resource or draw-half buffer. | 64 MiB cap shared by blueprint/piece.h and producer_runtime.inc. |
@@ -453,7 +453,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `runner_log_line_bytes` | `2000` | None | Maximum bytes kept per line returned by run.logs. | 2,000-byte line cap in src/core/runner/model_runner.cpp. |
 | `resource_read_max_elements` | `1024` | None | Maximum elements returned by one program.read command. | 1,024-element inspection cap in src/core/session/resource_commands.cpp. |
 | `viewer_programs_max` | `64` | None | Maximum piece instances serialized in one panel.data response for Caliper Web. | 64-program viewer response cap in src/core/session/panel_data.h. |
-| `live_stream_file_max_bytes` | `65536` | None | Maximum byte size of a local stream discovery file read by Caliper App. | 64 KiB read guard on stream discovery files in src/compute/live/discovery.cpp. |
+| `live_stream_file_max_bytes` | `65536` | None | Maximum byte size of a local stream discovery file read by Caliper App. | 64 KiB read guard on stream discovery files in src/compute/live/live_stream_discovery.cpp. |
 | `duckdb_threads_override_max` | `1024` | `CALIPER_DUCKDB_THREADS` | Maximum integer thread count accepted by CALIPER_DUCKDB_THREADS environment overrides. | Validation upper bound of 1,024 threads in parse_threads inside src/core/stores/duckdb_sizing.h. |
 | `py_net_max_connections` | `64` | None | Maximum concurrent WebSocket client connections accepted by `caliper.serve()`. | Server connection cap in `sdk/python/caliper/_net.py`. |
 | `py_net_max_control_frames` | `65536` | None | Maximum unread non-coalesced control frames queued per peer before close 1008. | Server queue bound in `sdk/python/caliper/_net.py` and `sdk/python/src/_netio.cpp` against flooded peer requests. |

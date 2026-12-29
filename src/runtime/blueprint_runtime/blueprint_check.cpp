@@ -219,16 +219,8 @@ BlueprintCheckResult BlueprintCheck::run(BlueprintOffscreen& canvas, BlueprintLi
         if (handled_entities) {
             auto shot = draw_entity_scene(open_scene_layer, panel, pd, pr.width, pr.height, SceneShotMode::check,
                                           [&] { return live_host; }, why);
-            if (shot.error == SceneShotError::setup) {
-                out.fail("The scene panel '" + panel.id + "' cannot be drawn off screen: " + why + ".");
-                return out;
-            }
-            if (shot.error == SceneShotError::draw) {
-                out.fail("The scene panel '" + panel.id + "' could not be drawn: " + why + ".");
-                return out;
-            }
-            if (shot.error == SceneShotError::read) {
-                out.fail("The scene panel '" + panel.id + "' could not be read back: " + why + ".");
+            if (shot.error != SceneShotError::none) {
+                out.fail(scene_shot_refusal(shot.error, "The scene panel '" + panel.id + "'", why));
                 return out;
             }
             rgba = std::move(shot.rgba);
