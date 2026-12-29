@@ -1084,6 +1084,7 @@ if(BUILD_TESTS)
     # Only the Mac and Linux display builds supply the network source in libcaliper.
     if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend))
         if(TARGET caliper_live_controls_tests AND CALIPER_WITH_BUILDER)
+            target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_live_identity.cpp)
             # The hidden app and the scripted input driver exercise the frame thread together.
             target_sources(caliper_live_controls_tests PRIVATE tests/interface/test_stream_attach.cpp)
             target_link_libraries(caliper_live_controls_tests PRIVATE nlohmann_json::nlohmann_json caliper_live_posix)
