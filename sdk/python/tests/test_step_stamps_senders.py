@@ -54,8 +54,8 @@ def test_series_points_carry_their_own_steps_under_slow_report_rate(server, ctl,
     """Under a slow CONTROLS report rate and a fast training pace, each float and tensor series
     value reaches a timelines viewer with the exact step of its caliper.series call, while a viewer
     without timelines receives the same values with no stamps."""
-    from caliper import _controls as C
-    monkeypatch.setattr(C, "RUN_REPORT_S", 3600.0)
+    reports = []
+    monkeypatch.setattr(ctl._timers, "at", lambda when, fn, *args: reports.append(fn))
 
     def body(_i):
         step_val = float(ctl.n)
@@ -110,6 +110,7 @@ def test_series_points_carry_their_own_steps_under_slow_report_rate(server, ctl,
             assert pl_t[:target] == [float(k) for k in range(target)]
             assert all(s is None for s in pl_f_stamps)
             assert all(s is None for s in pl_t_stamps)
+            assert ctl._report in reports
             controls_seen = [m for m in v_tl.seen if isinstance(m, w.Controls)]
             assert len(controls_seen) <= 3, controls_seen
 
