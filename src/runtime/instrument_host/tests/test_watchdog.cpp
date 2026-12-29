@@ -1,3 +1,4 @@
+// These tests check when the frame watchdog sets and clears its warning flag.
 #include <doctest/doctest.h>
 #include "runtime/instrument_host/frame_watchdog.h"
 using caliper_host::FrameWatchdog;

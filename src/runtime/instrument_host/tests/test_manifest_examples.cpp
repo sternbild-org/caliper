@@ -1,3 +1,4 @@
+// This test checks that the manifests of the bundled instruments identify their blueprint files.
 #include "runtime/instrument_host/instrument_manifest.h"
 
 #include <doctest/doctest.h>
