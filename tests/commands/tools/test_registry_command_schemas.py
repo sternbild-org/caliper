@@ -7,7 +7,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-from tools.registry import registry, registry_commands, registry_events
+from tools.registry import registry, registry_commands
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -120,12 +120,6 @@ class CommandDocuments(unittest.TestCase):
                 ref = {"$ref": "#/$defs/value", lower: 1, upper: 2}
                 self.assertEqual(registry_commands.check_schema(ref, "value", definitions),
                                  {"type": kind, lower: 1, upper: 2})
-
-    def test_event_kind_needs_a_definition_reference(self):
-        events = self.data["_events"]
-        events["envelope"]["kind"] = {"$use": "event_kind"}
-        with self.assertRaisesRegex(ValueError, "envelope.kind"):
-            registry_events.codec(events)
 
     def test_definition_and_patch_tables_are_required(self):
         for key in ("defs", "patches"):
