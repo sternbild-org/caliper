@@ -384,7 +384,7 @@ void WidgetSurface::on_agent(const WidgetAgentEvent& e) {
             const std::string t = trimmed(thought_);
             const size_t nl = t.find_last_of('\n');
             const std::string line = trimmed(nl == std::string::npos ? t : t.substr(nl + 1));
-            if (!line.empty()) progress_ = line.size() > 160 ? line.substr(0, 160) : line;
+            if (!line.empty()) progress_ = line;
             break;
         }
         case K::message: append_bounded(&reply_, e.text, kMaxReply); break;
@@ -842,10 +842,13 @@ WidgetLayout layout_widget_surface(const WidgetLayoutInput& in, const WidgetLayo
     if (!in.status.empty()) {
         // While the agent works the progress has the live diamond before it.
         const float mark = in.state == WidgetState::running ? m.live : 0.0f;
-        const float sw = std::ceil(measure(in.status, WidgetFont::mono) + mark) + m.gap;
-        if (input_w - sw >= m.min_input) {
-            L.status = {right - sw + m.gap, L.prompt.y, sw - m.gap, m.row};
-            input_w -= sw;
+        const float room = input_w - m.min_input - m.gap;
+        float sw = std::ceil(measure(in.status, WidgetFont::mono) + mark);
+        if (in.state == WidgetState::running && sw > room && room >= mark + measure("…", WidgetFont::mono))
+            sw = room;
+        if (sw <= room) {
+            L.status = {right - sw, L.prompt.y, sw, m.row};
+            input_w -= sw + m.gap;
         }
     }
     if (input_w < m.min_input) {
@@ -1111,6 +1114,9 @@ WidgetLayout WidgetSurface::layout_in(const WidgetRect& panel, float strip, bool
     const BlueprintLook& L = *look_;
     WidgetLayoutMetrics m = WidgetLayoutMetrics::for_text_scale(L.text_scale);
     if (row) m.min_content = 0.0f;   // under a row nothing else shares the space
+    // The submitted request is read-only. A short request needs only its own width.
+    if (state_ == WidgetState::running)
+        m.min_input = std::min(m.min_input, std::ceil(text_extent(L.ui, L.ui_size, request_).x));
     const float card_w = panel.w - 4.0f * m.pad;
     const int lines = reply_lines(card_w, row);
     return layout_widget_surface(widget_layout_input(*this, panel, strip, lines), m, look_measure(L));
@@ -1264,7 +1270,6 @@ void WidgetSurface::draw_block(const WidgetRect& panel, float strip, const ImRec
             sternbild::diamond(dl, v2(x + half, st.GetCenter().y), half, L.accent, true);
             x += 2.0f * half + std::round(6.0f * s);
         }
-        const std::string label = fit(L.mono, L.mono_size, in.status, st.Max.x - x);
         // The model is the one place to choose it: a click lists the models
         // the session offers, when it offers a choice.
         const std::vector<WidgetModelChoice> choices = running ? std::vector<WidgetModelChoice>() : agent_.models();
@@ -1274,10 +1279,14 @@ void WidgetSurface::draw_block(const WidgetRect& panel, float strip, const ImRec
             if (ImGui::InvisibleButton("##widget.model", st.GetSize())) ImGui::OpenPopup("##widget.models");
             hovered = ImGui::IsItemHovered();
         }
-        draw_text(dl, L.mono, L.mono_size, v2(x, st.Min.y + (st.GetHeight() - mono_h) * 0.5f),
-                  state_ == WidgetState::unavailable ? L.secondary : hovered ? L.text : L.faint, label);
+        const ImVec2 pos = v2(x, std::round(st.Min.y + (st.GetHeight() - mono_h) * 0.5f));
+        ImGui::PushFont(L.mono, L.mono_size);
+        ImGui::PushStyleColor(ImGuiCol_Text, state_ == WidgetState::unavailable ? L.secondary : hovered ? L.text : L.faint);
+        ImGui::RenderTextEllipsis(dl, pos, st.Max, st.Max.x, in.status.data(), in.status.data() + in.status.size(), nullptr);
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
         if (hovered) {
-            const float tw = text_extent(L.mono, L.mono_size, label).x;
+            const float tw = text_extent(L.mono, L.mono_size, in.status).x;
             const float uy = std::round(st.Min.y + (st.GetHeight() + mono_h) * 0.5f);
             dl->AddRectFilled(v2(x, uy), v2(x + tw, uy + 1.0f), L.text);
         }

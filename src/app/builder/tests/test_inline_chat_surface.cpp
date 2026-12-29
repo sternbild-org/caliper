@@ -736,6 +736,37 @@ TEST_CASE("widget surface: InlineWidget sizes the context bundle to the model's 
     CHECK(small_text.find("\"image\"") == std::string::npos);
 }
 
+TEST_CASE("The prompt fits the latest progress summary to the available width") {
+    // A three-byte character crosses the old 160-byte boundary.
+    const std::string line = std::string(159, 'a') + "… last reading";
+    WidgetScriptTurn turn = linear_turn();
+    turn.steps.insert(turn.steps.begin(), step(0, WidgetScriptStep::Kind::thought, "Earlier step\n" + line));
+    WidgetScript script;
+    script.turns.push_back(turn);
+    Rig r("progress-width", script);
+    r.ask("Compare the measurements.");
+    r.surface->update();
+    REQUIRE(r.surface->state() == WidgetState::running);
+    CHECK(r.surface->progress() == line);
+
+    const auto m = WidgetLayoutMetrics::for_text_scale(1.0f);
+    const auto width = [](const std::string& text, WidgetFont) { return (float)text.size(); };
+    auto in = widget_layout_input(*r.surface, {0, 0, m.min_width, m.row + 2 * m.gap}, 0);
+    for (const auto& summary : {line, std::string(10000, 'b')}) {
+        in.status = summary;
+        const auto narrow = layout_widget_surface(in, m, width);
+        CHECK_FALSE(narrow.status.empty());
+        CHECK(narrow.input.w >= m.min_input);
+        CHECK_FALSE(narrow.status.overlaps(narrow.input));
+        REQUIRE(narrow.row_buttons.size() == 1);
+        CHECK_FALSE(narrow.status.overlaps(narrow.row_buttons.front()));
+    }
+    in.status = line;
+    in.panel.w += width(line, WidgetFont::mono);
+    const auto wide = layout_widget_surface(in, m, width);
+    CHECK(wide.status.w >= width(line, WidgetFont::mono) + m.live);
+}
+
 TEST_CASE("widget surface: the agent's thoughts show as the progress line, and a model is chosen from the row") {
     WidgetScriptTurn thinking = linear_turn();
     thinking.steps.insert(thinking.steps.begin(),
