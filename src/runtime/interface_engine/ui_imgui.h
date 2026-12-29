@@ -19,32 +19,13 @@
 namespace caliper_ui {
 
 class UiPieceInput;
+struct UiForeignReviewInfo;
 
 struct UiWidgetRect {
     std::string kind;                  // "button", "slider", "checkbox", "toggle", "range", "combo", "segmented", "plot", "canvas", etc.
     std::string label;
     std::array<float, 4> rect = {};    // [x, y, w, h] in window coordinates
 };
-
-struct UiForeignReviewInfo {
-    std::string program_id;
-    std::string piece_pin;
-    std::string piece_from;
-    std::string piece_hash;
-    std::string origin;
-    double frame_ms = limits::kFrameMsDefault;
-    std::string limits_summary;
-    std::string source_preview;
-    bool allow_approve = false;
-};
-
-bool draw_ui_foreign_review_card(
-    ImVec2 rect_min,
-    ImVec2 rect_max,
-    const UiForeignReviewInfo& info,
-    const UiLookColors& look,
-    std::vector<UiWidgetRect>* widgets_out = nullptr,
-    const std::string& panel_id = {});
 
 struct UiPlot3DView {
     std::string id;

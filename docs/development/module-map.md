@@ -439,6 +439,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
 
+`ui_foreign_review_card` draws the approval control on the frame thread. The panel receives the decision and the widget record.
+
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
 `ui_imgui_field_row` keeps each open field row and the input state of the last track. Labels and values share one text layout.
