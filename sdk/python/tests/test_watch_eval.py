@@ -90,7 +90,6 @@ def eval_env(monkeypatch):
     c = C.Controls()
     monkeypatch.setattr(C, "CONTROLS", c)
     monkeypatch.setattr(caliper, "_CTL", c)
-    monkeypatch.setattr(C, "WAIT_POLL_S", 0.05)
     monkeypatch.setattr(caliper, "_auto_tried", False)
     _publish._clear()
     yield c
@@ -986,7 +985,6 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
     owner = C.Controls()
     monkeypatch.setattr(C, "CONTROLS", owner)
     monkeypatch.setattr(caliper, "_CTL", owner)
-    monkeypatch.setattr(C, "WAIT_POLL_S", 0.05)
     monkeypatch.setattr(caliper, "_auto_tried", False)
     _publish._clear()
 
