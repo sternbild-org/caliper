@@ -3523,8 +3523,8 @@ copies = [
 ]
 
 [limit.web_ui_max_piece_mib]
-summary = "Maximum size in MiB of a UI piece definition as JSON in the browser."
-source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a UI piece definition as JSON."
+summary = "Maximum size in MiB of a piece definition that the browser reads as JSON."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a piece definition in JSON."
 status = "active"
 class = "input_safety"
 value = 4
@@ -3533,8 +3533,8 @@ copies = [
 ]
 
 [limit.web_ui_max_data_mib]
-summary = "Maximum size in MiB of the data for a UI piece as JSON in the browser."
-source = "Input bound. Measure payload sizes and peak WebAssembly heap use for the data for a UI piece as JSON."
+summary = "Maximum size in MiB of piece data that the browser reads as JSON."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for piece data in JSON."
 status = "active"
 class = "input_safety"
 value = 64
@@ -3543,8 +3543,8 @@ copies = [
 ]
 
 [limit.web_ui_max_state_mib]
-summary = "Maximum size in MiB of a state update for a UI piece as JSON in the browser."
-source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a state update for a UI piece as JSON."
+summary = "Maximum size in MiB of a piece state update that the browser reads as JSON."
+source = "Input bound. Measure payload sizes and peak WebAssembly heap use for a piece state update in JSON."
 status = "active"
 class = "input_safety"
 value = 4
@@ -3553,7 +3553,7 @@ copies = [
 ]
 
 [limit.web_ui_max_audio_mib]
-summary = "Maximum size in MiB of an audio state update as JSON in the browser."
+summary = "Maximum size in MiB of an audio state update that the browser reads as JSON."
 source = "Input bound. Measure payload sizes and peak WebAssembly heap use for an audio state update as JSON."
 status = "active"
 class = "input_safety"
@@ -4182,7 +4182,7 @@ copies = [
 ]
 
 [limit.catalog_live_view_mib]
-summary = "Maximum size in MiB of a live view that the catalog copies to the CPU."
+summary = "Maximum size in MiB of a stream snapshot that the catalog copies to the CPU."
 source = "Input bound. Measure payload sizes and peak memory per snapshot copy for live sources."
 status = "active"
 class = "input_safety"
