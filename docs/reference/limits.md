@@ -448,6 +448,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `probe_max_output_bytes` | `4194304` | None | Maximum stdout or stderr bytes captured from a model capability probe child. | 4 MiB probe output cap in src/app/builder/agent_settings.cpp. |
 | `keystore_max_key_bytes` | `1024` | None | Maximum byte length of a provider credential key stored in KeyStore. | 1,024-byte printable ASCII credential limit in agent/key_store.h that matches Caliper AI. |
 | `chat_markdown_max_text` | `65536` | None | Maximum byte length parsed as Markdown before fallback to plain text. | 64 KiB anti-quadratic parser bound in MdLimits (src/app/builder/chat_markdown.h). |
+| `chat_markdown_ordered_marker_digits` | `9` | None | Maximum digits in the marker of a numbered list in chat. | CommonMark Spec 0.31.2, section 5.2, List items. An ordered list marker has one to nine decimal digits. |
 | `chat_markdown_max_line` | `2000` | None | Maximum byte length of one line parsed for Markdown inline syntax. | 2,000-byte line guard in MdLimits (src/app/builder/chat_markdown.h). |
 | `chat_markdown_max_inline` | `8000` | None | Maximum paragraph length parsed for Markdown inline styles. | 8,000-byte inline parse guard in MdLimits (src/app/builder/chat_markdown.h). |
 | `chat_markdown_max_blocks` | `400` | None | Maximum Markdown blocks parsed per chat message before plain-text fallback. | 400-block layout bound in MdLimits (src/app/builder/chat_markdown.h). |

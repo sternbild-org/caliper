@@ -4489,6 +4489,16 @@ copies = [
     { file = "src/app/builder/chat_markdown.h", pattern = 'static constexpr std::size_t max_text = 64 \* 1024;' },
 ]
 
+[limit.chat_markdown_ordered_marker_digits]
+summary = "Maximum digits in the marker of a numbered list in chat."
+source = "CommonMark Spec 0.31.2, section 5.2, List items. An ordered list marker has one to nine decimal digits."
+status = "active"
+class = "input_safety"
+value = 9
+copies = [
+    { file = "src/app/builder/chat_markdown.cpp", pattern = 'constexpr size_t kMaxMarkerDigits = (?P<value>\d+);' },
+]
+
 [limit.chat_markdown_max_line]
 summary = "Maximum byte length of one line parsed for Markdown inline syntax."
 source = "2,000-byte line guard in MdLimits (src/app/builder/chat_markdown.h)."

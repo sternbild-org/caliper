@@ -391,8 +391,9 @@ bool list_item(const std::string& line, MdBlockKind* kind, int* indent, std::str
         *kind = MdBlockKind::bullet;
         text->clear();
     } else {
+        constexpr size_t kMaxMarkerDigits = 9;
         size_t d = 0;
-        while (d < t.size() && d < 9 && std::isdigit((unsigned char)t[d])) ++d;
+        while (d < t.size() && d < kMaxMarkerDigits && std::isdigit((unsigned char)t[d])) ++d;
         if (d == 0 || d >= t.size() || (t[d] != '.' && t[d] != ')') ||
             (d + 1 < t.size() && t[d + 1] != ' ' && t[d + 1] != '\t'))
             return false;
