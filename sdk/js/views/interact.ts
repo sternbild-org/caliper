@@ -67,8 +67,9 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
   const motion = (d: NonNullable<typeof down>, p: { x: number; y: number }) => {
     const away = Math.hypot(p.x - d.x, p.y - d.y);
     if (away > (d.selecting ? CLICK_SLOP : CLICK_TOLERANCE)) d.moved = true;
+    if (p.x === d.lx && p.y === d.ly) return;
     if (d.selecting) g.select?.('move', p.x, p.y, d.mods);
-    else if (p.x !== d.lx || p.y !== d.ly) {
+    else {
       d.dragged = true;
       g.drag?.(p.x - d.lx, p.y - d.ly, p.x, p.y, d.mods);
     }
@@ -85,15 +86,14 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
     } catch {
       /* not captured */
     }
+    if (e.type === 'pointerup') motion(d, p);   // the release's own point, as the app's release frame
     if (d.selecting) {
-      if (Math.hypot(p.x - d.x, p.y - d.y) > CLICK_SLOP) d.moved = true;
       if (d.moved) g.select?.('end', p.x, p.y, d.mods);
       else {
         g.select?.('end', NaN, NaN, d.mods);
         g.click?.(p.x, p.y, d.mods);
       }
     } else {
-      if (e.type === 'pointerup') motion(d, p);   // the release's own point, as the app's release frame
       if (d.moved) g.dragEnd?.();
       else {
         if (d.dragged) d.restore?.();
