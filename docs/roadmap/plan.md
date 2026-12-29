@@ -378,7 +378,7 @@ The file `live_panel_store.cpp` also writes the switches and requests of Numeric
 | Series Inbox | `live_net_series_inbox` (done) | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
 | Control Exchange | `live_net_control_exchange` (done) | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
 | Network View Publication | `live_net_publication` (done) | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
-| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
+| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` (done) | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
 
 The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
 

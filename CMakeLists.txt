@@ -1114,6 +1114,7 @@ if(BUILD_TESTS)
         endif()
         if(TARGET caliper_embed_tests)
             target_sources(caliper_embed_tests PRIVATE
+                src/runtime/live/tests/test_live_net_source.cpp
                 tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
         endif()
     endif()
