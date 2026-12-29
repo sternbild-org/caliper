@@ -193,7 +193,8 @@ Every other client follows the same job states without the answer, live and in a
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 
 Only the owner of a headless queue can call `Session::follow_job` between drain turns.
-The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+If the worker detects cancellation before the first leg, it posts its reply without `Started`.
+When the worker starts an accepted job, it publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
 The drain publishes the end before the follower reads the result.
 If cancellation withdraws the job before pickup, the drain publishes the end itself.
 After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
