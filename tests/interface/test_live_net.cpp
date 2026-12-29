@@ -49,8 +49,7 @@
 #include "app/alive/alive_host.h"
 #include "runtime/loading/loading_run.h"
 #else
-#include <objc/message.h>
-#include <objc/runtime.h>
+#include "snapshot_device.h"
 #endif
 
 #include <algorithm>
@@ -77,10 +76,6 @@
 #include <variant>
 #include <vector>
 #include "../support/test_wait.h"
-
-#ifndef CALIPER_TEST_ALIVE_NETWORK
-extern "C" id MTLCreateSystemDefaultDevice();
-#endif
 
 namespace wire = caliper_net::wire;
 using caliper_net::Json;
@@ -1045,61 +1040,6 @@ bool viewer_caught_up(FakeProducer& p) {
     });
 }
 
-// Forward device identity and allocation limits to the real device. Only the
-// second allocation fails, after the first snapshot occupies its slot.
-class FailSecondMetalAllocation {
-public:
-    FailSecondMetalAllocation() {
-        if (caliper_test::force_no_gpu()) return;
-        device_ = MTLCreateSystemDefaultDevice();
-        if (!device_) return;
-        type_ = objc_allocateClassPair(objc_lookUpClass("NSObject"), "CaliperFailSecondMetalAllocation", 0);
-        if (!type_ || !class_addProtocol(type_, objc_getProtocol("MTLDevice")) ||
-            !class_addMethod(type_, sel_registerName("forwardingTargetForSelector:"),
-                             reinterpret_cast<IMP>(forward), "@@::") ||
-            !class_addMethod(type_, sel_registerName("newBufferWithLength:options:"),
-                             reinterpret_cast<IMP>(allocate), "@@:QQ")) return;
-        objc_registerClassPair(type_);
-        proxy_ = class_createInstance(type_, sizeof(State));
-        if (proxy_) new (object_getIndexedIvars(proxy_)) State{device_};
-    }
-
-    ~FailSecondMetalAllocation() {
-        release(proxy_);
-        if (type_) objc_disposeClassPair(type_);
-        release(device_);
-    }
-
-    bool has_gpu() const { return device_ != nil; }
-    void* get() const { return proxy_; }
-
-private:
-    struct State {
-        id device;
-        unsigned allocations = 0;
-    };
-
-    static id forward(id self, SEL, SEL) {
-        return static_cast<State*>(object_getIndexedIvars(self))->device;
-    }
-
-    static id allocate(id self, SEL method, unsigned long length, unsigned long options) {
-        auto& state = *static_cast<State*>(object_getIndexedIvars(self));
-        if (++state.allocations == 2) return nil;
-        using Allocate = id (*)(id, SEL, unsigned long, unsigned long);
-        return reinterpret_cast<Allocate>(objc_msgSend)(state.device, method, length, options);
-    }
-
-    static void release(id object) {
-        using Release = void (*)(id, SEL);
-        if (object) reinterpret_cast<Release>(objc_msgSend)(object, sel_registerName("release"));
-    }
-
-    Class type_ = Nil;
-    id device_ = nil;
-    id proxy_ = nil;
-};
-
 // Polls and draws until `done` holds (the producer runs on its own thread).
 bool poll_until(CaliperCore* core, const std::function<bool()>& done, int ms = 5000) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
@@ -1829,7 +1769,7 @@ TEST_CASE("live/net: a producer streams a heatmap, an image, points, a series an
     CHECK(vi.kind == CALIPER_LIVE_KIND_HEATMAP);
     CHECK(vi.width == 8);
     CHECK(vi.height == HH);
-    CHECK(vi.imported == 1);   // read in place from the slot's MTLBuffer
+    CHECK(vi.imported == 1);   // read in place from the slot
     CHECK(readback(core, "heat", 8, HH) == map_ref(heat, 8, HH, CALIPER_NET_COLORMAP_MAGMA, 0.0f, 1.0f));
     // Image: the bytes as sent.
     CHECK(readback(core, "img", 4, 4) == img);
@@ -2430,8 +2370,8 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
 #endif  // CALIPER_WITH_BUILDER
 
 TEST_CASE("live/net: a slot allocation loss preserves the last snapshot and the subscription") {
-    FailSecondMetalAllocation device;
-    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no Metal device for the receiver's snapshot slots");
+    live_test::SnapshotDevice device;
+    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no device for the receiver's snapshot slots");
     REQUIRE(device.get());
     FakeProducer producer;
     producer.start();
@@ -3263,8 +3203,8 @@ TEST_CASE("live/net: without WELCOME's control, or without the script's controls
 
 // A hub that allows control forwards the setting of each session in its CONTROLS.
 TEST_CASE("live/net: behind a hub the controls are off for the session that refuses control and on for the other one") {
-    FailSecondMetalAllocation device;
-    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no Metal device for the receiver's snapshot slots");
+    live_test::SnapshotDevice device;
+    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no device for the receiver's snapshot slots");
     hub_test::HubOptions options;
     options.allow_control = true;
     hub_test::HubRunner hub(options);
@@ -3314,8 +3254,8 @@ TEST_CASE("live/net: behind a hub the controls are off for the session that refu
 }
 
 TEST_CASE("live/net: an open viewer follows the start and the end of the programs of a script, also behind a hub") {
-    FailSecondMetalAllocation device;
-    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no Metal device for the receiver's snapshot slots");
+    live_test::SnapshotDevice device;
+    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no device for the receiver's snapshot slots");
     hub_test::HubOptions options;
     options.allow_control = true;
     hub_test::HubRunner hub(options);
@@ -3578,7 +3518,7 @@ TEST_CASE("live/net: a bad frame closes with the decoder's code, a bad message i
 
 TEST_CASE("live/app: Attachment::attach_url through a hosted core, as the Caliper app attaches") {
     caliper_host::core_create_ui_context();
-    std::unique_ptr<caliper_host::HostRenderer> renderer = caliper_host::make_metal_renderer();
+    std::unique_ptr<caliper_host::HostRenderer> renderer = caliper_host::core_select_renderer(nullptr);
     const bool ok = !caliper_test::force_no_gpu() && renderer &&
                     renderer->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, 320, 240);
     caliper_host::services_set_renderer(renderer.get());
@@ -3591,7 +3531,7 @@ TEST_CASE("live/app: Attachment::attach_url through a hosted core, as the Calipe
             caliper_host::core_destroy_ui_context();
         }
     } cleanup{renderer};
-    if (!ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
 
     FakeProducer p;
     p.start();
@@ -3639,7 +3579,7 @@ struct HostFrame {
     bool ok = false;
     HostFrame() {
         caliper_host::core_create_ui_context();
-        renderer = caliper_host::make_metal_renderer();
+        renderer = caliper_host::core_select_renderer(nullptr);
         ok = !caliper_test::force_no_gpu() && renderer &&
              renderer->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, 1000, 480);
         caliper_host::services_set_renderer(renderer.get());
@@ -3677,7 +3617,7 @@ struct HostFrame {
 
 TEST_CASE("live/net: a lost link cannot publish an exit while the producer reconnects") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the offscreen canvas");
     using Event = caliper_live::Attachment::Event;
     std::promise<void> hello, resume, exited;
     auto retention = std::make_shared<caliper_live::Retention>();
@@ -3730,7 +3670,7 @@ TEST_CASE("live/net: a lost link cannot publish an exit while the producer recon
 
 TEST_CASE("live/net: after the process of its producer ends, the stream does not connect to the next listener on the port") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the offscreen canvas");
     using Event = caliper_live::Attachment::Event;
     FakeProducer p;
     p.start();
@@ -3773,7 +3713,7 @@ TEST_CASE("live/net: after the process of its producer ends, the stream does not
 
 TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the script; the bar shows its echo") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
     FakeProducer p;
     p.welcome_caps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION};
     p.welcome_control = true;
@@ -3889,7 +3829,7 @@ void send_three_points(FakeProducer& p) {
 // the same space from elsewhere highlights the batch's matching points.
 TEST_CASE("live/app: a scene view's picks, hovers and selections reach the script, and linked selections highlight") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
     FakeProducer p;
     p.welcome_caps = {CALIPER_NET_CAP_SELECTION};
     p.script31 = true;
@@ -3996,7 +3936,7 @@ double camera_distance(const std::vector<double>& a, const std::vector<double>& 
 TEST_CASE("live/app: a scene view's slow orbit and pans move the camera on their first frame of motion by the "
           "pointer's whole way; a click and a press that wobbles one point pick and put the camera back") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
     FakeProducer p;
     p.welcome_caps = {CALIPER_NET_CAP_SELECTION};
     p.script31 = true;
@@ -4161,7 +4101,7 @@ void send_wider_cloud(FakeProducer& p, float half_width) {
 TEST_CASE("live/app: new data that reframes a live scene during a click stays, and the view keeps following its data; "
           "a starting camera that arrives during a click applies") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
     FakeProducer p;
     p.welcome_caps = {CALIPER_NET_CAP_SELECTION};
     p.script31 = true;
@@ -4272,7 +4212,7 @@ TEST_CASE("live/app: new data that reframes a live scene during a click stays, a
 
 TEST_CASE("live/app: against a server that refuses controls the bar's clicks send nothing; a selection still goes") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
     FakeProducer p;
     p.welcome_caps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION};
     p.welcome_control = false;
@@ -4912,7 +4852,7 @@ TEST_CASE("live/controls: the details shown are those of the selection that chan
 // in the view.
 TEST_CASE("live/app: the data view picker changes the head of an attention map, and the new shape arrives") {
     HostFrame host;
-    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no device for the host's offscreen canvas");
     FakeProducer p;
     p.add_attention();
     p.start();
@@ -6180,8 +6120,8 @@ TEST_CASE("live/controls: run.eval keeps one request in flight and one waiting f
 
 TEST_CASE("live/net: owned delivery follows the subscription and reserves the terminal control") {
     using Signal = caliper_live::EvaluationEvent;
-    FailSecondMetalAllocation device;
-    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no Metal device for the receiver's snapshot slots");
+    live_test::SnapshotDevice device;
+    if (!device.has_gpu()) CALIPER_SKIP_NO_GPU("no device for the receiver's snapshot slots");
     REQUIRE(device.get());
     const std::string name = "eval.own1.stroke";
     FakeProducer producer;
