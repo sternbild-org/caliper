@@ -100,6 +100,8 @@ The Linux Vulkan renderer uses `vulkan_capture_request_linux` to track a window 
 
 The Linux Vulkan renderer uses `vulkan_frame_readback_linux` to store the last copy of a frame and its submission serial.
 
+The Linux Vulkan renderer uses `vulkan_pen_trace_linux` to match pen images to submissions. A worker writes the pixels after the submission fence signals completion.
+
 The Linux Vulkan renderer uses `vulkan_display_binding_linux` to bind a display and restore the previous device and ImGui context.
 
 The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.

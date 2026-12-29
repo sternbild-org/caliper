@@ -1182,6 +1182,8 @@ Several test-only environment variables control scripted UI input, approval deci
 - `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset.
 - `tools/package/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
 
+For a hidden pen gesture on macOS or Linux, set both `CALIPER_FRAME_LOG` and `CALIPER_TEST_BLUEPRINT_UI_SHOTS`. The `pen` column gives the process CPU time in microseconds and the image name. Each submitted draw saves a tightly packed BGRA image as `pen-<frame>.bgra` in the capture folder. Read the files after the app exits because the renderer writes them on a separate thread.
+
 The frame log includes a `sources` column with JSON for each UI panel. It reports the displayed step, scene resource step, cursor step, live mode, and the loading, empty, partial, and held-frame flags. The flag `held` is true when the panel kept its last body and published no new one. The flag `marked_other_step` is true when the panel marks its frame as one of another step than the step of the cursor. The cursor value follows the frame commit, thus a UI cursor write can advance it before the next displayed frame. These values distinguish an upload wait from a slow complete frame.
 
 ### Load Stage Log

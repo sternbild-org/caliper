@@ -950,7 +950,8 @@ if(TARGET caliper_vulkan_backend)
         target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_win.cpp
             interface/gfx/platform/test_buffer_path_win.cpp)
     else()
-        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_linux.cpp)
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/cuda_block_linux.cpp
+            interface/gfx/platform/test_pen_frame_linux.cpp)
         if(CALIPER_TEST_VULKAN_CUDA AND TARGET CUDA::cudart)
             target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_vulkan_tensors_linux.cpp)
             target_link_libraries(caliper_gfx_tests PRIVATE CUDA::cudart)

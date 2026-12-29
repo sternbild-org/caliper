@@ -9,6 +9,7 @@
 #include "runtime/renderer/platform/vulkan_capture_request_linux.h"
 #include "runtime/renderer/platform/vulkan_display_binding_linux.h"
 #include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
+#include "runtime/renderer/platform/vulkan_pen_trace_linux.h"
 #include "runtime/renderer/vulkan_tensors.h"
 #include "runtime/ui/frame_textures.h"
 
@@ -37,6 +38,7 @@ using linux_vk::Dispatch;
 using linux_vk::Display;
 using linux_vk::kMaxFramesInFlight;
 using linux_vk::Target;
+using linux_vk::VulkanPenTrace;
 
 struct Frame {
     VkCommandPool pool = VK_NULL_HANDLE;
@@ -73,6 +75,7 @@ struct Rendering {
     std::unordered_map<uint64_t, Sample> samples;
     std::unordered_map<uint64_t, VulkanTexture> textures;
     linux_vk::VulkanFrameReadback readback;
+    std::unique_ptr<VulkanPenTrace> trace;
 
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
         : display(std::move(owner)), d(*display->device()), targets(d), window(w) {
@@ -175,6 +178,7 @@ struct Rendering {
         if (!wait && result == VK_NOT_READY) return false;
         check(result, wait ? "vkWaitForFences" : "vkGetFenceStatus");
         completed = frame.serial;
+        if (trace) trace->complete(completed);
         return true;
     }
 
@@ -210,6 +214,7 @@ struct Rendering {
             if (targets.swapchain) {
                 check(d.vk.vkDeviceWaitIdle(d.device), "vkDeviceWaitIdle before swapchain replacement");
                 completed = submitted;
+                if (trace) trace->complete(completed);
             }
             Dispatch dispatch(display.get());
             rebuild = !targets.resize({uint32_t(w), uint32_t(h)}, hidden);
@@ -252,13 +257,18 @@ struct Rendering {
             }
     }
 
-    void submit(ImDrawData* data, bool copy, ImDrawData* page = nullptr) {
+    void submit(ImDrawData* data, bool copy, ImDrawData* page = nullptr, VulkanPenTrace::Request pen = {}) {
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
         auto& frame = next();
         auto cmd = frame.command;
         auto& vk = d.vk;
         const Target* acquired = window ? &targets.images[image_index] : nullptr;
-        const bool via_color = !window || (copy && !page && !targets.direct_copy);
+        const auto* pixels = copy && !page ? &readback : nullptr;
+        if (data && !pen.path.empty()) {
+            if (!trace) trace = std::make_unique<VulkanPenTrace>();
+            pixels = trace->prepare(std::move(pen), submitted + 1, d, targets, pixels);
+        }
+        const bool via_color = !window || (pixels && !targets.direct_copy);
         const Target& target = via_color ? targets.color : *acquired;
         check(vk.vkResetCommandPool(d.device, frame.pool, 0), "vkResetCommandPool");
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -280,9 +290,15 @@ struct Rendering {
             targets.prepare_page();
             render(targets.color, page);
             targets.finish(cmd, targets.color, nullptr, &readback);
+            // A surface without transfer source support needs the same
+            // color image for the window. Finish the page read first.
+            if (via_color)
+                vk.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                        0, 0, nullptr, 0, nullptr, 0, nullptr);
         }
         render(target, data);
-        targets.finish(cmd, target, acquired, copy && !page ? &readback : nullptr);
+        targets.finish(cmd, target, acquired, pixels);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -369,6 +385,12 @@ public:
         if (!r_) return;
         const auto& d = r_->d;
         const auto result = d.vk.vkDeviceWaitIdle(d.device);
+        if (r_->trace) {
+            if (result == VK_SUCCESS) r_->trace->complete(r_->submitted);
+            // Even if the device must retain its buffers, stop the writer.
+            r_->trace->close();
+        }
+        pen_ = {};
         Dispatch dispatch(r_->display.get());
         if (r_->window) dispatch.forget_window(r_->display);
         capture_.fail_pending("The window closed before capture completed.");
@@ -577,6 +599,8 @@ public:
 
     void render(int fb_w, int fb_h) override {
         FrameEnd end{*this};
+        // A missed drawable must never lend its number to the next draw.
+        auto pen = std::exchange(pen_, {});
         ImGui::Render();
         if (!waits_.drawable || !failure_.empty()) return;
         auto* data = ImGui::GetDrawData();
@@ -599,7 +623,8 @@ public:
                     copy = false;
                 }
             }
-            r_->submit(drawable ? data : nullptr, copy, copy && page_draw_ ? page_draw_() : nullptr);
+            r_->submit(drawable ? data : nullptr, copy, copy && page_draw_ ? page_draw_() : nullptr,
+                       std::move(pen));
             r_->present();
         } catch (const std::exception& e) {
             stop(e.what());
@@ -608,6 +633,10 @@ public:
     }
 
     bool window_capture_supported() const override { return r_ && r_->window; }
+
+    void trace_window_frame(uint64_t frame, const std::string& path) override {
+        pen_ = {frame, path};
+    }
 
     bool window_capture_request(PageDraw page) override {
         if (!window_capture_supported() || !capture_.idle()) return false;
@@ -702,6 +731,7 @@ private:
     FrameWaits waits_;
     PageDraw page_draw_;
     linux_vk::VulkanCaptureRequest capture_;
+    VulkanPenTrace::Request pen_;
     std::string failure_;
 
     bool paired() const { return r_ && r_->tensors; }
