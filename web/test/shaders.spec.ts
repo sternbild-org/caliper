@@ -13,7 +13,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CALIPER_COLORMAP_CASES } from './env.gen.js';
+import { CALIPER_COLORMAP_CASES } from '../env.gen.js';
 import { type ColormapCase, readColormapCases } from '../../tests/support/browser/colormap_cases.js';
 import { expect, REPO, serve, test } from '../../tests/support/browser/util.js';
 
