@@ -378,6 +378,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `reader_max_npy_header_bytes` | `1048576` | None | Maximum byte size of a NumPy .npy header accepted by the native reader. | 1 MiB header guard in ReaderLimits inside loaders/tensor_readers.h. |
 | `reader_max_safetensors_header_bytes` | `104857600` | None | Maximum byte size of a safetensors JSON header accepted by the native reader. | Matches the 100 MiB header cap of the reference safetensors format. |
 | `reader_max_json_depth` | `64` | None | Maximum JSON nesting depth allowed in tensor reader headers and loader manifests. | 64-level JSON guard shared by loaders/tensor_readers.h and loaders/python_loader.h. |
+| `reader_max_zip_comment_bytes` | `65535` | None | Maximum number of comment bytes that the ZIP reader includes in its search for the end record. | PKWARE APPNOTE.TXT, .ZIP File Format Specification, sections 4.3.16 and 4.4.25, assigns two bytes to the ZIP file comment length. |
 | `reader_max_zip_members` | `65536` | None | Maximum archive members read from one .npz ZIP archive. | ZIP bomb guard in ReaderLimits inside loaders/tensor_readers.h. |
 | `reader_max_zip_directory_bytes` | `67108864` | None | Maximum central-directory bytes read from one .npz ZIP archive. | 64 MiB ZIP directory guard in ReaderLimits inside loaders/tensor_readers.h. |
 | `reader_max_tensors` | `100000` | None | Maximum tensors read from a single container file. | Container fan-out guard in ReaderLimits inside loaders/tensor_readers.h. |
