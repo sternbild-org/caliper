@@ -38,7 +38,7 @@ When a window resizes or changes display DPI, call `core.resize(width, height, s
 
 ## Canvas and Live Stream Attachment
 
-The first two calls attach a canvas. The other calls attach a live stream on macOS. The stream can come from a `caliper::Session`, a Caliper Py process, or a `caliper serve` hub. On Windows, the host supplies views through `view_tensor()` and `show_*()`.
+The first two calls attach a canvas. The other calls attach a live stream on macOS. The stream can come from a `caliper::Session`, a Caliper Py process, or a `caliper serve` hub. On Windows, use `view_tensor()` and `show_*()` to supply views directly.
 
 <!-- BEGIN checked cpp_headers attachments embed Core -->
 | Attachment Call | Purpose |
