@@ -107,6 +107,7 @@ To start another run without installation, use the private interpreter in the Sp
 
 Use `--features` and `--demos` with the installer from the extracted Linux desktop package. Each option accepts a list of names with commas between them. For example, this command installs the built-in MNIST demo and its Python dependencies.
 
+<!-- recipe -->
 ```sh
 sh install.sh --prefix "$HOME/.local" --features examples --demos mnist
 ```
@@ -218,6 +219,8 @@ The uninstall removes the app, command link, caches, profile entry and private P
 ```sh
 sh tools/package/install.sh --uninstall --purge
 ```
+
+On Linux, `sh "$HOME/.local/share/caliper/install.sh" --uninstall` removes the default installation and keeps your data.
 
 ## Source Build
 

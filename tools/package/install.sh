@@ -613,12 +613,17 @@ format_purge_command() {
   fi
   if [ -n "$SCRIPT_ORIGIN" ] && [ -f "$SCRIPT_ORIGIN" ]; then
     case "$SCRIPT_ORIGIN" in
-      *[[:space:]]*) printf 'sh "%s" --uninstall --purge%s' "$SCRIPT_ORIGIN" "$_extra" ;;
-      *) printf 'sh %s --uninstall --purge%s' "$SCRIPT_ORIGIN" "$_extra" ;;
+      *[[:space:]]*) _installer="sh \"$SCRIPT_ORIGIN\"" ;;
+      *) _installer="sh $SCRIPT_ORIGIN" ;;
     esac
+  elif [ -n "$SOURCE_DIR" ]; then
+    # Removal deletes the installed script. The extracted package still has its own copy.
+    printf 'open the extracted package folder and '
+    _installer='sh install.sh'
   else
-    printf 'curl -fsSL %s/install.sh | sh -s -- --uninstall --purge%s' "$RELEASE_BASE_URL" "$_extra"
+    _installer="curl -fsSL $RELEASE_BASE_URL/install.sh | sh -s --"
   fi
+  printf 'run: %s --uninstall --purge%s' "$_installer" "$_extra"
 }
 
 is_identifiable_caliper_dir() {
@@ -744,7 +749,7 @@ report_kept_dir() {
   fi
   _purge_cmd="$(format_purge_command)"
   log "kept user data in $_kdir: $_kept_list"
-  log "to remove kept user data, run: $_purge_cmd"
+  log "to remove kept user data, $_purge_cmd"
 }
 
 do_uninstall() {

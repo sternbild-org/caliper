@@ -1,5 +1,6 @@
 """Check package ownership and data retention in a disposable Linux prefix."""
 
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -97,11 +98,14 @@ class LinuxUninstallTest(unittest.TestCase):
         self.env["XDG_DATA_HOME"] = str(self.home / "xdg")
         data = self.put(self.home / "xdg/caliper/settings.json")
         other = self.put(self.runtime / "settings.json")
-        self.invoke("--prefix", prefix)
-        self.invoke("--uninstall", "--prefix", prefix.name)
+        self.invoke("--prefix", prefix.name)
+        output = self.invoke("--uninstall", script=prefix / "share/caliper/install.sh")
         self.assertFalse((prefix / "bin/caliper").exists())
         self.assertEqual(data.read_text(), "original")
-        self.invoke("--uninstall", "--purge", "--prefix", prefix)
+        message = next(line for line in output.splitlines() if "--purge" in line)
+        command = shlex.split(message.partition("run: ")[2])
+        self.assertEqual(command, ["sh", "install.sh", "--uninstall", "--purge", "--prefix", str(prefix)])
+        subprocess.run(command, cwd=self.entry.parent, env=self.env, check=True)
         self.assertFalse(data.exists())
         self.assertEqual(other.read_text(), "original")
 
