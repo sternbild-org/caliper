@@ -14,7 +14,9 @@ There are three ways to the pane:
 
 Click **Save** or press ⌘S to save the blueprint in `instruments/<id>/`. The instrument then has a tab in the project's workspace.
 
-The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID. Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. If you press Return while the app still reads the list of instruments, the dialog saves when the list is ready. If you change the name or the ID before that, press Return again. Esc or **Cancel** saves nothing.
+The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID.
+
+Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. If you press Return while the app still reads the list of instruments, the dialog saves when the list is ready. If you change the name or the ID before that, press Return again. Esc or **Cancel** saves nothing.
 
 The Save of "Save changes to <name>?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Preview](#browser-preview)).
 
@@ -50,7 +52,11 @@ Build mode keeps the page bar, the status bar, the jobs tray and the approval ca
 
 The left column is 17 % of the width (18 % with the chat open). The right column is 21 % (28 % with the chat open). On a small window, the text strip goes first, then the right column, then the left. The canvas keeps its minimum.
 
-The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has no tab before its first save, and then the page bar also shows its title. In build mode, it also shows **Text**, **Undo**, **Redo** and **Save**. **Open in browser**, **Chat** and **Command** appear at the right. At narrow widths, click **More** for the other builder controls. Click **Actions** for the controls at the right. Tooltips show the available shortcuts. The status bar shows the code of the last refused or failed change, with its reason in a tooltip.
+The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has no tab before its first save, and then the page bar also shows its title. In build mode, it also shows **Text**, **Undo**, **Redo** and **Save**. **Open in browser**, **Chat** and **Command** appear at the right.
+
+At narrow widths, click **More** for the other builder controls. Click **Actions** for the controls at the right. Tooltips show the available shortcuts.
+
+The status bar shows the code of the last refused or failed change, with its reason in a tooltip.
 
 ## Sources
 
@@ -81,6 +87,7 @@ Open the menu at the right end of a piece row. **Show Source** displays the mani
 For a workspace piece, select **New Version** and open the tab for the file you want to change.
 Select **Copy Source**, edit the text in your editor, and copy the complete file back to the clipboard.
 Select **Use Clipboard** to preview the replacement. Select **Create Version** to save it alongside the previous version.
+
 Each program in the open blueprint that used the selected version now uses the new one.
 One Undo restores all its previous pins. Save the instrument to keep its new pins on disk.
 
@@ -91,12 +98,17 @@ The Event Log lists the path that the update skipped.
 **Remove** deletes one workspace version. If a saved instrument pins that version, the refusal names the instrument.
 The `instruments` field in `piece.list` lists the saved instrument IDs for each workspace version.
 The `pinned_by` field lists programs in the open blueprint.
+
 If Caliper cannot read a saved instrument, the palette shows a warning and lists the pieces it can read.
 Caliper refuses removal until it can check all instruments. It also protects versions that Undo or Redo can restore.
 
 ## Primitives
 
-The eight blueprint primitives are Series, Heatmap, Points, Histogram, Table, Image, Text, and Scene. A click adds a panel of that primitive, bound to the selected source. A series takes a table's first column as x and its other numeric columns as lines. A primitive that the selection does not fit is faint, with the reason in its tooltip, and a click on it changes nothing. For a tensor with too many dimensions, such as a four-dimensional tensor for a heatmap, the reason says to slice or reduce it under Transforms in Properties. Every primitive needs a fitting selection, except Text, which starts with the text "Text", and Scene, which binds a live scene or hosts GPU pieces from the Pieces group ([Pieces](../agents/pieces.md#builder-pane)). A drag of a primitive onto the canvas places the new panel where you drop it.
+The eight blueprint primitives are Series, Heatmap, Points, Histogram, Table, Image, Text, and Scene. A click adds a panel of that primitive, bound to the selected source. A series takes a table's first column as x and its other numeric columns as lines.
+
+A primitive that the selection does not fit is faint, with the reason in its tooltip, and a click on it changes nothing. For example, a four-dimensional tensor has too many dimensions for a heatmap. When a tensor has too many dimensions, the tooltip says to slice or reduce it under Transforms in Properties.
+
+Every primitive except Text and Scene needs a fitting selection. Text starts with the text "Text". Scene binds a live scene or hosts GPU pieces from the Pieces group ([Pieces](../agents/pieces.md#builder-pane)). A drag of a primitive onto the canvas places the new panel where you drop it.
 
 ## Canvas
 
@@ -110,7 +122,9 @@ The canvas draws the blueprint as the page does outside build mode. While the bl
 | Dragging the rule between two panels | Changes their split's share, in hundredths, shown beside the pointer. A split of more than two panels shares its space equally and does not move. |
 | ⌫ | Removes the focused panel. |
 
-You can remove a panel in build mode and on the blueprint page in three ways: the × at the right end of the panel's title strip (at the top right corner for a panel in tabs), Remove panel in the right-click menu, or ⌫ or Delete on the focused panel. The keys do not work while a text field, the command input or the inline prompt has the keyboard. Each way is one undo step, and ⌘Z brings the panel back where it was. No way is offered while the inline prompt is open or a ⌘K preview is shown. Accept or Reject the preview first. An instrument drawn from a file outside the workspace offers none of them.
+In build mode and on the blueprint page, you can remove a panel in three ways. Click the × at the right end of the panel's title strip. For a panel in tabs, the × is in the top right corner. You can also choose Remove panel in the right-click menu or press ⌫ or Delete on the focused panel. The keys do not work while a text field, the command input or the inline prompt has the keyboard.
+
+Each way is one undo step, and ⌘Z brings the panel back where it was. No way is offered while the inline prompt is open or a ⌘K preview is shown. Accept or Reject the preview first. An instrument drawn from a file outside the workspace offers none of them.
 
 A panel with `closable = false` hides its × button, hides Remove panel and ignores ⌫ and Delete. Click Lock Layout in the page bar, or toggle Lock layout in Properties, to lock the whole instrument. While the layout stays locked, every panel hides its close controls and title strips do not drag. Dividers do not move, and layout commands fail with `layout.locked`. Click Lock Layout again to unlock the instrument.
 
@@ -126,7 +140,9 @@ With a panel focused, Properties shows:
 
 With a source selected, Properties shows its id, its catalog id and its shape. For a tensor it also shows its transforms, each with its fields and the shape after it. Slice, Reduce and Normalize add a transform, and × removes one. A catalog source that the blueprint does not read yet is added by its first transform or by the first panel made from it. For a source in the open blueprint, click **Command** beside what it reads or beside its transforms. The Caliper AI prompt opens for that property ([Caliper AI](../agents/inline-chat.md)).
 
-A slice's or a reduce's axis is a choice of every axis of the step's input, each with its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number. A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
+For a slice or a reduce, you can choose any axis of the step's input. Each axis shows its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number.
+
+A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
 
 When you add, change or remove a transform, Properties keeps all fields of the other transforms. These fields include state references and `x` extensions.
 
@@ -154,7 +170,9 @@ The page shows the run bar of the app window above the panels. The bar gives the
 
 The status bar of the page has the items of the app window, in the same order. It shows the renderer of the browser in place of the renderer of the app. Directly after the connection of the app with the script, it shows the state of the connection of the page with the app. It does not show the address of Caliper API. A viewer link shows the renderer, the run, its connection with the app, the numbers of panels and sources, and `layout locked`. The layout belongs to the instrument, thus you lock it and remove panels in the app window alone.
 
-When you change the instrument or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
+When you change the instrument or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot.
+
+The app disables the button for a blueprint that was never saved or a blueprint instrument that it finds outside the workspace. The tooltip gives the reason.
 
 The link carries a single-use launch code, which the page exchanges for a browser session that reads the instruments of the project. A new link ends the browser session of the last one. If you started the app without `--api`, the button starts Caliper API as the side chat does. It uses a free port of 127.0.0.1 only, with new tokens, and the status bar shows `api 127.0.0.1:<port>`. The HTTP interface stays on until the app quits, because the browser page continues to read the instrument's data. [Caliper API](../agents/http-api.md#app-startup) describes what the link carries and who can use it.
 
