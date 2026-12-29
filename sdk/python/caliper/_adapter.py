@@ -399,6 +399,12 @@ class TorchAdapter:
             self.loss[1] = None
 
 
+# A longer period of immediate yields detects short steps sooner but uses more CPU time.
+_MARK_YIELD_SECONDS = 5e-4
+# Longer pauses reduce wakeups but delay the next check for a completed mark.
+_MARK_POLL_SECONDS = 2e-5
+
+
 class StepMarks:
     """Marks of the training steps on the framework's queue, read without a wait.
 
@@ -455,7 +461,7 @@ class StepMarks:
             out += self.poll(now)
             if not self._pending or self._pending[0][0] > step:
                 return out
-            time.sleep(0 if now - start < 5e-4 else 2e-5)
+            time.sleep(0 if now - start < _MARK_YIELD_SECONDS else _MARK_POLL_SECONDS)
 
     def pending(self) -> int:
         """The marks that did not complete yet."""

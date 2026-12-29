@@ -137,7 +137,9 @@ bool EmbeddedWindow::run_event_loop(double signal_check, double timeout) {
     if (!win_) throw std::runtime_error("run_event_loop needs a window");
     require_main_thread("run_event_loop");
     loop_stop_.store(false);
-    const double dt = signal_check > 0 ? signal_check : 0.1;
+    // Longer intervals reduce interpreter wakeups but delay Python signal checks.
+    constexpr double kDefaultSignalCheckSeconds = 0.1;
+    const double dt = signal_check > 0 ? signal_check : kDefaultSignalCheckSeconds;
     const double deadline = timeout >= 0 ? now_ms() + timeout * 1e3 : -1.0;
     for (;;) {
         {

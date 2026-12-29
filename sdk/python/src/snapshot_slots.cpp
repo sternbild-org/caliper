@@ -143,6 +143,8 @@ void SnapshotSlots::settle_prev_claims(CaliperCore* core) {
 }
 
 void SnapshotSlots::settle_sync(CaliperCore* core, const std::string& name, LogRing& log) {
+    // A longer pause frees CPU time but delays the next check for a completed read.
+    constexpr int kReadPollUs = 500;
     for (int i = 0; i < 2000; ++i) {
         {
             std::lock_guard<std::mutex> lk(mu_);
@@ -155,7 +157,7 @@ void SnapshotSlots::settle_sync(CaliperCore* core, const std::string& name, LogR
             return;
         }
         caliper_core_frame(core);
-        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        std::this_thread::sleep_for(std::chrono::microseconds(kReadPollUs));
     }
     log.push(2, ("publish_live('" + name + "'): previous payload read still pending after the draw loop").c_str());
     std::lock_guard<std::mutex> lk(mu_);

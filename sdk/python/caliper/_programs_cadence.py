@@ -81,6 +81,10 @@ class _Cost(NamedTuple):
     last: int = -1
 
 
+# Discard the extremes only when at least two samples remain for the mean.
+_MIN_SAMPLES_TO_TRIM = 4
+
+
 class _Cadence:
     """The cadence N by feedback on the measured overhead of a pass (``design/gpu-programs.md``).
 
@@ -269,7 +273,7 @@ class _Cadence:
         """The overhead ``D`` of a pass in seconds, or None before the first pass is measured: the
         mean of the last cycles without the largest and the smallest once there are four."""
         c = sorted(self._costs())
-        if len(c) >= 4:
+        if len(c) >= _MIN_SAMPLES_TO_TRIM:
             c = c[1:-1]
         return sum(c) / len(c) if c else None
 

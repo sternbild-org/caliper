@@ -228,6 +228,10 @@ class _View:
     queued_total: int = 0                       # SERIES: series_total of the last snapshot
 
 
+# Longer pauses save CPU time but delay publication after a copy completes.
+_FLUSH_POLL_SECONDS = 50e-6
+
+
 class SnapshotRing:
     """The snapshot slots of every view one transport carries.
 
@@ -430,7 +434,7 @@ class SnapshotRing:
                     left = len(v.pending)
             if not left or time.perf_counter() >= deadline:
                 return left
-            time.sleep(50e-6)
+            time.sleep(_FLUSH_POLL_SECONDS)
 
     def _poll_view(self, name: str, v: _View) -> None:
         done = None
