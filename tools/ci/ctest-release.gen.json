@@ -239,6 +239,7 @@
     "caliper_finished_stock_early_acceptance": [
       "acceptance"
     ],
+    "caliper_folder_picker_tests": [],
     "caliper_gfx_cuda_tests": [],
     "caliper_gfx_draw_tests": [],
     "caliper_gfx_tests": [],

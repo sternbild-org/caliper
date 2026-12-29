@@ -182,6 +182,7 @@
     "caliper_export_tests",
     "caliper_finished_stock_acceptance",
     "caliper_finished_stock_early_acceptance",
+    "caliper_folder_picker_tests",
     "caliper_gfx_cuda_tests",
     "caliper_gfx_draw_tests",
     "caliper_gfx_tests",
