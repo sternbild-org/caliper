@@ -393,6 +393,10 @@ struct FramePermissions {
     }
 };
 
+// Default image size for panel.render and the initial orbit of a staged scene.
+inline constexpr int kPanelRenderWidth = 800;
+inline constexpr int kPanelRenderHeight = 500;
+
 // The open blueprint as the app reads it.
 struct OpenBlueprint {
     blueprint::Blueprint blueprint;
@@ -643,6 +647,15 @@ public:
     // Whether the open blueprint is currently held staged offscreen until
     // blueprint.check passes cleanly.
     bool open_blueprint_staged() const;
+
+    // A camera command and panel.render resolve the same staged scene on the frame thread.
+    struct StagedScene {
+        blueprint::Panel panel;
+        PanelData data;
+        std::uint64_t document_id = 0;
+    };
+    std::optional<StagedScene> staged_scene(const std::string& panel);
+    bool set_staged_orbit(std::uint64_t document_id, const std::string& panel, blueprint::SavedView orbit);
 
     // The blueprint currently shown on the live display: open_blueprint() when
     // not staged, the previously displayed blueprint when a staged update is

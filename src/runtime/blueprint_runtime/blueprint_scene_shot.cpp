@@ -14,7 +14,8 @@ namespace caliper_host {
 SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
                             const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
                             int width, int height, SceneShotMode mode,
-                            const std::function<BlueprintLiveHost()>& annotations, std::string& why) {
+                            const std::function<BlueprintLiveHost()>& annotations, std::string& why,
+                            const std::function<void(caliper_live_views::SceneView&)>& camera) {
     SceneShot shot;
     std::unique_ptr<caliper_gfx::Backend> owned;
     caliper_gfx::Backend* gfx = nullptr;
@@ -36,6 +37,17 @@ SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
     // The page draws the text overlay. A scene shot includes the markers and planes.
     std::vector<std::string> marks;
     apply_annotation_marks(view, scene, scene_annotation_marks(panel, annotations()), &marks);
+    if (data.staged_orbit) {
+        const auto& saved = *data.staged_orbit;
+        caliper_scene::Orbit orbit;
+        orbit.up = view.tree().up();
+        for (int i = 0; i < 3; ++i) orbit.target[i] = saved.target[i];
+        orbit.distance = saved.distance;
+        constexpr double degrees = 180.0 / caliper_scene::kPi;
+        orbit.azimuth = saved.azimuth / degrees;
+        orbit.elevation = saved.elevation / degrees;
+        view.set_orbit(orbit);
+    }
     auto draw = [&] {
         return view.render(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
                            1.0f, 0xff161616u, &why);
@@ -54,7 +66,9 @@ SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
         shot.error = SceneShotError::draw;
         return shot;
     }
-    if (!view.read_pixels(&shot.rgba, &why)) shot.error = SceneShotError::read;
+    // A camera command needs the fitted view but no pixel transfer.
+    if (camera) camera(view);
+    else if (!view.read_pixels(&shot.rgba, &why)) shot.error = SceneShotError::read;
     return shot;
 }
 
