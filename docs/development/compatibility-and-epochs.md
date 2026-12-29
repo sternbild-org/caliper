@@ -73,7 +73,7 @@ The five layers use separate version schemes. [Current Versions](#current-versio
 | [Instrument ABI Epoch and Service Revisions](#instrument-abi-epoch-and-service-revisions) | Entry points, `CaliperHost` layout, UI-stack pin, and each service table | An integer epoch, plus a service ID with a revision suffix | `[compat].abi_epoch` and `[services]` |
 | [Caliper SDK Version](#caliper-sdk-version) | The installed `caliper-sdk` package | Semver | `[build].sdk`, written by the build |
 | [Instrument Versions and Requirements](#instrument-versions-and-requirements) | The instrument and what it requires | Semver, chosen by the instrument's author | `[instrument].version`, `[compat]` and `[services]` |
-| [Stored Data Versions](#stored-data-versions) | The instrument's data folder | An integer of at least 1, chosen by the instrument's author | `[data].schema` |
+| [Stored Data Versions](#stored-data-versions) | The instrument's data folder | An integer from 1 to 2147483647, chosen by the instrument's author | `[data].schema` |
 | [Blueprint Format](../builder/blueprint-format.md#version-rules) | Blueprint documents for `kind = "blueprint"` instruments | An integer version. See [Version Rules](../builder/blueprint-format.md#version-rules) for retired versions. | `caliper_blueprint` |
 
 Caliper App has a host compatibility version, a semver value that an instrument compares against in `[compat].min_host`. It is not the Caliper version that the start screen, the app bundle and the release show. [Manifest](../instruments/manifest.md#schema) lists the keys.
