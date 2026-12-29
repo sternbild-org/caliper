@@ -2,7 +2,8 @@
 /* caliper.feed.v1 — live telemetry ingestion (docs/instruments/services/caliper-feed-v1.md).
  *
  * The host owns the telemetry providers, buffers their samples in a ring buffer for each channel, and vends a
- * pull-based read surface. Every entry point is callable from any thread and never blocks. The caller holds the
+ * pull-based read surface. Any thread can call the service, but calls can wait for the registry lock and reads
+ * can also wait for the channel lock. The caller holds the
  * read cursor, so no callbacks cross the ABI and the host keeps no state for each reader. A loss of samples shows
  * as a gap in the sequence numbers and is never silent. Immutable once published: additive growth is feed.v1_1. */
 #include <stdint.h>
@@ -58,7 +59,8 @@ typedef struct CaliperFeedChannelInfo {
 /**
  * The live telemetry service.
  *
- * Every entry is callable from any thread and never blocks. A channel keeps a fixed number of the newest samples,
+ * Any thread can call the service, but calls can wait for the registry lock and reads can also wait for the
+ * channel lock. A channel keeps a fixed number of the newest samples,
  * and an overflow drops the oldest sample.
  */
 typedef struct CaliperFeedV1 {
