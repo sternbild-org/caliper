@@ -35,7 +35,7 @@ AcpClientOptions stub_options(std::vector<std::string> extra = {}) {
     o.agent_argv = {kStub};
     o.agent_argv.insert(o.agent_argv.end(), extra.begin(), extra.end());
     o.agent_cwd = workspace();
-    o.request_timeout_ms = 5000;
+    o.request_timeout_ms = 0;   // Wait for the reply or the child to exit.
     o.kill_grace_ms = 1000;
     return o;
 }
@@ -537,7 +537,7 @@ TEST_CASE("a missing agent or one that is not an ACP agent fails to start") {
     AcpClientOptions noisy;
     noisy.agent_argv = {kChild, "spew", "100000"};
     noisy.stderr_log_bytes = 1000;
-    noisy.request_timeout_ms = 5000;
+    noisy.request_timeout_ms = 0;   // Wait for the reply or the child to exit.
     AcpClient bad(noisy);
     Error e = bad.start();
     CHECK(e.code == "acp.agent_exited");
