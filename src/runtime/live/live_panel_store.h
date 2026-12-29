@@ -29,6 +29,7 @@
 #include "runtime/live/live_points_panel.h"
 #include "runtime/live/live_texture_payload.h"
 #include "runtime/live/live_views_draw.h"
+#include "runtime/live/scene_overlays.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
 
 #include <imgui.h>
@@ -187,6 +188,7 @@ struct View : PanelCell {
     double  scene_hover_ms = -1e9;
     float   scene_hx = -1.0f, scene_hy = -1.0f;
     std::string scene_hover;
+    PointLabelPositions label_positions;
     PointSelection point_selection;
 
     // Where the view drew its data last frame, for tests and the page host:

@@ -5,6 +5,7 @@
 // core composes in double and rounds a draw's matrix to f32 once.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -51,6 +52,17 @@ struct Mat4 {
         return r;
     }
 };
+
+// The point shader scales a radius by the longest model-view column. In a camera's
+// pixel space the focal length converts the model scale to the camera's units.
+inline double point_radius_scale(const Mat4& m, int dims, bool overlay, double focal_length) {
+    double scale = 0;
+    const int columns = overlay ? 2 : dims;
+    for (int c = 0; c < columns; ++c)
+        scale = std::max(scale, length(Vec3{m.at(0, c), m.at(1, c), m.at(2, c)}));
+    if (overlay) return focal_length > 0 ? scale / focal_length : 0;
+    return scale;
+}
 
 inline Mat4 operator*(const Mat4& a, const Mat4& b) {
     Mat4 r = Mat4::zero();

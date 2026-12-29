@@ -13,6 +13,7 @@
 #include "runtime/live/camera_drag.h"
 #include "runtime/live/camera_input.h"
 #include "runtime/live/live_scene.h"
+#include "runtime/live/scene_overlays.h"
 #include "runtime/live/live_views_scene.h"
 #include "runtime/live/scene_digest.h"
 #include "runtime/live/scene_source_columns.h"
@@ -198,6 +199,7 @@ struct UiSceneHost::Impl {
 #endif
 
         ViewportPicks picks;
+        PointLabelPositions label_positions;
         bool gesture_captured_this_frame = false;
         std::optional<caliper_ui::UiRegionGesture> last_region_gesture;
         int last_used_frame = 0;
@@ -1849,7 +1851,7 @@ caliper_ui::UiSceneInput UiSceneHost::finish_viewport(ImDrawList* dl) {
             if (!used_gpu_pick)
                 impl_->draw_staged_key_highlights(
                     dl, vp, *view, p0, p1, impl_->active.look, vp.picks.hover(), vp.picks.click());
-            draw_viewport_overlays(dl, *view, p0, p1, impl_->active.opts, impl_->active.look);
+            draw_viewport_overlays(dl, *view, p0, p1, impl_->active.opts, impl_->active.look, &vp.label_positions);
         }
 
         if (!used_immediate_pick && !vp.gesture_captured_this_frame)

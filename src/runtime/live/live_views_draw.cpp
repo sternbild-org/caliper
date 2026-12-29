@@ -910,13 +910,14 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         in.scale_x = avail.x / float(sc->width());
         in.scale_y = avail.y / float(sc->height());
         in.labels = &labels;
+        in.positions = &v.label_positions;
         in.ink = ImGui::GetColorU32(ImGuiCol_Text);
         in.shade = sternbild::col::shade(160);
         in.keep_clear = &keep_clear;
         dl->PushClipRect(p0, ImVec2(p0.x + avail.x, p0.y + avail.y), true);
         caliper_live_views::draw_scene_overlays(in);
         dl->PopClipRect();
-    }
+    } else v.label_positions.clear();
 
     // A right click that does not drag offers the scene's cameras to look through.
     if (released && !g.moved && g.button == ImGuiMouseButton_Right && hovered) ImGui::OpenPopup("##caliper.scene.cameras");
