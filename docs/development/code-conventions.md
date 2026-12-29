@@ -16,6 +16,8 @@ Each retired word in the registry has the term that replaces it. The scan reads 
 
 A word with the rule No New Use still has uses that the rename items of the plan remove. `tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a move, a split or a removal passes with no registry edit. `tools/registry/registry.py --retired-uses` lists the remaining uses and their files. When the uses of a word reach zero on main, the rename removes `renaming = true` from its entry, and the word gets the rule No Use.
 
+Vale 3.33.2 reads the Markdown source. The registry tool checks code and data files. On macOS and Linux, run `python3 tools/registry/vale_platform/install.py .venv/vale` from the repository root. Then run `export PATH="$PWD/.venv/vale:$PATH"` in the same shell.
+
 The scan omits a generated block only if it reads all sources and [verifies the block](#bound-tables) in the same run. In both trees, the scan counts prose outside the block, checked tables and tables by hand.
 
 ## Domain Vocabulary

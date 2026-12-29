@@ -50,6 +50,8 @@ The read-only `identity` job uses full history to check each commit between the 
 
 The `identity` job runs `tools/registry/registry.py --check-retired` before the site and documentation builds. The base is the pull request base, the merge group base or the commit before the push. The check compares the count for each word under rename at that base and in the checkout. A higher count or a missing base commit fails the check. [Naming](code-conventions.md#naming) in Code Conventions gives the rule.
 
+The Identity and Docs jobs use Vale 3.33.2 to check Markdown source for retired terms. The installer verifies the SHA-256 digest before it extracts Vale. On macOS and Linux, follow the [local setup](code-conventions.md#naming) before the registry checks.
+
 The base revision supplies the documentation dependencies. The job rejects absolute contributor home paths in commit messages, tracked text, the built site and the built docs. It checks each path on the line. The job fails if it cannot read the range, build the pages or check the output.
 
 The check accepts an exact placeholder anywhere in a sentence. A longer word can identify a different account. In macOS and Linux examples, whitespace ends the account word. A slash in a later word can belong to a relative path.

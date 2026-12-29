@@ -97,6 +97,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Install Vale
+        run: python tools/registry/vale_platform/install.py "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
       # A retired word must not gain uses against the event base. This required job runs on each
       # pull request and merge group with the full history, thus the base commit is present. The
       # step runs before the builds below, thus it reads the checkout alone.
