@@ -156,13 +156,15 @@ def _control_cases() -> dict:
     request = {"version": 1, "method": "trace.status", "params": {}}
     return {
         **_wrong("controls", T.CONTROLS, {"run": 0, "params": 0, "actions": 0, "interventions": 0, "control": 0}),
-        **_wrong("control", T.CONTROL, {"request_id": -1, "name": 0}),
+        **_wrong("control", T.CONTROL, {"request_id": -1, "op": 0, "name": 0}),
+        **_wrong("control set", T.CONTROL, {"value": []}, op="set", name="lr"),
         **_wrong("control step", T.CONTROL, {"count": 0}, op="step"),
         **_wrong("control interpret", T.CONTROL, {"interpretation": 0}, op="interpret"),
         "a set without a name": [_frame(T.CONTROL, {"op": "set", "value": 1})],
         "a pause with an interpretation": [_frame(T.CONTROL, {"interpretation": request})],
         **_wrong("control_reply", T.CONTROL_REPLY, {"request_id": -1, "op": 0, "status": 0, "error": 0, "name": 0,
-                                                    "message": 0}),
+                                                    "value": [], "message": 0}),
+        "a queued pause reply": [_frame(T.CONTROL_REPLY, {"status": "queued"})],
         "an error reply without an error": [_frame(T.CONTROL_REPLY, {"status": "error"})],
         "a pause reply with a result": [_frame(T.CONTROL_REPLY, {"result": result})],
         "an interpretation reply without a result": [_frame(T.CONTROL_REPLY, {"op": "interpret"})],

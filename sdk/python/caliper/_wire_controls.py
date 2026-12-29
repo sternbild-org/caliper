@@ -188,6 +188,10 @@ def _set_value(v) -> bool:
     return _finite(v) or _bool(v) or _interpret_protocol.text(v, PARAM_TEXT_MAX)
 
 
+# What a refusal says that the value of a set is.
+_SET_VALUE = "a finite number, a boolean, or bounded text"
+
+
 @dataclass
 class Control(_Msg):
     """Viewer to producer: pause, resume, ``count`` steps, set parameter
@@ -235,7 +239,7 @@ class Control(_Msg):
             _bad(f"'{op}' needs 'name'")
         value = None
         if op == OP_SET:
-            value = _req(m, "value", _set_value, "a finite number, a boolean, or bounded text")
+            value = _req(m, "value", _set_value, _SET_VALUE)
         count = None
         if op == OP_STEP:
             count = _opt(m, "count", lambda v: _u32(v) and v >= 1, "a positive uint32")
@@ -308,7 +312,7 @@ class ControlReply(_Msg):
             _bad("a successful interpretation reply requires result")
         return cls(_req(m, "request_id", _u32, "a uint32"), op, status,
                    _opt(m, "name", _name, "a parameter or action name"),
-                   _opt(m, "value", _set_value, "a finite number, a boolean, or bounded text"),
+                   _opt(m, "value", _set_value, _SET_VALUE),
                    _opt(m, "message", _text, f"a string of at most {TEXT_MAX} bytes"), err, result)
 
 
