@@ -7,8 +7,18 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
+from tests.commands.tools.test_registry import RetiredPageCases
+from tests.commands.tools.test_registry_codes import CodesPageCases
 from tools.registry import retired_pages
 from tools.registry.vale_platform import install
+
+
+class NamesPageTest(RetiredPageCases, unittest.TestCase):
+    """Check Markdown and the combined counts in Identity."""
+
+
+class CodesPageTest(CodesPageCases, unittest.TestCase):
+    """Check the generated refusal codes in Identity."""
 
 
 class RetiredPagesTest(unittest.TestCase):
