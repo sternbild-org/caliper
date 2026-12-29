@@ -84,4 +84,6 @@ The source can also be a tensor that the script fills itself. This tensor belong
 
 ## Rate Control and Cleanup
 
-Local sessions and asynchronous windows default to 60 Hz. Synchronous offscreen capture defaults to no rate limit on updates. The network server can store series values without a viewer. Pass `rate=` (snapshots per second, or `0` for every call) to change the cadence of one view. Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).
+Local sessions and asynchronous windows default to 60 Hz. Synchronous offscreen capture defaults to no rate limit on updates. The network server can store series values without a viewer. Pass `rate=` (snapshots per second, or `0` for no per-view interval) to change the cadence of one view. On the network route, the shared tick, the pass gate, and viewer `max_rate` limits still apply, and `series()` ignores `rate=`.
+
+Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).
