@@ -251,8 +251,15 @@ if(CALIPER_WITH_TORCH)
 endif()
 
 # 5. Caliper::Embed C++17 RAII wrapper tests (offscreen, PNG export, live streaming, hidden window)
-if(TARGET caliper_cpp_embed)
+# Linux has the core and the C++ headers even when it lacks the shared package.
+if(TARGET caliper_cpp_embed OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET libcaliper AND CALIPER_WITH_VULKAN))
     set(_cpp_embed_test_sources test_cpp_embed.cpp test_core_attachment.cpp)
+    if(UNIX)
+        list(APPEND _cpp_embed_test_sources platform/test_embed_posix.cpp)
+    endif()
+    if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_TEST_VULKAN_CUDA))
+        list(APPEND _cpp_embed_test_sources platform/test_embed_window.cpp)
+    endif()
     if(APPLE)
         list(APPEND _cpp_embed_test_sources
             test_hidden_window_mac.mm
@@ -267,10 +274,17 @@ if(TARGET caliper_cpp_embed)
 
     add_executable(caliper_cpp_embed_tests ${_cpp_embed_test_sources})
     target_sources(caliper_cpp_embed_tests PRIVATE "${_host_tests}/test_embed_${_cpp_host}.cpp")
-    target_link_libraries(caliper_cpp_embed_tests PRIVATE
-        Caliper::Embed
-        caliper_test_support
-    )
+    target_link_libraries(caliper_cpp_embed_tests PRIVATE caliper_test_support)
+    set(_embed_test_rpaths "$<TARGET_FILE_DIR:caliper_cpp>")
+    if(TARGET caliper_cpp_embed)
+        target_link_libraries(caliper_cpp_embed_tests PRIVATE Caliper::Embed)
+        list(APPEND _embed_test_rpaths "$<TARGET_FILE_DIR:caliper_embed>")
+    else()
+        target_link_libraries(caliper_cpp_embed_tests PRIVATE Caliper::Caliper libcaliper caliper_test_run_marker)
+        if(CALIPER_TEST_VULKAN_CUDA)
+            target_link_libraries(caliper_cpp_embed_tests PRIVATE caliper_background glfw CUDA::cudart)
+        endif()
+    endif()
     if(APPLE)
         target_link_libraries(caliper_cpp_embed_tests PRIVATE
             "-framework AppKit"
@@ -279,7 +293,7 @@ if(TARGET caliper_cpp_embed)
         )
     endif()
     target_include_directories(caliper_cpp_embed_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR} "${_host_tests}/${_cpp_host}"
     )
     target_compile_definitions(caliper_cpp_embed_tests PRIVATE
         CALIPER_CPP_TEST_SCRATCH_DIR="${_cpp_test_scratch}"
@@ -296,7 +310,6 @@ if(TARGET caliper_cpp_embed)
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
     )
-    set(_embed_test_rpaths "$<TARGET_FILE_DIR:caliper_cpp>;$<TARGET_FILE_DIR:caliper_embed>")
     if(CALIPER_WITH_TORCH)
         list(APPEND _embed_test_rpaths "${LIBTORCH_DIR}/lib")
     endif()
@@ -323,17 +336,23 @@ if(TARGET caliper_cpp_embed)
         ENVIRONMENT "CALIPER_DATA_DIR=${_cpp_test_scratch}/embed_abi_app_data"
     )
 
-    add_test(NAME caliper_cpp_embed_tests
-        COMMAND caliper_cpp_embed_tests -tc=embed/offscreen*,embed/live-*,embed/window-*
-    )
-    set_tests_properties(caliper_cpp_embed_tests PROPERTIES
-        LABELS "cpp;embed;gpu"
-        TIMEOUT 0
-        RUN_SERIAL TRUE
-        RESOURCE_LOCK "gpu"
-        SKIP_REGULAR_EXPRESSION "GPU test skipped"
-        ENVIRONMENT "CALIPER_DATA_DIR=${_cpp_test_scratch}/embed_app_data"
-    )
+    if(TARGET caliper_cpp_embed OR CALIPER_TEST_VULKAN_CUDA)
+        add_test(NAME caliper_cpp_embed_tests
+            COMMAND caliper_cpp_embed_tests -tc=embed/offscreen*,embed/live-*,embed/window-*
+        )
+        set_tests_properties(caliper_cpp_embed_tests PROPERTIES
+            LABELS "cpp;embed;gpu"
+            TIMEOUT 0
+            RUN_SERIAL TRUE
+            RESOURCE_LOCK "gpu"
+            SKIP_REGULAR_EXPRESSION "GPU test skipped"
+            ENVIRONMENT "CALIPER_DATA_DIR=${_cpp_test_scratch}/embed_app_data"
+        )
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set_property(TEST caliper_cpp_embed_tests APPEND PROPERTY LABELS spark)
+        endif()
+    endif()
+
     if(WIN32)
         set_property(TARGET caliper_cpp_embed_tests APPEND PROPERTY LINK_DEPENDS "${_cpp_test_dlls_stamp}")
         set_tests_properties(caliper_cpp_embed_abi_tests caliper_cpp_embed_tests PROPERTIES
