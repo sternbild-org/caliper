@@ -269,6 +269,7 @@ class SeriesState:
     held: bool = False                           # a chunk of it waits in the open tick
     scalars: bool = False                        # refs are all 0-d tensors
     seen: float = -math.inf                      # perf_counter of its last tensor value
+    by_step: bool = False
 
 
 @dataclass(eq=False)

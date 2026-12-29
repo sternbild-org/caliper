@@ -405,6 +405,7 @@ bool NetSender::link_has_cap(const Link& l, const std::string& cap) {
     if (cap == CALIPER_NET_CAP_SCENES) return l.cap_scenes;
     if (cap == CALIPER_NET_CAP_SCENE_PIECES) return l.cap_scene_pieces;
     if (cap == CALIPER_NET_CAP_TIMELINES) return l.cap_timelines;
+    if (cap == CALIPER_NET_CAP_SERIES_STEPS) return l.cap_series_steps;
     if (cap == CALIPER_NET_CAP_PROGRAMS) return l.cap_programs;
     if (cap == CALIPER_NET_CAP_RESOURCES) return l.cap_resources;
     if (cap == CALIPER_NET_CAP_INTERVENTIONS) return l.cap_interventions;
@@ -631,6 +632,7 @@ bool NetSender::sub_open_json(ConnId c, uint32_t sub, std::string view, int64_t 
         h.retain = retain_;
         const uint64_t back = backfill < 0 ? h.total : (uint64_t)backfill;
         s.next = std::max(h.first(), h.total > back ? h.total - back : 0);
+        if (h.steps) s.step_cursor.backfill(*h.steps, back);
     } else {
         s.group = group;
         s.snap = std::move(initial);
@@ -862,6 +864,25 @@ void NetSender::series_append_values(const std::string& view, const float* value
     History& h = histories_[view];
     h.retain = retain_;
     h.append(values, n, stamp_ns, stamps);
+    series_values_ += n;
+    wake_all();
+}
+
+void NetSender::series_append_steps(const std::string& view, const float* values, size_t n, uint64_t stamp_ns,
+                                    const int64_t* steps) {
+    if (!n) return;
+    std::lock_guard<std::mutex> g(mu_);
+    History& h = histories_[view];
+    if (!h.steps) h.steps.emplace();
+    const size_t capacity = std::min<size_t>(retain_, CALIPER_NET_SERIES_RETAIN_MIN);
+    const int64_t cut = *std::min_element(steps, steps + n);
+    for (size_t i = 0; i < n; ++i)
+        h.steps->append(steps[i], {steps[i], values[i]}, capacity);
+    h.total += n;
+    h.stamp_ns = stamp_ns;
+    for (auto& link : links_)
+        for (auto& entry : link.second.subs)
+            if (entry.second.series && entry.second.view == view) entry.second.step_cursor.replace(cut);
     series_values_ += n;
     wake_all();
 }
@@ -1125,7 +1146,7 @@ std::vector<std::string> NetSender::with_program_caps(std::vector<std::string> c
 
 std::vector<std::string> NetSender::capabilities(bool allow_full_occlusion) const {
     std::vector<std::string> caps = {CALIPER_NET_CAP_EVENTS, CALIPER_NET_CAP_SCENE_PIECES,
-                                     CALIPER_NET_CAP_SCENES, CALIPER_NET_CAP_TIMELINES};
+                                     CALIPER_NET_CAP_SCENES, CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_SERIES_STEPS};
     if (audio_) caps.push_back(CALIPER_NET_CAP_AUDIO);
     if (controls_) {
         caps.push_back(CALIPER_NET_CAP_TEXT_PARAMS);
@@ -1410,6 +1431,7 @@ void NetSender::on_message(Link& l, Event& e) {
         l.cap_scenes = announces(h->capabilities, CALIPER_NET_CAP_SCENES);
         l.cap_scene_pieces = l.cap_scenes && announces(h->capabilities, CALIPER_NET_CAP_SCENE_PIECES);
         l.cap_timelines = announces(h->capabilities, CALIPER_NET_CAP_TIMELINES);
+        l.cap_series_steps = announces(h->capabilities, CALIPER_NET_CAP_SERIES_STEPS);
         l.cap_audio = audio_ && announces(h->capabilities, CALIPER_NET_CAP_AUDIO);
         l.control_right = l.cap_controls && l.control_token;
         l.peer_caps = h->capabilities;
@@ -1720,6 +1742,23 @@ SharedBytes NetSender::next_data(Link& l, uint64_t now, bool final, bool& requir
         auto h = histories_.find(s.view);
         if (h == histories_.end() || s.next >= h->second.total) continue;
         if (!final && now < due_ns(s)) continue;
+        if (h->second.steps) {
+            s.step_cursor.prepare(*h->second.steps, s.next, h->second.total, h->second.stamp_ns,
+                                  l.cap_series_steps, l.cap_timelines, l.upstream);
+            wire::Series m;
+            m.sub = s.sub;
+            m.view = s.view;
+            s.step_cursor.part(m, CALIPER_NET_SERIES_MAX_VALUES);
+            auto frame = encode_message(m);
+            if (!frame) {
+                l.delivery_failed = true;
+                return nullptr;
+            }
+            s.step_cursor.sent(m, s.next);
+            s.last_sent_ns = now;
+            ++l.series_sent;
+            return frame;
+        }
         const uint64_t start = std::max(s.next, h->second.first());
         const uint64_t stop = std::min<uint64_t>(h->second.total, start + CALIPER_NET_SERIES_MAX_VALUES);
         h->second.values(start, stop, &scratch_);
@@ -1874,6 +1913,7 @@ void NetSender::up_loop() {
                     l.cap_scenes = announces(w->capabilities, CALIPER_NET_CAP_SCENES);
                     l.cap_scene_pieces = l.cap_scenes && announces(w->capabilities, CALIPER_NET_CAP_SCENE_PIECES);
                     l.cap_timelines = announces(w->capabilities, CALIPER_NET_CAP_TIMELINES);
+                    l.cap_series_steps = announces(w->capabilities, CALIPER_NET_CAP_SERIES_STEPS);
                     l.cap_audio = audio_ && announces(w->capabilities, CALIPER_NET_CAP_AUDIO);
                     l.control_right = l.cap_controls && w->control.value_or(false);
                     l.peer_caps = w->capabilities;

@@ -152,6 +152,11 @@ NB_MODULE(_netio, m) {
              nb::arg("initial").none() = nb::none(), nb::arg("confirmation") = nb::bytes("", 0))
         .def("sub_close", &NetSender::sub_close, R())
         .def("series_drop", &NetSender::series_drop, R())
+        .def("series_append_steps", [](NetSender& sender, const std::string& view, uint64_t ptr,
+                                       size_t n, uint64_t stamp_ns, uint64_t steps) {
+            sender.series_append_steps(view, reinterpret_cast<const float*>(ptr), n, stamp_ns,
+                                       reinterpret_cast<const int64_t*>(steps));
+        }, R())
         .def("publish",
              [](NetSender& self, int64_t group, std::string view, uint64_t seq, uint64_t stamp_ns, int64_t kind,
                 std::string axes_json, std::string tile_json, int64_t colormap, uint64_t flags, double vmin,

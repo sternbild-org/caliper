@@ -294,7 +294,7 @@ class _NativeProducer(_Producer):
                     stamps.extend((item[2], item[3]))
             else:
                 if floats:
-                    self._append(st.name, floats, stamp, stamps)
+                    self._append(st, floats, stamp, stamps)
                     floats, stamps = [], []
                 if not item.ready():
                     busy = True
@@ -306,21 +306,26 @@ class _NativeProducer(_Producer):
                             c_stamps.extend((step, wall))
                         else:
                             c_stamps.extend((step, wall) * cnt)
-                    s_ptr = c_stamps.buffer_info()[0] if c_stamps else 0
-                    self.nio.series_append(st.name, item.buf.data_ptr(), item.n, item.stamp_ns, s_ptr)
+                    self._send_series(st, item.buf.data_ptr(), item.n, item.stamp_ns, c_stamps)
                 if len(st.pool) < 4:
                     st.pool.append(item.buf)              # copied: the training thread may reuse it
             q.popleft()
         if floats:
-            self._append(st.name, floats, stamp, stamps)
+            self._append(st, floats, stamp, stamps)
         return busy
 
-    def _append(self, name: str, floats: list, stamp: int, stamps: list) -> None:
+    def _append(self, st, floats: list, stamp: int, stamps: list) -> None:
         import array
         a = array.array("f", floats)
         s = array.array("q", stamps) if stamps else None
-        self.nio.series_append(name, a.buffer_info()[0], len(a), stamp,
-                               s.buffer_info()[0] if s is not None else 0)
+        self._send_series(st, a.buffer_info()[0], len(a), stamp, s)
+
+    def _send_series(self, st, ptr, n, stamp, stamps):
+        if st.by_step:
+            steps = stamps[::2]
+            self.nio.series_append_steps(st.name, ptr, n, stamp, steps.buffer_info()[0])
+        else:
+            self.nio.series_append(st.name, ptr, n, stamp, stamps.buffer_info()[0] if stamps else 0)
 
     def _copy_snapshot(self, p: Pending | _AudioPending):
         stage, red, g = p.stage, p.red, p.group

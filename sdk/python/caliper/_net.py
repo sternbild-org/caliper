@@ -465,6 +465,79 @@ class _History:
         return np.concatenate((self.stamps[a:], self.stamps[:b - (cap - a)]))
 
 
+class _StepHistory:
+    """The retained line and the appends for peers without series_steps."""
+
+    def __init__(self):
+        import weakref
+
+        import numpy as np
+
+        from ._convert import SERIES_CAPACITY
+
+        self._np = np
+        self.line = collections.deque(maxlen=SERIES_CAPACITY)
+        self.calls = collections.deque(maxlen=SERIES_CAPACITY)
+        self.subs = weakref.WeakSet()
+        self.total = self.stamp_ns = 0
+        self.first_cut = None
+
+    def append(self, vals, stamp_ns, stamps):
+        if not len(vals):
+            return
+        cut = None
+        for value, (step, _) in zip(vals, stamps, strict=True):
+            step = int(step)
+            while self.line and self.line[-1][0] >= step:
+                self.line.pop()
+            sample = (step, value)
+            self.line.append(sample)
+            self.calls.append(sample)
+            cut = step if cut is None else min(cut, step)
+        self.total += len(vals)
+        self.stamp_ns = stamp_ns
+        self.first_cut = cut if self.first_cut is None else min(cut, self.first_cut)
+        # Keep the cut even if the oldest affected row leaves the ring.
+        for sub in self.subs:
+            sub.cut = cut if sub.cut is None else min(cut, sub.cut)
+
+    def join(self, sub, back):
+        self.subs.add(sub)
+        sub.next = self.total - min(back, len(self.calls))
+        if back and self.line:
+            sub.cut = self.first_cut if back >= len(self.line) else self.line[-back][0]
+
+    def message(self, sub, caps):
+        np = self._np
+        if sub.update is None:
+            cut = sub.cut if _wire.CAP_SERIES_STEPS in caps else None
+            if cut is None:
+                count = min(self.total - sub.next, len(self.calls))
+                rows = list(itertools.islice(self.calls, len(self.calls) - count, None))
+            else:
+                rows = list(itertools.takewhile(lambda row: row[0] >= cut, reversed(self.line)))
+                rows.reverse()
+            sub.update = (self.total, self.stamp_ns, cut, rows)
+            sub.cut = None
+        total, stamp, cut, rows = sub.update
+        start = total - len(rows)
+        part = rows[:_wire.SERIES_MAX_VALUES]
+        del rows[:len(part)]
+        if not rows:
+            sub.next = total
+            sub.update = None
+        steps, values = zip(*part)
+        msg = _wire.Series(sub.sub, sub.view, start, total, stamp, values)
+        if cut is not None:
+            msg.steps = np.asarray(steps, dtype=np.int64)
+            msg.replace_from = cut
+        elif _wire.CAP_TIMELINES in caps:
+            msg.stamps = np.empty((len(part), 2), dtype=np.int64)
+            msg.stamps[:, 0] = steps
+            msg.stamps[:, 1] = _wire.STAMP_ABSENT
+        return msg
+
+
 @dataclass(eq=False)
 class Sub:
     sub: int
@@ -480,6 +553,8 @@ class Sub:
     snapshots_sent: int = 0
     series: Any = None                       # SeriesState for a series subscription
     next: int = 0                            # series: the next absolute index to send
+    cut: int | None = None                   # earliest unsent replacement
+    update: tuple | None = None              # frozen while a split update is in flight
     reply: Any = None                        # the message that confirms the subscription once it is open
 
 
@@ -963,6 +1038,12 @@ class Link:
             if due > 0:
                 wait = due if wait is None else min(wait, due)
                 continue
+            if isinstance(h, _StepHistory):
+                msg = h.message(s, self.caps)
+                s.last_sent = now
+                self.stats["series_sent"] += 1
+                self.stats["series_values"] += len(msg.values)
+                return _wire.encode_parts(msg), None
             start = max(s.next, h.first())
             stop = min(h.total, start + _wire.SERIES_MAX_VALUES)
             vals = h.values(start, stop)
@@ -1073,7 +1154,7 @@ class _Producer:
     def capabilities(self, allow_full_occlusion: bool) -> list:
         from ._net_controls import capabilities, eval_full_occlude_enabled
         caps = capabilities(self.controls is not None) + [_wire.CAP_SCENES, _wire.CAP_SCENE_PIECES,
-                                                           _wire.CAP_TIMELINES]
+                                                           _wire.CAP_TIMELINES, _wire.CAP_SERIES_STEPS]
         if _wire.CAP_INTERPRETATION in caps and allow_full_occlusion and eval_full_occlude_enabled():
             caps.append(_wire.CAP_EVAL_FULL_OCCLUDE)
         if _audio_enabled():
@@ -1138,7 +1219,10 @@ class _Producer:
             h = self.history(st)
             back = s.resolved["budget"]["max_backfill"]
             s.series = st
-            s.next = max(h.first(), h.total - back)
+            if isinstance(h, _StepHistory):
+                h.join(s, back)
+            else:
+                s.next = max(h.first(), h.total - back)
             if got and st.watched:
                 for ln in self.links:
                     if any(x.series is st for x in ln.subs.values()):
@@ -1221,10 +1305,10 @@ class _Producer:
                     del v.groups[g.key]
         self.ring.changed()
 
-    def history(self, st) -> _History | None:
+    def history(self, st) -> _History | _StepHistory | None:
         h = self.hist.get(st)
         if h is None and st is not None:
-            h = self.hist[st] = _History()
+            h = self.hist[st] = _StepHistory() if st.by_step else _History()
         return h
 
     # -- events -------------------------------------------------------------------
@@ -1707,6 +1791,8 @@ class _Listener:
                 link.caps = link.caps | {_wire.CAP_SCENES}
                 if _wire.CAP_SCENE_PIECES in hello.capabilities:  # the piece form of scene batches
                     link.caps = link.caps | {_wire.CAP_SCENE_PIECES}
+            if _wire.CAP_SERIES_STEPS in hello.capabilities:
+                link.caps = link.caps | {_wire.CAP_SERIES_STEPS}
             if _wire.CAP_TIMELINES in hello.capabilities:
                 link.caps = link.caps | {_wire.CAP_TIMELINES}
             if _audio_enabled() and _wire.CAP_AUDIO in hello.capabilities:

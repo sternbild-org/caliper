@@ -12,6 +12,7 @@
 #include "protocol/base/machine_budget.h"
 #include "protocol/net/json.h"
 #include "protocol/net/peer_heartbeat.h"
+#include "protocol/net/series_steps.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "protocol/net/ws_client.h"
@@ -209,6 +210,9 @@ public:
     void series_append_values(const std::string& view, const float* values, size_t n, uint64_t stamp_ns,
                               const int64_t* stamps = nullptr);
 
+    void series_append_steps(const std::string& view, const float* values, size_t n, uint64_t stamp_ns,
+                             const int64_t* steps);
+
     Stats collect();
 
 private:
@@ -222,6 +226,7 @@ private:
         std::vector<int64_t> stamps = std::vector<int64_t>(4096 * 2);
         bool has_stamps = false;
         uint64_t total = 0, stamp_ns = 0;
+        std::optional<StepHistory> steps;
         size_t retain = 1 << 20;
         uint64_t first() const { return total > buf.size() ? total - buf.size() : 0; }
         void append(const float* v, size_t n, uint64_t stamp, const int64_t* s = nullptr);
@@ -241,6 +246,7 @@ private:
         uint64_t snapshots_sent = 0;
         std::string eval_id;
         uint64_t next = 0;
+        StepCursor step_cursor;
     };
 
     struct Link {
@@ -273,6 +279,7 @@ private:
         bool cap_selection = false;
         bool cap_scenes = false;
         bool cap_timelines = false;
+        bool cap_series_steps = false;
         bool cap_programs = false;
         bool cap_resources = false;
         bool cap_scene_pieces = false;
