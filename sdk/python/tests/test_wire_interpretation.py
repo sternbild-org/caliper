@@ -43,6 +43,13 @@ def test_outbound_set_values_match_inbound_limits(encode):
     encode(wire.ControlReply(1, "set", "error", error={"code": "unsupported"}))
 
 
+def test_an_input_section_requires_the_interpretation_operation():
+    section = wire.Section("input", wire.DType.F32, (1,), struct.pack("<f", 2.0))
+    with pytest.raises(wire.MessageError) as refused:
+        wire.decode(wire.encode_frame(wire.MsgType.CONTROL, {"request_id": 1, "op": "pause"}, [section]))
+    assert refused.value.message == "input section on control requires op interpret"
+
+
 @pytest.mark.parametrize("encode", [wire.encode, wire.encode_parts])
 def test_outbound_requests_require_the_interpretation_operation(encode):
     request = {"version": 1, "method": "trace.status", "params": {}}
