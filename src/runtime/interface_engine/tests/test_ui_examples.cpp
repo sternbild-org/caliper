@@ -1,3 +1,4 @@
+// Checks that the Luau UI examples draw with fixture sources.
 #include "runtime/interface_engine/ui_vm.h"
 
 #include <doctest/doctest.h>

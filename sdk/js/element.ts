@@ -24,7 +24,7 @@
 // with details, the selection's item details show under the view it was made
 // in. docs/web/browser-elements.md has the whole interface.
 
-import { acquire, release } from './client/socket.js';
+import { acquire, LOG_PREFIX, NOT_CONNECTED, release } from './client/socket.js';
 import { ReplaySource } from './client/replay.js';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { PRODUCTS } from './names.gen.js';
@@ -749,7 +749,7 @@ export class CaliperView extends HTMLElement {
     this.client = client;
     if (!client || !view) {
       this.status();
-      this.message(client ? 'No view given' : 'Not connected');
+      this.message(client ? 'No view given' : NOT_CONNECTED);
       return;
     }
     const listener: StreamListener = {
@@ -825,7 +825,7 @@ export class CaliperView extends HTMLElement {
       try {
         this.wasm.destroy();
       } catch (e) {
-        console.warn('caliper-view:', e);
+        console.warn(LOG_PREFIX, e);
       }
       this.wasm = null;
       this.parts.info.textContent = '';

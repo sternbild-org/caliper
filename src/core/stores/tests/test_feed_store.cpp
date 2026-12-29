@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
@@ -294,4 +295,55 @@ TEST_CASE("feed: thread race — a writer injects while a reader loops (bounded,
     for (int i = 0; i < N; ++i)
         if (seen[i] != static_cast<uint64_t>(i + 1)) { contiguous = false; break; }
     CHECK(contiguous);   // 1,2,3,...,N with no gap, no duplicate, no reorder
+}
+
+TEST_CASE("feed: imported overwrites preserve samples and report cursor loss") {
+    FeedStore store;
+    // Two samples make the smallest ring that proves order across a full replacement.
+    REQUIRE(store.add_channel("c", "n", "u", 0.0f, 2));
+    const CaliperFeedSample initial[] = {{1, 100, 1.0f, 0.0f}, {2, 200, 2.0f, 0.0f}};
+    // The source advances past sample 3 before it sends its next complete ring.
+    const CaliperFeedSample replacement[] = {{4, 400, 4.0f, 0.0f}, {5, 500, 5.0f, 0.0f}};
+    std::promise<void> seeded, first_read, overwritten;
+    auto seeded_event = seeded.get_future();
+    auto first_read_event = first_read.get_future();
+    auto overwritten_event = overwritten.get_future();
+    std::thread writer([&] {
+        store.import_samples("c", reinterpret_cast<const uint8_t*>(initial), 2);
+        seeded.set_value();
+        first_read_event.wait();
+        store.import_samples("c", reinterpret_cast<const uint8_t*>(replacement), 2);
+        overwritten.set_value();
+    });
+
+    seeded_event.wait();
+    CaliperFeedSample before[2]{};
+    uint64_t cursor = 0;
+    const auto before_count = store.read("c", before, 2, &cursor);
+    const auto before_cursor = cursor;
+    first_read.set_value();
+    overwritten_event.wait();
+    CaliperFeedSample after[2]{};
+    const auto after_count = store.read("c", after, 2, &cursor);
+    writer.join();
+
+    REQUIRE(before_count == 2u);
+    CHECK(before_cursor == 2u);
+    REQUIRE(after_count == 2u);
+    CHECK(cursor == 5u);
+    const auto lost = after[0].seq - (before_cursor + 1);
+    CHECK(lost == 1u);
+    for (uint32_t i = 0; i < 2; ++i) {
+        CHECK(before[i].seq == initial[i].seq);
+        CHECK(before[i].t_ns == initial[i].t_ns);
+        CHECK(before[i].value == initial[i].value);
+        CHECK(before[i].reserved0 == initial[i].reserved0);
+        CHECK(after[i].seq == replacement[i].seq);
+        CHECK(after[i].t_ns == replacement[i].t_ns);
+        CHECK(after[i].value == replacement[i].value);
+        CHECK(after[i].reserved0 == replacement[i].reserved0);
+    }
+    const auto caught_up = store.read("c", after, 2, &cursor);
+    CHECK(caught_up == 0u);
+    CHECK(cursor == 5u);
 }

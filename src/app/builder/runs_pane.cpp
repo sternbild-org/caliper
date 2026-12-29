@@ -8,6 +8,7 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
+#include <core/blueprint/control.h>
 #include <core/commands/command.h>
 #include <core/session/session.h>
 
@@ -338,8 +339,9 @@ bool parse_run_params(const std::string& text, json* pairs, std::string* problem
             *problem = "A parameter has no name.";
             return false;
         }
-        if (name.size() > 63) {
-            *problem = "A parameter name has at most 63 characters.";
+        if (name.size() > cb::blueprint::limits::kTargetNameBytes) {
+            *problem = "A parameter name has at most " + std::to_string(cb::blueprint::limits::kTargetNameBytes) +
+                       " bytes of UTF-8.";
             return false;
         }
         if (value.empty() && !w.quoted) {

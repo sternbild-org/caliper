@@ -1,3 +1,4 @@
+// Checks LibTorch tensor conversion and the lifetime of tensor watches in Caliper C++.
 #include "torch_support.h"
 
 TEST_CASE("from_torch converts contiguous, strided, and typed CPU tensors cleanly") {
