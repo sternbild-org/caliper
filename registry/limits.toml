@@ -4896,6 +4896,16 @@ copies = [
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_points = (?P<value>\d+);' },
 ]
 
+[limit.panel_max_raw_tensor_mib]
+summary = "Maximum size in MiB of a raw tensor that a panel sends to the browser as base64."
+source = "The WireArray decoder in `web/wasm/src/web_interface_engine.cpp` accepts 32 MiB of base64. Four base64 characters encode three bytes, which permits 24 MiB of raw data."
+status = "active"
+class = "tuning"
+value = 24
+copies = [
+    { file = "src/core/session/panel_data.cpp", pattern = '^constexpr std::size_t kUiRawTensorBytesMax = (?P<value>\d+)u << 20;$' },
+]
+
 [limit.panel_max_table_rows]
 summary = "Maximum rows prepared for a table blueprint panel."
 source = "1,000-row table display cap shared by panel_data.h, blueprint_prepare.h, and blueprint_runtime.h."
@@ -4917,6 +4927,26 @@ value = 256
 copies = [
     { file = "src/core/session/panel_data.h", pattern = 'max_cell_chars = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_cell_chars = (?P<value>\d+);' },
+]
+
+[limit.history_min_versions_to_thin]
+summary = "Minimum number of committed resource versions that let the history drop an intermediate version."
+source = "The history must keep the first and last versions. It needs a third version between them before it can remove one."
+status = "active"
+class = "tuning"
+value = 3
+copies = [
+    { file = "src/core/session/history.cpp", pattern = '^    static constexpr int kMinVersionsToThin = (?P<value>\d+);$' },
+]
+
+[limit.history_min_versions_to_drop_oldest]
+summary = "Minimum number of resource versions that let the history drop the oldest version to meet its memory budget."
+source = "StepHistory::Impl::fit_budget keeps the newest version in each ring when possible. A ring needs a second version before it can discard the oldest."
+status = "active"
+class = "tuning"
+value = 2
+copies = [
+    { file = "src/core/session/history.cpp", pattern = '^    static constexpr int kMinVersionsToDropOldest = (?P<value>\d+);$' },
 ]
 
 [limit.history_default_live_depth]
@@ -5111,6 +5141,26 @@ class = "tuning"
 value = 200
 copies = [
     { file = "src/core/commands/history.h", pattern = 'std::size_t max_steps = (?P<value>\d+);' },
+]
+
+[limit.session_diff_context_lines]
+summary = "Default number of unchanged lines on each side of a change in a blueprint diff."
+source = "GNU Diffutils, diff(1), Description, option `-u`, gives three lines of context for a unified diff."
+status = "active"
+class = "tuning"
+value = 3
+copies = [
+    { file = "src/core/session/line_diff.h", pattern = '^inline constexpr std::size_t kDiffContextLines = (?P<value>\d+);$' },
+]
+
+[limit.session_blob_reference_bytes]
+summary = "Maximum text size in bytes that a session keeps inline before it uses a blob reference."
+source = "A reference uses one @ character and 64 hexadecimal digits. A separate blob reduces the manifest size only for longer text."
+status = "active"
+class = "tuning"
+value = 65
+copies = [
+    { file = "src/core/session/session_state_files.cpp", pattern = '^constexpr std::size_t kBlobReferenceBytes = (?P<value>\d+);$' },
 ]
 
 [limit.session_state_max_nodes]

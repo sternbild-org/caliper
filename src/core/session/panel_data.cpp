@@ -580,6 +580,8 @@ void encode_text(Encoded& e, const blueprint::Panel& panel, const PanelData& d, 
 
 constexpr std::size_t kUiTensorValuesMax = 65536;
 constexpr std::size_t kUiTableRowsMax = 1024;
+// The browser accepts 32 MiB of base64 for one source. Four characters encode three bytes.
+constexpr std::size_t kUiRawTensorBytesMax = 24u << 20;
 
 void encode_ui(Encoded& e, const blueprint::Panel&, const PanelData& d, const PanelDataLimits& lim) {
     json series = json::object();
@@ -598,9 +600,7 @@ void encode_ui(Encoded& e, const blueprint::Panel&, const PanelData& d, const Pa
                 continue;
             }
             const std::uint64_t total = t.numel();
-            // The browser keeps raw tensor bytes outside the Luau heap. Its WireArray
-            // decoder accepts at most 32 MiB of base64 for one source.
-            if (t.nbytes() <= (32u << 20) / 4u * 3u && little_endian()) {
+            if (t.nbytes() <= kUiRawTensorBytesMax && little_endian()) {
                 raw_sources[s.slot] = {{"source", s.source.empty() ? s.slot : s.source},
                     {"dtype", dtype_name(t.dtype())}, {"shape", t.shape()},
                     {"base64", base64(t.data(), std::size_t(t.nbytes()))}};

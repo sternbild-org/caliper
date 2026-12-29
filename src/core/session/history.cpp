@@ -844,11 +844,14 @@ struct StepHistory::Impl {
         resources.erase(it);
     }
 
+    static constexpr int kMinVersionsToThin = 3;
+    static constexpr int kMinVersionsToDropOldest = 2;
+
     // Drops every second kept version, the oldest and the newest kept ones
     // excepted, and doubles the stride; false when fewer than three are kept.
     bool thin(ResourceRing& r) {
         const std::size_t n = r.committed();
-        if (n < 3) return false;
+        if (n < kMinVersionsToThin) return false;
         const auto last = r.versions.begin() + (std::ptrdiff_t)(n - 1);
         const std::uint64_t span = static_cast<std::uint64_t>(last->first) - static_cast<std::uint64_t>(r.versions.begin()->first);
         const std::int64_t gap = (std::int64_t)std::max<std::uint64_t>(1, std::min<std::uint64_t>(span / (n - 1), kStrideMax));
@@ -868,7 +871,7 @@ struct StepHistory::Impl {
     // a provisional newest one.
     static std::size_t capacity(const ResourceRing& r) {
         const std::uint64_t one = r.versions.empty() ? 0 : r.versions.rbegin()->second.nbytes();
-        const std::uint64_t by_bytes = one == 0 ? r.keep : std::max<std::uint64_t>(3, kHistorySourceBytes / one);
+        const std::uint64_t by_bytes = one == 0 ? r.keep : std::max<std::uint64_t>(kMinVersionsToThin, kHistorySourceBytes / one);
         return (std::size_t)std::min<std::uint64_t>(r.keep, by_bytes);
     }
 
@@ -915,11 +918,13 @@ struct StepHistory::Impl {
         while (resource_bytes > resource_limit) {
             ResourceRing* largest = nullptr;
             for (auto& [key, other] : resources)
-                if (other.committed() >= 3 && (!largest || other.versions.bytes() > largest->versions.bytes())) largest = &other;
+                if (other.committed() >= kMinVersionsToThin && (!largest || other.versions.bytes() > largest->versions.bytes()))
+                    largest = &other;
             if (largest && thin(*largest)) continue;
             largest = nullptr;
             for (auto& [key, other] : resources)
-                if (other.versions.size() >= 2 && (!largest || other.versions.bytes() > largest->versions.bytes())) largest = &other;
+                if (other.versions.size() >= kMinVersionsToDropOldest && (!largest || other.versions.bytes() > largest->versions.bytes()))
+                    largest = &other;
             if (largest) {
                 drop_version(*largest, largest->versions.begin());
                 continue;

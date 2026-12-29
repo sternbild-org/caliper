@@ -15,6 +15,7 @@ namespace caliper_builder::session_detail {
 namespace {
 
 namespace fs = std::filesystem;
+constexpr std::size_t kBlobReferenceBytes = 65;
 using nlohmann::json;
 
 void regular_path(const fs::path& path) {
@@ -92,7 +93,7 @@ void publish_state(const fs::path& folder, json manifest,
     std::size_t nodes = 0;
     visit_text(manifest, [&](std::string& s) {
         // A reference holds '@' and a SHA-256 digest. It must be smaller than its text.
-        if (s.size() > 65) {
+        if (s.size() > kBlobReferenceBytes) {
             consume(left, s.size());
             const std::string hash = command_sha256_hex(s);
             if (used.insert(hash).second) {
