@@ -377,6 +377,11 @@ The file `src/core/CMakeLists.txt` adds modules from `src/core/`, `src/compute/`
 
 In `src/core/session/`, `history.cpp` keeps steps and evaluation records. The header `kept_values.h` holds the values of one source by step, and `kept_steps.cpp` makes the list of the kept steps that the frames share. The file `steps_window.cpp` makes the windows over kept steps. The session and the browser mirror share cursor controls and serialization in `cursor.cpp`.
 
+`evaluation_index.cpp` defines a separate index for accepted frames. No session reader uses the index.
+The key holds the run, measured step, normalized input and actual seed. A deterministic evaluation has no seed.
+The input includes the tensor type, shape and bytes, the expansion and the requested outputs.
+The index ignores a reply without a measured step.
+
 The files in `src/core/session/` implement `Session` and its command handlers. `session.cpp` handles lifecycle and journal replay, `session_catalog.cpp` handles catalog and loader commands, and `session_blueprint.cpp` handles open-blueprint and `panel.data` commands. `session_preview.cpp` handles review and stacked previews, while `session_permissions.cpp` handles approvals and policy files. Dedicated handler files cover interventions (`intervene_commands.cpp`), run controls (`run_commands.cpp`), hosted runs (`runner_commands.cpp`), and browser blueprint reads (`panel_data_viewer.cpp`). Additional handler files cover pieces (`piece_commands.cpp`), GPU programs (`program_commands.cpp`), resources (`resource_commands.cpp`), annotations, cameras, cursors, entities, selection, and state.
 
 The command table in `registry/commands.toml` defines the typed commands. `tools/registry/registry.py` generates the C++ rows in `src/core/commands/command_rows.gen.h` and the JSON table in `src/core/commands/command_table.json`. It also generates the Caliper Py bindings, the Caliper JS types and [Caliper MCP Commands](../reference/mcp-commands.md).

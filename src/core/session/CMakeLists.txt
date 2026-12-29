@@ -27,6 +27,7 @@ add_library(caliper_builder_session STATIC
     session_instrument_files.cpp
     context_bundle.cpp
     control_edit.cpp
+    evaluation_index.cpp
     event_ring.cpp
     command_jobs.cpp
     intervene_commands.cpp
@@ -149,6 +150,8 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_state.cpp
         tests/test_instrument_state.cpp
         tests/test_step_history.cpp
+        tests/test_evaluation_index.cpp
+        ${_caliper_repo_root}/tests/support/alive/evaluation_packet.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
