@@ -12,7 +12,7 @@ Python environment with torch, numpy and websockets. It checks, in order:
 3. A Python viewer (tests/commands/hub/viewer.py) attaches to each session and receives
    snapshots of both weight heatmaps and the loss series from the start.
 4. The native viewer, `caliper-viewer --headless --url <link>&session=<id>
-   --exit-after 5 --stats`, attaches to each session and draws every view.
+   --stats`, attaches to each session and draws every view.
 5. The test tells the second script to end: its session is listed as ended, and a viewer that
    attaches afterwards still gets its last snapshots and its whole loss series.
 6. The hub's resident memory does not grow with time: it grows no more in a
@@ -45,6 +45,7 @@ import argparse
 import asyncio
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import signal
@@ -57,8 +58,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(HERE, "..", "..", "support"))
+sys.path.append(os.path.join(HERE, "..", "..", "acceptance"))
 import viewer  # noqa: E402  (tests/commands/hub/viewer.py)
-from api_start import new_token_file  # noqa: E402
+from platforms.desktop import ProcessLog  # noqa: E402
+from api_start import give_link, new_token_file  # noqa: E402
 from process_end import end_processes  # noqa: E402
 
 FAILED = []
@@ -76,60 +79,57 @@ def rss_mib(pid: int) -> float:
     return int(out) / 1024 if out else 0.0
 
 
-# Hang guard: timeout stops a stuck wait, not a speed bar.
-def wait_hub_file(path: str, timeout: float = 30.0) -> dict | None:
-    """The hub file's content, once the hub has written it whole."""
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            with open(path) as f:
-                h = json.load(f)
-            if h.get("stream_url") and h.get("token"):
-                return h
-        except (OSError, ValueError):
-            pass
-        time.sleep(0.05)
+def read_hub_file(path: str) -> dict | None:
+    """The ready line follows the write, even if the hub could not create the file."""
+    try:
+        with open(path) as f:
+            h = json.load(f)
+        if h.get("stream_url") and h.get("token"):
+            return h
+    except (OSError, ValueError):
+        pass
     return None
 
 
-# Hang guard: timeout stops a stuck wait, not a speed bar.
-def wait_session_state(url: str, sid: str, state: str, timeout: float = 60.0) -> str | None:
-    """Polls the hub's session list until session `sid` has `state`."""
-    end = time.monotonic() + timeout
-    got = None
-    while time.monotonic() < end:
-        got = {s["id"]: s["state"] for s in asyncio.run(viewer.sessions(url))}.get(sid)
-        if got == state:
-            break
-        time.sleep(0.1)
-    return got
+def wait_session_state(url: str, sid: str, state: str) -> None:
+    def reached(rows):
+        return any(s["id"] == sid and s["state"] == state for s in rows)
+
+    asyncio.run(viewer.sessions(url, until=reached))
 
 
-# Hang guard: timeout stops a stuck shutdown wait, not a speed bar.
-def stop(proc, stop_file: str, timeout: float = 60.0) -> int | None:
-    """Tells a test script to end (it trains until its --stop-file exists) and
-    waits for it to exit."""
-    open(stop_file, "w").close()
-    try:
-        return proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return None
+def stop(proc, stop_file: str) -> int:
+    Path(stop_file).touch()
+    return proc.wait()
 
 
-def native_viewer(exe: str, link: str, data_dir: str, seconds: int = 5) -> dict:
-    r = subprocess.run([exe, "--headless", "--url", "-", "--exit-after", str(seconds), "--stats",
-                        "--data-dir", data_dir], input=link + "\n", capture_output=True, text=True,
-                       timeout=seconds + 30)  # hang guard
+def native_viewer(exe: str, link: str, data_dir: str, expected=("fc1.weight", "fc2.weight", "loss")) -> dict:
+    # SIGTERM asks the headless viewer to print the same final totals as a timed exit.
+    with subprocess.Popen([exe, "--headless", "--url", "-", "--stats", "--data-dir", data_dir],
+                          stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as r:
+        give_link(r, link)
+        lines = []
+        updated = set()
+        for line in r.stderr:
+            lines.append(line)
+            if "[caliper-viewer] stats " not in line:
+                continue
+            updated.update(re.findall(r" (\S+):upd=[1-9]\d*,", line))
+            if updated.issuperset(expected):
+                r.terminate()
+                lines.extend(r.stderr)
+                break
+        r.wait()
     views = {}
     session = None
-    for line in r.stderr.splitlines():
+    for line in lines:
         m = re.search(r"received view=(\S+) kind=(\S+) updates=(\d+) seq=(\d+) series=(\d+)", line)
         if m:
             views[m.group(1)] = {"kind": m.group(2), "updates": int(m.group(3)), "series": int(m.group(5))}
         m = re.search(r"received session=(\S+) .* alive=(\d)", line)
         if m:
             session = (m.group(1), int(m.group(2)))
-    return {"code": r.returncode, "views": views, "session": session, "stderr": r.stderr}
+    return {"code": r.returncode, "views": views, "session": session, "stderr": "".join(lines)}
 
 
 def main() -> int:
@@ -156,19 +156,27 @@ def main() -> int:
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "sdk", "python"), env.get("PYTHONPATH")]))
     procs: list[subprocess.Popen] = []
     rss: list[tuple[float, float]] = []
+    logs = {}
 
-    def spawn(args, log, extra_env=None):
-        p = subprocess.Popen(args, env=dict(env, **(extra_env or {})), stdout=open(os.path.join(work, log), "w"),
-                             stderr=subprocess.STDOUT)
-        procs.append(p)
+    def spawn(args, log, extra_env=None, *, ready=None):
+        child_env = dict(env, **(extra_env or {}))
+        path = Path(work) / log
+        if ready:
+            p = subprocess.Popen(args, env=child_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            procs.append(p)
+            output = logs[p] = ProcessLog(p, path)
+            output.wait_for(ready, lambda: ready in output.lines, RuntimeError)
+        else:
+            with path.open("w") as stream:
+                p = subprocess.Popen(args, env=child_env, stdout=stream, stderr=subprocess.STDOUT)
+            procs.append(p)
         return p
 
-    hub = None
     try:
         # 1. the hub
         hub = spawn([caliper, "serve", "--port", "0", "--token-file", new_token_file(os.path.join(work, "hub-token"))],
-                    "hub.log")
-        h = wait_hub_file(hub_file)
+                    "hub.log", ready="stop with Ctrl-C")
+        h = read_hub_file(hub_file)
         if not check(h is not None, "caliper serve writes its hub file"):
             return 1
         check(stat.S_IMODE(os.stat(hub_file).st_mode) == 0o600, "the hub file is readable by its owner only")
@@ -178,31 +186,29 @@ def main() -> int:
         # 2. two scripts, which train until the test tells them to end
         stop_a, stop_b = os.path.join(work, "stop-a"), os.path.join(work, "stop-b")
         if a.connect:
-            pa = spawn([sys.executable, os.path.join(HERE, "producer_connect.py"), "--seconds", "600",
+            pa = spawn([sys.executable, os.path.join(HERE, "producer_connect.py"),
                         "--stop-file", stop_a, "--controls"], "producer-a.log")
-            pb = spawn([sys.executable, os.path.join(HERE, "producer_connect.py"), "--seconds", "600",
+            pb = spawn([sys.executable, os.path.join(HERE, "producer_connect.py"),
                         "--stop-file", stop_b], "producer-b.log")
         else:
             pa = spawn([sys.executable, os.path.join(HERE, "producer.py"), "--hub-file", hub_file, "--id", "e2e-a",
-                        "--seconds", "600", "--stop-file", stop_a, "--controls"], "producer-a.log")
+                        "--stop-file", stop_a, "--controls"], "producer-a.log")
             pb = spawn([sys.executable, os.path.join(HERE, "producer.py"), "--hub-file", hub_file, "--id", "e2e-b",
-                        "--seconds", "600", "--stop-file", stop_b], "producer-b.log")
-        ida, idb = "e2e-a", "e2e-b"
-        listed = {}
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < 120:  # hang guard
-            got = asyncio.run(viewer.sessions(url))
-            if a.connect:                       # the package names its session; find it by pid
-                by_pid = {s.get("pid"): s["id"] for s in got}
-                ida, idb = by_pid.get(pa.pid, ida), by_pid.get(pb.pid, idb)
-            listed = {s["id"]: s["state"] for s in got}
-            # caliper.connect() lists a session before its views exist: they come
-            # with the script's first view calls, so wait for all three
-            nviews = {s["id"]: s.get("views", 0) for s in got}
-            if listed.get(ida) == "live" and listed.get(idb) == "live" and \
-                    (not a.connect or (nviews.get(ida) == 3 and nviews.get(idb) == 3)):
-                break
-            time.sleep(0.3)
+                        "--stop-file", stop_b], "producer-b.log")
+
+        def producers(rows):
+            by_pid = {s.get("pid"): s["id"] for s in rows}
+            return (by_pid.get(pa.pid), by_pid.get(pb.pid)) if a.connect else ("e2e-a", "e2e-b")
+
+        def live(rows):
+            by_id = {s["id"]: s for s in rows}
+            # The package lists the session before its first three views.
+            return all(sid in by_id and by_id[sid]["state"] == "live" and
+                       (not a.connect or by_id[sid].get("views") == 3) for sid in producers(rows))
+
+        got = asyncio.run(viewer.sessions(url, until=live))
+        ida, idb = producers(got)
+        listed = {s["id"]: s["state"] for s in got}
         check(listed.get(ida) == "live" and listed.get(idb) == "live",
               f"both scripts are listed as live sessions: {listed}")
 
@@ -211,7 +217,7 @@ def main() -> int:
         enough = lambda snaps, vals: (snaps.get("fc1.weight", 0) >= 2 and snaps.get("fc2.weight", 0) >= 2  # noqa: E731
                                       and vals.get("loss", 0) >= 1)
         for sid in (ida, idb):
-            r = asyncio.run(viewer.watch(url, sid, 60.0, until=enough))
+            r = asyncio.run(viewer.watch(url, sid, until=enough))
             rss.append((time.monotonic(), rss_mib(hub.pid)))
             snaps = r["snapshots"]
             loss = r["series"].get("loss", {})
@@ -244,7 +250,7 @@ def main() -> int:
         wait_session_state(url, idb, "ended")
         whole = lambda snaps, vals: (snaps.get("fc1.weight", 0) >= 1 and snaps.get("fc2.weight", 0) >= 1  # noqa: E731
                                      and vals.get("loss", 0) >= b_done.get("loss_values", 1))
-        r = asyncio.run(viewer.watch(url, idb, 30.0, until=whole))
+        r = asyncio.run(viewer.watch(url, idb, until=whole))
         rss.append((time.monotonic(), rss_mib(hub.pid)))
         check(r["state"] == "ended", f"its session is listed as ended: {r['state']}")
         check(r["snapshots"].get("fc1.weight", 0) >= 1 and r["snapshots"].get("fc2.weight", 0) >= 1,
@@ -252,10 +258,10 @@ def main() -> int:
         loss = r["series"].get("loss", {})
         check(loss.get("first") == 0 and loss.get("contiguous") and loss.get("values") == b_done.get("loss_values"),
               f"and its whole loss series: {loss.get('values')} of {b_done.get('loss_values')} values")
-        n = native_viewer(viewer_exe, f"{link}&session={idb}", work, seconds=3)
+        n = native_viewer(viewer_exe, f"{link}&session={idb}", work, expected=("fc1.weight",))
         check(n["code"] == 0 and n["views"].get("fc1.weight", {}).get("updates", 0) > 0,
               f"the native viewer shows the ended session too: {n['views']} {n['session']}")
-        r = asyncio.run(viewer.watch(url, ida, 30.0, until=lambda snaps, vals: snaps.get("fc1.weight", 0) > 0))
+        r = asyncio.run(viewer.watch(url, ida, until=lambda snaps, vals: snaps.get("fc1.weight", 0) > 0))
         check(r["state"] == "live" and r["snapshots"].get("fc1.weight", 0) > 0, "the other session goes on")
 
         # 6. the hub's memory: a sample now (m0), after a short window of 6 s (m1) and after the
@@ -297,13 +303,10 @@ def main() -> int:
         controls(spawn, url, caliper, work, ida, a.connect, a.hub_pause_order)
 
         # 8. stop
-        if stop(pa, stop_a, timeout=30) is None:  # hang guard
-            pa.terminate()
+        stop(pa, stop_a)
         hub.send_signal(signal.SIGTERM)
-        try:
-            code = hub.wait(timeout=10)  # hang guard
-        except subprocess.TimeoutExpired:
-            code = None
+        code = hub.wait()
+        logs[hub].reader.join()
         check(code == 0, f"SIGTERM stops the hub with exit code 0 ({code})")
         check(not os.path.exists(hub_file), "the hub removes its hub file")
         with open(os.path.join(work, "hub.log")) as f:
@@ -311,6 +314,8 @@ def main() -> int:
         check(f"session {idb} ended" in log and "hub stopped" in log, "the hub logged the sessions and its stop")
     finally:
         end_processes(*procs)
+        for output in logs.values():
+            output.reader.join()
         left = [p.pid for p in procs if p.poll() is None]
         check(not left, "no process started by this test is left")
         if not a.work:
@@ -321,7 +326,7 @@ def main() -> int:
 
 def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bool,
              hub_pause_order: bool = False) -> None:
-    r = asyncio.run(viewer.control(url, session, 0.05, seconds=60.0))
+    r = asyncio.run(viewer.control(url, session, 0.05))
     check("controls" in r["capabilities"] and r["control"] is False,
           f"the hub announces controls and says this viewer may not control: {r['capabilities']} {r['control']}")
     check(r["controls"] >= 1 and r["lr"] == 0.001,
@@ -332,28 +337,25 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
 
     hub_file2 = os.path.join(work, "hub2.json")
     hub2 = spawn([caliper, "serve", "--port", "0", "--token-file", new_token_file(os.path.join(work, "hub2-token")),
-                  "--allow-control"], "hub2.log", {"CALIPER_HUB_FILE": hub_file2})
-    h2 = wait_hub_file(hub_file2)
+                  "--allow-control"], "hub2.log", {"CALIPER_HUB_FILE": hub_file2}, ready="stop with Ctrl-C")
+    h2 = read_hub_file(hub_file2)
     if not check(h2 is not None, "a hub started with --allow-control writes its hub file"):
         return
     url2 = f"{h2['stream_url']}?token={h2['token']}"
     stop_c = os.path.join(work, "stop-ctl")
     if connect:
-        pc = spawn([sys.executable, os.path.join(HERE, "producer_connect.py"), "--seconds", "600",
+        pc = spawn([sys.executable, os.path.join(HERE, "producer_connect.py"),
                     "--stop-file", stop_c, "--controls"], "producer-ctl.log", {"CALIPER_HUB_FILE": hub_file2})
     else:
         pc = spawn([sys.executable, os.path.join(HERE, "producer.py"), "--hub-file", hub_file2, "--id",
-                    "e2e-ctl", "--seconds", "600", "--stop-file", stop_c, "--controls"], "producer-ctl.log")
-    sid = "e2e-ctl"
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 120:  # hang guard
-        got = asyncio.run(viewer.sessions(url2))
-        if connect:
-            sid = {s.get("pid"): s["id"] for s in got}.get(pc.pid, sid)
-        if any(s["id"] == sid for s in got):
-            break
-        time.sleep(0.3)
-    r = asyncio.run(viewer.control(url2, sid, 0.05, seconds=60.0))
+                    "e2e-ctl", "--stop-file", stop_c, "--controls"], "producer-ctl.log")
+
+    def registered(rows):
+        key, value = ("pid", pc.pid) if connect else ("id", "e2e-ctl")
+        return next((row["id"] for row in rows if row.get(key) == value), None)
+
+    sid = registered(asyncio.run(viewer.sessions(url2, until=registered)))
+    r = asyncio.run(viewer.control(url2, sid, 0.05))
     check(r["control"] is True, f"a hub started with --allow-control says the viewer may control: {r['control']}")
     set_r, run_r = r["replies"][1], r["replies"][2]
     check(len(set_r) == 1 and set_r[0]["status"] == "ok" and set_r[0]["value"] == 0.05,
@@ -364,7 +366,7 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
     if connect:
         # A pause through the hub: the script sends the paused step's data before its
         # run state, and the viewer ends up with exactly that step's loss values.
-        o = asyncio.run(viewer.pause_order(url2, sid, seconds=60.0))
+        o = asyncio.run(viewer.pause_order(url2, sid))
         # The script numbers its steps from 0, thus the newest of n loss values has the step n - 1.
         check(o["step"] is not None and o["later"] == o["step"] + 1 and not o["errors"],
               f"a pause through the hub stops the run at step {o['step']}, and the viewer holds "
@@ -385,10 +387,7 @@ def controls(spawn, url: str, caliper: str, work: str, session: str, connect: bo
     check(done.get("lr") == 0.05 and done.get("saves") == 1,
           f"the script trained with the new rate and saved once: {done}")
     hub2.send_signal(signal.SIGTERM)
-    try:
-        code = hub2.wait(timeout=10)  # hang guard
-    except subprocess.TimeoutExpired:
-        code = None
+    code = hub2.wait()
     check(code == 0 and not os.path.exists(hub_file2), f"the second hub stops cleanly ({code})")
 
 
@@ -405,8 +404,8 @@ def bench(spawn, url: str, hub_file: str, work: str) -> None:
                            env=dict(os.environ, CALIPER_SESSION="0",
                                     PYTHONPATH=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "sdk", "python")))
           for _ in range(4)]
-    results = [json.loads(v.communicate(timeout=60)[0].strip().splitlines()[-1]) for v in vs]  # hang guard
-    prod.wait(timeout=30)  # hang guard
+    results = [json.loads(v.communicate()[0].strip().splitlines()[-1]) for v in vs]
+    prod.wait()
     lat = sorted(x for r in results for x in r["lat"])
     n = sum(r["n"] for r in results)
     mib = sum(r["bytes"] for r in results) / 10.0 / (1 << 20)
