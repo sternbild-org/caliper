@@ -4644,6 +4644,16 @@ copies = [
     { file = "src/core/loaders/db.h", pattern = 'int threads = (?P<value>\d+);' },
 ]
 
+[limit.shot_frame_rate_hz]
+summary = "Nominal number of frames per second for an offscreen shot."
+source = "Shot and Serve Commands, `caliper shot`, specifies the app cadence of 60 frames per second. This gives instrument jobs the same time as in Caliper App."
+status = "active"
+class = "tuning"
+value = 60
+copies = [
+    { file = "src/app/shot.cpp", pattern = '^    constexpr int kShotFramesPerSecond = (?P<value>\d+);$' },
+]
+
 [limit.app_command_frame_budget_ms]
 summary = "Wall-clock millisecond budget spent per UI frame on queued session commands."
 source = "4.0 ms frame slice leaves 12 ms for GPU render work at 60 Hz in src/app/builder/app_session.h."
