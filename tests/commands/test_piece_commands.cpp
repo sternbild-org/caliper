@@ -556,6 +556,141 @@ TEST_CASE("pieces: program.create with inline adds the piece, and piece.save ext
     CHECK(err(*s, "piece.save", {{"name", "nothing"}}) == "piece.not_found");
 }
 
+TEST_CASE("pieces: an agent's piece.update waits for the person when it moves a pin of the open blueprint") {
+    std::string ws;
+    auto s = piece_session("piece_update_review", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    const auto version = [&] { return s->open_blueprint()->blueprint.find_program("field")->piece->version; };
+    const auto saved = [&](int n) { return fs::exists(ws + "/pieces/uv_field/" + std::to_string(n)); };
+    json next = uv_field();
+    std::string draw = kFieldDraw;
+    draw.replace(draw.find("params.gain"), 11, "params.gain * 0.5");
+    next["files"]["draw"] = draw;
+    const std::string before = s->open_blueprint()->text;
+
+    // A version that no program pins changes no open instrument, thus an agent writes its drafts at once.
+    CHECK(ok(*s, "piece.update", {{"piece", next}}, CommandOrigin::mcp)["version"] == 2);
+    CHECK(ok(*s, "piece.update", {{"piece", next}, {"base_version", 2}}, CommandOrigin::agent)["version"] == 3);
+    // An update that fails has nothing to show.
+    CHECK(err(*s, "piece.update", {{"piece", next}, {"base_version", 9}}, CommandOrigin::agent) == "piece.not_found");
+    CHECK(s->registry().pending_approvals().empty());
+    CHECK(s->open_blueprint()->text == before);
+
+    // The card shows the new pin and the change of the piece's files, and nothing is written before the answer.
+    const json move = {{"piece", next}, {"base_version", 1}};
+    const CommandResult denied = invoke(*s, "piece.update", move, CommandOrigin::mcp);
+    REQUIRE(denied.error.code == "command.needs_approval");
+    const auto pending = s->registry().pending_approvals();
+    REQUIRE(pending.size() == 1);
+    const std::string diff = pending[0].review.at("diff").get<std::string>();
+    INFO(diff);
+    CHECK(diff.rfind("--- a/blueprint.toml\n+++ b/blueprint.toml\n", 0) == 0);
+    CHECK(diff.find("--- a/pieces/uv_field/1/piece.toml\n+++ b/pieces/uv_field/4/piece.toml\n") != std::string::npos);
+    CHECK(diff.find("--- a/pieces/uv_field/1/draw.wgsl\n+++ b/pieces/uv_field/4/draw.wgsl\n") != std::string::npos);
+    CHECK(diff.find("\n-    return colormap::magma(in.uv.x * params.gain);\n") != std::string::npos);
+    CHECK(diff.find("\n+    return colormap::magma(in.uv.x * params.gain * 0.5);\n") != std::string::npos);
+    CHECK(pending[0].review.at("warnings").is_array());
+    CHECK_FALSE(saved(4));
+    CHECK(s->registry().deny(denied.approval).error.code == "command.denied");
+    CHECK_FALSE(saved(4));
+    CHECK(s->open_blueprint()->text == before);
+
+    const CommandResult asked = invoke(*s, "piece.update", move, CommandOrigin::agent);
+    REQUIRE(asked.error.code == "command.needs_approval");
+    const std::size_t steps = s->registry().history_state().undo.size();
+    const CommandResult approved = s->registry().approve(asked.approval);
+    REQUIRE_MESSAGE(approved.ok, approved.error.message);
+    CHECK(approved.result()["version"] == 4);
+    CHECK(saved(4));
+    CHECK(version() == 4);
+    CHECK(s->registry().history_state().undo.size() == steps + 1);
+    ok(*s, "history.undo");
+    CHECK(s->open_blueprint()->text == before);
+}
+
+TEST_CASE("pieces: an agent's piece.save waits for the person, and its dry run does not") {
+    std::string ws;
+    auto s = piece_session("piece_save_review", &ws);
+    ok(*s, "program.create", {{"id", "field"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    const std::string before = s->open_blueprint()->text;
+    CHECK(ok(*s, "piece.save", {{"name", "inline_field"}, {"dry_run", true}}, CommandOrigin::agent)["applied"] == false);
+    CHECK(err(*s, "piece.save", {{"name", "nothing"}}, CommandOrigin::agent) == "piece.not_found");
+    CHECK(s->registry().pending_approvals().empty());
+
+    const CommandResult asked = invoke(*s, "piece.save", {{"name", "inline_field"}}, CommandOrigin::agent);
+    REQUIRE(asked.error.code == "command.needs_approval");
+    const auto pending = s->registry().pending_approvals();
+    REQUIRE(pending.size() == 1);
+    const std::string diff = pending[0].review.at("diff").get<std::string>();
+    INFO(diff);
+    CHECK(diff.find("\n-[[piece]]\n") != std::string::npos);
+    CHECK(diff.find("inline_field") != std::string::npos);
+    CHECK_FALSE(fs::exists(ws + "/pieces/inline_field/1"));
+    CHECK(s->open_blueprint()->text == before);
+    REQUIRE(s->registry().approve(asked.approval).ok);
+    CHECK(fs::exists(ws + "/pieces/inline_field/1/draw.wgsl"));
+    CHECK(s->open_blueprint()->blueprint.pieces.empty());
+}
+
+TEST_CASE("pieces: an approved piece command writes only the change that the person was shown") {
+    std::string ws;
+    auto s = piece_session("piece_review_changed", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    ok(*s, "program.create", {{"id", "inline"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    json next = uv_field();
+    next["description"] = "Second version";
+    const CommandResult update = invoke(*s, "piece.update", {{"piece", next}, {"base_version", 1}}, CommandOrigin::agent);
+    const CommandResult save = invoke(*s, "piece.save", {{"name", "inline_field"}}, CommandOrigin::agent);
+    REQUIRE(update.error.code == "command.needs_approval");
+    REQUIRE(save.error.code == "command.needs_approval");
+
+    // An edit of another part of the blueprint leaves the shown change as it was. A new version takes the number
+    // that the card names, and an edit of the inline piece gives the save another content.
+    ok(*s, "panel.patch", {{"id", "world"}, {"patch", {{"title", "World"}}}});
+    ok(*s, "piece.update", {{"piece", next}});
+    std::string text = s->open_blueprint()->text;
+    const std::size_t at = text.find("description = \"A field of the uv coordinates\"");
+    REQUIRE(at != std::string::npos);
+    text.replace(at + 15, 7, "One field");
+    ok(*s, "blueprint.set_text", {{"text", text}});
+    const std::string before = s->open_blueprint()->text;
+    CHECK(s->registry().approve(update.approval).error.code == "history.conflict");
+    CHECK(s->registry().approve(save.approval).error.code == "history.conflict");
+    CHECK(s->open_blueprint()->text == before);
+    CHECK_FALSE(fs::exists(ws + "/pieces/uv_field/3"));
+    CHECK_FALSE(fs::exists(ws + "/pieces/inline_field"));
+
+    // Another open blueprint has the same pin and still is not the one that the card showed.
+    const CommandResult again = invoke(*s, "piece.update", {{"piece", next}, {"base_version", 1}}, CommandOrigin::agent);
+    REQUIRE(again.error.code == "command.needs_approval");
+    ok(*s, "blueprint.new");
+    ok(*s, "blueprint.set_text", {{"text", before}});
+    CHECK(s->registry().approve(again.approval).error.code == "history.conflict");
+    CHECK_FALSE(fs::exists(ws + "/pieces/uv_field/3"));
+}
+
+TEST_CASE("pieces: the agent modes decide on a move of a pin as they decide on an edit") {
+    std::string ws;
+    auto s = piece_session("piece_modes", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    json next = uv_field();
+    next["description"] = "Second version";
+    const json move = {{"piece", next}, {"base_version", 1}};
+    REQUIRE(s->set_agent_mode(AgentPrincipal::mcp, AgentMode::read_only).ok());
+    CHECK(err(*s, "piece.update", move, CommandOrigin::mcp) == "command.denied");
+    CHECK(err(*s, "piece.update", {{"piece", next}}, CommandOrigin::mcp) == "command.denied");
+    REQUIRE(s->set_agent_mode(AgentPrincipal::mcp, AgentMode::accept_edits).ok());
+    CHECK(ok(*s, "piece.update", move, CommandOrigin::mcp)["version"] == 2);
+    CHECK(s->open_blueprint()->blueprint.find_program("field")->piece->version == 2);
+    const JournalRead journal = read_journal(ws + "/journal/commands.jsonl");
+    REQUIRE_FALSE(journal.events.empty());
+    CHECK(journal.events.back().name == "piece.update");
+    CHECK(journal.events.back().allowed_by == "accept_edits");
+}
+
 TEST_CASE("pieces: a blueprint that pins a missing or changed piece opens, and its program is refused") {
     std::string ws;
     auto s = piece_session("piece_refused", &ws);

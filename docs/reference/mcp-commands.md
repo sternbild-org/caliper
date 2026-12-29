@@ -78,7 +78,7 @@ The command table defines 120 commands across 35 groups: 104 MCP tools for agent
 | Job Commands | `job.*` | 1 | `change` |
 | Event Stream Commands | `events.*` | 1 | `read` |
 | GPU Program Commands | `program.*` | 5 | `edit`, `read` |
-| Piece Library Commands | `piece.*` | 7 | `change`, `read` |
+| Piece Library Commands | `piece.*` | 7 | `change`, `edit`, `read` |
 | Feature Dictionary Commands | `feature.*` | 3 | `read` |
 | Attribution Trace Commands | `trace.*` | 4 | `read`, `run` |
 | Activation Patch Commands | `patch.*` | 1 | `run` |
@@ -5054,17 +5054,17 @@ The reply supplies the result directly.
 
 ### `piece.save`
 
-Extracts an inline piece from the active blueprint into a versioned workspace piece. The MCP tool is `piece_save`.
+Extracts an inline piece into the workspace or returns an approval ID at once. The MCP tool is `piece_save`.
 
-**Effect** `change`
+**Effect** `edit`
 
-**Flags** `mutates`, `frame-thread`
+**Flags** `mutates`, `frame-thread`, `approval`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first.
 
 #### Codes in the Command Summary
 
@@ -5081,6 +5081,8 @@ Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;
 **Result**
 
 The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
@@ -5135,17 +5137,17 @@ The reply supplies the result directly.
 
 ### `piece.update`
 
-Writes a new checked version of a workspace piece and optionally updates blueprint pins. The MCP tool is `piece_update`.
+Writes a new version of a workspace piece or returns an approval ID at once. The MCP tool is `piece_update`.
 
-**Effect** `change`
+**Effect** `edit`
 
-**Flags** `mutates`
+**Flags** `mutates`, `approval`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step. A call without base_version changes no open instrument and needs no review: write each draft that way, and move the pin once.
 
 **Parameters**
 
@@ -5280,6 +5282,8 @@ Writes a new version of a workspace piece after it passes the checks: the versio
 **Result**
 
 The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|

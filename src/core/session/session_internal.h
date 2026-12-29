@@ -605,11 +605,20 @@ struct Session::Impl {
     CommandOutput panel_data(const CommandContext& ctx);
 
     // ---- review of blueprint edits and stacked previews (session_preview.cpp) ----
+    // The open blueprint after an invocation that changes it, with what its review shows beside the
+    // blueprint: the warnings and the diffs of the files that the invocation writes.
+    struct ProposedEdit {
+        blueprint::Blueprint after;
+        nlohmann::json warnings;
+        std::string files_diff;
+    };
     bool review_for(CommandOrigin o) const;
     static std::string change_lines(const std::string& before, const std::string& after);
+    std::optional<ProposedEdit> proposed_edit(const CommandInvocation& inv);
     nlohmann::json review_of(const CommandInvocation& inv);
     ApprovalContent parked_review(const CommandInvocation& inv);
     std::optional<Reviewed> take_reviewed(const CommandInvocation& inv);
+    Error reviewed_conflict(const Reviewed& shown, const Error& failed, const blueprint::Blueprint& after) const;
     CommandOutput review_status(const CommandContext& ctx);
     CommandOutput approval_cancel(const CommandContext& ctx);
     CommandOutput approval_result(const CommandContext& ctx);

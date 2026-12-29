@@ -54,8 +54,10 @@
 // that would change it does not run at once: the policy asks, and the parked
 // invocation carries its review, {"diff", "warnings"}, the unified diff of
 // the canonical TOML before and after and the validator's warnings
-// (PendingApproval::review). A dry run, an edit that names a preview, one
-// that would fail validation and one that would change nothing run at once.
+// (PendingApproval::review). The diff of a piece.update goes on with the files
+// of the piece, and a piece command has the warnings of its checks. A dry run,
+// an edit that names a preview, one that would fail validation and one that
+// would leave the open blueprint as it is run at once.
 // When the person approves, the edit is made again on the open blueprint as it is
 // then, and it runs only when the change it makes is the change that was shown
 // (the same lines removed and added, wherever they now are); otherwise, or
