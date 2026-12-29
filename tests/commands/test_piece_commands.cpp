@@ -29,6 +29,20 @@ TEST_CASE("pieces: piece.check checks a piece alone and gives its hash and messa
     CHECK(has_code(r["messages"], "piece.hash_mismatch"));
 }
 
+TEST_CASE("pieces: piece.check gives the generated headers unless the call refuses them") {
+    auto s = piece_session("piece_check_headers");
+    const json& option = find_command_descriptor("piece.check")->args["properties"]["headers"];
+    REQUIRE(option.contains("default"));
+    CHECK(option["default"] == true);
+    const json absent = ok(*s, "piece.check", {{"piece", uv_field()}});
+    CHECK(absent["headers"]["draw"].get<std::string>().find("struct Params") != std::string::npos);
+    CHECK(absent["headers"]["derive"] == "");
+    CHECK(ok(*s, "piece.check", {{"piece", uv_field()}, {"headers", true}}) == absent);
+    json without = absent;
+    without["headers"] = {{"derive", ""}, {"draw", ""}};
+    CHECK(ok(*s, "piece.check", {{"piece", uv_field()}, {"headers", false}}) == without);
+}
+
 // A derive half of six tensor inputs, two counted resources and one plain resource: eleven
 // storage buffers, of which pass `a` binds eight and pass `b` four. With `wide`, pass `a` also
 // writes r2 and binds nine.
@@ -357,6 +371,28 @@ TEST_CASE("pieces: the library is read-only; piece.copy forks it into the worksp
     r = with_library("piece.list", {{"from", "library"}, {"match", "glo"}}, open, ws);
     CHECK(r.result["pieces"].size() == 2);
     CHECK(err(*s, "piece.remove", {{"name", "nothing"}, {"version", 1}}) == "piece.not_found");
+}
+
+TEST_CASE("pieces: piece.list takes a glob or a part of the name") {
+    auto s = piece_session("piece_list_match");
+    for (const char* name : {"glow_red", "glow_blue", "my_glow_red", "uv_field"})
+        ok(*s, "piece.update", {{"piece", uv_field(name)}});
+    const auto names = [&](const std::string& match) {
+        std::set<std::string> out;
+        const json listed = ok(*s, "piece.list", {{"from", "workspace"}, {"match", match}});
+        for (const json& row : listed["pieces"]) out.insert(row["name"].get<std::string>());
+        return out;
+    };
+    using Names = std::set<std::string>;
+    // The pattern that the help of the command gives as its example.
+    const std::string help = find_command_descriptor("piece.list")->args["properties"]["match"]["description"];
+    REQUIRE(help.find("such as glow_*") != std::string::npos);
+    CHECK(names("glow_*") == Names{"glow_blue", "glow_red"});
+    CHECK(names("*_red") == Names{"glow_red", "my_glow_red"});
+    CHECK(names("glow_?ed") == Names{"glow_red"});
+    // A text without a wildcard finds each name that contains it.
+    CHECK(names("glow") == Names{"glow_blue", "glow_red", "my_glow_red"});
+    CHECK(names("blue*red").empty());
 }
 
 TEST_CASE("pieces: program.create pins a workspace piece with its hash and checks its bindings") {

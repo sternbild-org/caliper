@@ -19270,6 +19270,7 @@
         "additionalProperties": false,
         "properties": {
           "headers": {
+            "default": true,
             "description": "Whether the result carries the generated headers; true when absent.",
             "type": "boolean"
           },
@@ -20294,7 +20295,7 @@
             "type": "string"
           },
           "match": {
-            "description": "Only the pieces whose names match this glob, such as glow_*; every piece when absent.",
+            "description": "Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent.",
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
