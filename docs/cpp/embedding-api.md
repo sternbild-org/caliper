@@ -174,7 +174,7 @@ If the device path refuses, the call **fails**. A refusal happens when the activ
 
 Without `CALIPER_VIEW_FLAG_WAIT_GPU`, the GPU reads `[byte_offset, byte_offset + extent)` of the buffer **after** the call returns. The contract follows from that:
 
-- **Before the call**, the producer must have finished writing those bytes. Device-side ordering through `tensor->stream` covers only producer work committed before the call. The Python `caliper.show` call uses `torch.mps.synchronize()`. The [live-streaming](../python/live-streaming.md) layer applies a snapshot only after a polled `torch.mps.Event` reports it complete.
+- **Before the call**, the producer must have finished writing those bytes. Device-side ordering through `tensor->stream` covers only producer work committed before the call. The Python `caliper.show` call can return with an MPS snapshot still pending. The [live-streaming](../python/live-streaming.md) layer applies a snapshot only after a polled `torch.mps.Event` reports it complete.
 - **Without `WAIT_GPU`**, do not rewrite the bytes until the next update of the same view or the next `caliper_core_frame`. A rewrite in that window, such as an in-place `opt.step()`, gives a torn or stale frame, never a crash. The import retains the `MTLBuffer`, and the command buffer retains every resource it references until it retires.
 - **With `WAIT_GPU`**, the call blocks until the read of the renderer completes. On return the caller may rewrite or free the buffer at once. The Metal renderer waits on the last device-update command buffer, and `info.last_update_ms` includes the wait.
 
