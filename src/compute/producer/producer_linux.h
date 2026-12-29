@@ -26,7 +26,7 @@ struct Resource {
 };
 
 // The storage holds each output, and a capsule of an output keeps its pages
-// alive. The thread that opened the storage owns the runtime.
+// alive. One thread at a time calls the runtime and its storage.
 caliper_producer_status create(std::shared_ptr<caliper::device::Storage> storage,
                                std::shared_ptr<caliper::device::Kernels> kernels,
                                caliper_producer** out, caliper_producer_error* error);

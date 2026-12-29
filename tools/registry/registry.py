@@ -2093,6 +2093,11 @@ def _retired_scan_reads(skip_rel: frozenset[str], *, pages: bool = True) -> Call
     return reads
 
 
+def _retired_files(root: pathlib.Path) -> Iterator[tuple[str, str]]:
+    """Native registry checks read every selected file without the documentation packages."""
+    return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
+
+
 def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> Iterator[tuple[str, str]]:
     """Count a verified copy only at its source. Keep line numbers for diagnostics."""
     from tools.docs import bound_tables
@@ -2101,7 +2106,7 @@ def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> 
         issues = []
     scanned = set()
     pages = []
-    for path, text in git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel())):
+    for path, text in _retired_files(root):
         scanned.add(path)
         if path.startswith("docs/") and path.endswith(".md"):
             pages.append((path, text))
