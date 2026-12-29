@@ -916,6 +916,7 @@ def validate_env(data: dict[str, Any]) -> None:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
 
+        # Only names that standalone tools use need a binding outside the product libraries.
         bindings = entry.get("bindings", [])
         if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")

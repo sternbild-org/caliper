@@ -66,6 +66,7 @@ def declared_fields(module: ast.Module, name: str) -> list[str]:
     """Read instance fields in declaration order. ClassVar marks class constants."""
     for node in module.body:
         if isinstance(node, ast.ClassDef) and node.name == name:
+            # ClassVar marks class metadata. Only instance fields supply message keys.
             return [field.target.id for field in node.body if isinstance(field, ast.AnnAssign)
                     and isinstance(field.target, ast.Name)
                     and not (isinstance(field.annotation, ast.Subscript)

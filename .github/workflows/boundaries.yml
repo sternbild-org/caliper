@@ -86,6 +86,7 @@ jobs:
           npm ci --prefix tools/boundaries/web --ignore-scripts
           python -m tools.boundaries.check web
       - name: Check Acceptance Calls
+        # The test project checks calls to the helpers in all platform branches of the drivers.
         run: tools/boundaries/web/node_modules/.bin/pyright --project tests/pyright.json
       - name: Check Platform Conditions
         # Every shared source must pass the platform check, regardless of the event base.

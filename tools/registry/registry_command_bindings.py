@@ -195,6 +195,7 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
     lines = [f"# {registry_commands.BANNER}", ""]
     for key, value in values.items():
         lines.append(f"TRACE_{key.upper()} = {value!r}")
+    # The command arguments supply the model defaults. The node and edge limits apply to the whole trace.
     for key in ("max_n_logits", "desired_logit_prob", "batch_size"):
         lines.append(f"TRACE_{key.upper()} = {props[key]['default']!r}")
     for key in ("trace_node_limit", "trace_edge_limit"):
