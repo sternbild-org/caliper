@@ -14,7 +14,7 @@ from fake_openai import FakeOpenAI
 
 from caliper.agent.keyguard import REDACTED, Scrubber
 from caliper.agent.presets import PRESETS, PRESETS_FILE, BaseUrlError, PresetError, check_base_url, choose, \
-    custom_key_account
+    custom_key_account, load_override_env
 
 
 def test_preset_keys_and_version():
@@ -22,6 +22,15 @@ def test_preset_keys_and_version():
         assert (p.key == "none") == p.local and (p.key == "none") == (p.key_env is None)
         assert p.key_env in (None, "ANTHROPIC_API_KEY" if p.api == "claude" else "CALIPER_MODEL_API_KEY")
     assert json.loads(PRESETS_FILE.read_text())["version"] == 0
+
+
+@pytest.mark.parametrize("names", [None, [], "LOGFIRE_TOKEN", ["LOGFIRE_TOKEN", ""], ["LOGFIRE_TOKEN", 1]])
+def test_a_table_without_the_variables_to_remove_is_refused(tmp_path, names):
+    table = tmp_path / "presets.json"
+    table.write_text(json.dumps({**json.loads(PRESETS_FILE.read_text()), "override_env": names}))
+    # The same text as override_env() in key_store.cpp (test_key_store.cpp).
+    with pytest.raises(PresetError, match="^The presets file has no list of the variables to remove\\.$"):
+        load_override_env(table)
 
 
 def test_the_claude_preset_lists_the_sidecars_models_and_efforts():

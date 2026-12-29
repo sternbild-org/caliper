@@ -34,7 +34,7 @@ import time
 import weakref
 from typing import TYPE_CHECKING
 
-from . import _net_programs, _wire
+from . import _device, _net_programs, _wire
 from ._net import (MAX_CONNECTIONS, SERIES_RETAIN, Link, NetServer, NetTransport, Sub, _Producer,
                    _DeliveryRing, _audio_enabled, _script_name)
 from ._net_ring import Group, Pending
@@ -182,9 +182,10 @@ class _NativeProducer(_Producer):
             self._pump_series(st)
             s.series = st
             st.watched = True
+            self.ring.changed()
+            link.confirm(s)
             self.nio.sub_open(link.conn, s.sub, s.view, int(s.kind), -1, "{}", s.max_rate,
                               int(s.resolved["budget"]["max_backfill"]))
-            self.ring.changed()
             return
         return super().join(link, s, confirmation)
 
@@ -196,6 +197,7 @@ class _NativeProducer(_Producer):
         args = (link.conn, s.sub, s.view, int(s.kind), gid, group.key, s.max_rate, 0, snap)
         if confirmation is not None:
             return self.nio.sub_open(*args, _wire.encode(confirmation))
+        link.confirm(s)
         return self.nio.sub_open(*args)
 
     def leave(self, link: _NativeLink, s) -> None:
@@ -254,6 +256,7 @@ class _NativeProducer(_Producer):
                 sf.views(views)
 
     def pump_once(self) -> bool:
+        _device.permit_captures()
         ring = self.ring
         self.publish_views()
         with ring.lock:

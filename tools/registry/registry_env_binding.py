@@ -129,3 +129,29 @@ def render_env_ts(data: Mapping[str, Any]) -> str:
     else:
         lines.append("export const ENV = {} as const satisfies Readonly<Record<string, string>>;")
     return "\n".join(lines) + "\n"
+
+
+def _tool_names(data: Mapping[str, Any], binding: str) -> list[str]:
+    return [name for name in _active_env_names(data) if binding in data["entries"][name].get("bindings", [])]
+
+
+def render_env_cmake(data: Mapping[str, Any]) -> str:
+    lines = [f"# {_gen_banner('env')}"]
+    for name in _tool_names(data, "cmake"):
+        lines.append(f'set(CALIPER_ENV_{name.removeprefix("CALIPER_")} "{name}")')
+    return "\n".join([*lines, ""])
+
+
+def render_env_tools(data: Mapping[str, Any]) -> str:
+    """Standalone tools run without the native Caliper Py package."""
+    lines = [f"# {_gen_banner('env')}", ""]
+    for name in _tool_names(data, "python"):
+        lines.append(f"{name} = {_py_ts_string_literal(name)}")
+    return "\n".join([*lines, ""])
+
+
+def render_env_shell(data: Mapping[str, Any]) -> str:
+    lines = [f"# {_gen_banner('env')}"]
+    for name in _tool_names(data, "shell"):
+        lines.append(f'CALIPER_ENV_{name.removeprefix("CALIPER_")}={name}')
+    return "\n".join([*lines, ""])

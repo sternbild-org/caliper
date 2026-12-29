@@ -1250,6 +1250,7 @@ value = 262144
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_SERIES_MAX_VALUES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^SERIES_MAX_VALUES = 262_144$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'seriesMaxValues:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_event_indices]
@@ -3025,33 +3026,33 @@ copies = [
 
 [limit.blueprint_bound_text_max_chars]
 summary = "Maximum template and formatted output character count for bound text panels."
-source = "Bound text formatter caps in src/core/text/bound_text.cpp."
+source = "Bound text formatter caps in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 1024
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFormatChars = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxOutputChars = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_fields]
 summary = "Maximum bound fields referenced inside one bound text format string."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 16
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr std::size_t kMaxFields = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr std::size_t kMaxFields = (?P<value>\d+);' },
 ]
 
 [limit.blueprint_bound_text_max_precision]
 summary = "Maximum decimal precision digits allowed in a bound text format specifier."
-source = "Bound text formatter cap in src/core/text/bound_text.cpp."
+source = "Bound text formatter cap in src/core/text/bound_text.h."
 status = "active"
 class = "input_safety"
 value = 20
 copies = [
-    { file = "src/core/text/bound_text.cpp", pattern = 'constexpr int kMaxPrecision = (?P<value>\d+);' },
+    { file = "src/core/text/bound_text.h", pattern = 'inline constexpr int kMaxPrecision = (?P<value>\d+);' },
 ]
 
 [limit.piece_max_fields]
@@ -4745,7 +4746,7 @@ value = 16384
 copies = [
     { file = "src/runtime/embed/embed_views.cpp", pattern = 'constexpr int64_t kMaxViewDim = (?P<value>\d+);' },
     { file = "src/cli/cli.h", pattern = 'constexpr int kShotMaxSide = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_snapshot_check.cpp", pattern = 'constexpr int64_t kMaxTexDim = (?P<value>\d+);' },
 ]
 
 [limit.gfx_max_bind_groups]

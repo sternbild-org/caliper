@@ -1,3 +1,4 @@
+// This table supplies the signal descriptions for the crash guard.
 #pragma once
 namespace caliper_host {
 // The guard's own fault texts, shared by both platforms' guarded_call and

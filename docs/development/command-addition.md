@@ -23,6 +23,7 @@ The table controls which commands agents can use. Check the [browser session](..
 
 Specialized commands require hooks beyond the minimal workflow. This applies to blueprint edits, widget previews, host window calls, worker I/O, and deferred interpretability RPC.
 
+<!-- by hand: The categories and their rules are guidance for an author. -->
 | Command Category | Primary Files | Behavioral Rule |
 |---|---|---|
 | Blueprint edits | `src/core/session/blueprint_edit.cpp`, `src/core/session/session.cpp` | Set `CommandEffect::edit` and bind via `Impl::blueprint_edit` for dry runs, previews, and undo steps |

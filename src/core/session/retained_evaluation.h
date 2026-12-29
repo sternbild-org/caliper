@@ -1,3 +1,4 @@
+// Step history retains accepted pairs of evaluation results and scores for a live display or a cursor position.
 #pragma once
 
 #include <core/session/history.h>

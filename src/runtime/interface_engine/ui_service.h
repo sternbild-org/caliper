@@ -1,6 +1,9 @@
+// Routes scene and texture requests from the piece worker to the display thread.
+// Each VM generation has one channel. The worker waits for the display thread to complete each request.
 #pragma once
 
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_render_owner.h"
 
 #include <chrono>

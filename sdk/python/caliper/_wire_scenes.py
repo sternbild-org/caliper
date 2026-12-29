@@ -196,6 +196,23 @@ _KEY_CHECKS = {
 _CAMERA_WIDTH = (_side, f"an integer from 1 to {MAX_IMAGE_SIDE}")
 
 
+# The refusals that a reader gives for a message and that Caliper Py gives before it sends one.
+STRIP_LENGTH_REFUSED = "every strip length is at least 1"
+SPLIT_PIECE_FORM_REFUSED = "an update in the piece form is never split"
+
+
+def over_batch_limit(count: int, what: str, limit: int) -> str:
+    return f"{count} {what}, more than {limit} in a batch"
+
+
+def odd_segment_vertices(count: int) -> str:
+    return f"segments need an even number of vertices, got {count}"
+
+
+def over_encoded_limit(count: int) -> str:
+    return f"an encoded frame of {count} bytes, more than {MAX_ENCODED_BYTES}"
+
+
 def _required(f: Frame, part: str, name: str) -> None:
     if f.section(name) is None:
         _bad(f"a {part} part needs a {name!r} section")
@@ -209,7 +226,7 @@ def _rows_section(f: Frame, part: str, name: str, limit: int, what: str, dims=No
     if dims is None and d not in (2, 3):
         _bad(f"{name!r} is (N, 2) or (N, 3), got {list(s.shape)}")
     if n > limit:
-        _bad(f"{n} {what}, more than {limit} in a batch")
+        _bad(over_batch_limit(n, what, limit))
     return s, n, d
 
 
@@ -260,7 +277,7 @@ def _decode_lines(f: Frame, params: dict) -> dict:
     rows = v
     if mode == LINES_SEGMENTS:
         if v % 2:
-            _bad(f"segments need an even number of vertices, got {v}")
+            _bad(odd_segment_vertices(v))
         if f.section("strip_lengths") is not None:
             _bad("segments take no 'strip_lengths'")
         if color_per not in (None, COLOR_PER_VERTEX):
@@ -271,9 +288,9 @@ def _decode_lines(f: Frame, params: dict) -> dict:
             _bad("strips need a 'strip_lengths' section")
         lens = sl.array()
         if lens.shape[0] > MAX_BATCH_ITEMS:
-            _bad(f"{lens.shape[0]} strips, more than {MAX_BATCH_ITEMS} in a batch")
+            _bad(over_batch_limit(lens.shape[0], "strips", MAX_BATCH_ITEMS))
         if lens.size and int(lens.min()) < 1:
-            _bad("every strip length is at least 1")
+            _bad(STRIP_LENGTH_REFUSED)
         total = int(lens.sum(dtype=np.int64))
         if total != v:
             _bad(f"the strip lengths add up to {total}, not to the {v} vertices")
@@ -289,7 +306,7 @@ def _decode_lines(f: Frame, params: dict) -> dict:
         if idx is None:
             _bad("edges need an 'indices' section, (E, 2) i32")
         if idx.shape[0] > MAX_BATCH_POINTS:
-            _bad(f"{idx.shape[0]} edges, more than {MAX_BATCH_POINTS} in a batch")
+            _bad(over_batch_limit(idx.shape[0], "edges", MAX_BATCH_POINTS))
         arrays["indices"] = idx
         if color_per == COLOR_PER_STRIP:
             _bad("edges take color_per 'vertex' or 'edge'")
@@ -332,7 +349,7 @@ def _decode_mesh(f: Frame, params: dict) -> dict:
     idx = _part_section(f, "indices", DType.I32, (None, 3))
     if idx is not None:
         if idx.shape[0] > MAX_BATCH_POINTS:
-            _bad(f"{idx.shape[0]} triangles, more than {MAX_BATCH_POINTS} in a batch")
+            _bad(over_batch_limit(idx.shape[0], "triangles", MAX_BATCH_POINTS))
         arrays["indices"] = idx
     elif v % 3:
         _bad(f"a mesh without 'indices' needs a multiple of 3 vertices, got {v}")
@@ -375,7 +392,7 @@ def _decode_image(f: Frame, params: dict) -> dict:
         _bad(f"colour pixels are (H, W, 4) or (H, W), got {list(p.shape)}")
     if form == FORM_ENCODED:
         if p.shape[0] > MAX_ENCODED_BYTES:
-            _bad(f"an encoded frame of {p.shape[0]} bytes, more than {MAX_ENCODED_BYTES}")
+            _bad(over_encoded_limit(p.shape[0]))
         if params.get("format") is None:
             _bad("an encoded image needs 'format'")
     elif p.shape[0] > MAX_IMAGE_SIDE or p.shape[1] > MAX_IMAGE_SIDE:
@@ -525,7 +542,7 @@ class SceneUpdate(_Msg):
         if "program" in m:
             program, piece, resources, names = _piece_form(m, part)
             if split is not None:
-                _bad("an update in the piece form is never split")
+                _bad(SPLIT_PIECE_FORM_REFUSED)
             params = _part_keys(m, part)
             if part == PART_IMAGE and FORM_PIECE.get(params.get("form")) != piece["name"]:
                 _bad(f"an image of the form {params.get('form')!r} has no piece {piece['name']!r}")
@@ -951,7 +968,7 @@ def split_update(u: SceneUpdate, update: int, max_frame: int = MAX_FRAME_BYTES) 
     if size <= max_frame:
         return [u]
     if u.program is not None:
-        raise ValueError("an update in the piece form is never split")
+        raise ValueError(SPLIT_PIECE_FORM_REFUSED)
     arrays = []
     for name in PART_SECTIONS[u.part]:
         a = u.arrays.get(name)

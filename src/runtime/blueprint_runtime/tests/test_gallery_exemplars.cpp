@@ -1,3 +1,4 @@
+// Checks the appearance and coordinated selections of the MNIST gallery instruments.
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
 
 #include <core/session/evaluation_scope.h>

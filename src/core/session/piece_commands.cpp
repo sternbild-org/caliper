@@ -9,12 +9,16 @@
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
 #include "core/jobs/job_control.h"
+#include "core/loaders/paths.h"
+#include <core/command_keys.gen.h>
+#include "protocol/base/write_file.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
 #include <core/session/piece_commands.h>
 #include <core/blueprint/format.h>
 #include "core/names_gen.h"
+#include "core/session/line_diff.h"
 #include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
 #include "core/blueprint/luau_checks.h"
@@ -323,16 +327,11 @@ Error write_workspace_piece(const std::string& workspace, const blueprint::Piece
                                           std::to_string(piece.version) + "; a saved version never changes.");
     const fs::path tmp = fresh_piece_staging(dir, piece.version);
     if (tmp.empty()) return fail(cp::kPieceBadPath, "Cannot create a staging folder for the piece.");
-    auto write = [&](const fs::path& file, const std::string& bytes) {
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        return static_cast<bool>(out);
-    };
-    bool ok = write(tmp / "piece.toml", blueprint::piece_to_toml(piece));
-    for (const auto& [file, text] : piece.files) ok = ok && write(tmp / file, text);
+    bool ok = caliper::write_complete_file(tmp / "piece.toml", blueprint::piece_to_toml(piece));
+    for (const auto& [file, text] : piece.files) ok = ok && caliper::write_complete_file(tmp / file, text);
     if (ok && !samples.empty()) {
         ok = fs::create_directory(tmp / "sample", ec) && !ec;
-        for (const auto& [input, bytes] : samples) ok = ok && write(tmp / "sample" / (input + ".bin"), bytes);
+        for (const auto& [input, bytes] : samples) ok = ok && caliper::write_complete_file(tmp / "sample" / (input + ".bin"), bytes);
     }
     if (ok) fs::rename(tmp, final_folder, ec);
     if (!ok || ec) {
@@ -431,7 +430,9 @@ void check_half(const blueprint::Piece& piece, const cp::Resolved& resolved, cp:
         }
         if (!c.verdict.ok()) {
             messages.push_back(verdict_message(c.verdict, ""));
-            passes.push_back({{"half", half_name}, {"index", i}, {"ok", false}});
+            passes.push_back({{cmd::PieceCheckResult::kHalf, half_name},
+                              {cmd::PieceCheckResult::kIndex, i},
+                              {cmd::PieceCheckResult::kOk, false}});
             continue;
         }
         if (header->empty()) *header = header_of(c);
@@ -452,7 +453,10 @@ void check_half(const blueprint::Piece& piece, const cp::Resolved& resolved, cp:
             messages.push_back(message("error", compiled.verdict.code, compiled.verdict.message, place.part, place.line,
                                        place.column, std::string(half_name) + ".passes[" + std::to_string(i) + "]"));
             if (derive) {  // one source for all derive passes: its error once
-                for (std::size_t k = i; k < n; ++k) passes.push_back({{"half", half_name}, {"index", k}, {"ok", false}});
+                for (std::size_t k = i; k < n; ++k)
+                    passes.push_back({{cmd::PieceCheckResult::kHalf, half_name},
+                                      {cmd::PieceCheckResult::kIndex, k},
+                                      {cmd::PieceCheckResult::kOk, false}});
                 return;
             }
         } else {
@@ -466,7 +470,9 @@ void check_half(const blueprint::Piece& piece, const cp::Resolved& resolved, cp:
                 messages.push_back(verdict_message(r, ""));
             }
         }
-        passes.push_back({{"half", half_name}, {"index", i}, {"ok", ok}});
+        passes.push_back({{cmd::PieceCheckResult::kHalf, half_name},
+                          {cmd::PieceCheckResult::kIndex, i},
+                          {cmd::PieceCheckResult::kOk, ok}});
     }
 }
 
@@ -573,7 +579,7 @@ json warnings_of(const json& check) {
 CommandOutput piece_check(const LuauChecks& checks, const json& args) {
     blueprint::Piece piece;
     json result = check_piece_json(checks, args.contains("piece") ? args["piece"] : json::object(),
-                                   args.value("headers", false), &piece);
+                                   args.value(cmd::PieceCheckArgs::kHeaders, cmd::PieceCheckArgs::kHeadersDefault), &piece);
     return CommandOutput::ok(std::move(result));
 }
 
@@ -581,8 +587,10 @@ CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint
                          const PieceLibrary& library, JobControl* control) {
     const std::optional<blueprint::PieceFrom> from = from_arg(args);
     const std::string match = str_arg(args, "match");
+    const bool glob = match.find_first_of("*?") != std::string::npos;
     auto wanted = [&](blueprint::PieceFrom f, const std::string& name) {
-        return (!from || *from == f) && (match.empty() || name.find(match) != std::string::npos);
+        if (from && *from != f) return false;
+        return glob ? glob_match(match, name) : name.find(match) != std::string::npos;
     };
     json list = json::array();
     Error usage_warning;
@@ -614,8 +622,9 @@ CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint
     }
     json modules = json::array();
     for (std::string_view m : cp::lib_modules()) modules.push_back(std::string(m));
-    json result = {{"pieces", std::move(list)}, {"modules", std::move(modules)}};
-    if (usage_warning) result["usage_warning"] = usage_warning.message;
+    json result = {{cmd::PieceListResult::kPieces, std::move(list)},
+                   {cmd::PieceListResult::kModules, std::move(modules)}};
+    if (usage_warning) result[cmd::PieceListResult::kUsageWarning] = usage_warning.message;
     return CommandOutput::ok(std::move(result));
 }
 
@@ -632,10 +641,11 @@ CommandOutput piece_show(const json& args, const blueprint::Blueprint& blueprint
         if (found.error.code != cp::kPieceNotFound) break;
     }
     if (found.error) return CommandOutput::fail(found.error);
-    return CommandOutput::ok({{"piece", blueprint::to_json(found.piece)},
-                              {"from", blueprint::piece_from_name(found.from)},
-                              {"path", found.path.empty() ? json(nullptr) : json(found.path)},
-                              {"pinned_by", pinned_by(blueprint, found.piece.name, found.piece.version, found.from)}});
+    return CommandOutput::ok(
+        {{cmd::PieceShowResult::kPiece, blueprint::to_json(found.piece)},
+         {cmd::PieceShowResult::kFrom, blueprint::piece_from_name(found.from)},
+         {cmd::PieceShowResult::kPath, found.path.empty() ? json(nullptr) : json(found.path)},
+         {cmd::PieceShowResult::kPinnedBy, pinned_by(blueprint, found.piece.name, found.piece.version, found.from)}});
 }
 
 // A new workspace version inherits sample bytes only for matching sample declarations.
@@ -684,53 +694,63 @@ CommandOutput piece_copy(const LuauChecks& checks, const json& args, const bluep
     copy.hash = cp::piece_hash(copy);
     std::string path;
     if (Error e = write_workspace_piece(workspace, copy, samples, &path)) return CommandOutput::fail(e);
-    return CommandOutput::ok({{"name", copy.name}, {"version", copy.version}, {"hash", copy.hash}, {"path", path}});
+    return CommandOutput::ok({{cmd::PieceCopyResult::kName, copy.name},
+                              {cmd::PieceCopyResult::kVersion, copy.version},
+                              {cmd::PieceCopyResult::kHash, copy.hash},
+                              {cmd::PieceCopyResult::kPath, path}});
 }
 
 }  // namespace
 
-CommandOutput update_workspace_piece(const LuauChecks& checks, const json& args, const std::string& workspace, const PieceLibrary& library,
-                                     blueprint::Blueprint& after, const blueprint::SourceResolver& resolver) {
+PieceEdit plan_piece_update(const LuauChecks& checks, const std::string& workspace, const PieceLibrary& library,
+                            const blueprint::Blueprint& blueprint, const json& args,
+                            const blueprint::SourceResolver& resolver) {
+    PieceEdit out;
+    const auto refused = [&out](Error e) {
+        out.error = std::move(e);
+        return std::move(out);
+    };
     Given g = given_piece(checks, args);
-    if (g.error) return CommandOutput::fail(g.error);
-    blueprint::Piece piece = std::move(g.piece);
+    if (g.error) return refused(g.error);
+    blueprint::Piece& piece = out.piece = std::move(g.piece);
     fs::path root;
-    if (Error e = pieces_root(workspace, false, &root)) return CommandOutput::fail(e);
+    if (Error e = pieces_root(workspace, false, &root)) return refused(e);
     const std::vector<std::uint32_t> saved = workspace_versions(root, piece.name);
     const bool explicit_version = args.contains("piece") && args["piece"].is_object() && args["piece"].contains("version");
     if (!explicit_version) {
         piece.version = saved.empty() ? 1 : saved.back() + 1;
         if (piece.version > blueprint::piece_limits::kVersionMax)
-            return CommandOutput::fail(fail(cp::kPieceBadName, "The piece has no version left.", "args.piece.version"));
+            return refused(fail(cp::kPieceBadName, "The piece has no version left.", "args.piece.version"));
     } else if (!saved.empty() && piece.version <= saved.back()) {
-        return CommandOutput::fail(fail(cp::kPieceExists,
-                                        "The workspace has " + piece.name + " up to version " +
-                                            std::to_string(saved.back()) +
-                                            "; a new version is above every saved one, and saved versions never change.",
-                                        "args.piece.version"));
+        return refused(fail(cp::kPieceExists,
+                            "The workspace has " + piece.name + " up to version " + std::to_string(saved.back()) +
+                                "; a new version is above every saved one, and saved versions never change.",
+                            "args.piece.version"));
     }
     const std::string hash = cp::piece_hash(piece);
     if (!piece.hash.empty() && explicit_version && piece.hash != hash)
-        return CommandOutput::fail(fail(cp::kPieceHashMismatch,
-                                        "The given hash differs from the piece's hash " + hash + ".", "args.piece.hash"));
+        return refused(fail(cp::kPieceHashMismatch, "The given hash differs from the piece's hash " + hash + ".",
+                            "args.piece.hash"));
     piece.hash = hash;
+    out.after = blueprint;
     if (const auto base = version_arg(args, "base_version")) {
         const auto source = read_workspace_piece(root, piece.name, *base);
-        if (source.error) return CommandOutput::fail(source.error);
-        if (Error e = inherit_samples(root, source.piece, piece, g.samples)) return CommandOutput::fail(e);
+        if (source.error) return refused(source.error);
+        if (Error e = inherit_samples(root, source.piece, piece, g.samples)) return refused(e);
+        out.base = source.piece;
         std::set<std::string> changed;
-        for (auto& program : after.programs) {
+        for (auto& program : out.after.programs) {
             auto& pin = program.piece;
             if (!pin || pin->from != blueprint::PieceFrom::workspace || pin->name != piece.name || pin->version != *base)
                 continue;
             if (!pin->hash.empty() && pin->hash != source.piece.hash)
-                return CommandOutput::fail(fail(cp::kPieceHashMismatch, "The starting version differs from the pin of " + program.id + "."));
+                return refused(fail(cp::kPieceHashMismatch, "The starting version differs from the pin of " + program.id + "."));
             pin->version = piece.version;
             pin->hash = piece.hash;
             changed.insert(program.id);
         }
         // Check each changed program and each consumer of its published resources before the write.
-        for (const auto& program : after.programs) {
+        for (const auto& program : out.after.programs) {
             bool affected = changed.count(program.id) != 0;
             for (const auto& [input, target] : program.bind) {
                 const auto slash = target.find('/');
@@ -738,18 +758,18 @@ CommandOutput update_workspace_piece(const LuauChecks& checks, const json& args,
                     affected |= changed.count(target.substr(8, slash - 8)) != 0;
             }
             if (!affected) continue;
-            if (Error e = complete_instance(library, workspace, after, program.id, resolver, nullptr, &piece))
-                return CommandOutput::fail(e);
+            if (Error e = complete_instance(library, workspace, out.after, program.id, resolver, nullptr, &piece))
+                return refused(e);
         }
     }
-    if (Error e = check_samples(piece, g.samples)) return CommandOutput::fail(e);
-    std::string path;
-    if (Error e = write_workspace_piece(workspace, piece, g.samples, &path)) return CommandOutput::fail(e);
-    return CommandOutput::ok({{"name", piece.name},
-                              {"version", piece.version},
-                              {"hash", piece.hash},
-                              {"path", path},
-                              {"messages", warnings_of(g.check)}});
+    if (Error e = check_samples(piece, g.samples)) return refused(e);
+    out.samples = std::move(g.samples);
+    out.result = {{cmd::PieceUpdateResult::kName, piece.name},
+                  {cmd::PieceUpdateResult::kVersion, piece.version},
+                  {cmd::PieceUpdateResult::kHash, piece.hash},
+                  {cmd::PieceUpdateResult::kPath, workspace_path(piece.name, piece.version)},
+                  {cmd::PieceUpdateResult::kMessages, warnings_of(g.check)}};
+    return out;
 }
 
 namespace {
@@ -793,7 +813,9 @@ CommandOutput piece_remove(const json& args, const blueprint::Blueprint& bluepri
                                             " is a library piece, which never changes; only workspace pieces are removed.",
                                         "args.name"));
     if (e) return CommandOutput::fail(e);
-    return CommandOutput::ok({{"name", name}, {"version", *version}, {"removed", true}});
+    return CommandOutput::ok({{cmd::PieceRemoveResult::kName, name},
+                              {cmd::PieceRemoveResult::kVersion, *version},
+                              {cmd::PieceRemoveResult::kRemoved, true}});
 }
 
 }  // namespace
@@ -1083,13 +1105,17 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 json check_piece_json(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out) {
     json messages = json::array();
     json passes = json::array();
-    json result = {{"ok", false}, {"hash", nullptr}, {"messages", json::array()}, {"passes", json::array()},
-                   {"headers", {{"derive", ""}, {"draw", ""}}}};
+    json result = {
+        {cmd::PieceCheckResult::kOk, false},
+        {cmd::PieceCheckResult::kHash, nullptr},
+        {cmd::PieceCheckResult::kMessages, json::array()},
+        {cmd::PieceCheckResult::kPasses, json::array()},
+        {cmd::PieceCheckResult::kHeaders, {{cmd::PieceCheckResult::kDerive, ""}, {cmd::PieceCheckResult::kDraw, ""}}}};
     blueprint::PieceParse parsed = blueprint::piece_from_json_value(piece_json, "");
     for (const blueprint::Diagnostic& d : parsed.diagnostics)
         messages.push_back(message(d.is_error() ? "error" : "warning", d.code, d.message, "piece.toml", 0, 0, d.path));
     if (!parsed.ok()) {
-        result["messages"] = std::move(messages);
+        result[cmd::PieceCheckResult::kMessages] = std::move(messages);
         return result;
     }
     blueprint::Piece piece = std::move(parsed.piece);
@@ -1103,7 +1129,7 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
         if (!v.ok()) messages.push_back(verdict_message(v, file));
     }
     const std::string hash = cp::piece_hash(piece);
-    result["hash"] = hash;
+    result[cmd::PieceCheckResult::kHash] = hash;
     if (!piece.hash.empty() && piece.hash != hash)
         messages.push_back(message("error", cp::kPieceHashMismatch,
                                    "The given hash differs from the piece's hash " + hash + ".", "piece.toml", 0, 0,
@@ -1116,7 +1142,9 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
             std::string derive_header, draw_header;
             if (piece.derive) check_half(piece, resolved, cp::Half::derive, messages, passes, &derive_header);
             if (piece.draw) check_half(piece, resolved, cp::Half::draw, messages, passes, &draw_header);
-            if (headers) result["headers"] = {{"derive", derive_header}, {"draw", draw_header}};
+            if (headers)
+                result[cmd::PieceCheckResult::kHeaders] = {{cmd::PieceCheckResult::kDerive, derive_header},
+                                                           {cmd::PieceCheckResult::kDraw, draw_header}};
         }
         if (piece.ui) {
             if (auto it = piece.files.find("ui.luau"); it != piece.files.end() && !it->second.empty()) {
@@ -1129,9 +1157,9 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
             }
         }
     }
-    result["ok"] = !has_errors(messages);
-    result["messages"] = std::move(messages);
-    result["passes"] = std::move(passes);
+    result[cmd::PieceCheckResult::kOk] = !has_errors(messages);
+    result[cmd::PieceCheckResult::kMessages] = std::move(messages);
+    result[cmd::PieceCheckResult::kPasses] = std::move(passes);
     if (out) {
         piece.hash = hash;
         *out = std::move(piece);
@@ -1139,8 +1167,9 @@ json check_piece_json(const LuauChecks& checks, const json& piece_json, bool hea
     return result;
 }
 
-PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspace, const blueprint::Blueprint& blueprint, const json& args, bool dry) {
-    PieceSave out;
+PieceEdit plan_piece_save(const LuauChecks& checks, const std::string& workspace, const blueprint::Blueprint& blueprint,
+                          const json& args) {
+    PieceEdit out;
     const std::string name = str_arg(args, "name");
     const std::optional<std::uint32_t> version = version_arg(args);
     const FoundPiece found =
@@ -1169,13 +1198,6 @@ PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspa
                          "args.name");
         return out;
     }
-    std::string path = workspace_path(piece.name, piece.version);
-    if (!dry) {
-        if (Error e = write_workspace_piece(workspace, piece, {}, &path)) {
-            out.error = e;
-            return out;
-        }
-    }
     out.after = blueprint;
     auto& pieces = out.after.pieces;
     pieces.erase(std::remove_if(pieces.begin(), pieces.end(),
@@ -1190,9 +1212,36 @@ PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspa
         p.piece->hash = piece.hash;
         programs.push_back(p.id);
     }
-    out.result = {{"name", piece.name},   {"version", piece.version}, {"hash", piece.hash},
-                  {"path", path},         {"programs", programs},     {"messages", warnings_of(check)},
-                  {"applied", !dry}};
+    out.result = {{cmd::PieceSaveResult::kName, piece.name},   {cmd::PieceSaveResult::kVersion, piece.version},
+                  {cmd::PieceSaveResult::kHash, piece.hash},
+                  {cmd::PieceSaveResult::kPath, workspace_path(piece.name, piece.version)},
+                  {cmd::PieceSaveResult::kPrograms, programs}, {cmd::PieceSaveResult::kMessages, warnings_of(check)}};
+    out.piece = std::move(piece);
+    return out;
+}
+
+Error write_piece_edit(const std::string& workspace, const PieceEdit& edit) {
+    std::string path;
+    return write_workspace_piece(workspace, edit.piece, edit.samples, &path);
+}
+
+std::string piece_files_diff(const PieceEdit& edit) {
+    if (!edit.base) return {};
+    const auto label = [](const char* side, const blueprint::Piece& piece, const std::string& file) {
+        return side + workspace_path(piece.name, piece.version) + "/" + file;
+    };
+    const auto diff = [&](const std::string& file, const std::string& before, const std::string& after) {
+        return unified_line_diff(before, after, label("a/", *edit.base, file), label("b/", edit.piece, file));
+    };
+    std::string out = diff("piece.toml", blueprint::piece_to_toml(*edit.base), blueprint::piece_to_toml(edit.piece));
+    std::set<std::string> files;
+    for (const blueprint::Piece* piece : {&*edit.base, &edit.piece})
+        for (const auto& entry : piece->files) files.insert(entry.first);
+    const auto text = [](const blueprint::Piece& piece, const std::string& file) {
+        const auto it = piece.files.find(file);
+        return it == piece.files.end() ? std::string() : it->second;
+    };
+    for (const std::string& file : files) out += diff(file, text(*edit.base, file), text(edit.piece, file));
     return out;
 }
 
@@ -1210,8 +1259,9 @@ CommandOutput piece_command(const LuauChecks& checks, const CommandContext& cont
         if (name == "piece.show") return piece_show(args, blueprint, workspace, library);
         if (name == "piece.copy") return piece_copy(checks, args, blueprint, workspace, library);
         if (name == "piece.update") {
-            auto after = args.contains("base_version") ? blueprint : blueprint::Blueprint{};
-            return update_workspace_piece(checks, args, workspace, library, after, {});
+            PieceEdit edit = plan_piece_update(checks, workspace, library, blueprint, args, {});
+            if (!edit.error) edit.error = write_piece_edit(workspace, edit);
+            return edit.error ? CommandOutput::fail(edit.error) : CommandOutput::ok(std::move(edit.result));
         }
         if (name == "piece.remove") return piece_remove(args, blueprint, workspace, library, retained_by_history, control);
     } catch (const std::exception& e) {

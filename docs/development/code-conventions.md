@@ -16,6 +16,8 @@ Each retired word in the registry has the term that replaces it. The scan reads 
 
 A word with the rule No New Use still has uses that the rename items of the plan remove. `tools/registry/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a move, a split or a removal passes with no registry edit. `tools/registry/registry.py --retired-uses` lists the remaining uses and their files. When the uses of a word reach zero on main, the rename removes `renaming = true` from its entry, and the word gets the rule No Use.
 
+The scan omits a generated block only if it reads all sources and [verifies the block](#bound-tables) in the same run. In both trees, the scan counts prose outside the block, checked tables and tables by hand.
+
 ## Domain Vocabulary
 
 Every header, command descriptor, schema, and documentation page uses one term per concept. The [Glossary](../reference/glossary.md#terms) gives the one name and the meaning of each concept, such as piece, program, entity, panel, stream and camera. Its Terms table comes from `registry/names.toml`, thus this page holds no copy of it.
@@ -43,7 +45,7 @@ Each host passes `LuauChecks` to `Session::open` and to blueprint validation. Th
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 
-Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. Both `src/runtime/renderer/` and `src/app/api/` use headers from `src/compute/live/`. The embed core and the tensor bridge use the renderer interfaces. The platform files in `protocol` implement the path and process interfaces in `base`. No two modules in `protocol`, `compute`, `gpu`, `runtime`, `agent`, or `app` include each other. One mutual include remains in `core`, between `text` tests and `blueprint`. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
+Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. Both `src/runtime/renderer/` and `src/app/api/` use headers from `src/compute/live/`. The embed core and the tensor bridge use the renderer interfaces. The platform files in `protocol` implement the path and process interfaces in `base`. No two modules in the same layer include each other. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
 
 `caliper_gfx` and `caliper_scene` compile both as native C++17 and with Emscripten for WebAssembly. The producer in `src/compute/producer/` uses `src/compute/gfx/`, `src/compute/programs/`, and `caliper::wgsl`, and never GLFW windows, ImGui, `libcaliper`, or the LibTorch C++ binary interface.
 
@@ -156,6 +158,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` | `python3 tools/docs/generate_piece_reference.py --write` and `--check` | [Piece Format](../reference/piece-format.md) (`docs/reference/piece-format.md`) |
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `sdk/js/`, `web/src/`, `web/wasm/` | `python3 tools/package/build_web.py` (`--check`) and `python3 tools/package/build_wasm.py` (or `tools/package/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
+| `tests/commands/wgsl_host/expected_f32.py` | `python3 tests/commands/wgsl_host/expected_f32.py` and `python3 -m unittest tests/commands/tools/test_wgsl_devices.py` | The `f32` results of `defined.functions`, `defined.vectors` and `row_norms.measure` in `tests/commands/wgsl_host/expected.json` |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
 
 Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registry](../reference/registry.md) index lists the registry files and their outputs.
@@ -171,6 +174,9 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/env.toml` | `src/protocol/env_gen.h` |
 | `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
 | `registry/env.toml` | `sdk/js/env.gen.ts` |
+| `registry/env.toml` | `cmake/caliper_env.gen.cmake` |
+| `registry/env.toml` | `tools/registry/env_gen.py` |
+| `registry/env.toml` | `tools/sanitizers/env.gen.zsh` |
 | `registry/env.toml` | `docs/reference/folders-and-environment.md` |
 | `registry/names.toml` | `src/core/names_gen.h` |
 | `registry/names.toml` | `sdk/python/caliper/_names_gen.py` |
@@ -200,6 +206,8 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/events.toml` | `docs/reference/wire-protocol.md` |
 | `registry/commands.toml` | `src/core/commands/command_table.json` |
 | `registry/commands.toml` | `src/core/commands/command_rows.gen.h` |
+| `registry/commands.toml` | `src/core/command_keys.gen.h` |
+| `registry/commands.toml` | Pass lists in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
 | `registry/commands.toml` | `src/core/commands/former_names.gen.h` |
 | `registry/commands.toml` | `src/app/api/command_callers.gen.h` |
 | `registry/commands.toml` | `docs/reference/mcp-commands.md` |
@@ -251,7 +259,7 @@ In a C or C++ header, read declarations at file, namespace or class scope. Use e
 
 In Python and TypeScript, use module declarations for literal assignments, signatures and class fields. Use the syntax tree for Python. In CMake, read only top-level `option()` and cache variable declarations. Exclude computed values and commands inside conditions, functions and loops.
 
-Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks.
+Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. The [Module Map](module-map.md) reader alone uses the top comment or the module docstring as the only source of the purpose and the contract of a component.
 
 Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 
@@ -298,7 +306,9 @@ The check also parses JSON and TOML fragments and output. It accepts separate JS
 
 A recipe accepts only `sh`, `bash`, `bat`, `text` or no language. The check rejects other recipe languages. Keep command output in a separate fence. The check verifies literal repository paths. For `sh` and `bash`, the shell also checks syntax with `-n`. No recipe runs.
 
-For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. The registry does not declare top-level Caliper CLI calls. The report counts each recipe with one or more unchecked calls once.
+For a session group in `registry/commands.toml`, the check compares the verb and its options with the command schema. For other Caliper CLI calls, it checks the command, action, operands and options against `registry/cli.toml`. An option can declare a set of values with `enum` or integer bounds with `minimum` and `maximum`. The check uses only these declarations for value constraints.
+
+An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
 
 If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
 
