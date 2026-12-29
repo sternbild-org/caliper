@@ -5083,6 +5083,26 @@ copies = [
     { file = "src/runtime/catalog_providers/metrics_catalog.h", pattern = 'int refresh_ms = (?P<value>\d+);' },
 ]
 
+[limit.run_step_pulse_hold_ms]
+summary = "Time in milliseconds for the run indicator to fade after a step."
+source = "Pure Data, src/g_bang.c, `bng_new`, uses the 250 ms hold time from `IEM_BNG_DEFAULTHOLDFLASHTIME` in src/g_all_guis.h."
+status = "active"
+class = "tuning"
+value = 250
+copies = [
+    { file = "src/runtime/ui/run_heartbeat.h", pattern = "^inline constexpr std::int64_t kStepPulseHoldNs = (?P<value>[0-9]+)'000'000LL;$" },
+]
+
+[limit.run_step_pulse_break_ms]
+summary = "Time in milliseconds for the run indicator to go dark between pulses when steps arrive in quick succession."
+source = "Pure Data, src/g_bang.c, `bng_new`, uses the 50 ms break from `IEM_BNG_DEFAULTBREAKFLASHTIME` in src/g_all_guis.h."
+status = "active"
+class = "tuning"
+value = 50
+copies = [
+    { file = "src/runtime/ui/run_heartbeat.h", pattern = "^inline constexpr std::int64_t kStepPulseBreakNs = (?P<value>[0-9]+)'000'000LL;$" },
+]
+
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
 source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h."
