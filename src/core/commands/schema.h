@@ -1,10 +1,7 @@
 #pragma once
-// The built-in validator for the subset of JSON Schema that command
-// descriptors use (design/command-layer.md, The schema subset): type (a
-// name or a list), properties, required, additionalProperties (a boolean or a
-// schema), anyOf (one or more alternatives), oneOf (exactly one), items, minItems, maxItems, enum, minimum, maximum, minLength and
-// maxLength (in code points), pattern (ECMAScript, searched, on strings of at
-// most 4096 bytes), and the annotations description, title and default.
+// tools/registry/command_schema.json declares the JSON Schema subset of
+// command descriptors. Lengths count code points. Patterns use ECMAScript
+// search on strings of at most 4096 bytes.
 //
 // check_command_schema() refuses a schema that uses anything else, nests
 // deeper than 32 levels or holds a pattern that does not compile

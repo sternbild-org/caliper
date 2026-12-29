@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Expanded Command Schema",
+  "description": "The registry expands local references before the command layer reads a schema. Only additionalProperties accepts a Boolean schema.",
+  "$defs": {
+    "typeName": {"enum": ["object", "array", "string", "integer", "number", "boolean", "null"]},
+    "count": {"type": "integer", "minimum": 0},
+    "alternatives": {"type": "array", "minItems": 1, "items": {"$ref": "#"}},
+    "annotations": {
+      "properties": {
+        "description": {"type": "string"},
+        "title": {"type": "string"},
+        "default": {}
+      }
+    }
+  },
+  "type": "object",
+  "$ref": "#/$defs/annotations",
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": {
+      "anyOf": [
+        {"$ref": "#/$defs/typeName"},
+        {"type": "array", "items": {"$ref": "#/$defs/typeName"}, "minItems": 1, "uniqueItems": true}
+      ]
+    },
+    "properties": {"type": "object", "additionalProperties": {"$ref": "#"}},
+    "required": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "additionalProperties": {"anyOf": [{"type": "boolean"}, {"$ref": "#"}]},
+    "items": {"$ref": "#"},
+    "minItems": {"$ref": "#/$defs/count"},
+    "maxItems": {"$ref": "#/$defs/count"},
+    "enum": {"type": "array", "minItems": 1},
+    "minimum": {"type": "number"},
+    "maximum": {"type": "number"},
+    "minLength": {"$ref": "#/$defs/count"},
+    "maxLength": {"$ref": "#/$defs/count"},
+    "pattern": {"type": "string"},
+    "oneOf": {"$ref": "#/$defs/alternatives"},
+    "anyOf": {"$ref": "#/$defs/alternatives"}
+  }
+}

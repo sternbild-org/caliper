@@ -8,6 +8,8 @@ The command table in `registry/commands.toml` has one `[[commands]]` row per reg
 
 The argument and result schemas use JSON Schema draft 2020-12. Put shared definitions in `[defs]`. For example, `{"$ref": "#/$defs/id"}` selects the `id` definition. A reference and the keywords beside it apply together. You can add `description`, `title` or `default`, or tighten a numeric bound in the definition.
 
+The meta-schema in `tools/registry/command_schema.json` declares the keywords and forms that the command layer accepts after expansion. The registry also requires a type for each constraint and one type per alternative. Use at least two alternatives for a choice. An enum needs at least one value because an empty enum permits no value.
+
 In `[patches]`, give each merge patch a name and the name of its source object. For example, `panel_bind_patch = "bind"` supplies the definition at `#/$defs/panel_bind_patch`. The generator substitutes values from versions, defaults and limits before it reads JSON. Each document includes the definitions it needs in `$defs`. The command layer receives the expanded schemas. The tables for panel kinds, controls, the cursor and score expansions also use the expanded schemas.
 
 Follow these steps to add a minimal read or session command:

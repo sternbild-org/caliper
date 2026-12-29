@@ -430,6 +430,12 @@ def render_registries_index(
         if not generated_page_cell:
             generated_page_cell = "None (verified in place)"
 
+        for target in handler.full_targets:
+            if target.source and target.rel in code_rels:
+                code_rels.remove(target.rel)
+                code_target_sentences.append(
+                    f"From `{target.source}`, `tools/registry/registry.py` generates `{target.rel}`."
+                )
         # Keep the product bindings together and list build tools separately.
         tools = [rel for rel in code_rels if rel.startswith(("cmake/", "tools/"))]
         for paths in ([rel for rel in code_rels if rel not in tools], tools):

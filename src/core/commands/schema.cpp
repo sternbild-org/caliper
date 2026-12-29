@@ -1,4 +1,5 @@
 #include <core/commands/schema.h>
+#include <core/commands/schema_subset.gen.h>
 
 #include "protocol/caliper_codes.gen.h"
 
@@ -16,11 +17,8 @@ namespace {
 
 using nlohmann::json;
 
-constexpr const char* kTypes[] = {"object", "array", "string", "integer", "number", "boolean", "null"};
-constexpr const char* kKeywords[] = {"type",      "properties", "required",  "additionalProperties",
-                                     "items",     "minItems",   "maxItems",  "enum",
-                                     "minimum",   "maximum",    "minLength", "maxLength",
-                                     "pattern",   "description", "title",    "default", "oneOf", "anyOf"};
+using generated::kSchemaKeywords;
+using generated::kSchemaTypes;
 
 Error bad_schema(std::string message, std::string where) {
     return Error(caliper_codes::kCommandBadSchema, std::move(message), std::move(where));
@@ -31,8 +29,8 @@ Error bad_value(std::string message, std::string where) {
 }
 
 bool is_type_name(const std::string& s) {
-    return std::find_if(std::begin(kTypes), std::end(kTypes), [&](const char* t) { return s == t; }) !=
-           std::end(kTypes);
+    return std::find_if(std::begin(kSchemaTypes), std::end(kSchemaTypes), [&](const char* t) { return s == t; }) !=
+           std::end(kSchemaTypes);
 }
 
 bool is_integral(const json& v) {
@@ -119,11 +117,11 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
     if (!s.is_object()) return bad_schema("A schema is a JSON object.", where);
     for (const auto& item : s.items()) {
         const std::string& k = item.key();
-        if (std::find_if(std::begin(kKeywords), std::end(kKeywords), [&](const char* w) { return k == w; }) ==
-            std::end(kKeywords))
+        if (std::find_if(std::begin(kSchemaKeywords), std::end(kSchemaKeywords), [&](const char* w) { return k == w; }) ==
+            std::end(kSchemaKeywords))
             return bad_schema("The keyword " + k + " is not in the supported subset.", where);
     }
-    for (const std::string key : {"oneOf", "anyOf"}) {
+    for (const std::string key : generated::kSchemaChoices) {
         if (!s.contains(key)) continue;
         const auto& forms = s[key];
         if (!forms.is_array() || forms.empty()) return bad_schema(key + " needs a list of alternatives.", where);
@@ -166,7 +164,7 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
     }
     if (s.contains("items"))
         if (Error err = check_node(s["items"], where + ".items", depth + 1)) return err;
-    for (const char* k : {"minItems", "maxItems", "minLength", "maxLength"})
+    for (const char* k : generated::kSchemaCounts)
         if (s.contains(k) && !is_count(s[k]))
             return bad_schema(std::string(k) + " is a non-negative integer.", where + "." + k);
     for (const auto& pair : {std::pair<const char*, const char*>{"minItems", "maxItems"}, {"minLength", "maxLength"},
@@ -174,9 +172,9 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
         if (s.contains(pair.first) && s.contains(pair.second) && s[pair.first].is_number() &&
             s[pair.second].is_number() && s[pair.first].get<double>() > s[pair.second].get<double>())
             return bad_schema(std::string(pair.first) + " is larger than " + pair.second + ".", where);
-    for (const char* k : {"minimum", "maximum"})
+    for (const char* k : generated::kSchemaNumbers)
         if (s.contains(k) && !s[k].is_number()) return bad_schema(std::string(k) + " is a number.", where + "." + k);
-    if (s.contains("enum") && (!s["enum"].is_array() || s["enum"].empty()))
+    if (s.contains("enum") && (!s["enum"].is_array() || s["enum"].size() < generated::kEnumMinItems))
         return bad_schema("enum is a non-empty list.", where + ".enum");
     if (s.contains("pattern")) {
         if (!s["pattern"].is_string()) return bad_schema("pattern is a string.", where + ".pattern");
@@ -184,7 +182,7 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
         if (!patterns().get(s["pattern"].get<std::string>(), error))
             return bad_schema("The pattern does not compile: " + error, where + ".pattern");
     }
-    for (const char* k : {"description", "title"})
+    for (const char* k : generated::kSchemaTextAnnotations)
         if (s.contains(k) && !s[k].is_string()) return bad_schema(std::string(k) + " is a string.", where + "." + k);
     return {};
 }
@@ -367,7 +365,7 @@ Error check_closed_node(const json& s, const std::string& path, const std::vecto
                         std::size_t depth) {
     if (depth > CommandSchemaLimits::max_schema_depth) return bad_schema("The schema nests too deeply.", path);
     if (!s.is_object()) return bad_schema("A schema is a JSON object.", path);
-    for (const char* key : {"oneOf", "anyOf"})
+    for (const char* key : generated::kSchemaChoices)
         if (s.contains(key))
             for (const auto& form : s[key])
                 if (Error err = check_closed_node(form, path, open_paths, depth + 1)) return err;

@@ -524,6 +524,7 @@ class FullTarget:
 
     rel: str
     render: Callable[[dict[str, Any]], str]
+    source: str | None = None  # When a separate declaration supplies this output.
 
 
 @dataclass(frozen=True)
@@ -3264,6 +3265,8 @@ HANDLERS: dict[str, RegistryHandler] = {
         full_targets=(
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
+            FullTarget(rel="src/core/commands/schema_subset.gen.h", render=registry_commands.render_schema_subset,
+                       source=registry_commands.SUBSET_REL),
             FullTarget(rel="src/core/command_keys.gen.h", render=registry_command_keys.render),
             FullTarget(rel=registry_commands.FORMER_NAMES_HEADER_REL,
                        render=registry_commands.render_former_names_header),
