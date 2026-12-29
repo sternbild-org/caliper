@@ -392,6 +392,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `reader_max_wav_channels` | `1024` | None | Maximum audio channels accepted by the native WAV tensor reader. | Header validation guard in ReaderLimits inside loaders/tensor_readers.h. |
 | `reader_max_wav_chunks` | `4096` | None | Maximum RIFF chunks scanned in one WAV audio file. | Malformed RIFF loop guard in src/core/loaders/wav.cpp. |
 | `python_loader_max_manifest_bytes` | `1048576` | None | Maximum byte size of a Python loader manifest.json or typed CSV header. | 1 MiB manifest and CSV header guard in PythonOutputLimits (loaders/python_loader.h). |
+| `python_loader_max_error_kib` | `64` | None | Maximum size in KiB of the error record from a Python loader. | Input bound. Measure error record sizes and peak parser memory across failed loader scripts. |
 | `python_loader_max_file_bytes` | `4294967296` | None | Maximum byte size of one output file produced by a Python loader. | 4 GiB per-file output guard in PythonOutputLimits (loaders/python_loader.h). |
 | `python_loader_max_total_bytes` | `17179869184` | None | Maximum combined bytes across all outputs of one Python loader run. | 16 GiB total-output guard in PythonOutputLimits (loaders/python_loader.h). |
 | `python_loader_max_warnings` | `64` | None | Maximum warnings recorded per output or run by a Python loader. | 64-warning cap in PythonOutputLimits (loaders/python_loader.h). |

@@ -3889,6 +3889,16 @@ copies = [
     { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_csv_header_bytes = 1ULL << 20;' },
 ]
 
+[limit.python_loader_max_error_kib]
+summary = "Maximum size in KiB of the error record from a Python loader."
+source = "Input bound. Measure error record sizes and peak parser memory across failed loader scripts."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "src/core/loaders/python_loader.h", pattern = 'uint64_t max_error_bytes = (?P<value>\d+)ULL << 10;' },
+]
+
 [limit.python_loader_max_file_bytes]
 summary = "Maximum byte size of one output file produced by a Python loader."
 source = "4 GiB per-file output guard in PythonOutputLimits (loaders/python_loader.h)."
