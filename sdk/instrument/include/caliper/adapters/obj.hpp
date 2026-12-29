@@ -106,6 +106,7 @@ inline bool finite(float value) { return std::isfinite(value); }
 }  // namespace detail
 
 inline bool load(std::istream& input, Mesh& output, std::string* error = nullptr) {
+    constexpr size_t kMinFaceVertices = 3;
     std::vector<std::array<float, 3>> src_positions;
     std::vector<std::array<float, 2>> src_uvs;
     std::vector<std::array<float, 3>> src_normals;
@@ -164,7 +165,7 @@ inline bool load(std::istream& input, Mesh& output, std::string* error = nullptr
                 }
                 face.push_back(key);
             }
-            if (face.size() < 3) return fail("face has fewer than three vertices");
+            if (face.size() < kMinFaceVertices) return fail("face has fewer than three vertices");
 
             auto emit = [&](const detail::Key& key, int32_t& index) -> bool {
                 auto found = dedup.find(key);

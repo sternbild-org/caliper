@@ -335,6 +335,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wgsl_inter_stage_variables_max` | `16` | None | Maximum inter-stage shader variables passed between vertex and fragment entries. | Matches WebGPU standard default maxInterStageShaderVariables of 16. |
 | `wgsl_workgroup_bytes_max` | `16384` | None | Maximum bytes of `var&lt;workgroup&gt;` variables that one compute pass of a piece uses. | Matches WebGPU standard default maxComputeWorkgroupStorageSize of 16384. |
 | `wgsl_stage_storage_buffers_max` | `8` | None | Maximum storage buffers bound in a single WGSL shader stage. | Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8. |
+| `instrument_obj_min_face_vertices` | `3` | None | Minimum number of vertices in a face that the OBJ adapter can load. | The OBJ adapter in `sdk/instrument/include/caliper/adapters/obj.hpp` divides each face into triangles. The first triangle requires three vertices. |
 | `instrument_manifest_max_bytes` | `65536` | None | Maximum byte size of an instrument .caliper.toml manifest file. | 64 KiB manifest cap shared by instrument_loader.h and instrument_files.h. |
 | `demo_bundled_files_max_bytes` | `2097152` | None | Maximum size of the bundled file list in a demo workspace. | Estimate of 512 bytes per path and digest for the demo limit of 4,096 copied files. |
 | `instrument_subfolders_max` | `4096` | None | Maximum workspace or search subfolders scanned for blueprint instruments. | 4,096-folder directory scan guard shared by instrument_loader.h and instrument_files.h. |

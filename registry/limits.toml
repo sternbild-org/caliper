@@ -3308,6 +3308,16 @@ copies = [
     { file = "src/compute/gfx/gfx.h", pattern = 'max_storage_buffers_per_stage = (?P<value>\d+),' },
 ]
 
+[limit.instrument_obj_min_face_vertices]
+summary = "Minimum number of vertices in a face that the OBJ adapter can load."
+source = "The OBJ adapter in `sdk/instrument/include/caliper/adapters/obj.hpp` divides each face into triangles. The first triangle requires three vertices."
+status = "active"
+class = "input_safety"
+value = 3
+copies = [
+    { file = "sdk/instrument/include/caliper/adapters/obj.hpp", pattern = '^    constexpr size_t kMinFaceVertices = (?P<value>\d+);$' },
+]
+
 [limit.instrument_manifest_max_bytes]
 summary = "Maximum byte size of an instrument .caliper.toml manifest file."
 source = "64 KiB manifest cap shared by instrument_loader.h and instrument_files.h."
