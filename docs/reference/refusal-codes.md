@@ -32,7 +32,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `events.*` | Event Ring Concurrency | `src/core/session/events.h` | The session event ring emits this code when too many wait calls block at once. |
 | `history.*` | Undo and Redo History | `src/core/commands/registry.cpp` | The command layer emits these codes for history conflicts, empty stacks, inconsistency, and rollback failures. |
 | `http.*` | Loopback HTTP Transport | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP client emits these codes for socket, timeout, redirect, size, and response errors. |
-| `instrument.*` | Workspace Instruments | `src/core/session/session_blueprint.cpp` | The session layer emits these codes for saved blueprint instrument lookup, overwrite, format, and write errors. |
+| `instrument.*` | Instrument Files | `src/core/session/session_blueprint.cpp` | The session layer emits these codes for saved blueprint instrument lookup, overwrite, format, and write errors. The manifest reader of the instrument host emits one code for a refused manifest. |
 | `interpret.*` | Interpretability Service | `sdk/python/caliper/interp/_service.py` | Caliper Py and Caliper App emit these codes for interpretability transport, capability, resource, and trace refusals. |
 | `intervene.*` | Model Interventions | `src/core/session/run_control.h` | Caliper App and Caliper Py emit these codes for intervention capability, hook point, range, and dictionary refusals. |
 | `journal.*` | Command Journal Persistence | `src/core/commands/journal.cpp` | The command journal emits these codes for file I/O, rotation, event syntax, and replay failures. |
@@ -422,12 +422,13 @@ Codes under `http.*` originate from `src/agent/mcp/loopback_http.cpp`.
 | `http.too_large` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP response headers or body exceed configured size limits. |
 | `http.unsupported` | `src/agent/mcp/platform/transport_win.cpp` | This platform build omits the loopback HTTP client implementation. |
 
-### Workspace Instruments
+### Instrument Files
 
 Codes under `instrument.*` originate from `src/core/session/session_blueprint.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `instrument.bad_manifest` | `src/runtime/instrument_host/instrument_manifest.cpp` | The manifest reader of the instrument host refuses the `caliper.toml` of a library or blueprint instrument. The text does not parse, a field is absent or invalid, a number is out of range, or the file is too large. |
 | `instrument.exists` | `src/core/session/session_blueprint.cpp` | The workspace ID or manifest ID is already in use. Copy and rename require an unused destination. |
 | `instrument.invalid_utf8` | `src/core/session/instrument_files.cpp` | The saved manifest or blueprint contains invalid UTF-8. |
 | `instrument.not_blueprint` | `src/core/session/instrument_files.cpp` | The workspace instrument is malformed or does not declare `kind = "blueprint"`. |

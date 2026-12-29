@@ -210,6 +210,7 @@ export const CODES = {
   "http.timeout": "http.timeout",
   "http.too_large": "http.too_large",
   "http.unsupported": "http.unsupported",
+  "instrument.bad_manifest": "instrument.bad_manifest",
   "instrument.exists": "instrument.exists",
   "instrument.invalid_utf8": "instrument.invalid_utf8",
   "instrument.not_blueprint": "instrument.not_blueprint",
@@ -784,6 +785,7 @@ export const HTTP_REFUSED_HOST = "http.refused_host";
 export const HTTP_TIMEOUT = "http.timeout";
 export const HTTP_TOO_LARGE = "http.too_large";
 export const HTTP_UNSUPPORTED = "http.unsupported";
+export const INSTRUMENT_BAD_MANIFEST = "instrument.bad_manifest";
 export const INSTRUMENT_EXISTS = "instrument.exists";
 export const INSTRUMENT_INVALID_UTF8 = "instrument.invalid_utf8";
 export const INSTRUMENT_NOT_BLUEPRINT = "instrument.not_blueprint";

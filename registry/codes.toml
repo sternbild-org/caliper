@@ -161,8 +161,8 @@ status = "active"
 copies = []
 
 [prefixes.instrument]
-title = "Workspace Instruments"
-summary = "The session layer emits these codes for saved blueprint instrument lookup, overwrite, format, and write errors."
+title = "Instrument Files"
+summary = "The session layer emits these codes for saved blueprint instrument lookup, overwrite, format, and write errors. The manifest reader of the instrument host emits one code for a refused manifest."
 source = "src/core/session/session_blueprint.cpp"
 status = "active"
 copies = []
@@ -2208,6 +2208,14 @@ copies = [
 ]
 
 # --- instrument.* ---
+
+[entries."instrument.bad_manifest"]
+summary = "The manifest reader of the instrument host refuses the `caliper.toml` of a library or blueprint instrument. The text does not parse, a field is absent or invalid, a number is out of range, or the file is too large."
+source = "src/runtime/instrument_host/instrument_manifest.cpp"
+status = "active"
+copies = [
+    { file = "src/runtime/instrument_host/instrument_manifest.cpp", pattern = '\bcaliper_codes::kInstrumentBadManifest\b' },
+]
 
 [entries."instrument.exists"]
 summary = "The workspace ID or manifest ID is already in use. Copy and rename require an unused destination."
