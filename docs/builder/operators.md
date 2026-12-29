@@ -27,7 +27,7 @@ When the catalog gives the shape, a tensor of another rank is `blueprint.operato
 
 ## Path Operator
 
-`path` makes a polyline through the rows of a tensor with shape (R, D) and D at least 2. Its parameters are `columns`, two or three column indices with the first three as default or both columns when D is 2, and `max_points`, from 2 to 1,048,576 with a default of 65,536. A column past D is `blueprint.operator_shape`.
+`path` makes a polyline through the rows of a tensor with shape (R, D) and D at least 2. The parameter `columns` takes two or three column indices. The default is the first three columns, or both columns when D is 2. The range of `max_points` is 2 to 1,048,576, and its default is 65,536. A column past D is `blueprint.operator_shape`.
 
 When R is above `max_points`, the operator keeps every s-th row, with the smallest s that fits. The output arrays are `positions` (P, 3) and `values` (P). Two columns give a `z` of 0. The value of a row is its step after a `window`, else its row index. A `lines` entity with `mode = "strip"` draws the path, and a `points` entity draws its vertices.
 
@@ -43,7 +43,7 @@ In the script, the operator is a built-in program with the id `operator.<source>
 
 A program may declare the output kind `tensor`: `output = { kind = "tensor", shape = [16] }`. Its `shape` is a non-empty list of positive integers. `limits.memory_mb` and the storage buffer limit of the GPU bound its size, not a fixed 4-axis or 1,000,000-element cap. Messages on wire protocol 3.2 retain the 4-axis and 1,000,000-element wire check.
 
-The WGSL declares `var<storage, read_write> out: array<f32>`. After each pass, the script publishes the first elements of `out` as a snapshot of the live view `program.<id>`, with the stamp of the step. An operator uses this output for its result, and an agent can use it to write one row of a statistic at each pass into a source that keeps its steps.
+The WGSL declares `var<storage, read_write> out: array<f32>`. After each pass, the script publishes the first elements of `out` as a snapshot of the live view `program.<id>`, with the stamp of the step. An operator uses this output for its result. At each pass, an agent can use it to write one row of a statistic into a source that keeps its steps.
 
 ## Program Parameters
 
