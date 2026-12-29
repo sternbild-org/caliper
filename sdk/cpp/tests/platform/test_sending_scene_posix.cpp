@@ -351,6 +351,58 @@ TEST_CASE("a scene refuses an entity or a batch above its maximum") {
     }
 }
 
+// The bytes of each resource that the viewer gets until the next update of the scene.
+std::map<std::string, std::vector<uint8_t>> next_batch(caliper_test::TestViewer& viewer, wire::SceneUpdate& update) {
+    std::map<std::string, std::vector<uint8_t>> resources;
+    for (;;) {
+        caliper_test::ReceivedFrame frame;
+        REQUIRE(viewer.wait_for_any(&frame));
+        if (const auto* r = std::get_if<wire::Resource>(&frame.msg))
+            resources[r->resource].assign(r->data.data, r->data.data + r->data.size);
+        if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) {
+            update = *u;
+            return resources;
+        }
+    }
+}
+
+TEST_CASE("each segment of a strip has the value of its strip") {
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "scene_strip_test";
+    session.serve(options);
+    auto scene = session.scene("room", true);
+    const std::vector<int32_t> lengths = {2, 1, 3};
+    const std::vector<float> values = {10.0f, 20.0f, 30.0f};
+    caliper::SceneLinesOptions lines;
+    lines.mode = CALIPER_NET_LINES_STRIPS;
+    lines.color_per = CALIPER_NET_COLOR_PER_STRIP;
+    lines.strip_lengths = caliper::TensorView::from_vector(lengths);
+    lines.values = caliper::TensorView::from_vector(values);
+    REQUIRE(scene.lines("path", zero_array({6, 3}), lines));
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+    wire::Subscribe subscribe;
+    subscribe.sub = subscribe.request_id = 1;
+    subscribe.view = "room";
+    REQUIRE(viewer.send(subscribe));
+    wire::SceneUpdate update;
+    auto resources = next_batch(viewer, update);
+    // One segment starts at each vertex but the last. The value of its strip is in the words 3 and 7.
+    std::vector<float> words(resources["segments"].size() / sizeof(float));
+    REQUIRE(words.size() == 5 * 8);
+    std::memcpy(words.data(), resources["segments"].data(), resources["segments"].size());
+    std::vector<float> starts, ends;
+    for (size_t segment = 0; segment < 5; ++segment) {
+        starts.push_back(words[segment * 8 + 3]);
+        ends.push_back(words[segment * 8 + 7]);
+    }
+    CHECK(starts == std::vector<float>{10.0f, 10.0f, 20.0f, 30.0f, 30.0f});
+    CHECK(ends == starts);
+}
+
 TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {
     const Json cases = read_json(fixtures_dir() / "v3_2" / "scene_budget.json");
     const auto integer = [](const Json& of, const char* key) { return int64_t(json_u64(of, key)); };
@@ -409,18 +461,8 @@ TEST_CASE("the default budget of a scene keeps the items of the wire vectors") {
                 REQUIRE(scene.lines("path", view, call));
             }
 
-            std::map<std::string, std::vector<uint8_t>> resources;
             wire::SceneUpdate update;
-            for (bool done = false; !done;) {
-                caliper_test::ReceivedFrame frame;
-                REQUIRE(viewer.wait_for_any(&frame));
-                if (const auto* r = std::get_if<wire::Resource>(&frame.msg))
-                    resources[r->resource].assign(r->data.data, r->data.data + r->data.size);
-                if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) {
-                    update = *u;
-                    done = true;
-                }
-            }
+            auto resources = next_batch(viewer, update);
             CHECK(update.axes == *expected.find("axes"));
 
             struct Column {

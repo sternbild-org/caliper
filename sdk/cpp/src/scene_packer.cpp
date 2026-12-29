@@ -916,22 +916,20 @@ SceneBatch build_lines_batch(const std::string& scene, const std::string& path, 
         strip_lens = copy_to_i32(*opts.strip_lengths);
         int64_t total = 0;
         std::vector<int64_t> ends;
-        std::vector<uint32_t> strip_of;
         for (size_t s = 0; s < strip_lens.size(); ++s) {
             if (strip_lens[s] < 1) throw std::invalid_argument("scene.lines: strip length must be >= 1");
             total += strip_lens[s];
             ends.push_back(total);
-            for (int32_t k = 0; k < strip_lens[s]; ++k) strip_of.push_back(static_cast<uint32_t>(s));
         }
         if (total != n) throw std::invalid_argument("scene.lines: strip lengths do not sum to vertex count");
         const bool per_strip = opts.color_per == CALIPER_NET_COLOR_PER_STRIP;
         size_t end_i = 0;
         for (int64_t i = 0; i + 1 < n; ++i) {
-            while (end_i < ends.size() && ends[end_i] < i + 1) ++end_i;
+            while (end_i < ends.size() && ends[end_i] < i + 1) ++end_i;   // the strip of vertex i
             const bool is_end = (end_i < ends.size() && ends[end_i] == i + 1);
             seg_ids.push_back({uint32_t(i), uint32_t(i + 1)});
             keep.push_back(!is_end);
-            color_ids.push_back(per_strip ? std::pair<uint32_t, uint32_t>{strip_of[i], strip_of[i]}
+            color_ids.push_back(per_strip ? std::pair<uint32_t, uint32_t>{uint32_t(end_i), uint32_t(end_i)}
                                           : std::pair<uint32_t, uint32_t>{uint32_t(i), uint32_t(i + 1)});
         }
     } else {
