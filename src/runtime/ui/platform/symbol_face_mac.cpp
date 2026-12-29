@@ -1,4 +1,5 @@
 #include "runtime/ui/platform/symbol_face.h"
+#include "runtime/ui/sternbild_fonts.h"
 #include <filesystem>
 #include <iostream>
 
@@ -12,7 +13,7 @@ std::string find_symbol_face() {
         std::error_code ec;
         if (std::filesystem::is_regular_file(path, ec)) return path;
     }
-    std::cerr << "[fonts] neither Apple Symbols nor Menlo found; U+2318, U+23CE"
+    std::cerr << kFontLogPrefix << "neither Apple Symbols nor Menlo found; U+2318, U+23CE"
                  " and U+21E7 will not render" << std::endl;
     return {};
 }
