@@ -39,6 +39,8 @@ The session publishes the output of a GPU program at `step()`. A tensor or pixel
 
 ## Latest-Wins Snapshots and Data Views
 
+Caliper C++ applies the [subscription rate limit](../reference/data-view-messages.md#subscribe) to both scene and data updates. A lower request keeps its own rate.
+
 Each network subscription tracks its own data view JSON, such as slices, dimension reductions, mosaic tiles, or extent budgets. Subscriptions that resolve to the same data view share one group. Thus the session computes each distinct snapshot once.
 
 The sender keeps at most one queued snapshot per subscription group. When a newer snapshot arrives before the socket drains, the newer snapshot replaces the older one in place. Producer state updates for view lists, controls, selections, and program statuses also coalesce in place. As a result, a slow viewer never fills producer memory.

@@ -217,6 +217,24 @@ TEST_CASE("open_local: a viewer gets a later view and sees a close as a close") 
     CHECK(shown_value(frame.get()) == 2.5f);
 }
 
+TEST_CASE("Scene and data subscriptions use the same maximum rate") {
+    // Caliper Net specifies the default and maximum in data-view-messages.md.
+    constexpr double limit = CALIPER_NET_LIMIT_RATE_HZ;
+    wire::Subscribe request;
+    const auto check_intervals = [&](double expected) {
+        const double rate = caliper::detail::subscription_rate(request);
+        CHECK(1.0 / rate == 1.0 / expected);  // Scene interval in seconds.
+        CHECK(static_cast<uint64_t>(1e9 / rate) == static_cast<uint64_t>(1e9 / expected));  // Data interval in ns.
+    };
+    check_intervals(CALIPER_NET_DEFAULT_RATE_HZ);
+    request.max_rate = limit / 2;
+    check_intervals(limit / 2);
+    request.max_rate = limit;
+    check_intervals(limit);
+    request.max_rate = limit * 2;
+    check_intervals(limit);
+}
+
 TEST_CASE("mnist_train attach mode starts for any macOS viewer and for a Linux local reader") {
     Run sess;
     caliper::LocalOptions lo;
