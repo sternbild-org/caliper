@@ -1,10 +1,8 @@
 // The event ring (events.h, design/instruments.md, Events).
 //
 // The ring keeps a history per kind in one sequence under one mutex. A
-// condition variable wakes the readers that wait in wait(). A cursor beyond
-// the newest event, which a reader can hold from a ring that came before this
-// one (the app started again), reads from the oldest event kept, because
-// every event of this ring is new to that reader.
+// condition variable wakes the readers that wait in wait(). A command
+// checks the session before it uses the cursor as a position in this ring.
 //
 // wait_for_events() counts its callers by ring, and close() returns only
 // after every caller of its ring has left, so that no caller touches the
@@ -16,8 +14,11 @@
 // release of the readers at the close of a session, thus a reader that leaves
 // its wait for the close finds the end in the ring.
 #include <core/session/events.h>
+#include <core/command_keys.gen.h>
+#include "core/events_gen.h"
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
+#include "protocol/platform/random.h"
 
 #include <core/commands/command_table.h>
 #include <core/commands/schema.h>
@@ -107,6 +108,21 @@ bool changes_open_blueprint(const std::string& name) {
     return is_blueprint_edit_command(name) || name == "blueprint.new" || name == "blueprint.open" || name == "instrument.open";
 }
 
+// Event numbers repeat across processes. Use the 16-byte size of a UUID
+// (RFC 9562) and a random hexadecimal ID as in Redis replication.
+std::string event_session_id() {
+    std::uint8_t bytes[16];
+    caliper::platform::secure_random(bytes, sizeof bytes);
+    constexpr char hex[] = "0123456789abcdef";
+    std::string id;
+    id.reserve(2 * sizeof bytes);
+    for (const auto byte : bytes) {
+        id += hex[byte >> 4];
+        id += hex[byte & 0xf];
+    }
+    return id;
+}
+
 // The callers inside wait_for_events(), by ring. It is never destroyed, so
 // that a ring destroyed at exit can still look at it.
 struct Callers {
@@ -123,6 +139,7 @@ Callers& callers() {
 }  // namespace
 
 struct EventRing::State {
+    const std::string session = event_session_id();
     std::size_t capacity = kCapacity;
     mutable std::mutex mutex;
     mutable std::condition_variable changed;
@@ -143,7 +160,7 @@ struct EventRing::State {
     std::vector<const EventFilter*> waiting;   // the filters of the callers blocked in wait()
 
     // The cursor a read starts after: a cursor beyond the newest event reads
-    // from the oldest event kept (see the top of this file).
+    // from the oldest event kept. The command checks the session first.
     std::uint64_t start(std::uint64_t cursor) const { return cursor >= next ? 0 : cursor; }
     std::uint64_t gap(const EventFilter& filter) const {
         std::uint64_t last = 0;
@@ -162,6 +179,8 @@ EventRing::EventRing(std::size_t capacity) : state_(std::make_unique<State>()) {
 }
 
 std::size_t EventRing::capacity() const { return state_->capacity; }
+
+const std::string& EventRing::session() const { return state_->session; }
 
 EventRing::~EventRing() { close(); }
 
@@ -450,8 +469,18 @@ struct EventPage final : DeferredResult {
     json write(Error& error) const override { return json::parse(write_text(error)); }
 
     std::string write_text(Error&) const override {
-        std::string out = R"({"cursor":)" + page.at("cursor").dump() + R"(,"lost":)" + page.at("lost").dump() +
-                          R"(,"more":)" + page.at("more").dump() + R"(,"events":[)";
+        std::string out = "{";
+        for (const char* key : {cmd::EventsWaitResult::kSession, cmd::EventsWaitResult::kCursor,
+                                cmd::EventsWaitResult::kLost, cmd::EventsWaitResult::kMore}) {
+            out += '"';
+            out += key;
+            out += "\":";
+            out += page.at(key).dump();
+            out += ',';
+        }
+        out += '"';
+        out += cmd::EventsWaitResult::kEvents;
+        out += "\":[";
         for (const auto& item : events) {
             if (&item != &events.front()) out += ',';
             out += item.header.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -466,22 +495,38 @@ struct EventPage final : DeferredResult {
     }
 };
 
+// A cursor counts the events of one session. In the ring of another one, the same number selects other events.
+Error cursor_refusal(const json& args, const EventRing& ring) {
+    if (!args.contains("cursor")) return {};
+    const auto session = args.find("session");
+    if (session != args.end() && *session == ring.session()) return {};
+    Error error(caliper_codes::kEventsOtherSession,
+                "Read without a cursor because this cursor does not identify session " + ring.session() + ".",
+                "args.session");
+    error.session = ring.session();
+    return error;
+}
+
 // One page of the ring for one reader. The ring is safe for each thread.
 CommandOutput event_page(const CommandInvocation& reader, EventRing& ring, bool whole = false) {
     const WaitArgs w = wait_args(reader.args, reader.origin == CommandOrigin::viewer);
     if (w.filter.viewer && !w.filter.job)
         return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed, "A viewer follows its instrument list by job ID.", "args.job"));
+    if (Error e = cursor_refusal(reader.args, ring)) return CommandOutput::fail(std::move(e));
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, whole ? static_cast<std::size_t>(-1) : w.limit);
     if (r.ended) return CommandOutput::fail(Error(caliper_codes::kCommandShutdown, "The session ended, and no later event matches."));
     auto page = std::make_shared<EventPage>();
-    page->page = {{"cursor", r.cursor}, {"lost", r.lost}, {"more", r.more}};
+    page->page = {{cmd::EventsWaitResult::kSession, ring.session()},
+                  {cmd::EventsWaitResult::kCursor, r.cursor},
+                  {cmd::EventsWaitResult::kLost, r.lost},
+                  {cmd::EventsWaitResult::kMore, r.more}};
     bool has_answer = false;
     for (const Event& e : r.events) {
         page->events.push_back(event_reply(e, &reader));
         if (page->events.back().answer) has_answer = true;
     }
     if (!has_answer) {
-        auto& events = page->page["events"] = json::array();
+        auto& events = page->page[cmd::EventsWaitResult::kEvents] = json::array();
         for (auto& item : page->events) events.push_back(std::move(item.header));
         return CommandOutput::ok(std::move(page->page));
     }
@@ -499,7 +544,7 @@ CommandOutput events_wait_command(const CommandContext& context, EventRing& ring
 Event session_end_event(const End& end) {
     Event e;
     e.kind = EventKind::session;
-    e.fields = {{"end", end_reason_name(end.reason)}, {"reason", end.message}};
+    e.fields = {{event_field::kEnd, end_reason_name(end.reason)}, {event_field::kReason, end.message}};
     return e;
 }
 
@@ -534,6 +579,8 @@ CommandResult read_events(CommandQueue& queue, EventRing& ring, CommandInvocatio
         error.code = caliper_codes::kCommandInvalidArgs;
         return CommandResult::failure(answer.id, std::move(error));
     }
+    // Before the wait below, which reads the cursor.
+    if (Error error = cursor_refusal(reader.args, ring)) return CommandResult::failure(answer.id, std::move(error));
     // One drain can add the last job end and the session end, and the owner
     // then releases the session. A further call can come too late, thus a
     // reader of the session end gets it in one answer with the job ends. This
@@ -583,22 +630,21 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
                       "timeout_s 0, which answers at once.",
                   "timeout_s"));
     if (cancelled && cancelled->load()) return first;
-    // An old cursor can belong to a previous session. Resume at the position
-    // the first read actually reached, even if the old cursor was larger.
+    invocation.args["session"] = ring.session();
     invocation.args["cursor"] = cursor;
     return read_events(queue, ring, std::move(invocation), deadline, cancelled);
 }
 
 void note_journal_event(EventSink& sink, const JournalEvent& event, const std::string& instrument) {
     if (!event.ok) return;
-    const bool history = event.event == "undo" || event.event == "redo";
-    if (!history && !(event.event == "do" && changes_open_blueprint(event.name))) return;
+    const bool history = event.event == event_verb::kUndo || event.event == event_verb::kRedo;
+    if (!history && !(event.event == event_verb::kDo && changes_open_blueprint(event.name))) return;
     Event e;
     e.kind = EventKind::blueprint;
     e.origin = command_origin_name(event.origin);
     e.panel = history ? std::string() : blueprint_event_panel(event);
-    e.fields = {{"command", event.name}, {"event", event.event}};
-    if (!instrument.empty()) e.fields["instrument"] = instrument;
+    e.fields = {{event_field::kCommand, event.name}, {event_field::kEvent, event.event}};
+    if (!instrument.empty()) e.fields[event_field::kInstrument] = instrument;
     sink.push(std::move(e));
 }
 

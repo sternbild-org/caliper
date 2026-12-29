@@ -25,6 +25,7 @@ agent = [
 ]
 site = ["playwright==1.66.1"]
 docs = [
+    "jsonschema",
     "mkdocs==1.6.1",
     "mkdocs-material==9.8.3",
     "mkdocs-awesome-nav==3.3.0",
@@ -35,6 +36,8 @@ docs = [
     "griffelib==2.5.0",
     "mkdocs-autorefs==1.4.5",
     "ruff==0.17.8",
+    # test_wgsl_devices.py calculates the f32 results of the kernel tests. Torch needs mpmath below 1.4 (SymPy).
+    "mpmath==1.3.0",
     "sternbild-docs @ git+https://github.com/sternbild-org/organization@docs-v2.5.0#subdirectory=packages/sternbild-docs",
 ]
 test = [

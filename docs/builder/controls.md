@@ -18,6 +18,7 @@ A control bound to a state shows the value of the state, thus `state.set` moves 
 
 The `min` and `max` options of a slider may be [references](state-and-references.md#reference-places). The control `step_pick` in the example below reads the first and the newest step of the cursor:
 
+<!-- fragment: Supply the blueprint and the cursor state with its first and latest steps. -->
 ```toml
 [[control]]
 id = "step_pick"

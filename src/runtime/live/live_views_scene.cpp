@@ -69,11 +69,6 @@ SceneHolder::~SceneHolder() {
 
 namespace {
 
-CaliperLiveViewsState* views_state(CaliperCore* core) {
-    if (!core->live_views) core->live_views = new CaliperLiveViewsState();
-    return core->live_views;
-}
-
 View* find_scene(CaliperCore* core, const std::string& name) {
     View* v = find(core, name.c_str());
     return v && v->kind == kKindScene ? v : nullptr;
@@ -111,11 +106,8 @@ bool scene_open(CaliperCore* core, const std::string& name, const caliper_net::w
                 if (why) *why = "the name is taken by an embed v1.2 view (caliper.show)";
                 return false;
             }
-        auto nv = std::make_unique<View>();
-        nv->name = name;
-        nv->kind = kKindScene;
-        nv->creates = 0;
-        nv->path = caliper_gfx::route_name(caliper_gfx::Route::CopiedFromHost);
+        auto nv = std::make_unique<View>(name, kKindScene);
+        nv->set_scene_path();
         auto h = std::make_shared<SceneHolder>();
         caliper_gfx::Backend* gfx = nullptr;
         const caliper_gfx::ProgramDesc* programs = nullptr;
@@ -130,12 +122,11 @@ bool scene_open(CaliperCore* core, const std::string& name, const caliper_net::w
         }
         if (!h->notice.empty()) core->log(1, "live: scene '" + name + "': " + h->notice);
         nv->scene = std::move(h);
-        v = nv.get();
-        views_state(core)->views.push_back(std::move(nv));
+        v = &store_panel(core, std::move(nv));
     }
     if (SceneView* sv = scene_view(*v)) {
         sv->describe(info);
-        CaliperLiveViewsState* S = views_state(core);
+        CaliperLiveViewsState* S = core->live_views;
         if (auto it = S->scene_settings.find(name); opened && it != S->scene_settings.end()) {
             SceneView::Settings s;
             s.up_chosen = it->second.up_chosen;
@@ -145,13 +136,6 @@ bool scene_open(CaliperCore* core, const std::string& name, const caliper_net::w
         }
     }
     return true;
-}
-
-void scene_remember(CaliperCore* core, const View& v) {
-    const SceneView* sv = scene_view(v);
-    if (!core || !sv || !core->live_views) return;
-    const SceneView::Settings s = sv->settings();
-    core->live_views->scene_settings[v.name] = SceneSettings{s.up_chosen, uint8_t(s.up), s.scale_bar};
 }
 
 bool scene_apply(CaliperCore* core, const std::string& name, const caliper_net::wire::SceneUpdate& u,
@@ -167,9 +151,8 @@ bool scene_apply(CaliperCore* core, const std::string& name, const caliper_net::
     const bool ok = sv->apply(u, why);
     const uint64_t copied = sv->counts().bytes_total - before;
     if (copied) caliper_stats::note_copy(core, name, copied);   // the host bytes uploaded into its buffers
-    ++v->updates;
-    v->seq = u.seq;
-    v->count = int64_t(sv->counts().items);
+    v->count_update(u.seq);
+    v->set_item_count(int64_t(sv->counts().items));
     return ok;
 }
 
@@ -183,8 +166,8 @@ bool scene_apply(CaliperCore* core, const std::string& name, const caliper_net::
     SceneView* sv = scene_view(*v);
     if (!sv) return true;
     const bool ok = sv->apply(c, why);
-    v->seq = c.seq;
-    v->count = int64_t(sv->counts().items);
+    v->set_sequence(c.seq);
+    v->set_item_count(int64_t(sv->counts().items));
     return ok;
 }
 
@@ -201,7 +184,7 @@ template <class M> bool apply_other(CaliperCore* core, const std::string& name, 
     SceneView* sv = scene_view(*v);
     if (!sv) return true;
     const bool ok = sv->apply(m, why);
-    v->seq = m.seq;
+    v->set_sequence(m.seq);
     return ok;
 }
 

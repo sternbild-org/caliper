@@ -4078,13 +4078,18 @@ Reads session events, pending approvals, job states and app changes. The MCP too
 
 **Summary**
 
-Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing.
+Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the session and the cursor of each result to the next call. A cursor with a missing or different session ID gets events.other_session. The field error.session is the present session. Then read events again without a cursor. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing.
+
+#### Codes in the Command Summary
+
+`events.other_session`
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.cursor` | Optional | integer, minimum `0`, default `0` | The cursor of the previous result; 0, the default, returns the oldest events the app still keeps. |
+| `$.session` | Optional | string | The session of the previous result. A cursor needs it. |
+| `$.cursor` | Optional | integer, minimum `0` | The cursor of the previous result. Omit for the oldest events the app still keeps. |
 | `$.job` | Optional | integer, minimum `1` | Positive ID from the command receipt. Omit for all jobs. |
 | `$.snapshot` | Optional | boolean | Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor. |
 | `$.follow` | Optional | boolean | Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately. |
@@ -4101,6 +4106,7 @@ The reply supplies the result directly.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
+| `$.session` | Required | string | The session that the events belong to, to pass to the next call with the cursor. |
 | `$.events` | Required | list of object | Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete. |
 | `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
 | `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |

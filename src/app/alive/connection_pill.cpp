@@ -332,11 +332,11 @@ ConnectionPillModel evaluate_connection_pill(const ConnectionInput& in) {
 
     if (in.ended && !in.producer_alive) {
         out.state = ConnectionRouteState::ended;
-        out.route_short = "ended";
+        out.route_short = in.lost ? "lost" : "ended";
         out.text = join_dot_parts(out.device_short, out.backend_short, out.route_short);
         out.tooltip = join_dot_parts(tooltip_device,
                                      out.backend_short,
-                                     is_remote ? "remote stream ended" : "local process ended");
+                                     (is_remote ? "remote stream " : "local process ") + out.route_short);
         if (!problem.empty()) {
             out.tooltip += ": " + problem;
         }

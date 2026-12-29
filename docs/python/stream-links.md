@@ -25,9 +25,7 @@ Viewers attach to a single script or a hub with the same Caliper Net links and c
 Start an embedded loopback server inside any training script or notebook with `caliper.serve()`:
 
 ```python
-import caliper
-
-server = caliper.serve()
+--8<-- "sdk/python/tests/test_stream_examples.py:server"
 ```
 
 The server binds to `127.0.0.1` on an available port (or a specific `port=`), makes two random tokens, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. This link gives the [right to watch](#rights-of-a-link). It prints nothing when [`CALIPER_RUN_LINK_FILE`](#rights-of-a-link) names a file for the link, or in a [managed run](../agents/managed-runs.md#logs-and-files). Pass `control=False` to refuse control to every viewer. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
@@ -211,7 +209,7 @@ Hub control forwarding is disabled by default. Without `--allow-control` the hub
 caliper serve --allow-control
 ```
 
-The printed viewer link still only watches. Open the link `url` of the hub file to control a script. In Caliper App, paste that link into **Sessions** or send it to [`caliper --url -`](#stream-attachment).
+A script that calls `caliper.serve(control=False)` refuses control also through this hub, and its viewers show the controls as off. The printed viewer link still only watches. Open the link `url` of the hub file to control a script. In Caliper App, paste that link into **Sessions** or send it to [`caliper --url -`](#stream-attachment).
 
 The hub rewrites request IDs per viewer and routes every `CONTROL_REPLY` back to the caller. It answers locally with `not_attached`, `unsupported` (ended or non-control session), or `timeout` (1 minute for controls, 10 minutes for actions). It returns `limit` past 64 waiting requests per viewer or 1,024 per session.
 
@@ -245,6 +243,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 
 ## Troubleshooting and Security
 
+<!-- by hand: No declaration maps the symptoms to their causes and remedies. -->
 | Symptom | Cause | Remedy |
 |---|---|---|
 | The Event Log says refused, nothing listens | No server binds that port | Verify the port in the printed link |

@@ -8,6 +8,7 @@
 // parameter's type, and a pause or a step comes after the first step. What
 // the script then does comes back as a run event, never as this result.
 #include "protocol/caliper_codes.gen.h"
+#include <core/command_keys.gen.h>
 #include "protocol/net/control_gate.h"
 
 #include <core/session/run_control.h>
@@ -147,14 +148,14 @@ CommandOutput transition_receipt(const std::string& op, const std::string& state
 CommandOutput set_param(const json& args, RunControl& control) {
     const RunState state = control.state();
     if (Error e = check_control(state)) return CommandOutput::fail(std::move(e));
-    const std::string name = str_arg(args, "name");
+    const std::string name = str_arg(args, cmd::RunSetParamArgs::kName);
     const RunParam* param = find_param(state, name);
     if (!param)
         return CommandOutput::fail(fail(kRunUnknownParam,
                                         "The script " + state.script + " has no parameter " + name +
                                             "; its parameters are " + names_of_params(state) + ".",
                                         "args.name"));
-    const json value = args.contains("value") ? args["value"] : json();
+    const json value = args.contains(cmd::RunSetParamArgs::kValue) ? args[cmd::RunSetParamArgs::kValue] : json();
     if (Error e = check_value(*param, value)) return CommandOutput::fail(std::move(e));
     const json sent = normalized_value(*param, value);
     if (Error e = control.set_param(name, sent)) return CommandOutput::fail(std::move(e));
@@ -164,7 +165,7 @@ CommandOutput set_param(const json& args, RunControl& control) {
 CommandOutput run_action(const json& args, RunControl& control) {
     const RunState state = control.state();
     if (Error e = check_control(state)) return CommandOutput::fail(std::move(e));
-    const std::string name = str_arg(args, "name");
+    const std::string name = str_arg(args, cmd::RunActionArgs::kName);
     if (!find_action(state, name))
         return CommandOutput::fail(fail(kRunUnknownAction,
                                         "The script " + state.script + " has no action " + name +
@@ -179,19 +180,20 @@ CommandOutput pause(const json& args, RunControl& control) {
     if (Error e = check_control(state)) return CommandOutput::fail(std::move(e));
     if (state.state == "finished")
         return CommandOutput::fail(fail(kRunRefused, "The run finished. Start a new run.", "args.op"));
-    const std::string op_name = str_arg(args, "op");
+    const std::string op_name = str_arg(args, cmd::RunPauseArgs::kOp);
     RunPauseOp op = RunPauseOp::pause;
-    if (op_name == "resume") {
+    if (op_name == cmd::RunPauseArgs::kOpResume) {
         op = RunPauseOp::resume;
-    } else if (op_name == "step") {
+    } else if (op_name == cmd::RunPauseArgs::kOpStep) {
         op = RunPauseOp::step;
-    } else if (op_name != "pause") {
+    } else if (op_name != cmd::RunPauseArgs::kOpPause) {
         return CommandOutput::fail(
             fail(caliper_codes::kCommandInvalidArgs, "op is pause, resume or step.", "args.op"));
     }
     std::int64_t count = 1;
-    if (op == RunPauseOp::step && args.contains("count") && args["count"].is_number_integer())
-        count = args["count"].get<std::int64_t>();
+    if (op == RunPauseOp::step && args.contains(cmd::RunPauseArgs::kCount) &&
+        args[cmd::RunPauseArgs::kCount].is_number_integer())
+        count = args[cmd::RunPauseArgs::kCount].get<std::int64_t>();
     if (op != RunPauseOp::resume && (state.state == "none" || !state.step))
         return CommandOutput::fail(fail(kRunNoStep,
                                         "The script " + state.script +

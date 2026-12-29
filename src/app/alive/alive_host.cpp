@@ -74,7 +74,7 @@ bool is_loopback_endpoint(std::string_view url) {
 }
 
 bool is_ended_run_state(std::string_view state) {
-    return state == "finished" || state == "exited" || state == "failed" || state == "stopped";
+    return state == "finished" || state == "exited" || state == "failed" || state == "stopped" || state == "lost";
 }
 
 bool is_active_run_state(std::string_view state) {
@@ -370,7 +370,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             run_state = "running";
         } else if (in.live && !is_network) {
             if (pending_attachment) run_state = "starting";
-            else if (!producer_alive) run_state = "finished";
+            else if (!producer_alive) run_state = in.live->status().lost ? "lost" : "finished";
         }
     }
 
@@ -645,6 +645,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         ci.endpoint = in.live_url;
         ci.problem = in.net_problem;
     }
+    ci.lost = conn_ended && in.live && in.live->status().lost;
     connection_pill_ = evaluate_connection_pill(ci);
 
     // 4. Tab bindings, live view stamps, freshness, and #351 snapshot loss.
@@ -727,16 +728,16 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     if (core && core->live_views) {
         if (caliper_live::Source* src = caliper_live_stream(core)) {
             for (const auto& v : core->live_views->views) {
-                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name.empty() || v->values.empty()) {
+                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name.empty() || v->numeric.samples().empty()) {
                     continue;
                 }
                 std::uint64_t& last_seen_updates = series_history_updates_[v->name];
                 if (v->updates == 0 || v->updates == last_seen_updates) continue;
                 last_seen_updates = v->updates;
 
-                const std::size_t total = v->values.size();
+                const std::size_t total = v->numeric.samples().size();
                 const std::size_t want = std::min<std::size_t>(total, kVictoriaMetricsIntervalWindow + 1);
-                const std::uint64_t tail_first = v->first + static_cast<std::uint64_t>(total - want);
+                const std::uint64_t tail_first = v->numeric.start() + static_cast<std::uint64_t>(total - want);
                 std::vector<std::int64_t> tail_steps;
                 if (src->series_steps(v->name, tail_first, want, &tail_steps)) {
                     freshness_.observe_step_history("live:" + v->name, tail_steps);

@@ -56,6 +56,8 @@ The page bar shows **Home**, **Build** and **Lock Layout**. A new instrument has
 
 Sources lists the open blueprint's own sources under Blueprint. Then it lists the workspace's catalog, grouped as Tables, Tensors, Live, Feeds, Pieces, and Metrics. Each row has the source's name and, in mono, its shape, such as `4,000 × 3` for a table or `f32 4×8×48×48` for a tensor. A blueprint source's shape is the one after its transforms. The triangle at the left of a table shows its columns and their types. The filter line narrows the list by name, id or column.
 
+The Builder pane shortens long source names to fit the row. It keeps whole UTF-8 characters before the ellipsis (…). If the ellipsis does not fit, the name stays hidden.
+
 Metrics are grouped by run, newest first. Each run is one line with its name, its number of metrics and its id. A click opens the run to its metrics, each named by its tag. Sources lists the newest five runs, and Show all lists every run. The filter searches every run by name, experiment or metric tag, and opens the runs it finds.
 
 A click selects a row or a column and shows it in Properties. When you drag a row or column onto the canvas, the builder selects a default primitive. The binding must pass validation before the builder can add the panel.
@@ -100,6 +102,7 @@ The eight blueprint primitives are Series, Heatmap, Points, Histogram, Table, Im
 
 The canvas draws the blueprint as the page does outside build mode. While the blueprint has no panel, the canvas shows "No panels" and "Drop a data file, or pick a source in Sources".
 
+<!-- by hand: BuilderPane and BuilderCanvasInput handle selection and drag gestures. The layout and drop rules in builder_pane_layout.cpp and builder_drop.cpp determine the result. -->
 | Gesture | What it does |
 |---|---|
 | A click in a panel | Focuses it with a bronze frame and shows its properties in Properties. ⌘K then opens the inline prompt in that panel. |
@@ -157,6 +160,7 @@ The link carries a single-use launch code, which the page exchanges for a browse
 
 ## Keys
 
+<!-- by hand: BuilderPane::keys in builder_pane.cpp, blueprint_page.cpp and blueprint_shortcuts.cpp handle these keys according to the current focus. -->
 | Key | Action |
 |---|---|
 | ⌘Z, ⇧⌘Z | Undo and redo, unless a text field has the keyboard; on the blueprint page too |

@@ -145,8 +145,11 @@ CODES: dict[str, str] = {
     "catalog.provider_failed": "catalog.provider_failed",
     "chat.no_agent": "chat.no_agent",
     "chat.no_api": "chat.no_api",
+    "chat.no_api_file": "chat.no_api_file",
     "chat.no_mcp": "chat.no_mcp",
+    "chat.no_provider": "chat.no_provider",
     "chat.no_workspace": "chat.no_workspace",
+    "chat.not_set_up": "chat.not_set_up",
     "command.busy": "command.busy",
     "command.cancelled": "command.cancelled",
     "command.bad_descriptor": "command.bad_descriptor",
@@ -187,6 +190,7 @@ CODES: dict[str, str] = {
     "entity.not_found": "entity.not_found",
     "entity.not_scene_panel": "entity.not_scene_panel",
     "entity.shape": "entity.shape",
+    "events.other_session": "events.other_session",
     "events.too_many_waits": "events.too_many_waits",
     "history.changed": "history.changed",
     "history.conflict": "history.conflict",
@@ -715,8 +719,11 @@ CATALOG_NOT_FOUND = "catalog.not_found"
 CATALOG_PROVIDER_FAILED = "catalog.provider_failed"
 CHAT_NO_AGENT = "chat.no_agent"
 CHAT_NO_API = "chat.no_api"
+CHAT_NO_API_FILE = "chat.no_api_file"
 CHAT_NO_MCP = "chat.no_mcp"
+CHAT_NO_PROVIDER = "chat.no_provider"
 CHAT_NO_WORKSPACE = "chat.no_workspace"
+CHAT_NOT_SET_UP = "chat.not_set_up"
 COMMAND_BUSY = "command.busy"
 COMMAND_CANCELLED = "command.cancelled"
 COMMAND_BAD_DESCRIPTOR = "command.bad_descriptor"
@@ -757,6 +764,7 @@ ENTITY_NO_DATA = "entity.no_data"
 ENTITY_NOT_FOUND = "entity.not_found"
 ENTITY_NOT_SCENE_PANEL = "entity.not_scene_panel"
 ENTITY_SHAPE = "entity.shape"
+EVENTS_OTHER_SESSION = "events.other_session"
 EVENTS_TOO_MANY_WAITS = "events.too_many_waits"
 HISTORY_CHANGED = "history.changed"
 HISTORY_CONFLICT = "history.conflict"

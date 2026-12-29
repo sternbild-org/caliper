@@ -16,11 +16,6 @@ def identity(info):
     return {"boot_id", "net_ns"}
 
 
-def live_record(root, filename, session, info):
-    assert filename == root / "live" / f"session-{os.getpid()}-{session}.json"
-    assert info["record_lock"] is True
-
-
 def preserve_scope(net, monkeypatch):
     """The listener must use the producer's original scope after a namespace change."""
     expected = net._stream_scope()

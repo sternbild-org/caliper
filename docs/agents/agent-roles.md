@@ -49,6 +49,7 @@ Caliper AI (`caliper-agent`) is Caliper's built-in ACP agent and runs in a separ
 
 ## Role Differences
 
+<!-- by hand: The comparison states the purpose, the cost and the data path of each agent for a reader. -->
 | Aspect | Side Chat | Caliper AI (Widget Role) |
 |---|---|---|
 | Purpose | Conversations and larger tasks: new instruments, loader scripts, project code, and explanations | One panel, selection, dropped file, or property in a few seconds |
@@ -115,6 +116,6 @@ Use **Ask in chat** to send a draft to the side chat. These are examples.
 
 - You choose **Ask in chat** in its prompt.
 - The request goes beyond one target, such as a new instrument, a loader, project code, or a long explanation. The agent says so and offers **Ask in chat**.
-- No provider is set up, or the chosen model lacks tool support. In that case, ⌘K can offer **Setup** and **Ask in chat**.
+- No agent can start, for example because no provider is set up or the chosen model lacks tool support. In that case, the prompt [names the cause](inline-prompt.md#inline-surface) and offers **Setup** and **Ask in chat**.
 
 The side chat receives your request together with what Caliper AI knew. This context holds the blueprint fragment of the target, the schema and sample of its data, and your selection. It also holds the conversation so far, with the proposed change marked as not applied. The message appears as a draft in the side chat. Send it to continue with the chat agent.

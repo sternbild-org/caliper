@@ -5,7 +5,7 @@ Caliper Net is the wire protocol (version 3) that carries live data from a train
 !!! note "Status"
     Version 3.1 adds [controls](run-control-messages.md#controls) and [linked selection](linked-selection-messages.md#linked-selection) to 3.0. [Caliper Net 3.2](wire-protocol-3-2.md) defines minor version 2 extensions: scenes, GPU programs, piece resources, `text_params`, `interpretation`, and all 16 shared colormaps. The stream works on loopback only with a session token. [Network Streaming](../python/network-streaming.md) explains the design behind it.
 
-Protocol v2 ([`caliper/live.h`](../development/platform-and-memory.md#versions), shared memory) is a separate zero-copy path between two processes on the same machine. Version 3 sends copies of reduced snapshots over a socket. A producer reduces each snapshot on its own device before it sends it, so the copy is small.
+The [local live protocol](../development/platform-and-memory.md#versions) (`caliper/live.h`, shared memory) is a separate zero-copy path between two processes on the same machine. Caliper Net sends copies of reduced snapshots over a socket. A producer reduces each snapshot on its own device before it sends it, so the copy is small.
 
 ## Command Events
 
@@ -18,8 +18,11 @@ Request `{"snapshot":true,"kinds":["job","app","approval"]}` when you connect.
 The reply contains each job in the tray, the current app state and every pending approval.
 The ring reads the records from their owners and copies the cursor under one lock.
 Thus a change during transfer has a later sequence number.
-Pass that cursor with the same kinds and `"follow":true` to wait for changes.
-If `lost` is positive or the workspace changes, request a new snapshot.
+
+Each workspace session numbers its events from 1.
+To follow changes, send the `session` and `cursor` from the last reply with the same kinds and `"follow":true`.
+If a cursor lacks the current session ID, the command returns `events.other_session` with the current ID in `error.session`.
+After this refusal or a positive `lost` count, request a new snapshot without `session` or `cursor`.
 
 A command that needs review returns `command.needs_approval` and `error.approval` at once.
 The registry owns the request and publishes an `approval` event with that ID and `state` set to `requested`.
@@ -36,7 +39,8 @@ The event omits the output because it can contain a large document.
 
 A [command with a `job_result` schema](mcp-commands.md) returns `{"job":id}` in its `result`.
 After approval, `approval.result` supplies this same response.
-Read the job snapshot and follow from its cursor because the job can finish before the response arrives.
+Read the job snapshot first because the job can finish before the response arrives.
+Pass the `session` and `cursor` from that snapshot with `"follow":true` to follow the job.
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
@@ -113,6 +117,7 @@ The workspace name excludes the local path because every command client can read
 
 The side that opens a connection is its **client**. The side that accepts it is its **server**. A connection has one of three kinds:
 
+<!-- by hand: The role constants in sdk/c/include/caliper/live_net.h name the participants. The connection paths in live_net_source.mm, caliper.serve and hub.cpp determine which side opens each connection. -->
 | Connection | Client | Server |
 |---|---|---|
 | Viewer to producer | A viewer | `caliper.serve()` |
@@ -123,7 +128,7 @@ The side that opens a connection is its **client**. The side that accepts it is 
 
 The pages use these terms with one meaning each:
 
-- A **session** is the stream of one producer process. A **session id** such as `clp-4242-a1b2c3` names it in lists. The session id is not secret. (Protocol v2 calls the same string the session token.)
+- A **session** is the stream of one producer process. A **session id** such as `clp-4242-a1b2c3` names it in lists. The session id is not secret. (The local live protocol calls the same string the session token.)
 - The **session token** is the secret of one server. A client must present it to open a connection. The server of a run has two: the **watch token** gives the right to watch, and the **control token** gives the right to watch and to control the run.
 - A **view** is one named stream of a producer, such as `fc1.weight` or `loss`, of one kind.
 - A **live view** decides how the viewer draws a view: heatmap, image, points, series or histogram. The kind of a view names its live view.
@@ -137,6 +142,7 @@ The pages use these terms with one meaning each:
 
 A client opens a connection with a WebSocket upgrade (RFC 6455) of `GET /v3/stream?token=<session token>`. The token is a query parameter because a browser cannot set headers on a WebSocket. Before the upgrade, the server makes these checks in this order:
 
+<!-- by hand: No declaration lists the checks of an upgrade with their order and answers. -->
 | Check | Rule | Answer when it fails |
 |---|---|---|
 | Path | The path is exactly `/v3/stream` | HTTP 404 |
@@ -164,6 +170,7 @@ A session token has 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. It
 
 After the upgrade, the client sends HELLO and the server answers WELCOME. Neither side sends anything else before them, except BYE. A server closes with code 4003 if HELLO does not arrive within 10 seconds of the upgrade. A client closes with code 4003 if WELCOME does not arrive within 10 seconds after it sends HELLO. For the first attachment, Caliper App waits for a reply, a connection failure or Cancel without a deadline. Each side learns the minor version of the other from the header of HELLO or WELCOME. A viewer can wait for a session after WELCOME.
 
+<!-- by hand: No declaration maps each server to the roles that it accepts. -->
 | Server | Accepts | Refuses |
 |---|---|---|
 | `caliper.serve()` | Viewers | Producers, with close code 4002 |
@@ -174,7 +181,7 @@ A server at its connection limit [closes the connection](#close-codes). Either p
 
 ### Session Choice
 
-Right after WELCOME on a viewer connection, the server sends SESSIONS, the list of the sessions it holds. It sends the list again whenever the list changes. `caliper.serve()` lists exactly one session, its own.
+Right after WELCOME on a viewer connection, the server sends SESSIONS, the list of the sessions it holds. It sends the list again whenever the list changes, also when the [capabilities of a session](connection-messages.md#capability-change) change. `caliper.serve()` lists exactly one session, its own.
 
 A viewer that has not sent ATTACH follows the default of the server. Whenever the viewer is not attached to a live session and the server holds exactly one live session, the server attaches the viewer to it. Thus a viewer of `caliper.serve()` is attached right after WELCOME, and a viewer of the hub follows a notebook kernel that restarts. A viewer that sends ATTACH chooses for itself from then on.
 
@@ -220,7 +227,7 @@ Every message is one frame, and [Wire Frames](wire-frames.md) defines the frame.
 | `0x0004` | `error` | either | none | |
 | `0x0005` | `ping` | either | none | `pong` |
 | `0x0006` | `pong` | either | none | |
-| `0x0010` | `sessions` | server to viewer | none | |
+| `0x0010` | `sessions` | server to viewer, producer to hub | none | |
 | `0x0011` | `attach` | viewer to server | none | `views` or `error` |
 | `0x0020` | `views` | producer to viewer or hub, hub to viewer | none | |
 | `0x0021` | `subscribe` | viewer to producer or hub, hub to producer | none | `view_reply` |
@@ -250,7 +257,7 @@ These pages define the messages:
 
 A slow viewer cannot block a producer, and a connection never blocks training. These rules apply:
 
-- A producer takes no snapshot of a view that no subscription names. With no subscription at all, a call costs one check, as in protocol v2.
+- A producer takes no snapshot of a view that no subscription names. With no subscription at all, a call costs one check, as in the local live protocol.
 - `caliper.serve()` keeps the last published snapshot for each [resolved data view](data-view-messages.md#subscribe) of a source. A new subscriber can receive it before the next training step.
 - A producer retains appended series values whether or not anyone subscribes, so a late viewer receives the whole curve as backfill. It does not synchronize with its device to do this. It retains at least 4096 values per series.
 - A sender hands one data message (SNAPSHOT or SERIES) at a time to its socket. It chooses the next message only after the previous one drains. A message that is not yet handed over is pending.
@@ -324,19 +331,21 @@ The major version is 3. The default wire minor version is 1 (`CALIPER_NET_PROTOC
 - A receiver that sees another major version closes with code 4001 and sends nothing else. The close reason may say which major version it speaks.
 - Within major 3, a receiver ignores message types, metadata keys, capabilities, frame flags and sections it does not know. A minor version only adds such things and never changes the meaning of existing ones.
 - A sender uses an addition only when the peer knows it. The peer announces support with its capabilities in HELLO or WELCOME. A flag that changes how a frame decodes goes out only after a capability announced it.
-- Capabilities are strings in HELLO, WELCOME and the session list. Version 3.0 defines `events` and reserves `arrow_ipc`. Version 3.1 defines `controls` and `selection`. Version 3.2 adds `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, and `finished_runs`.
+- Capabilities are strings in HELLO, WELCOME and the session list. Version 3.0 defines `events` and reserves `arrow_ipc`. Version 3.1 defines `controls` and `selection`. Version 3.2 adds `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `session_control`, and `session_capabilities`.
 - A viewer and a hub announce what they understand. A producer and a hub announce what they implement.
+- A capability counts for a connection from its handshake. Only the capabilities `programs`, `resources` and `interventions` of a producer can start and end later, and the session list states the [change](connection-messages.md#capability-change). A peer keeps what it announced at the handshake, thus the other peer needs no new announcement from it.
 
 Version 3.1 adds two groups of features:
 
 - [Controls](run-control-messages.md#controls), under the capability `controls`: the messages CONTROLS, CONTROL and CONTROL_REPLY, and the key `control` of WELCOME.
 - [Linked selection](linked-selection-messages.md#linked-selection), under the capability `selection`: the message SELECTION, the key `items` of a source dim and of a series view in VIEWS, and the keys `space` and `items` in the detail of a select event.
 
-Version 3.2 extends controls with three capabilities over `CONTROLS`, `CONTROL`, and `CONTROL_REPLY` frames ([Caliper Net 3.2](wire-protocol-3-2.md#control-extensions)):
+Version 3.2 extends controls with four capabilities over `CONTROLS`, `CONTROL`, and `CONTROL_REPLY` frames ([Caliper Net 3.2](wire-protocol-3-2.md#control-extensions)):
 
 - `text_params`: Adds parameter type `text` (`CALIPER_NET_PARAM_TEXT`) for valid UTF-8 strings up to `CALIPER_NET_PARAM_TEXT_MAX` (4,096 bytes) without NUL characters.
 - `interpretation`: Adds `CONTROL` op `interpret` (`CALIPER_NET_OP_INTERPRET`) with structured metadata `interpretation = {version: 1, method, params}` and `CONTROL_REPLY` `result` objects capped at `CALIPER_NET_INTERPRET_MAX_BYTES` (262,144 bytes). A producer returns `queued` at once and sends one deferred `ok` or `error` reply with the same `request_id`.
 - `finished_runs`: Adds run state `finished` to CONTROLS. A sender uses `paused` instead when its peer or hub path does not announce this capability.
+- `session_control`: Adds the key `control` to [CONTROLS](run-control-messages.md#control-permissions). The value false tells a viewer that its session refuses control, also behind a hub that allows it. A sender omits the key when its peer does not announce this capability.
 
 ## Wire Colormaps
 
@@ -367,6 +376,7 @@ It also adds the error codes `forbidden`, `unknown_control`, `bad_value`, `timeo
 
 Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer and a 3.1 peer work together in both directions without the additions:
 
+<!-- by hand: The Versioning rules for HELLO and WELCOME determine these examples. The capability names come from sdk/c/include/caliper/live_net.h. -->
 | Viewer | Server | What happens |
 |---|---|---|
 | 3.0 | `caliper.serve()` of 3.1 | The viewer announces neither capability, so it receives no CONTROLS or SELECTION and no `items` in VIEWS |
@@ -448,6 +458,7 @@ Caliper JS checks the same BYE and close pairs as the native viewer. A protocol 
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
+<!-- by hand: RFC 6455 and sdk/c/include/caliper/live_net.h define the codes. The close paths in _net.py, net_sender.cpp, hub.cpp, ws.cpp and live_net_source.mm determine the reason and response for each event. -->
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
 | Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |

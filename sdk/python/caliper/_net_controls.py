@@ -55,27 +55,26 @@ from ._net import _eval_view_error
 
 __all__ = ["ControlsPort", "capabilities"]
 
-_CAPS = frozenset((_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_PROGRAMS,
-                   _wire.CAP_INTERVENTIONS, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS,
-                   _wire.CAP_FINISHED_RUNS))
+_CAPS = frozenset((_wire.CAP_CONTROLS, _wire.CAP_SELECTION, _wire.CAP_INTERPRETATION, _wire.CAP_TEXT_PARAMS,
+                   _wire.CAP_FINISHED_RUNS, _wire.CAP_SESSION_CONTROL))
 RECHECK_S = 0.002                            # how often a held run state looks again
 
 
 def capabilities(controls: bool) -> list:
-    """The capabilities a producer announces: with controls, also ``programs`` and
+    """The capabilities a producer announces: with controls, also ``programs``, ``resources`` and
     ``interventions`` while a ``caliper.watch(model, optimizer)`` is on."""
     if not controls:
         return [_wire.CAP_EVENTS]
     has_interpretation = (_controls.CONTROLS.interpretation_service is not None
                           or _controls.CONTROLS.eval_service is not None)
     return sorted([_wire.CAP_CONTROLS, _wire.CAP_EVENTS, _wire.CAP_SELECTION, _wire.CAP_TEXT_PARAMS,
-                   _wire.CAP_FINISHED_RUNS]
+                   _wire.CAP_FINISHED_RUNS, _wire.CAP_SESSION_CONTROL]
                   + _net_programs.capabilities()
                   + ([_wire.CAP_INTERPRETATION] if has_interpretation else []))
 
 
 def peer_caps(announced) -> frozenset:
-    """The 3.1 capabilities, ``programs`` and ``interventions`` among those a peer announced."""
+    """The capabilities of the controls among those a peer announced."""
     return _CAPS & frozenset(announced or ())
 
 
@@ -84,9 +83,12 @@ def eval_full_occlude_enabled() -> bool:
     return bool(getattr(service, "supports_full_occlusion", False))
 
 
-def _for_peer(meta: dict, link, include_points: bool = True) -> dict:
-    """A CONTROLS meta limited to the capabilities that ``link`` announced."""
+def _for_peer(meta: dict, link, include_points: bool = True, allow: bool = True) -> dict:
+    """A CONTROLS meta limited to the capabilities that ``link`` announced. ``allow`` is the control
+    setting of the session, and a peer that reads it learns a refusal."""
     out = meta
+    if not allow and _wire.CAP_SESSION_CONTROL in link.caps:
+        out = {**out, "control": False}
     if "interventions" in meta:
         if _wire.CAP_INTERVENTIONS not in link.caps:
             out = {k: v for k, v in out.items() if k != "interventions"}
@@ -118,7 +120,7 @@ class ControlsPort:
 
     def __init__(self, server, allow: bool, native: bool):
         self.server = server
-        self.allow = bool(allow)
+        self.allow = bool(allow)              # set_allow() changes it
         self.native = native
         self._lock = threading.Lock()
         self._controls = None                     # the newest CONTROLS not sent yet
@@ -141,6 +143,13 @@ class ControlsPort:
         self.programs = _net_programs.ProgramsPort(self)
         _controls.CONTROLS.wait_hooks.append(self._before_wait)
         _net_programs._register(self)
+
+    def set_allow(self, allow: bool) -> None:
+        """Take a new control setting. A change goes to the open connections in a new CONTROLS."""
+        allow = bool(allow)
+        if allow != self.allow:
+            self.allow = allow
+            self.route.ctl._publish()
 
     # -- what caliper._controls calls (any thread) ---------------------------------------
     def broadcast_controls(self, meta, after_data: bool = False, points_rev=None) -> None:
@@ -374,7 +383,7 @@ class ControlsPort:
             cap = _wire.CAP_CONTROLS if type_ == _wire.MsgType.CONTROLS else _wire.CAP_SELECTION
             if cap in link.caps:
                 if type_ == _wire.MsgType.CONTROLS:
-                    frame = _wire.encode_frame(type_, _for_peer(meta, link, include_points=True))
+                    frame = _wire.encode_frame(type_, _for_peer(meta, link, allow=self.allow))
                 else:
                     frame = _wire.encode_frame(type_, meta)
                 if self.native:
@@ -391,6 +400,15 @@ class ControlsPort:
         self.programs.on_attach(link)
         if self.allow and not link.may_control:
             self._authorize_panels()
+
+    def on_capabilities(self, link) -> None:
+        """Programs and interventions started or ended on the open ``link``, whose ``caps`` have the change."""
+        if not link.attached:
+            return
+        link._iv_points_rev = None                    # the next CONTROLS has the whole key again
+        link._iv_points_frame = None
+        self.route.ctl._publish()
+        self.programs.on_attach(link)
 
     def annotate(self, entries: list) -> list:
         """VIEWS entries with their item spaces, for a peer with ``selection``."""
@@ -431,6 +449,7 @@ class ControlsPort:
         if controls is not None:
             controls_meta, points_rev, revision = controls
             has_iv = "interventions" in controls_meta
+            allow = self.allow
             frames = {}                               # by peer capabilities and whether points go out
             controls_key = (int(_wire.MsgType.CONTROLS),)
             for ln in links:
@@ -453,11 +472,11 @@ class ControlsPort:
                 else:
                     need_points = False
                 key = (has_iv_cap, need_points, _wire.CAP_TEXT_PARAMS in ln.caps,
-                       _wire.CAP_FINISHED_RUNS in ln.caps)
+                       _wire.CAP_FINISHED_RUNS in ln.caps, _wire.CAP_SESSION_CONTROL in ln.caps)
                 if key not in frames:
                     frames[key] = _wire.encode_frame(
                         _wire.MsgType.CONTROLS,
-                        _for_peer(controls_meta, ln, include_points=need_points),
+                        _for_peer(controls_meta, ln, include_points=need_points, allow=allow),
                     )
                 frame = frames[key]
                 self._send(ln, frame)

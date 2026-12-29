@@ -118,7 +118,7 @@ def trained_output(device):
 
 
 def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
-    command = [executable, session.session, session.session_file, str(device.index)]
+    command = [executable, caliper.live.data_root(), session.session, str(device.index)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           bufsize=0) as process:
         reader = Reader(process)

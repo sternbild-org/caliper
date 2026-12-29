@@ -26,6 +26,7 @@ Training uses `torch::optim::SGD` with `lr = 0.01` and `momentum = 0.5` against 
 
 The instrument reads the four uncompressed IDX files (`train-images-idx3-ubyte`, `train-labels-idx1-ubyte`, `t10k-images-idx3-ubyte`, and `t10k-labels-idx1-ubyte`) through `torch::data::datasets::MNIST`. `find_mnist_dir()` checks `CALIPER_MNIST_DATA_DIR` first and then `~/.cache/caliper/mnist` (or `%USERPROFILE%\.cache\caliper\mnist` on Windows), under both `<root>/MNIST/raw` and `<root>`. Populate that shared cache once with `python -m caliper.examples.mnist`:
 
+<!-- recipe -->
 ```bash
 python -m caliper.examples.mnist --mode none --steps 1
 ```
@@ -50,6 +51,7 @@ The `CMakeLists.txt` file finds `caliper-sdk` `0.3` and passes `TORCH` to `calip
 
 `caliper_add_instrument(mnist ... TORCH)` links the LibTorch recorded by the package and stamps `[compat].torch` beside `[build].sdk` and `[build].ui_stack` into the built manifest ([Caliper SDK Package](sdk-package.md#libtorch-linking)). Copy `examples/mnist` (or `$HOME/caliper-sdk/share/caliper-sdk/examples/mnist`) to a standalone folder and build against `$HOME/caliper-sdk`:
 
+<!-- recipe -->
 ```bash
 # 1. Once, in the Caliper checkout: build with CALIPER_WITH_TORCH=ON and install Caliper SDK
 cmake --preset release -DCALIPER_WITH_TORCH=ON
@@ -67,6 +69,7 @@ cmake --build build
 
 Validate the built library and stamped manifest with Caliper CLI (`caliper check`), then launch it with `caliper dev`:
 
+<!-- recipe -->
 ```bash
 "$CALIPER" check build/instruments
 "$CALIPER" dev build/instruments
@@ -74,6 +77,7 @@ Validate the built library and stamped manifest with Caliper CLI (`caliper check
 
 `caliper check` prints `READY` when the manifest, Instrument ABI epoch, UI-stack hash, and LibTorch version match Caliper App:
 
+<!-- output: caliper check. -->
 ```text
 READY  ai.caliperapp.mnist  0.1.0  library  <instrument folder>/build/instruments
 1 of 1 instruments pass the checks
@@ -114,6 +118,7 @@ Caliper App requests cancellation and joins the worker before it calls `on_clean
 
 `on_frame` takes one mutex snapshot per frame, uploads updated textures on the frame thread, and docks three windows through `caliper::ui::dock_hint` ([`caliper.ui.v1_1`](services/caliper-ui-v1-1.md)). These windows render the same live views as `sdk/python/caliper/examples/mnist.py`:
 
+<!-- by hand: In examples/mnist/mnist.cpp, on_frame assigns the windows, dock roles and views. The functions publish_step and publish_probe supply the updates. -->
 | Window | Dock Role | Views | Update Source |
 |---|---|---|---|
 | **MNIST: Training** | `CALIPER_DOCK_SIDE_TOP` | Device label, `Play`/`Pause`, `Restart`, progress bar, `loss` and `accuracy` curves (ImPlot) | Every step (`loss`, `batch` accuracy) and each epoch (`test` accuracy) |

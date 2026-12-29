@@ -8,6 +8,7 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 
 `load_backend()` currently supports two model families, two sparse dictionary adapters, and two offline CPU test fixtures:
 
+<!-- by hand: In sdk/python/caliper/interp/_backend.py, load_backend selects the model, dictionary and load sequence. make_tiny_backend and make_tiny_sae_backend construct the offline fixtures. -->
 | Load Path | Model Class | Dictionary Class | Staging Rule |
 |---|---|---|---|
 | Transcoder circuit path | `TransformerLensReplacementModel` | `TranscoderSet` | Local HF model loads with `low_cpu_mem_usage=True` and `local_files_only=True`, and transcoders use `lazy_decoder=True` |
@@ -89,6 +90,7 @@ At each step boundary, the run updates traces, output bars, examples and generat
 
 The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
 
+<!-- recipe -->
 ```bash
 pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```

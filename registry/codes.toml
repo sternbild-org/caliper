@@ -1,4 +1,4 @@
-# Canonical registry of Caliper refusal, error, warning, and diagnostic codes.
+# Registry file of the Caliper refusal, error, warning, and diagnostic codes.
 # tools/registry/registry.py validates every prefix and entry, verifies listed code
 # copies, scans source files for unregistered dotted literals, and generates
 # docs/reference/refusal-codes.md.
@@ -91,8 +91,8 @@ copies = [
 ]
 
 [prefixes.chat]
-title = "Side Chat Startup"
-summary = "Caliper App emits these codes when side chat lacks a workspace, agent, MCP binary, or HTTP API."
+title = "Chat Startup"
+summary = "Caliper App emits these codes when the side chat or an inline chat lacks a part that its agent needs."
 source = "src/app/builder/side_chat_agents.cpp"
 status = "active"
 copies = []
@@ -1608,11 +1608,23 @@ copies = [
 ]
 
 [entries."chat.no_api"]
-summary = "Side chat cannot start because Caliper API does not run or fails to start."
+summary = "The side chat or an inline chat cannot start because Caliper API does not run or fails to start."
 source = "src/app/builder/side_chat_agents.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/side_chat_agents.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
+    { file = "src/app/application/workspace.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
+    { file = "src/app/builder/inline_chat_app.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
+    { file = "src/app/builder/inline_chat_surface.cpp", pattern = '\bcaliper_codes::kChatNoApi\b' },
+]
+
+[entries."chat.no_api_file"]
+summary = "The side chat or an inline chat cannot start because Caliper App cannot make the API file of its agent."
+source = "src/app/application/workspace.cpp"
+status = "active"
+copies = [
+    { file = "src/app/application/workspace.cpp", pattern = '\bcaliper_codes::kChatNoApiFile\b' },
+    { file = "src/app/builder/inline_chat_surface.cpp", pattern = '\bcaliper_codes::kChatNoApiFile\b' },
 ]
 
 [entries."chat.no_mcp"]
@@ -1623,12 +1635,30 @@ copies = [
     { file = "src/app/builder/side_chat_agents.cpp", pattern = '\bcaliper_codes::kChatNoMcp\b' },
 ]
 
+[entries."chat.no_provider"]
+summary = "An inline chat cannot start because the settings hold no usable model provider."
+source = "src/app/builder/inline_chat_app.cpp"
+status = "active"
+copies = [
+    { file = "src/app/builder/inline_chat_app.cpp", pattern = '\bcaliper_codes::kChatNoProvider\b' },
+    { file = "src/app/builder/inline_chat_acp.cpp", pattern = '\bcaliper_codes::kChatNoProvider\b' },
+]
+
 [entries."chat.no_workspace"]
 summary = "Side chat requires an open workspace with an absolute directory path."
 source = "src/app/builder/side_chat_agents.cpp"
 status = "active"
 copies = [
     { file = "src/app/builder/side_chat_agents.cpp", pattern = '\bcaliper_codes::kChatNoWorkspace\b' },
+]
+
+[entries."chat.not_set_up"]
+summary = "An inline chat cannot start because Caliper App finds no Python environment or no package for Caliper AI."
+source = "src/app/builder/inline_chat_app.cpp"
+status = "active"
+copies = [
+    { file = "src/app/builder/inline_chat_app.cpp", pattern = '\bcaliper_codes::kChatNotSetUp\b' },
+    { file = "src/app/builder/inline_chat_surface.cpp", pattern = '\bcaliper_codes::kChatNotSetUp\b' },
 ]
 
 # --- command.* ---
@@ -1992,6 +2022,14 @@ copies = [
 ]
 
 # --- events.* ---
+
+[entries."events.other_session"]
+summary = "An `events.wait` cursor lacks the current session ID. `error.session` gives that ID."
+source = "src/core/session/event_ring.cpp"
+status = "active"
+copies = [
+    { file = "src/core/session/event_ring.cpp", pattern = '\bcaliper_codes::kEventsOtherSession\b' },
+]
 
 [entries."events.too_many_waits"]
 summary = "Too many concurrent `events.wait` calls already wait on the session event ring."
@@ -2832,10 +2870,10 @@ copies = [
 
 [entries."loader.refused"]
 summary = "The builder pane uses this fallback code when a refused `data.import` item omits `code`."
-source = "src/app/builder/builder_pane.cpp"
+source = "src/app/builder/builder_import.cpp"
 status = "active"
 copies = [
-    { file = "src/app/builder/builder_pane.cpp", pattern = '\bcaliper_codes::kLoaderRefused\b' },
+    { file = "src/app/builder/builder_import.cpp", pattern = '\bcaliper_codes::kLoaderRefused\b' },
 ]
 
 [entries."loader.source_exists"]
@@ -3660,7 +3698,7 @@ copies = [
 ]
 
 [entries."program.bad_pass"]
-summary = "A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state."
+summary = "A derive or draw pass declares an invalid kind, entry name, vertex source, target, or state. The manifest check returns this code when a pass names `main` as an entry point."
 source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
@@ -3804,7 +3842,7 @@ copies = [
 ]
 
 [entries."program.entry_stage"]
-summary = "A piece entry point is absent, uses the reserved name `main`, or mismatches the shader stage."
+summary = "A required piece entry point is missing or has the wrong shader stage. The shader reflection check also refuses any entry point with the reserved name `main`."
 source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
@@ -4032,6 +4070,7 @@ status = "active"
 copies = [
     { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
     { file = "src/runtime/interface_engine/ui_imgui.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
+    { file = "src/runtime/interface_engine/ui_panel_status.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kProgramUiError\b' },
 ]
 

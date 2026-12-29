@@ -12,7 +12,7 @@ flowchart LR
 
 Settings choose the provider, and a ⌘K request on a panel returns a preview that you accept or reject.
 
-In a packaged install, Caliper App locates Caliper AI automatically in its private Python environment without `CALIPER_AGENT_PYTHON`. If you skip [First-Launch Setup](../introduction/installation.md#first-launch-setup) after a disk-image install, open **Settings** (**⌘,**) to finish setup. Settings offer **Install** for the `caliper` command and **Set Up** for the private Python environment. For source builds, `CALIPER_AGENT_PYTHON` remains an override that points to a Python interpreter with Caliper Py (`caliper[agent]`) installed (see [Installation](../introduction/installation.md)). The agent reaches your workspace through Caliper API, thus start the app with `--api`.
+In a packaged install, Caliper App locates Caliper AI automatically in its private Python environment without `CALIPER_AGENT_PYTHON`. If you skip [First-Launch Setup](../introduction/installation.md#first-launch-setup) after a disk-image install, open **Settings** (**⌘,**) to finish setup. Settings offer **Install** for the `caliper` command and **Set Up** for the private Python environment. For source builds, `CALIPER_AGENT_PYTHON` remains an override that points to a Python interpreter with Caliper Py (`caliper[agent]`) installed (see [Installation](../introduction/installation.md)). The agent reaches your workspace through Caliper API, thus start the app with `--api`. When one of these parts is missing, the ⌘K prompt [names the cause](inline-prompt.md#inline-surface).
 
 ## Settings Access
 
@@ -20,7 +20,7 @@ On builds with Builder, Settings open over the current page from any of three pl
 
 - The **Agent** button at the right of the command bar on the landing screen
 - The shortcut **⌘,** (Ctrl+, on Windows) on any page
-- **Setup** in the ⌘K prompt when no provider is set up, and **Model** after the model declined a request
+- **Setup** in the ⌘K prompt when no agent can start, and **Model** after the model declined a request
 
 Click **Close** or press Esc to close the popup. The app stores your provider settings in `widget-agent.json` in its app-data folder, beside the side chat settings. The file holds the provider, address, model, and effort, but never a key.
 
@@ -35,7 +35,7 @@ Interface Size applies to the app window only. The instrument page of the browse
 You can edit `settings.json` by hand or from a script. To set the size to 110%, save this JSON object.
 
 ```json
-{"interface_size": 110}
+--8<-- "examples/documentation/settings.json"
 ```
 
 Use an integer from the five percentages above. Omit `interface_size` or use `{}` for the default size of 100%. The app reloads the file while it runs. If it cannot read or use the file, it applies the default size and shows an error in Settings. Correct the file or its permissions to apply your choice.
@@ -145,7 +145,10 @@ Inline chat sends preview requests to the command queue. If you cancel before th
 
 A settings change takes effect at once. An open ⌘K prompt closes, its preview discards, and an active request cancels. The next ⌘K uses the new settings. When an error occurs, the prompt shows a short tag, such as DECLINED or NO PROVIDER, with recovery actions:
 
-- **No provider is set up**, or the model lacks tool support. ⌘K offers Setup and Ask in chat. Setup opens settings.
+- **No provider is set up**, or the model lacks tool support. The prompt shows NO PROVIDER and offers Setup and Ask in chat. Setup opens settings.
+- **The app finds no Python environment for Caliper AI.** The prompt shows NOT SET UP. Choose Setup, then **Set Up** for the private Python environment. In a source build, set `CALIPER_AGENT_PYTHON`.
+- **Caliper API does not run.** The prompt shows NO CALIPER API. Start the app with `--api`, or send a message in the side chat, which starts Caliper API.
+- **The app cannot write the API file of the agent.** The prompt shows NO API FILE, and the reason under it gives the path. Make the app-data folder writable, or free disk space.
 - **The provider rejected the key.** The key is revoked or mistyped. Create a new key and enter it with Replace.
 - **The provider applied a rate limit.** The agent waits, retries automatically, and shows the wait time. If it gives up, try again later or raise your account limits.
 - **The model is unavailable to this key.** Pick another model, or request access from the account owner.

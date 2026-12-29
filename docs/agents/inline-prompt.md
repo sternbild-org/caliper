@@ -48,14 +48,26 @@ The app can reuse one `caliper-agent` process for several ⌘K prompts. With a u
 | CONFLICT | The open blueprint changed and the edit no longer applies | Refine (a new preview from the current blueprint), Reject (Esc), Diff |
 | STOPPED, FAILED | The error code | Retry, Close (Esc), Ask in chat if the prompt row has space |
 | NO PROVIDER | The input. No agent starts | Use Ollama (when local Ollama answers), Setup, Ask in chat (Enter) |
+| NO CALIPER API, NOT SET UP | The input. No agent starts | Setup, Ask in chat (Enter) |
+| NO API FILE | The input, and the reason with the path of the file. No agent starts | Setup, Ask in chat (Enter) |
 
 Ask in chat hands the request, target, conversation so far, and preview diff to the side chat, and it closes the prompt. The diff carries a not-applied mark.
+
+**Prompt without an agent.** When a part that the agent needs is missing, a tag in the prompt row names the cause. The app checks the causes in the order of this table and shows the first one. Correct the cause, then press Esc and open the prompt again. The app then looks for the parts again.
+
+<!-- by hand: the inline surface holds the tags as literals, and no source declares a tag with its cause and its correction -->
+| Tag | Cause | Correction |
+|---|---|---|
+| NO PROVIDER | The settings hold no usable provider. [App Settings](#app-settings) lists the cases | Click **Setup** and complete the provider settings |
+| NOT SET UP | The app finds no Python environment for Caliper AI, or the source tree does not hold its package | Click **Setup**, then **Set Up** for the private Python environment. In a source build, set `CALIPER_AGENT_PYTHON` ([Caliper AI Setup](inline-chat-setup.md)) |
+| NO CALIPER API | [Caliper API](http-api.md) does not run in this app. The prompt does not start it | Start the app with `--api`, or send a message in the side chat, which starts Caliper API |
+| NO API FILE | Caliper API runs, but the app cannot make the `api-agent-<pid>-<n>.json` file, which gives the agent its address and token | Read the reason under the prompt row. Make the app-data folder writable, or free disk space |
 
 **Layout.** The prompt row, diff, and action row sit inside the panel. As the panel gets smaller, the reply line goes first. Then the diff folds lines after the first into "+N" and the model label goes. Below the minimum height, the surface fills the panel.
 
 ## App Settings
 
-Click **Agent** on the landing screen to open the Caliper AI settings. On any page, press **⌘,** on macOS or **Ctrl+,** on other platforms. In the inline prompt, click **Setup** when there is no provider or **Model** after a refusal. Click **Close** or press Esc to close the popup.
+Click **Agent** on the landing screen to open the Caliper AI settings. On any page, press **⌘,** on macOS or **Ctrl+,** on other platforms. In the inline prompt, click **Setup** when no agent can start or **Model** after a refusal. Click **Close** or press Esc to close the popup.
 
 <!-- by hand: No declaration defines the display and actions in settings. -->
 | Row | Content |
@@ -91,9 +103,7 @@ If the store cannot supply the key, or the provider requires a key without a sto
 **`widget-agent.json`**, in the app-data folder beside `side-chat.json`, holds the chosen settings and never a key:
 
 ```json
-{"version": 1, "preset": "ollama",
- "providers": {"ollama": {"base_url": "http://localhost:11434/v1", "model": "qwen3.8:27b"},
-               "anthropic": {"model": "claude-haiku-5-5", "effort": "low"}}}
+--8<-- "examples/documentation/providers.json"
 ```
 
 A file that fails to parse counts as no choice, and the app drops an unknown preset. Probe answers and user overrides live in `model-capabilities.json` in the same folder, which the agent reads through `--cache-dir`.
@@ -102,7 +112,7 @@ A file that fails to parse counts as no choice, and the app drops an unknown pre
 
 The app starts `caliper-agent` with `--preset`, `--base-url` (Ollama, LM Studio, and Custom), `--model`, `--effort` (Claude), and `--cache-dir`. It places the provider key in the agent environment: in `ANTHROPIC_API_KEY` for Claude, in `CALIPER_MODEL_API_KEY` for the others, and none for a local server.
 
-⌘K shows no provider, and offers Setup and Ask in chat, in these cases:
+⌘K shows NO PROVIDER, and offers Setup and Ask in chat, in these cases:
 
 - No preset is chosen.
 - The address is invalid.

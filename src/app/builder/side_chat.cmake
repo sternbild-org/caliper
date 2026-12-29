@@ -105,7 +105,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     set_tests_properties(caliper_side_chat_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     # No test of the chat may reach a model or an agent off this machine; the
     # agents here are the stubs, and the switch keeps caliper-agent offline.
-    set_tests_properties(caliper_side_chat caliper_side_chat_gpu PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+    set_tests_properties(caliper_side_chat caliper_side_chat_gpu PROPERTIES ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1")
 endif()
 
 # The side chat in the app (chat_pane.cpp, which the caliper target compiles
@@ -120,6 +120,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
         ${_chat_dir}/tests/test_main.cpp
         ${_chat_dir}/tests/test_chat_pane.cpp
         ${_chat_dir}/tests/test_chat_app.cpp
+        ${CMAKE_SOURCE_DIR}/tests/interface/test_side_chat_start.cpp
         ${_chat_dir}/chat_pane.cpp
         ${_chat_dir}/app_session.cpp)
     target_link_libraries(caliper_chat_pane_tests PRIVATE caliper_side_chat caliper_api_session caliper_host_lib
@@ -133,16 +134,16 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
     caliper_blueprint_runtime_fonts(caliper_chat_pane_tests)
     add_dependencies(caliper_chat_pane_tests caliper caliper-mcp caliper_acp_stub_agent caliper_chat_stub_agent)
     add_test(NAME caliper_chat_pane COMMAND caliper_chat_pane_tests --test-suite-exclude=app)
-    set(_chat_app_env "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>")
+    set(_chat_app_env "${CALIPER_ENV_AGENT_OFFLINE}=1;${CALIPER_ENV_TEST_CALIPER_EXE}=$<TARGET_FILE:caliper>")
     if(APPLE AND TARGET caliper_net)
         # caliper-attention-producer is defined later, under the same condition.
         add_dependencies(caliper_chat_pane_tests caliper-attention-producer)
-        list(APPEND _chat_app_env "CALIPER_TEST_PRODUCER_EXE=$<TARGET_FILE:caliper-attention-producer>"
-            "CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments")
+        list(APPEND _chat_app_env "${CALIPER_ENV_TEST_PRODUCER_EXE}=$<TARGET_FILE:caliper-attention-producer>"
+            "${CALIPER_ENV_TEST_INSTRUMENTS}=${CMAKE_BINARY_DIR}/instruments")
     endif()
     add_test(NAME caliper_side_chat_app COMMAND caliper_chat_pane_tests --test-suite=app)
     set_tests_properties(caliper_chat_pane PROPERTIES LABELS "builder;chat" TIMEOUT 0
-        ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
+        ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1")
     set_tests_properties(caliper_side_chat_app PROPERTIES LABELS "builder;chat;cli" TIMEOUT 0 COST 59
         RESOURCE_LOCK gpu ENVIRONMENT "${_chat_app_env}" SKIP_RETURN_CODE 77)
 endif()

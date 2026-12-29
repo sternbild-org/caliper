@@ -6,7 +6,7 @@ The checks run in this fixed order: **Instrument ABI epoch → minimum host vers
 
 ## Registered Codes
 
-A refusal code identifies a problem. The [Refusal Codes](refusal-codes.md) registry gives a summary for each code. The message templates in the next sections use braces for values that Caliper supplies at run time.
+A refusal code identifies a problem. The [Refusal Codes](refusal-codes.md) page gives a summary for each code. The message templates in the next sections use braces for values that Caliper supplies at run time.
 
 For example, the missing service message can start with a code and end with a service ID. In a blueprint diagnostic, `{code}` identifies the error and `{message}` gives the details.
 
@@ -206,12 +206,14 @@ Caliper App and `caliper shot` write to standard error and exit with code 1. `ca
 
 With `CALIPER_TEST_RENDERER_FAIL=1`, the renderer fails before device access. `caliper_core_last_error` gives this message after the canvas fails to attach.
 
+<!-- output: caliper_core_last_error after canvas attachment fails. -->
 ```text
 attach_canvas: the Vulkan renderer could not start (CALIPER_TEST_RENDERER_FAIL=1 made its start fail)
 ```
 
 With `CALIPER_RENDERER=gl`, the log callback receives this message at core creation.
 
+<!-- output: caliper_core_create log callback. -->
 ```text
 caliper_core_create: CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed; unset it to use Vulkan on Linux
 ```

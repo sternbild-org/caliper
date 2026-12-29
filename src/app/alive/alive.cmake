@@ -47,7 +47,26 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(NOT _alive_python)
         set(_alive_python "${CALIPER_BUILDER_TEST_PYTHON}")
     endif()
-    add_executable(caliper_alive_tests ${_alive_dir}/tests/test_alive.cpp)
+    add_executable(caliper_alive_tests
+        ${_alive_dir}/tests/test_agent_presence.cpp
+        ${_alive_dir}/tests/test_alive.cpp
+        ${_alive_dir}/tests/test_alive_connection.cpp
+        ${_alive_dir}/tests/test_alive_launch.cpp
+        ${_alive_dir}/tests/test_alive_session.cpp
+        ${_alive_dir}/tests/test_alive_tabs.cpp
+        ${_alive_dir}/tests/test_alive_widgets.cpp
+        ${_alive_dir}/tests/test_connection_pill.cpp
+        ${_alive_dir}/tests/test_freshness.cpp
+        ${_alive_dir}/tests/test_load_log.cpp
+        ${_alive_dir}/tests/test_reason_line.cpp
+        ${_alive_dir}/tests/test_tab_activity.cpp
+        ${_alive_dir}/tests/test_view_freshness.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests/test_view_header_format.cpp
+        ${CMAKE_SOURCE_DIR}/src/runtime/ui/tests/test_run_heartbeat.cpp
+        ${CMAKE_SOURCE_DIR}/tests/support/alive/evaluation_packet.cpp
+        ${CMAKE_SOURCE_DIR}/tests/support/alive/host_frame.cpp
+        ${CMAKE_SOURCE_DIR}/tests/support/alive/log_files.cpp)
+    target_include_directories(caliper_alive_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
     if(UNIX)
         target_sources(caliper_alive_tests PRIVATE ${_alive_dir}/tests/platform/test_python_launch_posix.cpp)
     endif()
@@ -72,17 +91,17 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             add_test(NAME caliper_alive_${_name} COMMAND caliper_alive_tests "--test-case=${_alive_${_name}_case}")
             set_tests_properties(caliper_alive_${_name} PROPERTIES LABELS "builder;live_session"
                 TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
-                ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_${_name}")
+                ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive_${_name}")
         endforeach()
     endif()
     add_test(NAME caliper_alive COMMAND caliper_alive_tests ${_alive_test_args})
     set_tests_properties(caliper_alive PROPERTIES LABELS "builder" TIMEOUT 0
-        ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive")
+        ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_alive")
     if(TARGET caliper-alive-shot)
         add_test(NAME caliper_alive_shot COMMAND caliper-alive-shot --scenario overview
             --out ${CMAKE_CURRENT_BINARY_DIR}/alive-overview-shot.png)
         set_tests_properties(caliper_alive_shot PROPERTIES LABELS "builder" TIMEOUT 0 RESOURCE_LOCK gpu
-            ENVIRONMENT "CALIPER_AGENT_OFFLINE=1" SKIP_REGULAR_EXPRESSION "caliper_alive_shot skipped")
+            ENVIRONMENT "${CALIPER_ENV_AGENT_OFFLINE}=1" SKIP_REGULAR_EXPRESSION "caliper_alive_shot skipped")
     endif()
     if(_alive_python AND EXISTS "${_alive_python}")
         add_test(NAME caliper_launch_stages_py
@@ -90,7 +109,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
                 -o "cache_dir=${CMAKE_CURRENT_BINARY_DIR}/pytest-cache-launch-stages")
         # The conftest.py of these tests asks Torch for Metal, which opens the device.
         set_tests_properties(caliper_launch_stages_py PROPERTIES LABELS "builder" TIMEOUT 0 RESOURCE_LOCK gpu
-            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_AGENT_OFFLINE=1")
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;${CALIPER_ENV_AGENT_OFFLINE}=1")
     endif()
 endif()
 

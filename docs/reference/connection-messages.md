@@ -62,7 +62,7 @@ The sender closes the WebSocket right after BYE.
 <!-- by hand: No schema declares the type and required presence of the session list. -->
 | Key | Type | Meaning |
 |---|---|---|
-| `sessions` | array of objects | Every session the server holds |
+| `sessions` | array of objects | Every session the server holds. From a producer to a hub, its own session |
 
 Each session object has the identity keys `id`, `script`, `pid` and `start_unix_ms`, and these keys:
 
@@ -81,6 +81,20 @@ Each session object has the identity keys `id`, `script`, `pid` and `start_unix_
 | `ended` | The session ended. |
 | `lost` | The producer disconnected without BYE and the viewer announced `session_ends`. |
 <!-- END checked messages connections -->
+
+### Capability Change
+
+The capabilities `programs`, `resources` and `interventions` of a producer can start and end while a connection is open. The producer then sends `sessions` with one entry, its own session, and the full list `capabilities` of this entry replaces the earlier one. A viewer goes by the last list. A producer sends the message to a hub only when the WELCOME of the hub announces `session_capabilities`.
+
+The hub takes only `capabilities` from the entry, and it sends the new list to its viewers. It ignores each other message and answers with a non-fatal ERROR that names this message in `in_reply_to`:
+
+<!-- by hand: No declaration maps the refusals of a producer session list to their causes. -->
+| Code | Cause |
+|---|---|
+| `bad_request` | The list does not have exactly one entry, the identity or the `state` in the entry is not the one that the hub holds for the producer, the entry has a further key, or `capabilities` is not an array of strings |
+| `unsupported` | The entry adds or removes another capability. Each other capability counts from the handshake |
+
+The entry of a producer has the identity keys, `state`, `views` and `capabilities`. Thus a producer cannot state a right that the hub decides, such as the right to control.
 
 ## `attach`
 

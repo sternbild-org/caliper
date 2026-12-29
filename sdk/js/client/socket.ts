@@ -210,6 +210,7 @@ export class SocketClient implements StreamClient {
     if (!this.controlFlag) {
       return { shown, allowed: false, reason: this.hub ? 'The hub does not allow control (it runs without --allow-control)' : 'This viewer may not control the run' };
     }
+    if (this.controls?.control === false) return { shown, allowed: false, reason: 'The script does not let viewers control the run' };
     if (!this.ready) return { shown, allowed: false, reason: 'Not connected' };
     return { shown, allowed: true, reason: '' };
   }
@@ -359,7 +360,7 @@ export class SocketClient implements StreamClient {
       this._nextRetryDelayMs = null;
       // 3.1: this viewer shows controls and draws linked selections.
       // 3.2 draft: scenes, so that the producer lists its scene views; audio only when explicitly opted in.
-      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP_SCENES];
+      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP.sessionControl, CAP_SCENES];
       if (this.wantAudio) caps.push(CAP_AUDIO);
       try {
         this.helloEnd = this.send({

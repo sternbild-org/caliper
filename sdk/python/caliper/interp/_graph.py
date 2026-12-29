@@ -2,7 +2,15 @@
 from __future__ import annotations
 
 from .. import _device
-from .._trace_defaults_gen import TRACE_EDGE_THRESHOLD, TRACE_NODE_THRESHOLD
+from .._trace_defaults_gen import (
+    TRACE_BATCH_SIZE,
+    TRACE_DESIRED_LOGIT_PROB,
+    TRACE_EDGE_LIMIT,
+    TRACE_EDGE_THRESHOLD,
+    TRACE_MAX_N_LOGITS,
+    TRACE_NODE_LIMIT,
+    TRACE_NODE_THRESHOLD,
+)
 
 from dataclasses import dataclass, field
 import json
@@ -385,7 +393,7 @@ class Graph:
             _publish_many(values)
         return self
 
-    def read(self, *, node_offset=0, node_limit=128, edge_offset=0, edge_limit=256):
+    def read(self, *, node_offset=0, node_limit=TRACE_NODE_LIMIT, edge_offset=0, edge_limit=TRACE_EDGE_LIMIT):
         """Return bounded JSON records, totals, and completeness summary."""
         node_cap = int(self.tensors["trace.node_i"].shape[0])
         edge_cap = int(self.tensors["trace.edge_i"].shape[0])
@@ -495,11 +503,11 @@ class Tracer:
         max_targets: int = 5000,
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
-        max_n_logits: int = 10,
-        desired_logit_prob: float = 0.95,
+        max_n_logits: int = TRACE_MAX_N_LOGITS,
+        desired_logit_prob: float = TRACE_DESIRED_LOGIT_PROB,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
-        batch_size: int | None = None,
+        batch_size: int | None = TRACE_BATCH_SIZE,
         update_interval: int = 8,
     ) -> Graph:
         from ._feature_labels import label_graph_nodes

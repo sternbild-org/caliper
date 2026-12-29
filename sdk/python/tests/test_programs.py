@@ -27,7 +27,7 @@ from caliper import _programs as P
 
 MPS = torch.backends.mps.is_available()
 try:
-    import caliper._producer  # noqa: F401
+    import caliper._producer  # noqa: F401  The MPS cases require the native producer.
     NATIVE = True
 except ImportError:
     NATIVE = False
@@ -2020,6 +2020,20 @@ def test_a_program_skips_its_pass_while_cuda_records_a_graph(native_run, paused)
     reach(1)
     assert program.runs == 1, program.error
     torch.testing.assert_close(shown[-1].cpu(), torch.arange(1, 17, dtype=torch.float32))
+
+
+@pytest.mark.gpu
+@CUDA_ONLY
+def test_a_graph_capture_stays_whole_while_the_program_thread_removes_a_program(native_run, cuda_capture):
+    from caliper._net_programs import ProgramsPort
+    program = _install_copy()
+    P.at_step(0, capture=True)
+    assert program.runs == 1, program.error
+    port = ProgramsPort(controls=None)
+    port._installed.add("copy_values")
+    port._start()
+    cuda_capture(port.close)                                # the thread removes its programs and ends
+    assert not P._PROGS
 
 
 @pytest.mark.gpu

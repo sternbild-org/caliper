@@ -6,6 +6,7 @@ An annotation marks a value in a panel: a label with a leader line, a threshold 
 
 Each annotation is a table in the array `panel.annotation`. A panel holds at most 64 annotations. The commands `annotation.set` and `annotation.remove` edit one, and `panel.create` and `panel.patch` also take the array.
 
+<!-- fragment: Supply the blueprint, its panel, and the window and state references for these annotations. -->
 ```toml
 [[panel.annotation]]
 id = "window"

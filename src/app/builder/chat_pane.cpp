@@ -10,6 +10,7 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 
+#include "core/events_gen.h"
 #include <core/session/chat_control.h>
 #include <core/session/event.h>
 #include <core/session/session.h>
@@ -289,10 +290,10 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             end_agent_file();   // a restart's agent gets a new token; the old one ends
             // The saved rules that apply are this agent's.
             if (session && chat) session->set_chat_agent(chat->settings().agent);
-            std::string why, started;
+            caliper_builder::Error why;
+            std::string started;
             const std::string file = hooks.start_api(&why, &started);
-            if (file.empty())
-                return {caliper_codes::kChatNoApi, std::string(caliper_names::kProductHttpApiTitle) + " did not start: " + why};
+            if (file.empty()) return why;
             env->api_file = file;
             agent_file = file;
             if (!started.empty() && chat)
@@ -326,7 +327,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         caliper_builder::Event e;
         e.kind = caliper_builder::EventKind::chat;
         e.origin = caliper_builder::command_origin_name(caliper_builder::CommandOrigin::ui);
-        e.fields = {{"state", state}, {"stamp", chat->stamp()}};
+        e.fields = {{caliper_builder::event_field::kState, state}, {caliper_builder::event_field::kStamp, chat->stamp()}};
         session->events().push(std::move(e));
     }
 

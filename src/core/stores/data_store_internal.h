@@ -1,13 +1,13 @@
 #pragma once
 #include "core/stores/data_store.h"
+#include "core/stores/store_lock.h"
 #include <duckdb.hpp>
-#include <mutex>
 
 namespace caliper_host {
 struct DataStore::Impl {
     std::unique_ptr<duckdb::DuckDB>     db;
     std::unique_ptr<duckdb::Connection> con;
-    std::mutex mu;
+    StoreLock lock;
     bool opened = false;
 };
 

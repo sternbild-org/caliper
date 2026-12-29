@@ -44,12 +44,17 @@
 // bins), a shift-click clears the selection, a click picks, and hovers go out
 // at most 30 times a second. Selected points draw over the others, which are
 // dimmed. Without a sink a selection stays in the view.
-#include "runtime/live/live_views_state.h"
+#include "runtime/live/live_views_draw.h"
+#include "runtime/embed/embed_core.h"
+#include "runtime/live/live_panel_store.h"
+#include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
+#include "runtime/live/live_point_selection.h"
 
 #include "runtime/live/live_points.h"
 #include "runtime/live/live_point_pick.h"
 #include "runtime/live/live_points_box.h"
+#include "runtime/live/live_points_panel.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/live_views_scene.h"
 #include "core/platform/mouse_latency.h"
@@ -64,7 +69,6 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -72,6 +76,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using caliper_embed_views::TensorView;
@@ -88,13 +93,9 @@ constexpr size_t   kSeriesRawMax = 8192;
 std::string window_label(const View& v) { return v.name + "###caliper.view." + v.name; }
 
 // ---- events ------------------------------------------------------------------
-constexpr double kHoverMs = 1000.0 / 30.0;       // at most 30 hovers a second reach the sink
-constexpr size_t kMaxEventIndices = 32768;       // wire protocol v3, Events
 const ImU32 kSelLine = sternbild::col::bronze;   // as the browser views
 const ImU32 kSelFill = sternbild::with_alpha(sternbild::col::bronze, 41);
 const ImU32 kSelText = kSelLine;
-
-double now_ms() { return (double)now_ns() * 1e-6; }
 
 // ImGui sizes a face by its line height, CSS by its em: the house mono,
 // Source Code Pro, is 1.257 em from ascent to descent, so CSS 10.5 px is
@@ -119,105 +120,6 @@ bool push_page_ticks(const CaliperCore* core, const CaliperLiveViewsState* S) {
     return true;
 }
 
-// The shortest decimal text that reads back as the same double (as
-// JavaScript prints numbers), or null for a non-finite one.
-std::string json_number(double v) {
-    if (!std::isfinite(v)) return "null";
-    char buf[40];
-    for (int p = 1; p <= 17; ++p) {
-        std::snprintf(buf, sizeof buf, "%.*g", p, v);
-        if (std::strtod(buf, nullptr) == v) break;
-    }
-    return buf;
-}
-
-// A detail object, written in the order the browser views write theirs.
-class Detail {
-public:
-    Detail& num(const char* k, double v) { key(k); s_ += json_number(v); return *this; }
-    Detail& integer(const char* k, int64_t v) { key(k); s_ += std::to_string(v); return *this; }
-    Detail& pair(const char* k, double a, double b) {
-        key(k);
-        s_ += "[" + json_number(a) + "," + json_number(b) + "]";
-        return *this;
-    }
-    Detail& ipair(const char* k, int64_t a, int64_t b) {
-        key(k);
-        s_ += "[" + std::to_string(a) + "," + std::to_string(b) + "]";
-        return *this;
-    }
-    Detail& ints(const char* k, const std::vector<int64_t>& v) {
-        key(k);
-        s_ += "[";
-        for (size_t i = 0; i < v.size(); ++i) {
-            if (i) s_ += ",";
-            s_ += std::to_string(v[i]);
-        }
-        s_ += "]";
-        return *this;
-    }
-    Detail& flag(const char* k, bool v) { key(k); s_ += v ? "true" : "false"; return *this; }
-    Detail& text(const char* k, const char* v) {   // a plain name: no characters to escape
-        key(k);
-        s_ += "\"";
-        s_ += v;
-        s_ += "\"";
-        return *this;
-    }
-    std::string str() const { return s_ + "}"; }
-
-private:
-    void key(const char* k) {
-        if (s_.size() > 1) s_ += ",";
-        s_ += "\"";
-        s_ += k;
-        s_ += "\":";
-    }
-    std::string s_ = "{";
-};
-
-void emit(CaliperLiveViewsState* S, const View& v, const char* type, std::string detail) {
-    if (!S->events) return;
-    LiveEvent e;
-    e.view = v.name;
-    e.type = type;
-    e.detail = std::move(detail);
-    S->events(e);
-}
-
-// A hover goes out when the hovered item changed (item -1: nothing hovered,
-// which is not reported), and is dropped, not queued, inside 1/30 s of the last.
-void emit_hover(CaliperLiveViewsState* S, View& v, int64_t item, const std::function<std::string()>& detail) {
-    if (item == v.hover_sent) return;
-    v.hover_sent = item;
-    if (item < 0 || !S->events) return;
-    const double t = now_ms();
-    if (t - v.last_hover_ms < kHoverMs) return;
-    v.last_hover_ms = t;
-    emit(S, v, "hover", detail());
-}
-
-// Payload index -> source index (wire protocol v3, Payload axes): the first
-// source position a payload index stands for, and the half-open source range
-// of payload indices [i0, i1).
-int64_t source_index(const caliper_live::PayloadAxis* ax, int64_t i) {
-    if (!ax || ax->size <= 0) return i;
-    return ax->start + (i * ax->count) / ax->size * ax->step;
-}
-void source_range(const caliper_live::PayloadAxis* ax, int64_t i0, int64_t i1, int64_t* a, int64_t* b) {
-    if (!ax || ax->size <= 0) { *a = i0; *b = i1; return; }
-    const int64_t p0 = (i0 * ax->count) / ax->size;
-    const int64_t p1 = (i1 * ax->count + ax->size - 1) / ax->size;
-    *a = ax->start + p0 * ax->step;
-    *b = ax->start + (p1 - 1) * ax->step + 1;
-}
-
-// Whether a linked selection holds an item in the source range [a, b).
-bool linked_in(const View& v, int64_t a, int64_t b) {
-    auto it = std::lower_bound(v.link_items.begin(), v.link_items.end(), a);
-    return it != v.link_items.end() && *it < b;
-}
-
 // The points view as a camera press drives it (camera_drag.h): an orbit in 3-D, else a pan of a
 // picture `view_height` points tall. The points view has no moved state.
 struct PointsPress {
@@ -230,12 +132,12 @@ struct PointsPress {
     State state() const { return {sc.camera(), false}; }
     void restore(const State& s) {
         sc.set_camera(s.camera);
-        v.dirty = v.hover_dirty = true;
+        v.panel.camera_changed();
     }
     void move(float dx, float dy) {
         if (orbit) sc.orbit(dx, dy);
         else sc.pan(dx, dy, view_height);
-        v.dirty = v.hover_dirty = true;
+        v.panel.camera_changed();
     }
 };
 
@@ -279,7 +181,7 @@ bool begin_window(CaliperCore* core, View& v, ImVec2 content) {
     // The resize grip only under the pointer: a view resizes from its edges.
     ImGui::PushStyleColor(ImGuiCol_ResizeGrip, 0);
     const bool open = ImGui::Begin(window_label(v).c_str(), nullptr,
-                                   kWindowFlags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                                   window_flags() | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
                                        (core->views_bare ? ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                                                ImGuiWindowFlags_NoMove : 0));
     ImGui::PopStyleColor();
@@ -429,7 +331,7 @@ void draw_header(CaliperCore* core, CaliperLiveViewsState* S, View& v, unsigned 
         {kToolPause, "##caliper.tool.pause", S->paused ? "paused" : "pause", S->paused},
         {kToolLog, "##caliper.tool.log", "log", v.log_y},
         {kToolFollow, "##caliper.tool.follow", "follow", v.follow},
-        {kToolRotate, "##caliper.tool.rotate", "rotate", v.auto_rotate},
+        {kToolRotate, "##caliper.tool.rotate", "rotate", v.panel.rotating()},
     };
     // A scene's up-axis switch, one segment per mode with the active one pressed, and its display menu.
     SceneView* scene = (tools & (kToolUp | kToolDisplay)) ? scene_view(v) : nullptr;
@@ -447,19 +349,19 @@ void draw_header(CaliperCore* core, CaliperLiveViewsState* S, View& v, unsigned 
         for (const T& t : all) {
             if (!(tools & t.bit)) continue;
             if (tool_button(L, t.id.c_str(), t.text.c_str(), t.pressed, ImVec2(x, std::floor(cy - th * 0.5f)), th)) {
-                if (t.bit == kToolPause) S->paused = !S->paused;
+                if (t.bit == kToolPause) caliper_core_live_set_paused(core, !S->paused);
                 else if (t.bit == kToolUp) scene->switch_up(t.axis);   // the camera only: the producer is not told
                 else if (t.bit == kToolDisplay) ImGui::OpenPopup(kSceneDisplayMenu);
                 else if (t.bit == kToolLog) {
                     v.log_y = !v.log_y;
                     v.fit_once = true;
-                    emit(S, v, "toggle", Detail().text("name", "log").flag("on", v.log_y).str());
+                    emit(S->events, v.name, "toggle", Detail().text("name", "log").flag("on", v.log_y).str());
                 } else if (t.bit == kToolFollow) {
                     set_follow(S, v, !v.follow);
                     if (v.follow) v.fit_once = true;
                 } else if (t.bit == kToolRotate) {
-                    v.auto_rotate = !v.auto_rotate;
-                    emit(S, v, "toggle", Detail().text("name", "rotate").flag("on", v.auto_rotate).str());
+                    v.panel.set_rotation(!v.panel.rotating());
+                    emit(S->events, v.name, "toggle", Detail().text("name", "rotate").flag("on", v.panel.rotating()).str());
                 }
             }
             x += tool_width(t.text.c_str()) + 4.0f;
@@ -510,130 +412,27 @@ void telemetry(char* buf, size_t cap, const CaliperLiveViewsState* S, const View
 }
 
 // ---- points --------------------------------------------------------------
-// The browser element's selection of points (sdk/js/views/points.ts): the
-// points whose screen position is inside the polygon (even-odd rule), reported
-// as indices into the sample and their source rows, at most 32,768 of each.
-void select_polygon(CaliperLiveViewsState* S, View& v, const float mvp[16], ImVec2 p0, ImVec2 sz,
-                    const std::vector<float>& poly) {
-    std::vector<float> pr;
-    project_points(v.cur, mvp, p0, sz, &pr);
-    const size_t m = poly.size() / 2;
-    float xmin = INFINITY, xmax = -INFINITY, ymin = INFINITY, ymax = -INFINITY;
-    for (size_t k = 0; k < m; ++k) {
-        xmin = std::min(xmin, poly[2 * k]); xmax = std::max(xmax, poly[2 * k]);
-        ymin = std::min(ymin, poly[2 * k + 1]); ymax = std::max(ymax, poly[2 * k + 1]);
-    }
-    const uint64_t n = v.cur.n;
-    std::vector<uint8_t> sel(n, 0);
-    std::vector<int64_t> idx;
-    for (uint64_t i = 0; i < n; ++i) {
-        const float px = pr[2 * i], py = pr[2 * i + 1];
-        if (!(px >= xmin && px <= xmax && py >= ymin && py <= ymax)) continue;
-        bool inside = false;
-        for (size_t a = 0, b = m - 1; a < m; b = a++) {
-            const float ax = poly[2 * a], ay = poly[2 * a + 1], bx = poly[2 * b], by = poly[2 * b + 1];
-            if ((ay > py) != (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
-        }
-        if (inside) {
-            sel[i] = 1;
-            idx.push_back((int64_t)i);
-        }
-    }
-    v.selected = idx.empty() ? std::vector<uint8_t>() : std::move(sel);
-    v.sel_count = idx.size();
-    ++v.sel_version;
-    v.dirty = true;
-    const bool cut = idx.size() > kMaxEventIndices;
-    if (cut) idx.resize(kMaxEventIndices);
-    const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
-    std::vector<int64_t> rows(idx.size());
-    for (size_t k = 0; k < idx.size(); ++k) rows[k] = source_index(ax, idx[k]);
-    Detail d;
-    d.ints("indices", idx).ints("row_ids", rows);
-    if (cut) d.flag("truncated", true);
-    emit(S, v, "select", d.str());
-}
-
 std::string point_detail(const View& v, int64_t i) {
     const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
     return Detail().integer("index", i).integer("row_id", source_index(ax, i)).str();
-}
-
-// The selected points' positions and aux, staged for the renderer, rebuilt
-// when the selection or the payload changed. The one it replaces retires like
-// a superseded payload.
-bool stage_selection(CaliperCore* core, View& v) {
-    if (v.have_sel_draw && v.sel_draw_for == v.sel_version && v.sel_draw_updates == v.updates) return true;
-    if (v.have_sel_draw) v.retired.push_back(v.sel_draw);
-    v.have_sel_draw = false;
-    v.sel_draw = PointsPayload{};
-    if (!v.cur.pos_cpu || v.selected.size() != v.cur.n || !v.sel_count) return false;
-    std::vector<float> pos, aux;
-    pos.reserve(3 * v.sel_count);
-    const float* P = (const float*)v.cur.pos_cpu;
-    const float* A = (const float*)v.cur.aux_cpu;
-    for (uint64_t i = 0; i < v.cur.n; ++i) {
-        if (!v.selected[i]) continue;
-        pos.insert(pos.end(), P + 3 * i, P + 3 * i + 3);
-        if (v.cur.aux && A) aux.push_back(A[i]);
-    }
-    PointsPayload p;
-    p.n = v.sel_count;
-    std::string why;
-    if (!stage_host(core, v, pos.data(), pos.size() * 4, &p.pos, &p.pos_cpu, &why)) return false;
-    if (!aux.empty() && !stage_host(core, v, aux.data(), aux.size() * 4, &p.aux, &p.aux_cpu, &why)) {
-        drop_payload(core, v, p);
-        return false;
-    }
-    v.sel_draw = p;
-    v.have_sel_draw = true;
-    v.sel_draw_for = v.sel_version;
-    v.sel_draw_updates = v.updates;
-    return true;
-}
-
-// The look of the view's points for the scene: its colour source, range, box and size.
-PointsLook points_look(const View& v, uint32_t ground) {
-    PointsLook l;
-    l.dims = v.dims;
-    l.colour = !v.cur.aux ? PointsColour::Flat : v.label_count > 0 ? PointsColour::Classes : PointsColour::Values;
-    l.colormap = v.colormap;
-    l.vmin = v.pvmin;
-    l.vmax = v.pvmax;
-    l.has_bbox = v.has_bbox;
-    std::memcpy(l.bbox, v.bbox, sizeof l.bbox);
-    l.size_px = caliper_scene::default_point_size(v.cur.n);
-    l.ground = ground;
-    return l;
-}
-
-PointsArrays points_arrays(const PointsPayload& p) {
-    PointsArrays a;
-    a.pos = p.pos ? p.pos->buffer : caliper_gfx::Buffer{};
-    a.pos_offset = p.pos_off;
-    a.pos_cpu = p.pos_cpu;
-    a.aux = p.aux ? p.aux->buffer : caliper_gfx::Buffer{};
-    a.aux_offset = p.aux_off;
-    a.aux_cpu = p.aux_cpu;
-    a.count = p.n;
-    return a;
 }
 
 void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     HostRenderer* r = core->renderer.get();
     const bool open = begin_window(core, v, ImVec2(320.0f, 260.0f));
     if (!open) { ImGui::End(); return; }
-    draw_header(core, S, v, kToolPause | (v.dims == 3 ? kToolRotate : 0u));
+    draw_header(core, S, v, kToolPause | (v.buffers.dimensions() == 3 ? kToolRotate : 0u));
     under_header(core, S, v);
     {
         char tel[160], line[220];
         telemetry(tel, sizeof tel, S, v);
-        std::snprintf(line, sizeof line, "points N=%lld %d-D  %s", (long long)v.count, v.dims, tel);
+        std::snprintf(line, sizeof line, "points N=%lld %d-D  %s", (long long)v.count, v.buffers.dimensions(), tel);
         debug_line(core, line);
     }
-    PointsScene* sc = points_scene(core, v, nullptr);
+    PointsScene* sc = v.buffers.points_scene(core, nullptr);
     if (!sc) {
-        ImGui::TextWrapped("%s", v.points ? v.points->notice.c_str() : "points cannot be drawn here");
+        const auto& holder = v.buffers.holder();
+        ImGui::TextWrapped("%s", holder ? holder->notice.c_str() : "points cannot be drawn here");
         ImGui::End();
         return;
     }
@@ -650,9 +449,8 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         want_w = (int)sc->width();
         want_h = (int)sc->height();
     } else {
-        ++v.creates;   // a new render target this frame
-        v.dirty = true;
-        v.hover_dirty = true;
+        v.count_target();   // a new render target this frame
+        v.panel.camera_changed();
     }
     v.tex_w = want_w;
     v.tex_h = want_h;
@@ -660,28 +458,8 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // The plot clears to the window's ground, as the browser's points view draws on its plate, so
     // the dimmed rest of a selection stays visible.
     const uint32_t clear = ImGui::GetColorU32(ImGuiCol_WindowBg) | 0xff000000u;
-    if (clear != v.ground) {
-        v.ground = clear;
-        v.content_dirty = true;
-        v.dirty = true;
-    }
-    // The scene's batches: the view's points, and the selected points over the dimmed rest.
     const bool ev = true;
-    auto set_content = [&]() {
-        if (!v.have_cur) return;
-        const bool sel = ev && v.sel_count && stage_selection(core, v) && v.have_sel_draw;
-        const PointsArrays all = points_arrays(v.cur);
-        const PointsArrays chosen = sel ? points_arrays(v.sel_draw) : PointsArrays{};
-        std::string why;
-        if (!sc->set(all, sel ? &chosen : nullptr, points_look(v, clear), &why))
-            core->log(1, "live: points '" + v.name + "': " + why);
-        v.content_sel = sel ? v.sel_version * 2 + 1 : 0;
-        v.content_updates = v.updates;
-        v.content_dirty = false;
-        v.dirty = true;
-    };
-    if (v.content_dirty) set_content();
-    if (v.fit_pending && v.have_cur) fit_points(v, aspect);
+    v.panel.prepare(core, v, sc, aspect, clear);
 
     // ---- input (an invisible button owns the area so drags never move the window)
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -694,68 +472,69 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     // The browser element's gestures, in the app as in the browser; what
     // people do leaves only through an event sink (emit sends nothing without).
     const Gesture& g = v.gesture.state();
-    const bool released = ev && v.gesture.track(io.MousePos, v.have_cur && v.cur.pos_cpu, true);
+    const bool released = ev && v.gesture.track(io.MousePos, v.buffers.has_current() && v.buffers.current().pos_cpu, true);
     // The camera follows the pointer from the first point of motion after
     // the press, never while selecting, so a fast drag whose movement and
     // release land in one frame still moves it, and a press that ends as a
     // click puts back the camera of the press (camera_drag.h).
     const bool valid = ImGui::IsMousePosValid();
-    PointsPress press_view{*sc, v, avail.y, v.dims == 3 && !(g.button != 0 || g.alt || g.ctrl)};
+    PointsPress press_view{*sc, v, avail.y, v.buffers.dimensions() == 3 && !(g.button != 0 || g.alt || g.ctrl)};
     v.gesture.drive_camera(press_view, released);
     // Any drag stops the slow turn, which the page hears for its header toggle.
-    if (v.auto_rotate && (g.down || released) && g.moved) {
-        v.auto_rotate = false;
-        emit(S, v, "toggle", Detail().text("name", "rotate").flag("on", false).str());
+    if (v.panel.rotating() && (g.down || released) && g.moved) {
+        v.panel.set_rotation(false);
+        emit(S->events, v.name, "toggle", Detail().text("name", "rotate").flag("on", false).str());
     }
     // The slow turn waits while a button is held, so that a click's camera comes back as it was.
-    if (v.auto_rotate && v.dims == 3 && v.have_cur && !g.down && !released) {
+    if (v.panel.rotating() && v.buffers.dimensions() == 3 && v.buffers.has_current() && !g.down && !released) {
         sc->turn(double(std::min(io.DeltaTime, 0.1f) * kRotateRate));
-        v.dirty = true;
-        v.hover_dirty = true;
+        v.panel.camera_changed();
     }
     if (hovered && io.MouseWheel != 0.0f) {
         const float mx = (io.MousePos.x - p0.x) / avail.x * 2.0f - 1.0f;
         const float my = 1.0f - (io.MousePos.y - p0.y) / avail.y * 2.0f;
         v.gesture.change_camera(press_view, [&] {
             sc->zoom(io.MouseWheel, mx, my, aspect);
-            v.dirty = true;
-            v.hover_dirty = true;
+            v.panel.camera_changed();
         });
     }
     // F, or a double click on the points, fits the camera to them again; a click's release keeps
     // the fit (camera_press_change).
     if ((((hovered || ImGui::IsWindowFocused()) && ImGui::IsKeyPressed(ImGuiKey_F, false)) ||
-         (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) && v.have_cur)
-        v.gesture.change_camera(press_view, [&] { fit_points(v, aspect); });
+         (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) && v.buffers.has_current())
+        v.gesture.change_camera(press_view, [&] { v.panel.fit(v, aspect); });
 
     float mvp[16];
     if (!sc->mvp((uint32_t)v.tex_w, (uint32_t)v.tex_h, mvp)) std::fill(mvp, mvp + 16, 0.0f);
-    const float half_px = 0.5f * point_size_px(v.have_cur ? v.cur.n : 0, core->scale) / core->scale + 1.0f;
+    const float half_px = 0.5f * point_size_px(v.buffers.has_current() ? v.buffers.current().n : 0, core->scale) / core->scale + 1.0f;
     // The depth cues of 3-D points (PointsScene::cue_values): sizes relative to the size at the
     // camera's target, which hover and picks follow, and the points behind the target dimmed
     // towards the far side of the data's bounding sphere.
-    sc->set_depth_cues(v.depth_cues);
+    sc->set_depth_cues(v.panel.depth());
     float att_ref = 0.0f, fade_w0 = 0.0f, fade_w1 = 0.0f;
     sc->cue_values(&att_ref, &fade_w0, &fade_w1);
 
     // ---- a finished gesture: a selection, a cleared selection or a pick
-    if (released && v.have_cur && v.cur.pos_cpu) {
+    if (released && v.buffers.has_current() && v.buffers.current().pos_cpu) {
         if (g.selecting && g.moved && g.lasso.size() >= 4) {
-            select_polygon(S, v, mvp, p0, avail, v.gesture.polygon());
+            std::vector<float> projected;
+            project_points(v.buffers.current(), mvp, p0, avail, &projected);
+            const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
+            auto detail = v.point_selection.select_polygon(projected, v.gesture.polygon(), ax);
+            v.panel.redraw();
+            emit(S->events, v.name, "select", std::move(detail));
         } else {
             if (g.selecting) {
                 // A shift-click clears the selection, which an empty detail reports.
-                if (v.sel_count) emit(S, v, "select", "{}");
-                if (!v.selected.empty()) ++v.sel_version;
-                v.selected.clear();
-                v.sel_count = 0;
-                v.dirty = true;
+                if (v.point_selection.count()) emit(S->events, v.name, "select", "{}");
+                v.point_selection.clear();
+                v.panel.redraw();
             }
             if (!g.moved) {   // the point under the press, with the camera of the press
                 uint64_t stride = 1;
                 const ImVec2 origin = g.selecting ? ImVec2(g.x0, g.y0) : ImVec2(g.press.x0, g.press.y0);
-                const Pick pk = pick_point(v.cur, mvp, p0, avail, origin, half_px, att_ref, 8.0f, &stride);
-                if (pk.idx >= 0) emit(S, v, "pick", point_detail(v, pk.idx));
+                const Pick pk = pick_point(v.buffers.current(), mvp, p0, avail, origin, half_px, att_ref, 8.0f, &stride);
+                if (pk.idx >= 0) emit(S->events, v.name, "pick", point_detail(v, pk.idx));
             }
         }
         v.gesture.clear_lasso();
@@ -764,56 +543,18 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
 
     // ---- a linked selection: the points whose source row is a selected item,
     // recomputed for every new link and every new sample.
-    if (ev && v.have_cur && v.link_axis == 1 &&
-        (v.link_for_version != v.link_version || v.link_for_updates != v.updates)) {
-        v.link_for_version = v.link_version;
-        v.link_for_updates = v.updates;
-        {
-            const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
-            std::vector<uint8_t> sel(v.cur.n, 0);
-            uint64_t count = 0;
-            for (uint64_t i = 0; i < v.cur.n; ++i)
-                if (std::binary_search(v.link_items.begin(), v.link_items.end(), source_index(ax, (int64_t)i))) {
-                    sel[i] = 1;
-                    ++count;
-                }
-            v.selected = count ? std::move(sel) : std::vector<uint8_t>();
-            v.sel_count = count;
-            ++v.sel_version;
-            v.dirty = true;
-        }
+    if (ev && v.buffers.has_current() && v.link.refresh_points(v.updates)) {
+        const caliper_live::PayloadAxis* ax = v.map.axes.empty() ? nullptr : &v.map.axes.back();
+        v.point_selection.select_linked(v.buffers.current().n, v.link.items(), ax);
+        v.panel.redraw();
     }
-    // A selection that changed changes the scene's batches.
-    const uint64_t sel_key = (ev && v.sel_count) ? v.sel_version * 2 + 1 : 0;
-    if (v.have_cur && (sel_key != v.content_sel || v.content_updates != v.updates)) set_content();
-
-    // ---- GPU: compile and submit when something changed
-    // In 3-D the target's ground is transparent, so the box's back layer, drawn before the image,
-    // shows behind the points; the dimmed rest of a selection is dimmed toward the window's ground.
-    const uint32_t ground = v.dims == 3 ? (clear & 0x00ffffffu) : clear;
-    if (v.dirty) {
-        const auto t0 = std::chrono::steady_clock::now();
-        caliper_gfx::Serial serial = 0;
-        std::string why;
-        const bool ok = sc->render((uint32_t)v.tex_w, (uint32_t)v.tex_h, core->scale, ground, &serial, &why);
-        v.draw_cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        ++v.redraws;
-        if (ok && serial) {
-            if (v.have_cur) v.cur.last_draw = serial;
-            if (v.have_sel_draw && v.content_sel) v.sel_draw.last_draw = serial;
-        }
-        if (!ok && !v.draw_failed) core->log(1, "live: points '" + v.name + "': " + why);
-        // A refused draw is not retried every frame (it logs); a payload whose bytes are still on
-        // their way back from the GPU draws again at the next frame.
-        v.dirty = ok && sc->pending();
-        v.draw_failed = !ok;
-    }
-    if (v.draw_failed) ImGui::TextUnformatted("points draw refused by the graphics layer (see log)");
+    if (!v.panel.render(core, v, sc, clear)) ImGui::TextUnformatted("points draw refused by the graphics layer (see log)");
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // 3-D: the box's back layer under the points, its front layer over them.
     float bx[6];
-    const bool boxed = v.dims == 3 &&
-        v.points_box.bounds(v.has_bbox ? v.bbox : nullptr, v.have_cur ? &v.cur : nullptr, v.updates, bx);
+    const bool boxed = v.buffers.dimensions() == 3 &&
+        v.points_box.bounds(v.buffers.has_bounds() ? v.buffers.bounds() : nullptr,
+                            v.buffers.has_current() ? &v.buffers.current() : nullptr, v.updates, bx);
     BoxFrame frame;
     BoxInk ink{};
     const caliper_scene::Orbit* orbit = std::get_if<caliper_scene::Orbit>(&sc->camera());
@@ -878,53 +619,50 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         }
         dl->PopClipRect();
     }
-    if (ev && v.sel_count) {
+    if (ev && v.point_selection.count()) {
         char t[48];
-        std::snprintf(t, sizeof t, "%llu selected", (unsigned long long)v.sel_count);
+        std::snprintf(t, sizeof t, "%llu selected", (unsigned long long)v.point_selection.count());
         const ImVec2 ts = ImGui::CalcTextSize(t);
         dl->AddText(ImVec2(p0.x + avail.x - ts.x - 10.0f, p0.y + 8.0f), kSelText, t);
     }
 
     // ---- hover
-    if (!(hovered && !active && v.have_cur && v.cur.pos_cpu)) v.hover_item = -1;
-    if (hovered && !active && v.have_cur) {
-        if (!v.cur.pos_cpu) {
+    if (!(hovered && !active && v.buffers.has_current() && v.buffers.current().pos_cpu)) v.panel_events.set_hover_item(-1);
+    if (hovered && !active && v.buffers.has_current()) {
+        if (!v.buffers.current().pos_cpu) {
             ImGui::SetTooltip("hover unavailable: the payload buffer is not CPU-visible");
         } else {
             const ImVec2 m = io.MousePos;
-            if (v.hover_dirty || m.x != v.hover_mx || m.y != v.hover_my) {
-                const Pick pk = pick_point(v.cur, mvp, p0, avail, m, half_px, att_ref, 8.0f, &v.hover_stride);
-                v.hover_idx = pk.idx;
-                v.hover_sx = pk.sx;
-                v.hover_sy = pk.sy;
-                v.hover_mx = m.x;
-                v.hover_my = m.y;
-                v.hover_dirty = false;
+            if (v.panel.needs_hover(m.x, m.y)) {
+                uint64_t stride = 1;
+                const Pick hit = pick_point(v.buffers.current(), mvp, p0, avail, m, half_px, att_ref, 8.0f, &stride);
+                v.panel.cache_hover(m.x, m.y, hit, stride);
             }
-            if (v.hover_idx >= 0 && (uint64_t)v.hover_idx < v.cur.n) {
-                const float* q = (const float*)v.cur.pos_cpu + 3 * v.hover_idx;
-                dl->AddCircle(ImVec2(v.hover_sx, v.hover_sy), 6.0f, sternbild::col::hover_ring, 0, 1.5f);
+            const auto hit = v.panel.hover();
+            if (hit.idx >= 0 && (uint64_t)hit.idx < v.buffers.current().n) {
+                const float* q = (const float*)v.buffers.current().pos_cpu + 3 * hit.idx;
+                dl->AddCircle(ImVec2(hit.sx, hit.sy), 6.0f, sternbild::col::hover_ring, 0, 1.5f);
                 char line[96] = "";
-                if (v.cur.aux && v.cur.aux_cpu) {
-                    const float a = ((const float*)v.cur.aux_cpu)[v.hover_idx];
-                    if (v.label_count > 0) std::snprintf(line, sizeof line, "\nlabel %.0f", a);
+                if (v.buffers.current().aux && v.buffers.current().aux_cpu) {
+                    const float a = ((const float*)v.buffers.current().aux_cpu)[hit.idx];
+                    if (v.buffers.labels() > 0) std::snprintf(line, sizeof line, "\nlabel %.0f", a);
                     else std::snprintf(line, sizeof line, "\nvalue %.6g", a);
                 }
-                if (v.dims == 3)
-                    ImGui::SetTooltip("#%lld%s\n(%.5g, %.5g, %.5g)%s", (long long)v.hover_idx,
-                                      v.hover_stride > 1 ? " (sampled)" : "", q[0], q[1], q[2], line);
+                if (v.buffers.dimensions() == 3)
+                    ImGui::SetTooltip("#%lld%s\n(%.5g, %.5g, %.5g)%s", (long long)hit.idx,
+                                      v.panel.stride() > 1 ? " (sampled)" : "", q[0], q[1], q[2], line);
                 else
-                    ImGui::SetTooltip("#%lld%s\n(%.5g, %.5g)%s", (long long)v.hover_idx,
-                                      v.hover_stride > 1 ? " (sampled)" : "", q[0], q[1], line);
+                    ImGui::SetTooltip("#%lld%s\n(%.5g, %.5g)%s", (long long)hit.idx,
+                                      v.panel.stride() > 1 ? " (sampled)" : "", q[0], q[1], line);
             }
-            v.hover_item = v.hover_idx;
+            v.panel_events.set_hover_item(hit.idx);
             if (ev) {
-                const int64_t i = v.hover_idx;
-                emit_hover(S, v, i, [&] { return point_detail(v, i); });
+                const int64_t i = hit.idx;
+                v.panel_events.emit_hover(S->events, v.name, i, [&] { return point_detail(v, i); });
             }
         }
     } else if (ev && !active) {
-        v.hover_sent = -1;   // left the view: the same point hovered again is reported again
+        v.panel_events.leave();   // left the view: the same point hovered again is reported again
     }
     ImGui::End();
 }
@@ -1063,7 +801,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         caliper_stats::note_copy(core, v.name, copied);
     v.tex_w = (int)sc->width();
     v.tex_h = (int)sc->height();
-    v.creates = sc->target_creates();
+    v.set_target_count(sc->target_creates());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw_scene_image(*sc, *dl, p0, ImVec2(p0.x + avail.x, p0.y + avail.y));
     std::string bar_text;   // where the bar is, for the UI driver's `where` and the module's geometry
@@ -1091,9 +829,9 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                 poly[k] = t.x;
                 poly[k + 1] = t.y;
             }
-            emit(S, v, "select", sc->select_polygon(poly));
+            emit(S->events, v.name, "select", sc->select_polygon(poly));
         } else if (!g.moved && g.button == 0) {
-            if (g.selecting && sc->clear_selection()) emit(S, v, "select", "{}");
+            if (g.selecting && sc->clear_selection()) emit(S->events, v.name, "select", "{}");
             if (!g.selecting) {   // the item under the press, with the camera of the press
                 const ImVec2 t = target_px(g.press.x0, g.press.y0);
                 std::string why;
@@ -1105,7 +843,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     }
     // A hover asks for a pick when the pointer moved over the picture, at most 30 times a second,
     // unless a click's pick is in flight; a still pointer asks nothing.
-    const double t_ms = now_ms();
+    const double t_ms = hover_time_ms();
     if (hovered && valid && !g.down && !v.scene_click && (io.MousePos.x != v.scene_hx || io.MousePos.y != v.scene_hy) &&
         t_ms - v.scene_hover_ms >= kHoverMs) {
         v.scene_hx = io.MousePos.x;
@@ -1124,16 +862,16 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         v.scene_click = false;
         const std::string detail = pr == caliper_scene::PickResult::Hit ? sc->pick_detail(hit) : std::string();
         if (click) {
-            if (!detail.empty()) emit(S, v, "pick", detail);
+            if (!detail.empty()) emit(S->events, v.name, "pick", detail);
         } else if (pr != caliper_scene::PickResult::Dropped) {
             const int64_t key = detail.empty() ? -1
                                                : (int64_t(hit.entity.index) << 40) ^ (int64_t(hit.primitive) << 36) ^
                                                      (int64_t(hit.part) << 33) ^ int64_t(hit.item);
-            v.hover_item = detail.empty() ? -1 : int64_t(hit.item);
+            v.panel_events.set_hover_item(detail.empty() ? -1 : int64_t(hit.item));
             v.scene_hover = detail.empty() ? std::string()
                                            : sc->tree().path(hit.entity) + "  " + caliper_scene::primitive_name(hit.primitive) +
                                                  " " + std::to_string(hit.item);
-            emit_hover(S, v, key, [&] { return detail; });
+            v.panel_events.emit_hover(S->events, v.name, key, [&] { return detail; });
         }
     }
     if (hovered && !v.scene_hover.empty() && !g.down) ImGui::SetTooltip("%s", v.scene_hover.c_str());
@@ -1208,21 +946,21 @@ namespace {
 void decimate_series(View& v, size_t buckets) {
     v.xs.clear();
     v.ys.clear();
-    const size_t n = v.values.size();
+    const size_t n = v.numeric.samples().size();
     const size_t per = (n + buckets - 1) / buckets;
     for (size_t b0 = 0; b0 < n; b0 += per) {
         const size_t b1 = std::min(n, b0 + per);
         size_t imin = b0, imax = b0;
         for (size_t i = b0; i < b1; ++i) {
-            if (v.values[i] < v.values[imin]) imin = i;
-            if (v.values[i] > v.values[imax]) imax = i;
+            if (v.numeric.samples()[i] < v.numeric.samples()[imin]) imin = i;
+            if (v.numeric.samples()[i] > v.numeric.samples()[imax]) imax = i;
         }
         const size_t a = std::min(imin, imax), b = std::max(imin, imax);
-        v.xs.push_back((double)(v.first + a));
-        v.ys.push_back(v.values[a]);
+        v.xs.push_back((double)(v.numeric.start() + a));
+        v.ys.push_back(v.numeric.samples()[a]);
         if (b != a) {
-            v.xs.push_back((double)(v.first + b));
-            v.ys.push_back(v.values[b]);
+            v.xs.push_back((double)(v.numeric.start() + b));
+            v.ys.push_back(v.numeric.samples()[b]);
         }
     }
 }
@@ -1233,7 +971,7 @@ void decimate_series(View& v, size_t buckets) {
 void set_follow(CaliperLiveViewsState* S, View& v, bool on) {
     if (v.follow == on) return;
     v.follow = on;
-    emit(S, v, "toggle", Detail().text("name", "follow").flag("on", on).str());
+    emit(S->events, v.name, "toggle", Detail().text("name", "follow").flag("on", on).str());
 }
 
 // Before BeginPlot: stop following on a pan or a wheel over last frame's
@@ -1308,7 +1046,7 @@ void setup_zoom(View& v) {
         ImPlot::SetupAxesLimits(v.zoom_lim[0], v.zoom_lim[1], v.zoom_lim[2], v.zoom_lim[3], ImPlotCond_Always);
     } else if (v.log_fit_now) {
         double lo = INFINITY, hi = -INFINITY;
-        for (float x : v.values)
+        for (float x : v.numeric.samples())
             if (std::isfinite(x) && x > 0.0f) { lo = std::min(lo, (double)x); hi = std::max(hi, (double)x); }
         if (!(hi >= lo)) { lo = 0.1; hi = 10.0; }
         const double l = std::log10(lo), h = std::log10(hi), pad = std::max(0.05, (h - l) * 0.05);
@@ -1371,23 +1109,23 @@ void plot_geometry(View& v) {
 std::string step_detail(const View& v, int64_t step) {
     Detail d;
     d.integer("step", step);
-    const int64_t i = step - (int64_t)v.first;
-    if (i >= 0 && (size_t)i < v.values.size() && std::isfinite(v.values[(size_t)i])) d.num("value", v.values[(size_t)i]);
+    const int64_t i = step - (int64_t)v.numeric.start();
+    if (i >= 0 && (size_t)i < v.numeric.samples().size() && std::isfinite(v.numeric.samples()[(size_t)i])) d.num("value", v.numeric.samples()[(size_t)i]);
     return d.str();
 }
 
 void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 200.0f));
     if (!open) { ImGui::End(); return; }
-    const size_t n = v.values.size();
+    const size_t n = v.numeric.samples().size();
     draw_header(core, S, v, kToolPause | kToolLog | kToolFollow);
     under_header(core, S, v);
     {
         char tel[160], line[260];
         telemetry(tel, sizeof tel, S, v);
         if (n)
-            std::snprintf(line, sizeof line, "series n=%zu  latest %.6g @ step %llu  %s", n, v.values.back(),
-                          (unsigned long long)(v.first + n - 1), tel);
+            std::snprintf(line, sizeof line, "series n=%zu  latest %.6g @ step %llu  %s", n, v.numeric.samples().back(),
+                          (unsigned long long)(v.numeric.start() + n - 1), tel);
         else
             std::snprintf(line, sizeof line, "series (no values yet)  %s", tel);
         debug_line(core, line);
@@ -1403,12 +1141,12 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         if (v.log_y) ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         setup_zoom(v);
         // The retained steps [lo, hi), as the browser view bounds a selection.
-        const int64_t lo = (int64_t)v.first, hi = (int64_t)(v.first + n);
+        const int64_t lo = (int64_t)v.numeric.start(), hi = (int64_t)(v.numeric.start() + n);
         if (n) {
             ImPlotSpec line;
             if (S->look.plot) line.LineColor = ImGui::ColorConvertU32ToFloat4(S->look.plot);
             if (n <= kSeriesRawMax) {
-                ImPlot::PlotLine("##line", v.values.data(), (int)n, 1.0, (double)v.first, line);
+                ImPlot::PlotLine("##line", v.numeric.samples().data(), (int)n, 1.0, (double)v.numeric.start(), line);
             } else {
                 if (v.draw_dirty) decimate_series(v, 2048);
                 ImPlot::PlotLine("##line", v.xs.data(), v.ys.data(), (int)v.xs.size(), line);
@@ -1416,23 +1154,23 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             v.draw_dirty = false;
             if (ImPlot::IsPlotHovered() && !(ev && g.down)) {
                 const ImPlotPoint mp = ImPlot::GetPlotMousePos();
-                const double rel = std::round(mp.x - (double)v.first);
+                const double rel = std::round(mp.x - (double)v.numeric.start());
                 const size_t i = (size_t)std::clamp(rel, 0.0, (double)(n - 1));
-                const double x = (double)(v.first + i), y = v.values[i];
+                const double x = (double)(v.numeric.start() + i), y = v.numeric.samples()[i];
                 ImPlotSpec spec;
                 spec.Marker = ImPlotMarker_Circle;
                 spec.MarkerSize = 4.0f;
                 ImPlot::PlotScatter("##hover", &x, &y, 1, spec);
-                ImGui::SetTooltip("step %llu\nvalue %.6g", (unsigned long long)(v.first + i),
-                                  (double)v.values[i]);
-                v.hover_item = (int64_t)(v.first + i);
+                ImGui::SetTooltip("step %llu\nvalue %.6g", (unsigned long long)(v.numeric.start() + i),
+                                  (double)v.numeric.samples()[i]);
+                v.panel_events.set_hover_item((int64_t)(v.numeric.start() + i));
                 if (ev) {
-                    const int64_t step = (int64_t)(v.first + i);
-                    emit_hover(S, v, step, [&] { return step_detail(v, step); });
+                    const int64_t step = (int64_t)(v.numeric.start() + i);
+                    v.panel_events.emit_hover(S->events, v.name, step, [&] { return step_detail(v, step); });
                 }
             } else {
-                v.hover_item = -1;
-                if (ev && !g.down) v.hover_sent = -1;
+                v.panel_events.set_hover_item(-1);
+                if (ev && !g.down) v.panel_events.leave();
             }
         }
         if (ev) {
@@ -1445,19 +1183,19 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
                     if (s1 > s0) {
                         v.sel_s0 = s0;
                         v.sel_s1 = s1;
-                        emit(S, v, "select", Detail().ipair("steps", s0, s1).str());
+                        emit(S->events, v.name, "select", Detail().ipair("steps", s0, s1).str());
                     } else if (had) {
                         v.sel_s0 = v.sel_s1 = 0;
-                        emit(S, v, "select", "{}");
+                        emit(S->events, v.name, "select", "{}");
                     }
                 } else if (!g.moved) {
                     if (g.selecting && had) {
                         v.sel_s0 = v.sel_s1 = 0;
-                        emit(S, v, "select", "{}");
+                        emit(S->events, v.name, "select", "{}");
                     }
                     if (hi > lo) {
                         const int64_t step = std::clamp((int64_t)std::llround(mx), lo, hi - 1);
-                        emit(S, v, "pick", step_detail(v, step));
+                        emit(S->events, v.name, "pick", step_detail(v, step));
                     }
                 }
                 v.gesture.end_selection();
@@ -1466,11 +1204,11 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             if (g.down && g.selecting && g.moved) plot_band(g.d0x, g.d1x, false);
             // A linked selection: markers at the selected steps that are held
             // (at most 4096, the first ones).
-            if (v.link_axis == 4 && n) {
+            if (v.link.axis() == 4 && n) {
                 std::vector<double> mx, my;
-                for (int64_t step : v.link_items) {
+                for (int64_t step : v.link.items()) {
                     if (step < lo || step >= hi) continue;
-                    const float y = v.values[(size_t)(step - lo)];
+                    const float y = v.numeric.samples()[(size_t)(step - lo)];
                     if (!std::isfinite(y)) continue;
                     mx.push_back((double)step);
                     my.push_back(y);
@@ -1497,21 +1235,21 @@ void draw_series(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
 
 // ---- histogram -------------------------------------------------------------
 std::string bin_detail(const View& v, int64_t b) {
-    const double lo = v.lo, w = ((double)v.hi - lo) / (double)std::max<size_t>(1, v.values.size());
+    const double lo = v.numeric.low(), w = ((double)v.numeric.high() - lo) / (double)std::max<size_t>(1, v.numeric.samples().size());
     return Detail().integer("bin", b).num("lo", lo + (double)b * w).num("hi", lo + (double)(b + 1) * w)
-        .num("count", (double)v.values[(size_t)b]).str();
+        .num("count", (double)v.numeric.samples()[(size_t)b]).str();
 }
 
 void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const bool open = begin_window(core, v, ImVec2(360.0f, 200.0f));
     if (!open) { ImGui::End(); return; }
-    const size_t B = v.values.size();
+    const size_t B = v.numeric.samples().size();
     draw_header(core, S, v, kToolPause | kToolLog);
     under_header(core, S, v);
     {
         char tel[160], line[220];
         telemetry(tel, sizeof tel, S, v);
-        std::snprintf(line, sizeof line, "histogram bins=%zu [%.4g, %.4g]  %s", B, v.lo, v.hi, tel);
+        std::snprintf(line, sizeof line, "histogram bins=%zu [%.4g, %.4g]  %s", B, v.numeric.low(), v.numeric.high(), tel);
         debug_line(core, line);
     }
     const bool ev = true;   // gestures everywhere; events only through a sink
@@ -1524,14 +1262,14 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         ImPlot::SetupAxes(nullptr, "count", xf, yf);
         if (v.log_y) ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         setup_zoom(v);
-        const double w = B ? ((double)v.hi - (double)v.lo) / (double)B : 1.0;
+        const double w = B ? ((double)v.numeric.high() - (double)v.numeric.low()) / (double)B : 1.0;
         if (B) {
             if (v.draw_dirty || v.xs.size() != B) {
                 v.xs.resize(B);
                 v.ys.resize(B);
                 for (size_t i = 0; i < B; ++i) {
-                    v.xs[i] = (double)v.lo + ((double)i + 0.5) * w;
-                    v.ys[i] = v.values[i];
+                    v.xs[i] = (double)v.numeric.low() + ((double)i + 0.5) * w;
+                    v.ys[i] = v.numeric.samples()[i];
                 }
                 v.draw_dirty = false;
             }
@@ -1541,47 +1279,50 @@ void draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
             bool over = false;
             if (ImPlot::IsPlotHovered() && !(ev && g.down)) {
                 const ImPlotPoint mp = ImPlot::GetPlotMousePos();
-                const double fi = std::floor((mp.x - (double)v.lo) / w);
+                const double fi = std::floor((mp.x - (double)v.numeric.low()) / w);
                 if (fi >= 0.0 && fi < (double)B) {
                     const size_t i = (size_t)fi;
                     over = true;
-                    v.hover_item = (int64_t)i;
-                    ImGui::SetTooltip("[%.6g, %.6g)\ncount %.6g", (double)v.lo + (double)i * w,
-                                      (double)v.lo + (double)(i + 1) * w, (double)v.values[i]);
-                    if (ev) emit_hover(S, v, (int64_t)i, [&] { return bin_detail(v, (int64_t)i); });
+                    v.panel_events.set_hover_item((int64_t)i);
+                    ImGui::SetTooltip("[%.6g, %.6g)\ncount %.6g", (double)v.numeric.low() + (double)i * w,
+                                      (double)v.numeric.low() + (double)(i + 1) * w, (double)v.numeric.samples()[i]);
+                    if (ev)
+                        v.panel_events.emit_hover(S->events, v.name, (int64_t)i,
+                                                  [&] { return bin_detail(v, (int64_t)i); });
                 }
             }
-            v.hover_item = over ? v.hover_item : -1;
-            if (ev && !over && !g.down) v.hover_sent = -1;
+            if (!over) v.panel_events.set_hover_item(-1);
+            if (ev && !over && !g.down) v.panel_events.leave();
         }
         if (ev && B) {
             const double mx = ImPlot::GetPlotMousePos().x;
             if (plot_gesture(S, v, mx)) {
                 const bool had = v.sel_s1 > v.sel_s0;
                 if (g.selecting && g.moved) {
-                    const int64_t b0 = std::max<int64_t>(0, (int64_t)std::floor((std::min(g.d0x, g.d1x) - v.lo) / w));
-                    const int64_t b1 = std::min<int64_t>((int64_t)B, (int64_t)std::ceil((std::max(g.d0x, g.d1x) - v.lo) / w));
+                    const int64_t b0 = std::max<int64_t>(0, (int64_t)std::floor((std::min(g.d0x, g.d1x) - v.numeric.low()) / w));
+                    const int64_t b1 = std::min<int64_t>((int64_t)B, (int64_t)std::ceil((std::max(g.d0x, g.d1x) - v.numeric.low()) / w));
                     if (b1 > b0) {
                         v.sel_s0 = b0;
                         v.sel_s1 = b1;
-                        emit(S, v, "select", Detail().pair("range", v.lo + (double)b0 * w, v.lo + (double)b1 * w).str());
+                        emit(S->events, v.name, "select",
+                             Detail().pair("range", v.numeric.low() + (double)b0 * w, v.numeric.low() + (double)b1 * w).str());
                     } else if (had) {
                         v.sel_s0 = v.sel_s1 = 0;
-                        emit(S, v, "select", "{}");
+                        emit(S->events, v.name, "select", "{}");
                     }
                 } else if (!g.moved) {
                     if (g.selecting && had) {
                         v.sel_s0 = v.sel_s1 = 0;
-                        emit(S, v, "select", "{}");
+                        emit(S->events, v.name, "select", "{}");
                     }
-                    const double fi = std::floor((mx - (double)v.lo) / w);
-                    if (fi >= 0.0 && fi < (double)B) emit(S, v, "pick", bin_detail(v, (int64_t)fi));
+                    const double fi = std::floor((mx - (double)v.numeric.low()) / w);
+                    if (fi >= 0.0 && fi < (double)B) emit(S->events, v.name, "pick", bin_detail(v, (int64_t)fi));
                 }
                 v.gesture.end_selection();
             }
             if (v.sel_s1 > v.sel_s0) {
                 if (v.sel_s1 > (int64_t)B) v.sel_s0 = v.sel_s1 = 0;   // fewer bins now
-                else plot_band(v.lo + (double)v.sel_s0 * w, v.lo + (double)v.sel_s1 * w, true);
+                else plot_band(v.numeric.low() + (double)v.sel_s0 * w, v.numeric.low() + (double)v.sel_s1 * w, true);
             }
             if (g.down && g.selecting && g.moved) plot_band(g.d0x, g.d1x, false);
         }
@@ -1818,10 +1559,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
         const ImVec2 m = ImGui::GetIO().MousePos;
         ImGuiIO& io = ImGui::GetIO();
         // A CPU payload's copy, or the MTLBuffer the v1.2 view still imports.
-        const bool live_buf = v.tex_cpu && (v.tex_cpu == v.tex_copy.data() ||
-                                            (tv->slot && tv->slot.get() == v.tex_buf) ||
-                                            (tv->alloc && tv->alloc_buf == v.tex_buf));
-        const uint8_t* cpu = live_buf ? v.tex_cpu : nullptr;
+        const uint8_t* cpu = v.texture.pixels(*tv);
         tv->drawn_by_live = ev;
         if (aw < 1.0f || ah < 1.0f || tv->w <= 0 || tv->h <= 0) { ImGui::End(); return; }
         const double W = tv->w, H = tv->h;
@@ -1909,19 +1647,19 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                         v.sel_r0 = r0; v.sel_r1 = r1; v.sel_c0 = c0; v.sel_c1 = c1;
                         v.sel_rows = tv->h;
                         v.sel_cols = tv->w;
-                        emit(S, v, "select", cells_detail(v, r0, r1, c0, c1));
+                        emit(S->events, v.name, "select", cells_detail(v, r0, r1, c0, c1));
                     } else if (had) {
                         v.sel_r0 = v.sel_r1 = 0;
-                        emit(S, v, "select", "{}");
+                        emit(S->events, v.name, "select", "{}");
                     }
                 } else if (!g.moved) {
                     // A shift-click clears the selection, which an empty detail reports.
                     if (g.selecting && had) {
                         v.sel_r0 = v.sel_r1 = 0;
-                        emit(S, v, "select", "{}");
+                        emit(S->events, v.name, "select", "{}");
                     }
                     int64_t r, c;
-                    if (cell(m, &r, &c)) emit(S, v, "pick", cell_detail(v, *tv, r, c, cpu));
+                    if (cell(m, &r, &c)) emit(S->events, v.name, "pick", cell_detail(v, *tv, r, c, cpu));
                 }
                 v.gesture.end_selection();
             }
@@ -1955,8 +1693,8 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
             // A linked selection: each run of rows (or columns) that stand
             // for a selected item gets a band over the image, an outline and
             // a mark at the image's edge.
-            if ((v.link_axis == 2 || v.link_axis == 3) && !v.link_items.empty()) {
-                const bool rows = v.link_axis == 2;
+            if ((v.link.axis() == 2 || v.link.axis() == 3) && !v.link.items().empty()) {
+                const bool rows = v.link.axis() == 2;
                 const CellAxes cax = cell_axes(v);
                 const caliper_live::PayloadAxis* ax = rows ? cax.row : cax.col;
                 const int64_t n = rows ? tv->h : tv->w;
@@ -1964,7 +1702,7 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
                 auto marked = [&](int64_t i) {
                     int64_t a, b;
                     source_range(ax, i % per, i % per + 1, &a, &b);
-                    return linked_in(v, a, b);
+                    return v.link.intersects(a, b);
                 };
                 for (int64_t i = 0; i < n;) {
                     if (!marked(i)) { ++i; continue; }
@@ -1994,20 +1732,22 @@ void draw_texture_overlay(CaliperCore* core, CaliperLiveViewsState* S, View& v) 
 
         int64_t r = 0, c = 0;
         const bool in = !active && ImGui::IsWindowHovered() && cell(m, &r, &c);
-        v.hover_item = in ? r * tv->w + c : -1;
+        v.panel_events.set_hover_item(in ? r * tv->w + c : -1);
         if (in) {
             const int row = (int)r, col = (int)c;
             const size_t i = (size_t)row * (size_t)tv->w + (size_t)col;
-            if (!live_buf) {
+            if (!cpu) {
                 ImGui::SetTooltip("(%d, %d)\nvalue unavailable (payload not CPU-visible)", row, col);
             } else if (v.kind == CALIPER_LIVE_KIND_HEATMAP) {
-                ImGui::SetTooltip("(%d, %d)\nvalue %.6g", row, col, (double)((const float*)v.tex_cpu)[i]);
+                ImGui::SetTooltip("(%d, %d)\nvalue %.6g", row, col, (double)((const float*)cpu)[i]);
             } else {
-                const uint8_t* q = v.tex_cpu + i * 4;
+                const uint8_t* q = cpu + i * 4;
                 ImGui::SetTooltip("(%d, %d)\nrgba %u %u %u %u", row, col, q[0], q[1], q[2], q[3]);
             }
         }
-        if (ev && !active) emit_hover(S, v, v.hover_item, [&] { return cell_detail(v, *tv, r, c, cpu); });
+        if (ev && !active)
+            v.panel_events.emit_hover(S->events, v.name, v.panel_events.hover_item(),
+                                      [&] { return cell_detail(v, *tv, r, c, cpu); });
     }
     ImGui::End();
 }
@@ -2031,26 +1771,27 @@ std::string info_text(const CaliperCore* core, const View& v) {
                 }
             return {};
         case CALIPER_LIVE_KIND_POINTS: {
-            std::string label = v.label_count ? std::to_string(v.label_count) + " classes"
-                                : v.cur.aux       ? std::string("values")
-                                                  : std::string();
-            std::snprintf(b, sizeof b, "%lld points  %d-D%s%s", (long long)v.count, v.dims, label.empty() ? "" : "  ",
-                          label.c_str());
+            const int32_t labels = v.buffers.labels();
+            std::string label = labels ? std::to_string(labels) + " classes"
+                                : v.buffers.current().aux ? std::string("values")
+                                                          : std::string();
+            std::snprintf(b, sizeof b, "%lld points  %d-D%s%s", (long long)v.count, v.buffers.dimensions(),
+                          label.empty() ? "" : "  ", label.c_str());
             return b;
         }
         case CALIPER_LIVE_KIND_SERIES:
-            if (v.values.empty()) return {};
-            std::snprintf(b, sizeof b, "%llu steps  last %s", (unsigned long long)(v.first + v.values.size()),
-                          fmt4(v.values.back()).c_str());
+            if (v.numeric.samples().empty()) return {};
+            std::snprintf(b, sizeof b, "%llu steps  last %s", (unsigned long long)(v.numeric.start() + v.numeric.samples().size()),
+                          fmt4(v.numeric.samples().back()).c_str());
             return b;
         case kKindScene:
             if (const SceneView* sv = scene_view(v)) return sv->info();
             return {};
         case CALIPER_LIVE_KIND_HISTOGRAM: {
             double total = 0.0;
-            for (float c : v.values) total += c;
-            std::snprintf(b, sizeof b, "%zu bins  %s %s %s  n %s", v.values.size(), fmt4(v.lo).c_str(), kEllipsis,
-                          fmt4(v.hi).c_str(), fmt4(total).c_str());
+            for (float c : v.numeric.samples()) total += c;
+            std::snprintf(b, sizeof b, "%zu bins  %s %s %s  n %s", v.numeric.samples().size(), fmt4(v.numeric.low()).c_str(), kEllipsis,
+                          fmt4(v.numeric.high()).c_str(), fmt4(total).c_str());
             return b;
         }
         default:
@@ -2063,7 +1804,8 @@ std::string info_text(const CaliperCore* core, const View& v) {
 float point_size_px(uint64_t n, float scale) { return caliper_scene::default_point_size(n) * scale; }
 
 bool points_mvp(const View& v, float out[16]) {
-    const PointsScene* sc = v.points ? v.points->scene.get() : nullptr;
+    const auto& holder = v.buffers.holder();
+    const PointsScene* sc = holder ? holder->scene.get() : nullptr;
     return sc && v.tex_w > 0 && v.tex_h > 0 && sc->mvp((uint32_t)v.tex_w, (uint32_t)v.tex_h, out);
 }
 
@@ -2075,20 +1817,20 @@ bool reset_view(CaliperCore* core, const char* name) {
     const auto toggle_off = [&](bool& on, const char* toggle) {
         if (!on) return;
         on = false;
-        emit(S, v, "toggle", Detail().text("name", toggle).flag("on", false).str());
+        emit(S->events, v.name, "toggle", Detail().text("name", toggle).flag("on", false).str());
     };
     switch (v.kind) {
         case CALIPER_LIVE_KIND_POINTS:
             // F or a double click: the camera fits the data's box again at the default angles, at
             // the next frame's aspect.
-            v.fit_pending = true;
-            toggle_off(v.auto_rotate, "rotate");
-            if (v.sel_count) emit(S, v, "select", "{}");
-            if (!v.selected.empty()) ++v.sel_version;
-            v.selected.clear();
-            v.sel_count = 0;
-            v.dirty = true;
-            v.hover_dirty = true;
+            v.panel.request_fit();
+            if (v.panel.rotating()) {
+                v.panel.set_rotation(false);
+                emit(S->events, v.name, "toggle", Detail().text("name", "rotate").flag("on", false).str());
+            }
+            if (v.point_selection.count()) emit(S->events, v.name, "select", "{}");
+            v.point_selection.clear();
+            v.panel.camera_changed();
             break;
         case CALIPER_LIVE_KIND_SERIES:
         case CALIPER_LIVE_KIND_HISTOGRAM:
@@ -2098,7 +1840,7 @@ bool reset_view(CaliperCore* core, const char* name) {
             v.fit_once = true;
             v.pan_pending = false;
             v.zoom_limits = false;
-            if (v.sel_s1 != v.sel_s0) emit(S, v, "select", "{}");
+            if (v.sel_s1 != v.sel_s0) emit(S->events, v.name, "select", "{}");
             v.sel_s0 = v.sel_s1 = 0;
             v.draw_dirty = true;
             break;
@@ -2106,14 +1848,14 @@ bool reset_view(CaliperCore* core, const char* name) {
         case CALIPER_LIVE_KIND_IMAGE:
             // A double click: the image fits its area again.
             v.zoom_fitted = true;
-            if (v.sel_r1 > v.sel_r0) emit(S, v, "select", "{}");
+            if (v.sel_r1 > v.sel_r0) emit(S->events, v.name, "select", "{}");
             v.sel_r0 = v.sel_r1 = v.sel_c0 = v.sel_c1 = 0;
             break;
         case kKindScene:
             // The display menu's Reset view: the camera as the view opened, which fits the scene again.
             if (SceneView* sc = scene_view(v)) {
                 sc->reset();
-                if (sc->clear_selection()) emit(S, v, "select", "{}");
+                if (sc->clear_selection()) emit(S->events, v.name, "select", "{}");
             }
             break;
         default:
