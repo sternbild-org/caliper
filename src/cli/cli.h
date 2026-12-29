@@ -6,29 +6,7 @@
 // starting it, so it never shows a window. `shot` draws the app's instrument page
 // into an offscreen canvas (shot.h) and opens no window either.
 //
-//   caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]
-//           [--workspace <dir>]               start the app
-//   caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-//               [--hidden] [--workspace <dir>] start the app, <folder> searched first
-//   caliper list [--instruments <dir>]... [--workspace <dir>]
-//                                             list the instruments in search order
-//   caliper check <folder>                    run the pre-load checks on <folder>
-//   caliper install <folder>                  check, then copy into the user folder
-//   caliper new <name> [<dir>]                create an instrument from a template
-//   caliper build <folder>                    configure and build it, then check it
-//   caliper info                              print versions and served services
-//   caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>]
-//                [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-//                [--workspace <dir>]          write the instrument page as a PNG
-//   caliper serve [--port <n>] [--token-file <file>] [--assets <dir>]
-//                                             run the hub of wire protocol v3
-//   caliper setup [<feature>...] [--list] [--python] [--json]
-//   caliper setup --remove <feature>...
-//                                             manage optional Python features
-//   caliper demo [list | install <id> | update [<id>] | remove <id>]
-//                [--accept-license] [--no-models] [--json]
-//                                             manage built-in and external demos
-//   caliper --help                            print the usage
+// The usage text comes from registry/cli.toml.
 //
 // `--instruments <dir>` (or `--instruments=<dir>`) adds a development folder to the
 // search, before CALIPER_INSTRUMENT_PATH and the installed folders; it may be
@@ -85,6 +63,7 @@
 // needs the renderer, so only its parsing is here and main() runs it
 // (run_shot in shot.h).
 // ============================================================================
+#include "cli/usage_gen.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/names_gen.h"
@@ -138,28 +117,7 @@ struct CommandLine {
 };
 
 inline const char* usage_text() {
-    return "usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]\n"
-           "               [--workspace <dir>]\n"
-           "       caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]\n"
-           "                   [--hidden] [--workspace <dir>]\n"
-           "       caliper list [--instruments <dir>]... [--workspace <dir>]\n"
-           "       caliper check <folder>\n"
-           "       caliper install <folder>\n"
-           "       caliper new <name> [<dir>]\n"
-           "       caliper build <folder>\n"
-           "       caliper info\n"
-           "       caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>]\n"
-           "                    [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]\n"
-           "                    [--workspace <dir>]\n"
-           "       caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]\n"
-           "       caliper setup [<feature>...] [--list] [--python] [--json]\n"
-           "       caliper setup --remove <feature>...\n"
-           "       caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]\n"
-#ifdef CALIPER_WITH_BUILDER
-           "       caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]\n"
-#endif
-           "       caliper --help\n"
-           "       --url - reads one stream link from non-interactive stdin.\n";
+    return kUsageText;
 }
 
 namespace cli_detail {
@@ -538,31 +496,28 @@ inline CommandLine parse_command_line(int argc, const char* const* argv) {
         else if (cl.command == C::Demo) cl.demo_json = true;
     }
 
-    auto operands = [&](size_t lo, size_t hi, const char* name) {
+    auto operands = [&](size_t lo, size_t hi, const char* name, const char* accepted) {
         if (cl.operands.size() < lo || cl.operands.size() > hi)
-            cl.error = std::string(name) +
-                       (lo == hi ? (lo == 0 ? " takes no operands"
-                                            : " takes one folder")
-                                 : " takes a name and an optional folder");
+            cl.error = std::string(name) + " takes " + accepted;
     };
     switch (cl.command) {
         case C::Run:
         case C::Help:
             break;
         case C::Dev:
-            operands(1, 1, "dev");
+            operands(1, 1, "dev", "one folder");
             if (cl.error.empty())   // the dev folder is searched first
                 cl.instrument_dirs.insert(cl.instrument_dirs.begin(), cl.operands[0]);
             break;
-        case C::List: operands(0, 0, "list"); break;
-        case C::Info: operands(0, 0, "info"); break;
-        case C::Serve: operands(0, 0, "serve"); break;
-        case C::Check: operands(1, 1, "check"); break;
-        case C::Install: operands(1, 1, "install"); break;
-        case C::New: operands(1, 2, "new"); break;
-        case C::Build: operands(1, 1, "build"); break;
+        case C::List: operands(0, 0, "list", "no operands"); break;
+        case C::Info: operands(0, 0, "info", "no operands"); break;
+        case C::Serve: operands(0, 0, "serve", "no operands"); break;
+        case C::Check: operands(1, 1, "check", "one folder"); break;
+        case C::Install: operands(1, 1, "install", "one folder or manifest file"); break;
+        case C::New: operands(1, 2, "new", "a name and an optional folder"); break;
+        case C::Build: operands(1, 1, "build", "one folder"); break;
         case C::Shot:
-            operands(0, 0, "shot");
+            operands(0, 0, "shot", "no operands");
             if (cl.error.empty() && cl.launch_id.empty())
                 cl.error = "shot needs --launch <id>";
             else if (cl.error.empty() && cl.out.empty())
@@ -798,7 +753,7 @@ int run_build(const CommandLine& cl, const CliContext& ctx, std::ostream& out, s
 int run_setup(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
 
 // ---- caliper demo --------------------------------------------------------------
-// Built-in and external demo catalog and environments (cli_demo.h, cli_demo.cpp).
+// Built-in and external demos (demo_catalog.h and cli_demo.h).
 int run_demo(const CommandLine& cl, const CliContext& ctx, std::ostream& out, std::ostream& err);
 
 // Runs a subcommand that needs no window. Not for Run, Dev or Help, which

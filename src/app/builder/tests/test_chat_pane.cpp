@@ -31,6 +31,7 @@
 #include <future>
 #include <sstream>
 #include <thread>
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_host;
@@ -193,6 +194,30 @@ TEST_CASE("chat pane: the settings file holds the agent and the custom command, 
     CHECK(r.chat.agent.empty());
 }
 
+TEST_CASE("chat pane: a write that fails at the close keeps the previous settings file") {
+    const fs::path dir = fresh("chat-pane-late-failure");
+    const std::string path = (dir / "side-chat.json").string();
+    ChatPaneSettings s = stub_settings("--flag");
+    REQUIRE(write_chat_settings(path, s));
+    const std::string before = read_file(path);
+    s.chat.custom_name = "Another agent";
+    std::string why;
+    bool written;
+    {
+        const caliper_test::FileSizeLimit limit(8);
+        written = write_chat_settings(path, s, &why);
+    }
+    CHECK_FALSE(written);
+    CHECK(why == "cannot write " + path + ".tmp");
+    CHECK(read_file(path) == before);
+    CHECK_FALSE(fs::exists(path + ".tmp"));
+    // A folder with the name of the file: the replacement fails, and the temporary file goes too.
+    const std::string folder = (dir / "folder.json").string();
+    fs::create_directories(fs::path(folder) / "content");
+    CHECK_FALSE(write_chat_settings(folder, s, &why));
+    CHECK_FALSE(fs::exists(folder + ".tmp"));
+}
+
 TEST_CASE("chat pane: the Chat button and the column that leaves the canvas the rest of the page") {
     const fs::path dir = fresh("chat-pane-toggle");
     fs::create_directories(dir / "empty");
@@ -353,7 +378,7 @@ TEST_CASE("chat pane: the agent's command that waits for approval is one row, an
     ChatPane::Hooks h;
     // Each agent session gets an API file of its own, as AppApi issues them.
     std::vector<std::string> issued, ended_files;
-    h.start_api = [&](std::string*, std::string* started) {
+    h.start_api = [&](caliper_builder::Error*, std::string* started) {
         if (api_starts++ == 0) *started = address;   // the first call started it
         const fs::path f = dir / ("api-agent-" + std::to_string(api_starts) + ".json");
         chat_token = server.issue_token("agent", "chat");
@@ -539,7 +564,7 @@ TEST_CASE("chat pane: answer_permission answers an open agent permission request
     o.settings_path = path;
     o.path = (dir / "empty").string();
     ChatPane::Hooks h;
-    h.start_api = [&](std::string*, std::string*) { return api.string(); };
+    h.start_api = [&](caliper_builder::Error*, std::string*) { return api.string(); };
     pane.start(o, h);
     REQUIRE(a.run(pane, [&] { return pane.state() == "idle" && a.app.session(); }));
 
@@ -588,7 +613,7 @@ TEST_CASE("chat pane: the chat commands read and act on the pane's conversation,
     o.settings_path = path;
     o.path = (dir / "empty").string();
     ChatPane::Hooks h;
-    h.start_api = [&](std::string*, std::string*) { return api.string(); };
+    h.start_api = [&](caliper_builder::Error*, std::string*) { return api.string(); };
     pane.start(o, h);
     REQUIRE(a.run(pane, [&] { return a.app.session() != nullptr; }));
     caliper_builder::Session& session = *a.app.session();

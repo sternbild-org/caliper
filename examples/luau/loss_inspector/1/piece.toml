@@ -1,0 +1,15 @@
+# piece.toml inside <workspace>/pieces/loss_inspector/1/
+name = "loss_inspector"
+version = 1
+description = "Interactive loss chart and threshold control"
+
+[[params]]
+name = "smoothing"
+type = "f32"
+default = 0.25
+min = 0.0
+max = 0.99
+title = "Smoothing"
+
+[ui]
+frame_ms = 4.0

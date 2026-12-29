@@ -22,6 +22,7 @@
 #include "core/runner/run_connection.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_server.h"
 #include "../../../../tests/support/probe_metadata.h"
 #include "../../../../tests/support/intervention_metadata.h"
 
@@ -165,6 +166,28 @@ TEST_CASE("runner: native interpretation validation and protocol errors need no 
         REQUIRE(connection.send_control("set", "prompt", prompt, 0, &why) != 0);
         until([&] { return received.size() == 3; });
         CHECK(received.back().value.as_string() == prompt);
+        wire::Error error;
+        error.in_reply_to = CALIPER_NET_MSG_CONTROL;
+        error.request_id = id;
+        error.code = CALIPER_NET_ERR_BAD_REQUEST;
+        error.message = "The fixture ended this request.";
+        send(error);
+    }
+    SUBCASE("a session that refuses control changes nothing") {
+        wire::Controls controls;
+        controls.run.set("state", "running");
+        controls.control = false;
+        CHECK(connection.control_allowed());
+        send(controls);
+        send(wire::Ping{20});
+        until([&] { return pong == 20; });
+        CHECK_FALSE(connection.control_allowed());
+        CHECK(connection.interpret("trace.validate", {{"prompt", prompt}}, 0)["error"]["code"] == "run.control_not_allowed");
+        controls.control.reset();
+        send(controls);
+        send(wire::Ping{21});
+        until([&] { return pong == 21; });
+        CHECK(connection.control_allowed());
         wire::Error error;
         error.in_reply_to = CALIPER_NET_MSG_CONTROL;
         error.request_id = id;
@@ -1301,7 +1324,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // socket, whose system answers with the reset; a later write fails once
     // the runner's socket took it. The reply is still unread, so the runner
     // starts the fork only if it reads what is left after its write failed
-    // (src/protocol/net/ws.cpp).
+    // (src/protocol/net/ws_connection.cpp).
     {
         const std::string link = read_file(link_file_of(t.w.ws, "base").string());
         const std::size_t colon = link.find("127.0.0.1:");

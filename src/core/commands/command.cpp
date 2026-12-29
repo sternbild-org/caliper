@@ -1,9 +1,11 @@
 #include <core/commands/command.h>
+#include "core/events_gen.h"
 #include <core/commands/registry.h>   // CommandOutput
 #include <core/commands/schema.h>
 
 #include "protocol/caliper_codes.gen.h"
 
+#include <iterator>
 #include <mutex>
 #include <utility>
 
@@ -26,6 +28,9 @@ Error invalid(std::string message, std::string where) {
     return Error(caliper_codes::kCommandInvalidInvocation, std::move(message), std::move(where));
 }
 
+constexpr CommandOrigin kOrigins[] = {CommandOrigin::ui,  CommandOrigin::builder, CommandOrigin::agent,
+                                      CommandOrigin::mcp, CommandOrigin::api,     CommandOrigin::viewer};
+
 // A string that is safe to dump: invalid UTF-8 is replaced.
 json safe_string(const std::string& s) {
     json j = s;
@@ -37,21 +42,29 @@ json safe_string(const std::string& s) {
 
 const char* command_origin_name(CommandOrigin origin) {
     switch (origin) {
-        case CommandOrigin::ui: return "ui";
-        case CommandOrigin::builder: return "builder";
-        case CommandOrigin::agent: return "agent";
-        case CommandOrigin::mcp: return "mcp";
-        case CommandOrigin::api: return "api";
-        case CommandOrigin::viewer: return "viewer";
+        case CommandOrigin::ui: return event_origin::kUi;
+        case CommandOrigin::builder: return event_origin::kBuilder;
+        case CommandOrigin::agent: return event_origin::kAgent;
+        case CommandOrigin::mcp: return event_origin::kMcp;
+        case CommandOrigin::api: return event_origin::kApi;
+        case CommandOrigin::viewer: return event_origin::kViewer;
     }
-    return "ui";
+    return event_origin::kUi;
 }
 
 std::optional<CommandOrigin> command_origin_from_name(std::string_view name) {
-    for (const CommandOrigin o : {CommandOrigin::ui, CommandOrigin::builder, CommandOrigin::agent,
-                                  CommandOrigin::mcp, CommandOrigin::api, CommandOrigin::viewer})
+    for (const CommandOrigin o : kOrigins)
         if (name == command_origin_name(o)) return o;
     return std::nullopt;
+}
+
+std::string command_origin_names() {
+    std::string names;
+    for (const CommandOrigin o : kOrigins) {
+        if (!names.empty()) names += o == std::end(kOrigins)[-1] ? " or " : ", ";
+        names += command_origin_name(o);
+    }
+    return names;
 }
 
 const char* resource_name(Resource resource) {
@@ -237,7 +250,7 @@ CommandInvocationParse command_invocation_from_json(const json& v) {
     }
     const auto origin = command_origin_from_name(v["origin"].get_ref<const std::string&>());
     if (!origin) {
-        out.error = invalid("The origin is ui, builder, agent, mcp, api or viewer.", "origin");
+        out.error = invalid("The origin is " + command_origin_names() + ".", "origin");
         return out;
     }
     inv.origin = *origin;
@@ -352,6 +365,7 @@ json command_result_to_json(const CommandResult& r) {
                       {"message", safe_string(r.error.message)},
                       {"where", safe_string(r.error.where)}};
         if (r.error.job) error["job"] = *r.error.job;
+        if (r.error.session) error["session"] = *r.error.session;
         if (!r.approval.empty()) error["approval"] = safe_string(r.approval);
         out["error"] = std::move(error);
     }
@@ -385,6 +399,10 @@ CommandResultParse command_result_from_json(const json& v) {
         if (k == "job") {
             if (!item.value().is_number_unsigned()) return fail("A job ID is an unsigned integer.", "error.job");
             r.error.job = item.value().get<std::uint64_t>();
+            continue;
+        }
+        if (k == "session" && item.value().is_string()) {
+            r.error.session = item.value().get<std::string>();
             continue;
         }
         if (k != "code" && k != "message" && k != "where" && k != "approval")

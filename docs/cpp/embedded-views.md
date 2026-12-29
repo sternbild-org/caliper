@@ -36,16 +36,20 @@ A core draws after you attach exactly one canvas:
 
 When a window resizes or changes display DPI, call `core.resize(width, height, scale)` with physical pixel dimensions.
 
-## Live Stream Attachment
+## Canvas and Live Stream Attachment
 
-On macOS, a core can display data from an active `caliper::Session`, a Caliper Py process, or a `caliper serve` hub (Windows hosts push views directly through `view_tensor()` and `show_*()`):
+The first two calls attach a canvas. The other calls attach a live stream on macOS. The stream can come from a `caliper::Session`, a Caliper Py process, or a `caliper serve` hub. On Windows, use `view_tensor()` and `show_*()` to supply views directly.
 
-| Attachment Call | Source |
+<!-- BEGIN checked cpp_headers attachments embed Core -->
+| Attachment Call | Purpose |
 |---|---|
-| `core.attach(session)` | Attaches via WebSocket when `session.serving()` is true, else via POSIX shared memory when `session.local_open()` is true |
-| `core.attach_url(url)` | Accepts a `ws://` stream link or an `http://` page link with a valid token on `127.0.0.1` or `localhost`. The WebSocket path must be `/v3/stream`. |
-| `core.attach_session(name)` | Attaches to a named macOS POSIX shared-memory live session |
+| `core.attach_window(native_view, width, height, content_scale)` | Attaches a [native window](#window-and-offscreen-canvases) as the canvas. |
+| `core.attach_offscreen(width, height, content_scale)` | Attaches an [offscreen canvas](#window-and-offscreen-canvases) for image output. |
+| `core.attach_session(session_name, data_root)` | Attaches to a macOS POSIX shared-memory live session by its token. `data_root` is the data folder of the session, or empty for the default one |
 | `core.attach_pid(pid, data_root)` | Finds and attaches to the local macOS session opened by a process ID |
+| `core.attach_url(url)` | Accepts a `ws://` stream link or an `http://` page link with a valid token on `127.0.0.1` or `localhost`. The WebSocket path must be `/v3/stream`. |
+| `core.attach(session)` | Attaches via WebSocket when `session.serving()` is true, else via POSIX shared memory when `session.local_open()` is true |
+<!-- END checked cpp_headers attachments embed Core -->
 
 When a live stream attaches, `core.frame()` polls the stream automatically before each render pass. You can also call `core.poll()` explicitly, pause live updates with `core.set_paused(true)`, inspect metrics with `core.live_status()`, and disconnect with `core.detach()`.
 
@@ -59,6 +63,8 @@ When your data already lives in the same process, pass `caliper::TensorView` dir
 For `show_heatmap()` and `show_points()`, when `LiveApplyOptions::vmin` or `vmax` stays unset, `Core` enables automatic range calculation for contiguous CPU `F32` tensors or explicit `stats`. `show_points()` also pads contiguous CPU `(N, 2)` float tensors to `(N, 3)` automatically.
 
 ## Readback and Standalone PNG Export
+
+The header `<caliper/rgba_image.hpp>` defines `caliper::embed::RgbaImage`. You can include it directly or through `<caliper/embed.hpp>`. The caller can set `width`, `height` and `pixels` directly.
 
 On an offscreen canvas, `core.read_pixels()` returns an `RgbaImage` that holds the last rendered frame. `core.view_readback(name)` and `core.live_view_readback(name)` read one view texture directly without window chrome, and `core.live_view_values(name)` reads back raw float series or histogram values.
 

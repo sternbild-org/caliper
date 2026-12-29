@@ -145,6 +145,8 @@ public:
     // "save: saved at step 14", "selection units: 4 items"), oldest first; a
     // host may log them. Cleared by the call.
     std::vector<std::string> take_log();
+    // What a host logs in place of a line whose text it must not show.
+    static constexpr const char* kPrivateLine = "control update (private)";
 
     struct Counts {
         uint64_t sent = 0;        // CONTROLs handed to the source
@@ -184,7 +186,7 @@ private:
         std::weak_ptr<EvaluationControl> watch{};
     };
     // The run.eval requests of one key, which names one requester ("" for a request without a key): the
-    // request on the wire and the newest request that waits for its reply.
+    // request on the wire and the newest request that waits for its reply or for the connection.
     struct EvalLane {
         EvalDispatch in_flight;
         std::optional<PendingEval> pending;
@@ -200,6 +202,8 @@ private:
     void end_eval_lanes(const std::string& code, const std::string& message);
     EvalDispatch eval_dispatch(const caliper_net::Json& params) const;
     void dispatch_pending_eval(const std::string& key);
+    bool script_returns() const;
+    bool connection_ended() const;
     uint32_t send(const char* op, const std::string& name, const caliper_net::Json& value, uint32_t count);
     void refuse(const std::string& what, const std::string& why);
 
@@ -214,7 +218,7 @@ private:
     uint32_t text_epoch_ = 0;
     std::map<uint32_t, std::string> runs_;     // run request -> action
     std::map<uint32_t, std::pair<std::string, ControlReply>> interpretations_;
-    std::map<std::string, EvalLane, std::less<>> eval_lanes_;   // by key; a key with nothing in flight has no lane
+    std::map<std::string, EvalLane, std::less<>> eval_lanes_;   // by key; a key with no request has no lane
     uint32_t next_eval_alias_id_ = 0x80000000u;
     std::map<uint32_t, uint32_t> eval_aliases_;
     std::deque<uint32_t> eval_alias_order_;
@@ -222,6 +226,7 @@ private:
     uint64_t interpretation_start_ = 0;
     uint64_t interpretation_connection_ = 0;
     int32_t interpretation_pid_ = 0;
+    bool interpretation_announced_ = false;   // by the script of this session, on this or an earlier connection
     std::map<uint32_t, std::string> ops_;      // pause/resume/step request -> op
     std::map<std::string, Result> results_;
     Result notice_;

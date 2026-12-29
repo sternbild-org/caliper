@@ -3,9 +3,9 @@ interpreter in isolated mode:
 
     python -I test_loader_host.py <loader_host.py> <scratch folder>
 
-The host is imported by its path, as Caliper runs it, and every file the tests
-write lies under the scratch folder, which is inside the build tree. Only the
-standard library, numpy and, when installed, pyarrow are used.
+The tests import loader_host.py by path, as Caliper does. They write files
+only in the scratch folder under the build tree. They use the standard
+library, NumPy and, when available, PyArrow.
 """
 import importlib.util
 import json
@@ -32,7 +32,7 @@ def load_host(path):
 
 def has_pyarrow():
     try:
-        import pyarrow.parquet  # noqa: F401
+        import pyarrow.parquet  # noqa: F401  The Parquet tests require this optional module.
     except ImportError:
         return False
     return True

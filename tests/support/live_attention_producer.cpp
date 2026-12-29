@@ -40,6 +40,7 @@
 #include "protocol/net/hub.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 #include "runtime/live/stream_url.h"
 #include "support/stream_file.h"
 

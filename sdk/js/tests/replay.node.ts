@@ -5,7 +5,7 @@ import test from 'node:test';
 import { isStreamUrl, parseRecording, ReplaySource } from '../client/replay.js';
 import { decode, encode } from '../protocol/codec.js';
 import {
-  KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
+  KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN, STAMP_ABSENT,
   type Message, type SeriesMsg, type SnapshotMsg, type ViewEntry,
 } from '../protocol/messages.js';
 
@@ -313,4 +313,108 @@ test('ReplaySource reports streaming byte progress via onProgress', async () => 
   } finally {
     g.fetch = savedFetch;
   }
+});
+
+test('replay sends no future snapshot on open or after a backward seek', async () => {
+  // Loss starts at zero and gives the timeline a step between the two weight samples.
+  const src = new ReplaySource('sample.calrec', { bytes: makeSampleRecording([5, 10]), initialStep: 'first' });
+  const client: [number, bigint][] = [];
+  const frames: [number, bigint][] = [];
+  src.listen({ onSnapshot: (m) => client.push([src.currentStep, m.stamp![0]]) });
+  src.subscribe('weights');
+  src.connect();
+  await src.ready;
+  assert.equal(src.currentStep, 0);
+  const peer = src.attachFramePeer((frame) => {
+    const m = decode(frame);
+    if (m.type === 'snapshot') frames.push([src.currentStep, m.stamp![0]]);
+  });
+  peer.receive(encode({ type: 'hello', role: 'viewer', capabilities: [] }, PROTOCOL_MINOR_3_2));
+  peer.receive(encode({ type: 'subscribe', sub: 2, view: 'weights', request_id: 1 }, PROTOCOL_MINOR_3_2));
+
+  for (const step of [5, 7, 10, 0, 5]) {
+    src.seekStep(step);
+    assert.equal(src.currentStep, step);
+  }
+  peer.detach();
+  src.close();
+  const expected = [[5, 5n], [7, 5n], [10, 10n], [5, 5n]];
+  assert.deepEqual({ client, frames }, { client: expected, frames: expected });
+});
+
+/** A replay of one series, and the series messages that its listener and its frame peer get at each step. */
+async function seriesAtSteps(messages: Omit<SeriesMsg, 'type' | 'sub' | 'view' | 'stamp_ns'>[]) {
+  const bytes = concatFrames([
+    { type: 'views', views: [{ id: 1, name: 'loss', kind: KIND_IDS.series, sources: [] }] },
+    ...messages.map((m): Message => ({ type: 'series', sub: 1, view: 'loss', stamp_ns: 1, ...m })),
+  ]);
+  const src = new ReplaySource('loss.calrec', { bytes, initialStep: 'first' });
+  const client: SeriesMsg[] = [];
+  const frames: SeriesMsg[] = [];
+  src.listen({ onSeries: (m) => client.push(m) });
+  src.subscribe('loss');
+  src.connect();
+  await src.ready;
+  const peer = src.attachFramePeer((frame) => {
+    const m = decode(frame);
+    if (m.type === 'series') frames.push(m);
+  });
+  peer.receive(encode({ type: 'hello', role: 'viewer', capabilities: [] }, PROTOCOL_MINOR_3_2));
+  peer.receive(encode({ type: 'subscribe', sub: 1, view: 'loss', request_id: 1 }, PROTOCOL_MINOR_3_2));
+  for (let i = 1; i < src.steps.length; i++) src.seekIndex(i);
+  peer.detach();
+  src.close();
+  const shown = (ms: SeriesMsg[]) => ms.map((m) => ({ start: m.start, total: m.total, values: [...m.values] }));
+  return { steps: [...src.steps], client: shown(client), frames: shown(frames) };
+}
+
+test('a series sample without a step adds none to the timeline and shows with the sample before it', async () => {
+  const stamps = (...steps: bigint[]) => new BigInt64Array(steps.flatMap((step) => [step, 7n]));
+  // Two samples come before the first recorded step and one after the last. The first step shows the two.
+  const values = new Float32Array([5, 4, 3, 2, 1]);
+  const at5 = { start: 0, total: 3, values: [5, 4, 3] }, at10 = { start: 0, total: 5, values: [5, 4, 3, 2, 1] };
+  const want = { steps: [5, 10], client: [at5, at10], frames: [at5, at10] };
+  assert.deepEqual(await seriesAtSteps([
+    { start: 0, total: 5, values, stamps: stamps(STAMP_ABSENT, STAMP_ABSENT, 5n, 10n, STAMP_ABSENT), stamps_t: 2 },
+  ]), want);
+  // The same samples in messages with no stamp, with a stamp for each value and with one stamp for all values.
+  assert.deepEqual(await seriesAtSteps([
+    { start: 0, total: 2, values: values.subarray(0, 2) },
+    { start: 2, total: 4, values: values.subarray(2, 4), stamps: stamps(5n, 10n), stamps_t: 2 },
+    { start: 4, total: 5, values: values.subarray(4), stamp: stamps(STAMP_ABSENT) },
+  ]), want);
+});
+
+test('a run without steps replays by sample index and by snapshot number', () => {
+  const snap = (seq: number): Message => ({
+    type: 'snapshot', sub: 2, view: 'weights', seq, stamp_ns: seq, kind: KIND_IDS.heatmap, data_view: {},
+    data: new Float32Array([seq]), shape: [1, 1], colormap: 0, flags: 0, vmin: 0, vmax: 1, stats: [seq, seq], axes: [],
+    stamp: new BigInt64Array([STAMP_ABSENT, 7n]),
+  });
+  assert.deepEqual(parseRecording(concatFrames([snap(1), snap(2)])).steps, [1, 2]);
+  const series: Message = {
+    type: 'series', sub: 1, view: 'loss', start: 0, total: 2, stamp_ns: 1, values: new Float32Array([2, 1]),
+    stamps: new BigInt64Array([STAMP_ABSENT, 7n, STAMP_ABSENT, 8n]), stamps_t: 2,
+  };
+  assert.deepEqual(parseRecording(concatFrames([series])).steps, [0, 1]);
+});
+
+test('a decimated series keeps each value at its absolute index and its gaps empty', async () => {
+  const decimated = {
+    start: 0, total: 6, values: new Float32Array([3, 2, 1]), indices: new BigInt64Array([0n, 2n, 5n]), decimated: 2,
+  };
+  const shown = [[3], [3, NaN, 2], [3, NaN, 2, NaN, NaN, 1]].map((values) => ({ start: 0, total: values.length, values }));
+  assert.deepEqual(await seriesAtSteps([decimated]), { steps: [0, 2, 5], client: shown, frames: shown });
+  const stamps = new BigInt64Array([10n, 1n, 40n, 2n, 90n, 3n]);
+  assert.deepEqual(await seriesAtSteps([{ ...decimated, stamps, stamps_t: 2 }]), { steps: [10, 40, 90], client: shown, frames: shown });
+});
+
+test('a replay sends the newest values of a series that is longer than one message', async () => {
+  // Each viewer holds fewer values than one message carries.
+  const total = LIMITS.seriesMaxValues + 10;
+  const { frames } = await seriesAtSteps([
+    { start: 0, total, values: new Float32Array([2, 1]), indices: new BigInt64Array([0n, BigInt(total - 1)]), decimated: 2 },
+  ]);
+  const { start, total: end, values } = frames.at(-1)!;
+  assert.deepEqual([start, end, values.length, values.at(-1)], [10, total, LIMITS.seriesMaxValues, 1]);
 });

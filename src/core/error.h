@@ -21,6 +21,8 @@ struct Error {
     std::string where;
     // A busy command can name its holder. An external process has no session job.
     std::optional<std::uint64_t> job;
+    // The present session, when the cursor of the request belongs to another one.
+    std::optional<std::string> session;
 
     Error() = default;
     Error(std::string c, std::string m, std::string w = {})

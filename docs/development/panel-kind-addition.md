@@ -4,15 +4,17 @@ The declarative `blueprint::Primitive` list is frozen, and Caliper adds no new d
 
 ## Visual Taxonomies
 
-Caliper separates five visual taxonomies across its headers and runtimes. Mixed taxonomies create schema drift or break browser parity.
+The blueprint schema gives the values for panels, scene entities and controls. The patch commands `panel.patch` and `control.patch` use the same values for their respective fields.
 
-| Taxonomy | Definition Location | Current Scope |
-|---|---|---|
-| `blueprint::Primitive` | `src/core/blueprint/blueprint.h` | Frozen at eight declarative panel kinds (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, `scene`) plus `ui` |
-| `blueprint::DrawKind` | `src/core/blueprint/entity.h` | Three declarative geometry kinds inside a `scene` panel: `points`, `lines`, `surface` |
-| `blueprint::ControlKind` | `src/core/blueprint/control.h` | Frozen at three layout control widgets: `slider`, `button`, and `transport` |
-| `CaliperLiveKind` | `sdk/c/include/caliper/live.h` | Six live payloads including `HEATMAP`, `IMAGE`, `POINTS`, `SERIES`, `HISTOGRAM` and `AUDIO` |
-| `PanelRenderer` | `src/runtime/blueprint_runtime/blueprint_offscreen.h` | Abstract offscreen callback interface that renders one panel to PNG for `panel.render` |
+<!-- BEGIN checked schemas taxonomies -->
+| Taxonomy | Definition Location | Field | Values |
+|---|---|---|---|
+| `blueprint::Primitive` | `src/core/blueprint/blueprint.h` | `primitive` | `series, heatmap, points, histogram, table, image, text, scene, ui` |
+| `blueprint::DrawKind` | `src/core/blueprint/entity.h` | `draw` | `points, lines, surface` |
+| `blueprint::ControlKind` | `src/core/blueprint/control.h` | `kind` | `slider, button, transport` |
+<!-- END checked schemas taxonomies -->
+
+Keep the live payloads and the renderer separate from these fields. `CaliperLiveKind` in `sdk/c/include/caliper/live.h` defines `HEATMAP`, `IMAGE`, `POINTS`, `SERIES`, `HISTOGRAM` and `AUDIO`. The callback interface `PanelRenderer` in `src/runtime/blueprint_runtime/blueprint_offscreen.h` renders a panel to PNG for `panel.render`.
 
 ## Frozen Primitive Lowering
 
@@ -20,7 +22,8 @@ Caliper separates five visual taxonomies across its headers and runtimes. Mixed 
 
 The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 
-| Frozen Primitive | Stock Piece |
+<!-- BEGIN generated schemas frozen -->
+| Frozen Panel Kind | Piece |
 |---|---|
 | `series` | `panel_series@1` |
 | `heatmap` | `panel_heatmap@1` |
@@ -30,6 +33,7 @@ The browser compiles the same blueprint runtime and stock pieces to WebAssembly.
 | `image` | `panel_image@1` |
 | `text` | `panel_text@2` |
 | `scene` | `panel_scene@2` |
+<!-- END generated schemas frozen -->
 
 ## Custom Visuals in UI Pieces
 

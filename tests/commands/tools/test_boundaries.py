@@ -1,6 +1,6 @@
 """Run each published checker on independent, temporary source trees."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from importlib.util import spec_from_file_location
 from pathlib import Path
 import subprocess
@@ -47,10 +47,6 @@ class PlatformConditions(SourceCases, unittest.TestCase):
     other = "#if CALIPER_HAVE_VULKAN\n#endif\n"
     support = {}
 
-    def findings(self):
-        now = platform.count(git_base.tree_texts(self.root, platform.shared))
-        return Counter({(path, condition): uses for condition, files in now.items() for path, uses in files.items()})
-
     def test_only_implementation_paths_are_exempt(self):
         for path in ("src/core/platform/mac.mm", "src/app/platform/win.cpp",
                      "src/compute/device/metal/memory.mm", "src/compute/device/host/probe.cpp",
@@ -60,7 +56,7 @@ class PlatformConditions(SourceCases, unittest.TestCase):
 
     def test_device_registry_is_shared(self):
         self.write("src/compute/device/registry.cpp", self.other)
-        self.assertIn(("src/compute/device/registry.cpp", "if CALIPER_HAVE_VULKAN"), self.findings())
+        self.assertIn(("src/compute/device/registry.cpp", "#if CALIPER_HAVE_VULKAN"), self.findings())
 
     def test_continuation_in_an_elif_counts_once(self):
         self.write(self.source, "#if X\n# elif X || \\\n defined(__linux__) || defined(__APPLE__)\n#endif\n")
@@ -75,8 +71,34 @@ class PlatformConditions(SourceCases, unittest.TestCase):
         self.assertEqual(self.findings().total(), 1)
 
 
-class PlatformGrowth(unittest.TestCase):
-    """Compare a working tree with the commit that a branch started from."""
+    def test_python_os_name_in_shared_code_counts(self):
+        self.write("sdk/python/caliper/probe.py", 'import sys\nfrom os import name\nif sys.platform == "darwin":\n    pass\n')
+        self.assertEqual(self.findings(), Counter([
+            ("sdk/python/caliper/probe.py", "sys.platform"), ("sdk/python/caliper/probe.py", "os.name")]))
+
+    def test_python_platform_packages_are_exempt(self):
+        for path in ("sdk/python/caliper/_platform/system_mac.py", "src/agent/sidecar/platform/keys_win.py",
+                     "tests/acceptance/platforms/desktop.py", "tools/shaders/shader_platform/__init__.py"):
+            self.write(path, 'import os\nPOSIX = os.name == "posix"\n')
+        self.assertFalse(self.findings())
+
+    def test_python_tests_and_tools_count(self):
+        for path in ("sdk/python/tests/test_probe.py", "tools/package/package_mac.py"):
+            self.write(path, 'import platform\nMAC = platform.system() == "Darwin"\n')
+        self.assertEqual(self.findings(), Counter([
+            ("sdk/python/tests/test_probe.py", "platform.system"), ("tools/package/package_mac.py", "platform.system")]))
+
+    def test_python_text_outside_code_is_ignored(self):
+        self.write("sdk/python/caliper/probe.py", '"""Read sys.platform in the platform package."""\n# os.name\nTEXT = "platform.system"\n')
+        self.assertFalse(self.findings())
+
+
+class BaseComparison(unittest.TestCase):
+    """Compare a working tree with the commit that a branch started from.
+
+    The test design check and the retired word check compare their counts in
+    this way. The cases count platform conditions as their detail.
+    """
 
     windows = "#ifdef _WIN32\n#endif\n"
     linux = "#ifdef __linux__\n#endif\n"
@@ -105,8 +127,20 @@ class PlatformGrowth(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
 
+    @staticmethod
+    def count(texts):
+        files = defaultdict(Counter)
+        for path, text in texts:
+            for condition in platform.conditions(text):
+                files[condition][path] += 1
+        return files
+
     def errors(self, base=None):
-        return platform.check(self.root, base)
+        commit = git_base.resolve(self.root, base, "The check")
+        now = self.count(git_base.tree_texts(self.root, platform.shared))
+        then = self.count(git_base.base_texts(self.root, commit, platform.shared))
+        return [f"#{detail}: {current} uses, {old} at the base. More uses in: {', '.join(paths)}"
+                for detail, current, old, paths in git_base.growth(now, then)]
 
     def test_move_and_split_pass_with_no_other_edit(self):
         (self.root / "src/core/a.cpp").unlink()
@@ -169,6 +203,34 @@ class Includes(SourceCases, unittest.TestCase):
             (source, "app/builder/app_session.h"),
             (source, "app/pages/instrument_page.h"),
         ]))
+
+    def test_include_directory_cannot_hide_a_folder(self):
+        self.write("tools/shaders/library/include/caliper/library.h", "")
+        self.write(self.source, '#include "caliper/library.h"\n#include <caliper/library.h>\n')
+        self.assertEqual(self.findings(), Counter({
+            (self.source, "tools/shaders/library/include/caliper/library.h"): 2}))
+
+    def test_bare_name_cannot_hide_a_module(self):
+        self.write("src/agent/mcp/tests/helper.h", "")
+        self.write("src/app/probe.cpp", '#include "helper.h"\n')
+        self.assertEqual(self.findings(), Counter([("src/app/probe.cpp", "agent/mcp/tests/helper.h")]))
+
+    def test_header_beside_the_file_is_the_one_included(self):
+        self.write("src/agent/mcp/tests/helper.h", "")
+        self.write("src/app/helper.h", "")
+        self.write("src/app/probe.cpp", '#include "helper.h"\n')
+        self.assertFalse(self.findings())
+
+    def test_name_with_two_files_meets_the_rule_of_each(self):
+        self.write("src/agent/mcp/tests/shared/helper.h", "")
+        self.write("src/runtime/loading/shared/helper.h", "")
+        self.write("src/app/probe.cpp", '#include "shared/helper.h"\n')
+        self.assertEqual(self.findings(), Counter([("src/app/probe.cpp", "agent/mcp/tests/shared/helper.h")]))
+
+    def test_bare_name_in_angle_brackets_is_a_system_header(self):
+        self.write("src/agent/mcp/platform/stdio.h", "")
+        self.write("src/app/probe.cpp", "#include <stdio.h>\n")
+        self.assertFalse(self.findings())
 
     def test_module_tests_inherit_layer_and_module_rules(self):
         source = "src/runtime/loading/tests/probe.cpp"

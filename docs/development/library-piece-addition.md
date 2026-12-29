@@ -37,25 +37,73 @@ Layout fields accept only seven aligned WGSL types: `f32`, `i32`, `u32`, `vec2<f
 
 `check_source()` in `src/compute/programs/sandbox.cpp` refuses `enable`, `requires`, and `diagnostic`, and no entry point may take the name `main`. During draw composition, `blank_other_entries()` in `src/compute/programs/compose_draw.cpp` replaces unrelated entry points with spaces and keeps line numbers intact. As a result, a compute entry that writes a `[[draw.buffers]]` binding does not break compilation of a read-only render pass.
 
+The registry gives these WGSL limits. The workgroup storage limit applies to each compute pass.
+
+<!-- BEGIN generated registry limits wgsl -->
+| Limit | Value |
+|---|---|
+| Maximum total compute shader invocations in one WGSL workgroup. | 256 |
+| Maximum inter-stage shader variables passed between vertex and fragment entries. | 16 |
+| Maximum bytes of `var&lt;workgroup&gt;` variables that one compute pass of a piece uses. | 16384 |
+| Maximum storage buffers bound in a single WGSL shader stage. | 8 |
+<!-- END generated registry limits wgsl -->
+
+Each draw stage reserves one storage slot for `caliper_selection`. A piece can use the other seven slots. The axis limits of `kWorkgroupAxisMax` apply in addition to the total invocation limit.
+
+<!-- by hand: No declaration combines the sampled texture check, prelude reservations and axis limits. -->
 | Limit Category | Source Constant or Check | Enforced Cap |
 |---|---|---|
-| Storage buffers per draw stage | `check_web_limits()` | 8 total (7 piece buffers plus `caliper_selection`) |
 | Sampled textures per draw pass | `check_web_limits()` | 16 total (with `caliper_colormaps` and read targets) |
-| Workgroup invocations and axes | `piece_reflection.cpp` | 256 invocations, max `(256, 256, 64)` per axis |
-| Workgroup memory per compute pass | `piece_reflection.cpp` | 16,384 bytes of `var<workgroup>` |
-| Dispatch workgroups per axis | `kWorkgroupsMax` | 65,535 per dimension |
-| Private resource or draw buffer | `kResourceBytesMax` | 64 MiB |
-| Published buffer resource | `kPublishedResourceBytesMax` | 128 MiB |
-| Published texture resource | `kPublishedTextureBytesMax` | 256 MiB (max side 8,192 pixels) |
-| All published resources combined | `kPublishedBytesMax` | 512 MiB |
-| Literal text table strings | `kStrings` | 4,096 strings |
-| Buffer text table strings | `kBufferStrings` | 8,224 strings |
-| Bytes per text string | `kStringBytes` | 64 UTF-8 bytes |
-| Placed labels per frame | `kLabels` | 512 labels |
+| Workgroup invocations and axes | `piece_reflection.cpp` | max `(256, 256, 64)` per axis |
+
+The [piece limits](../reference/piece-format.md#quantitative-limits) give the constants for dispatch, private and published resources, strings and labels. The fixed limit for all published resources of one piece is `kPublishedBytesMax`.
+The step history has a separate memory budget. Its floor equals that fixed limit. The table lists the settings that the registry checks in `piece.h`. See [Product Limits](../reference/limits.md) for their units and scope.
+
+<!-- BEGIN generated registry settings src/compute/programs/piece.h -->
+| Setting | Value |
+|---|---|
+| `history_resource_budget` | derived_budget (basis=history_budget), floor 512 MiB |
+| `piece_ui_frame_ms_default` | 4 |
+| `piece_ui_frame_ms_max` | 16 |
+| `program_source_max` | 65536 |
+| `program_max_inputs` | 8 |
+| `program_memory_mb_max` | 512 |
+| `program_workgroups_max` | 65535 |
+| `program_params_max` | 16 |
+| `wire_resource_max_count` | 8 |
+| `wire_resource_version_max_bytes` | 134217728 |
+| `wire_resource_texture_version_max_bytes` | 268435456 |
+| `wire_resource_stride_max` | 256 |
+| `wire_resource_side_max` | 8192 |
+| `wire_piece_name_max` | 32 |
+| `wire_piece_version_max` | 1000000 |
+| `piece_max_fields` | 16 |
+| `piece_buffer_count_max` | 33554432 |
+| `piece_private_resource_bytes` | 67108864 |
+| `piece_max_derive_passes` | 8 |
+| `piece_max_draw_passes` | 16 |
+| `piece_max_draw_buffers` | 4 |
+| `piece_max_targets` | 4 |
+| `piece_max_imports` | 8 |
+| `piece_max_depends` | 8 |
+| `piece_max_sample_bytes` | 1048576 |
+| `piece_max_instances` | 4194304 |
+| `piece_max_vertices` | 65536 |
+| `piece_draw_frame_ms_max` | 16 |
+| `piece_max_pick_fields` | 8 |
+| `piece_max_strings` | 4096 |
+| `piece_max_buffer_strings` | 8224 |
+| `piece_max_string_bytes` | 64 |
+| `piece_max_labels` | 512 |
+| `piece_keep_versions_max` | 4096 |
+| `piece_ui_source_max` | 262144 |
+| `program_default_memory_mb` | 64 |
+| `history_resource_keep_default` | 256 |
+<!-- END generated registry settings src/compute/programs/piece.h -->
 
 ## Piece Verification Suites
 
-Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `src/runtime/draw/tests/test_draw_runtime.cpp` for compile, reflection, budget, and pick checks on native hosts.
+Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `caliper_gfx_draw_tests` for native checks of compilation, reflection, budgets and picks. See `src/runtime/draw/tests/test_draw_programs.cpp` and `src/runtime/draw/tests/test_draw_selection.cpp`.
 
 Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Set `CALIPER_WASM_DIR` to the folder with the WebAssembly views. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 

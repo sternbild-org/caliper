@@ -57,14 +57,14 @@ void AcpWidgetAgent::worker() {
     }
 }
 
-bool AcpWidgetAgent::available(std::string* why) const {
+bool AcpWidgetAgent::available(caliper_builder::Error* why) const {
     if (!options_.key_required) return true;
     if (!options_.keys) {
-        if (why) *why = "no key store";
+        if (why) *why = {caliper_codes::kChatNoProvider, "no key store"};
         return false;
     }
     const caliper_builder::agent::KeyPresence p = options_.keys->has(options_.provider);
-    if (!p.present && why) *why = p.error ? p.error.message : "no key";
+    if (!p.present && why) *why = {caliper_codes::kChatNoProvider, p.error ? p.error.message : "no key"};
     return p.present;
 }
 

@@ -12,6 +12,74 @@ inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run"
 enum class EndReason { normal, cancelled, shutdown, replaced, error, lost };
 inline constexpr const char* kEndReasons[] = {"normal", "cancelled", "shutdown", "replaced", "error", "lost"};
 
+namespace event_origin {
+inline constexpr char kUi[] = "ui";
+inline constexpr char kBuilder[] = "builder";
+inline constexpr char kAgent[] = "agent";
+inline constexpr char kMcp[] = "mcp";
+inline constexpr char kApi[] = "api";
+inline constexpr char kViewer[] = "viewer";
+inline constexpr char kScript[] = "script";
+}  // namespace event_origin
+
+namespace event_verb {
+inline constexpr char kDo[] = "do";
+inline constexpr char kUndo[] = "undo";
+inline constexpr char kRedo[] = "redo";
+}  // namespace event_verb
+
+namespace event_field {
+inline constexpr char kSeq[] = "seq";
+inline constexpr char kTime[] = "time";
+inline constexpr char kKind[] = "kind";
+inline constexpr char kPanel[] = "panel";
+inline constexpr char kView[] = "view";
+inline constexpr char kOrigin[] = "origin";
+inline constexpr char kState[] = "state";
+inline constexpr char kValue[] = "value";
+inline constexpr char kPrevious[] = "previous";
+inline constexpr char kWriter[] = "writer";
+inline constexpr char kInstrument[] = "instrument";
+inline constexpr char kControl[] = "control";
+inline constexpr char kBind[] = "bind";
+inline constexpr char kKey[] = "key";
+inline constexpr char kChange[] = "change";
+inline constexpr char kStep[] = "step";
+inline constexpr char kFirst[] = "first";
+inline constexpr char kLatest[] = "latest";
+inline constexpr char kPlaying[] = "playing";
+inline constexpr char kSpeed[] = "speed";
+inline constexpr char kEnd[] = "end";
+inline constexpr char kReason[] = "reason";
+inline constexpr char kCommand[] = "command";
+inline constexpr char kEvent[] = "event";
+inline constexpr char kProgram[] = "program";
+inline constexpr char kHost[] = "host";
+inline constexpr char kHalf[] = "half";
+inline constexpr char kPass[] = "pass";
+inline constexpr char kCode[] = "code";
+inline constexpr char kMessage[] = "message";
+inline constexpr char kLine[] = "line";
+inline constexpr char kColumn[] = "column";
+inline constexpr char kEntity[] = "entity";
+inline constexpr char kPrimitive[] = "primitive";
+inline constexpr char kIndex[] = "index";
+inline constexpr char kRowId[] = "row_id";
+inline constexpr char kPosition[] = "position";
+inline constexpr char kPixel[] = "pixel";
+inline constexpr char kFields[] = "fields";
+inline constexpr char kItem[] = "item";
+inline constexpr char kAnnotation[] = "annotation";
+inline constexpr char kEntities[] = "entities";
+inline constexpr char kTruncated[] = "truncated";
+inline constexpr char kJob[] = "job";
+inline constexpr char kLabel[] = "label";
+inline constexpr char kProgress[] = "progress";
+inline constexpr char kResult[] = "result";
+inline constexpr char kWhere[] = "where";
+inline constexpr char kStamp[] = "stamp";
+}  // namespace event_field
+
 enum class ApprovalState { Requested, Allowed, Denied, Cancelled };
 struct ApprovalEvent {
     std::string approval;

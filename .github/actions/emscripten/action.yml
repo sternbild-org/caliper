@@ -3,6 +3,12 @@ description: Install the compiler that produces the WebAssembly module and its J
 runs:
   using: composite
   steps:
+    # On Linux arm64 the Closure Compiler of the SDK runs on Java, and its classes need Java 21.
+    - if: runner.os == 'Linux' && runner.arch == 'ARM64'
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
     - shell: bash
       run: |
         version=$(cat web/wasm/emscripten-version.txt)

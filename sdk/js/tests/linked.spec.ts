@@ -6,8 +6,8 @@
 // element's own; so this spec runs on swiftshader in CI as well as canvas2d.
 
 import { expect, test, type Page } from '@playwright/test';
-import { open, second, state } from './pages.js';
-import { HAVE_PYTHON, startProducer, type Producer } from './producer.js';
+import { FIXED_STREAMS, open, second, state } from './pages.js';
+import { HAVE_PYTHON, startProducer, type Producer } from '../../../tests/support/browser/producer.js';
 import { drawn, shotPath } from '../../../tests/support/browser/util.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
@@ -38,8 +38,8 @@ test.describe('linked selection', () => {
 
   test('a selection of points highlights the same items in the heatmap and on another page, with the details under the view', async ({ page, browser }, info) => {
     prod = await startProducer(['--controls', '--fixed']);
-    await open(page, prod.url, 5);
-    const other = await second(browser, prod.url, ['p', 'h']);
+    await open(page, prod, FIXED_STREAMS);
+    const other = await second(browser, prod, ['p', 'h']);
     try {
       // Every view has drawn: a WebAssembly view is past its start-up frames,
       // over which its windows are laid out, and publishes where it drew.
@@ -82,7 +82,7 @@ test.describe('linked selection', () => {
 
   test('a range of steps puts markers on the series', async ({ page }, info) => {
     prod = await startProducer(['--controls', '--fixed']);
-    await open(page, prod.url, 5);
+    await open(page, prod, FIXED_STREAMS);
     await drawn(page);
     await expect.poll(async () => (await state(page, 's')).window?.x1 ?? null).not.toBeNull();
     const s = await state(page, 's');

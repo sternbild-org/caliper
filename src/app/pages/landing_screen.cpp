@@ -29,6 +29,8 @@
 #include "app/pages/landing_screen.h"
 
 #include "app/pages/app_icon.h"
+#include "app/pages/demo_feature_guidance.h"
+#include "app/pages/landing_filter.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/workspace_loading.h"
@@ -65,6 +67,10 @@
 namespace {
 
 using caliper_host::BuiltInDemo;
+using caliper_host::demo_missing_feature_message;
+using caliper_host::join_demo_fields;
+using caliper_host::matches_filter_terms;
+using caliper_host::split_filter_terms;
 using caliper_host::InstrumentEntry;
 using caliper_host::InstrumentKind;
 using caliper_host::InstrumentLoader;
@@ -108,11 +114,6 @@ int grow_string(ImGuiInputTextCallbackData* data) {
     return 0;
 }
 
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
 std::string upper(std::string s) {
     for (char& c : s) c = (char)std::toupper((unsigned char)c);
     return s;
@@ -123,34 +124,11 @@ std::string title_case_word(std::string s) {
     return s;
 }
 
-std::string join_strings(const std::vector<std::string>& items, const char* sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (i > 0) out += sep;
-        out += items[i];
-    }
-    return out;
-}
-
-std::vector<std::string> split_filter_terms(const std::string& command) {
-    std::vector<std::string> terms;
-    const std::string needle = lower(command);
-    size_t i = 0;
-    while (i < needle.size()) {
-        while (i < needle.size() && std::isspace((unsigned char)needle[i])) ++i;
-        size_t j = i;
-        while (j < needle.size() && !std::isspace((unsigned char)needle[j])) ++j;
-        if (j > i) terms.push_back(needle.substr(i, j - i));
-        i = j;
-    }
-    return terms;
-}
-
 std::string demo_status_text(const LandingScreen::DemoEntry& entry) {
     if (!entry.demo.status.empty()) return entry.demo.status;
     if (!entry.installing_feature.empty()) return "Installing " + entry.installing_feature + "...";
     if (entry.checking) return "Checking...";
-    if (!entry.missing_features.empty()) return "Needs " + join_strings(entry.missing_features, ", ");
+    if (!entry.missing_features.empty()) return "Needs " + join_demo_fields(entry.missing_features, ", ");
     return "Ready";
 }
 
@@ -539,20 +517,6 @@ double now_epoch() {
 // ============================================================================
 // Frame
 // ============================================================================
-
-std::string LandingScreen::demo_missing_feature_message(const std::string& title,
-                                                        const std::vector<std::string>& missing_features) {
-    if (missing_features.empty()) return {};
-    if (missing_features.size() == 1) {
-        const std::string& f = missing_features.front();
-        if (f == "examples")
-            return title + " requires PyTorch, torchvision, and Caliper Py with caliper.finish in the selected Python. "
-                   "Reinstall Caliper Py and the Examples feature with caliper setup examples.";
-        return title + " requires the " + f + " Python feature (caliper setup " + f + ")";
-    }
-    return title + " requires Python features: " + join_strings(missing_features, ", ") +
-           " (caliper setup " + join_strings(missing_features, " ") + ")";
-}
 
 bool LandingScreen::item_rect(const std::string& name, float rect[4]) const {
     const auto it = item_rects_.find(name);
@@ -974,7 +938,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     const char* script_label = long_name ? "Live session" : script;
     const float session_w = has_live_ && !compact
                                 ? mark_w + 2.0f * metric::pad + ImGui::CalcTextSize(script_label).x +
-                                      (live_.ended ? metric::pad + ImGui::CalcTextSize("Session ended").x : 0.0f)
+                                      (live_.ended ? metric::pad + ImGui::CalcTextSize(live_.end_text()).x : 0.0f)
                                 : 0.0f;
     const int jobs = compact ? 0 : running_jobs;  // The compact bar has no space for the job count.
     char job_label[48] = {};
@@ -1094,7 +1058,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
             if (live_.ended) {
                 ImGui::SameLine(0.0f, metric::pad);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted("Session ended");
+                ImGui::TextUnformatted(live_.end_text());
             }
             ImGui::SameLine(0.0f, metric::pad);
         }
@@ -1174,12 +1138,9 @@ void LandingScreen::rebuild_rows(const Context& ctx) {
         const auto& m = loader.at(i).manifest;
         if (m.tag == "Demo" && loader.at(i).status == InstrumentStatus::Shadowed) continue;
         if (!terms.empty()) {
-            const std::string hay =
-                lower(m.name) + '\n' + lower(m.id) + '\n' + lower(m.tag) + '\n' +
-                lower(row_id(loader.at(i), saved_row(ctx, i)));
-            bool all = true;
-            for (const auto& t : terms) all = all && hay.find(t) != std::string::npos;
-            if (!all) continue;
+            const std::string fields = m.name + '\n' + m.id + '\n' + m.tag + '\n' +
+                                       row_id(loader.at(i), saved_row(ctx, i));
+            if (!matches_filter_terms(terms, fields)) continue;
         }
         rows_.push_back(i);
     }
@@ -1224,12 +1185,9 @@ void LandingScreen::rebuild_demo_rows(const Context& ctx) {
     for (size_t i = 0; i < ctx.demos.size(); ++i) {
         const BuiltInDemo& d = ctx.demos[i].demo;
         if (!terms.empty()) {
-            const std::string hay = lower(d.title) + '\n' + lower(d.id) + '\n' +
-                                    lower(d.summary) + '\n' +
-                                    lower(join_strings(d.part_names, " "));
-            bool all = true;
-            for (const auto& t : terms) all = all && hay.find(t) != std::string::npos;
-            if (!all) continue;
+            const std::string fields = d.title + '\n' + d.id + '\n' + d.summary + '\n' +
+                                       join_demo_fields(d.part_names, " ");
+            if (!matches_filter_terms(terms, fields)) continue;
         }
         demo_rows_.push_back(i);
         demo_row_ids_.push_back(d.id);
@@ -1275,10 +1233,7 @@ void LandingScreen::rebuild_recent(const Context& ctx) {
     recent_shown_.clear();
     recent_text_.clear();
     for (size_t i = 0; i < recent_.size(); ++i) {
-        const std::string hay = lower(recent_[i].name) + '\n' + lower(recent_[i].path);
-        bool all = true;
-        for (const auto& t : terms) all = all && hay.find(t) != std::string::npos;
-        if (!all) continue;
+        if (!matches_filter_terms(terms, recent_[i].name + '\n' + recent_[i].path)) continue;
         recent_shown_.push_back(i);
         if (!recent_text_.empty()) recent_text_ += ',';
         recent_text_ += recent_[i].name;
@@ -1499,7 +1454,7 @@ void LandingScreen::draw_run_preview(const Context& ctx) {
     RunPreview fallback;
     if (!ctx.run_preview) {
         if (live_.script != live_.session) fallback.script = live_.script;
-        fallback.state = live_.ended ? "ended" : "attached";
+        fallback.state = live_.lost ? "lost" : live_.ended ? "ended" : "attached";
     }
     const RunPreview& run = ctx.run_preview ? *ctx.run_preview : fallback;
     const bool active = run.state == "starting" || run.state == "running" || run.state == "pausing" ||
@@ -1805,7 +1760,7 @@ void LandingScreen::draw_demos(const Context& ctx) {
         cell_text(d.title.c_str(), ui, font_size::ui, col::parchment);
         ImGui::TableNextColumn();
         const std::string parts = d.part_names.empty() ? std::string("none")
-                                                       : join_strings(d.part_names, ", ");
+                                                       : join_demo_fields(d.part_names, ", ");
         clipped_text(parts.c_str(), ui, font_size::ui, col::secondary, ImGui::GetContentRegionAvail().x);
         ImGui::TableNextColumn();
         const std::string status = demo_status_text(entry);
@@ -1819,18 +1774,23 @@ void LandingScreen::draw_demos(const Context& ctx) {
 }
 
 // Sessions (Attach Session): the live sessions of training scripts on this
-// machine, read from their session files (<app data>/live/<pid>.json), and
+// machine, read from their session files (<app data>/live), and
 // the streams of caliper.serve() from their stream files (<app data>/streams/
 // <pid>.json, state "stream", attached by their stream URL), relisted once a
 // second, as a dense table like Instruments: script, pid, start
 // time, state and the views it shows. The live core's listing rules apply: a
-// killed script's row is reclaimed (its file and shared memory go) at the next
-// listing, and a closing or already-viewed one stays, marked, and cannot be
-// attached. ↑↓ move, Enter or a double click attaches; under the table the
+// killed script's row goes at the next listing, and an already-viewed one stays,
+// marked, and cannot be attached. ↑↓ move, Enter or a double click attaches; under the table the
 // Attach plate (disabled with the reason beside it when the row cannot
 // attach) and the stream link field.
 bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
     return has_live_ && !live_.session.empty() && e.session == live_.session;
+}
+
+void LandingScreen::set_attaching(const std::string& link, std::function<void()> cancel) {
+    attaching_ = link.empty() ? std::string() : "Attaching to " + link.substr(0, link.find('?'));
+    cancel_attach_ = std::move(cancel);
+    if (attaching_.empty()) attach_from_row_ = false;
 }
 
 void LandingScreen::draw_sessions(const Context& ctx) {
@@ -1866,7 +1826,7 @@ void LandingScreen::draw_sessions(const Context& ctx) {
 
     // The section's keys, claimed like the other lists' so ImGui's nav cursor
     // does not also act on them. While a field has the keys, they are its own.
-    bool attach = false;
+    bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
     if (!any_popup_open() && !stream_link_active_ && !command_active_) {
         const ImGuiID owner = ImGui::GetID("##session_keys");
         for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
@@ -1912,9 +1872,10 @@ void LandingScreen::draw_sessions(const Context& ctx) {
             const float cell_x = ImGui::GetCursorPosX();
             bool double_clicked = false;
             if (teal_row("##row", selected, &double_clicked)) sel = i;
+            remember_rect("session-row:" + e.session);
             if (double_clicked && can) {
                 sel = i;
-                attach = true;
+                row_opened = true;
             }
             if (selected && scroll_to_session_) {
                 const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
@@ -1959,22 +1920,22 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     const bool cur_attached = cur && attached(*cur);
     const bool can = cur && (cur_attached || caliper_live::can_attach(*cur));
     const float button_y = ImGui::GetCursorPosY();
-    ImGui::BeginDisabled(!can);
-    // The attached session's row opens its live page.
-    if (caliper_ui::pressed("session:attach",
-            sternbild::primary_button(cur_attached ? "Live Page" : "Attach", ImVec2(0.0f, kPlate), "Enter")))
+    const bool cancel_row = cancel_attach_ && attach_from_row_;
+    const bool cancel_link = cancel_attach_ && !attach_from_row_;
+    ImGui::BeginDisabled(!can && !cancel_row);
+    const char* action = cancel_row ? "session:cancel" : "session:attach";
+    const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
+    if (caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter")))
         attach = true;
-    remember_rect("session:attach");
+    remember_rect(action);
     ImGui::EndDisabled();
-    if (!can) {
+    bool cancel = cancel_row && attach;
+    if (!can && !cancel_row) {
         const char* reason = "no session to attach to";
         if (cur) {
             switch (caliper_live::session_state(*cur)) {
                 case caliper_live::SessionState::Viewed:
                     reason = "another viewer is attached (one per session)";
-                    break;
-                case caliper_live::SessionState::Closing:
-                    reason = "the script is closing its session";
                     break;
                 case caliper_live::SessionState::Incompatible:
                     reason = "written by another Caliper version";
@@ -2003,19 +1964,32 @@ void LandingScreen::draw_sessions(const Context& ctx) {
         });
         stream_link_active_ = ImGui::IsItemActive();
         ImGui::SameLine(0.0f, metric::gap);
-        ImGui::BeginDisabled(stream_link_.empty());
-        const bool clicked = sternbild::word_button("Attach link");
+        ImGui::BeginDisabled(stream_link_.empty() && !cancel_link);
+        const bool clicked = caliper_ui::pressed(cancel_link ? "session:cancel" : "session:attach-link",
+                                                 sternbild::word_button(cancel_link ? "Cancel" : "Attach link"));
         ImGui::EndDisabled();
-        if ((entered || clicked) && !stream_link_.empty()) pending_attach_url_ = stream_link_;
+        if (entered || clicked) {
+            if (cancel_link) cancel = true;
+            else if (!stream_link_.empty()) {
+                attach_from_row_ = false;
+                pending_attach_url_ = stream_link_;
+            }
+        }
     }
 
     // A caliper.serve() stream's row attaches by its stream URL, as a pasted
     // link does; the token in it is never shown. The attached session's row
     // shows its page.
-    if (attach && can) {
+    if (cancel) {
+        auto stop = std::move(cancel_attach_);
+        set_attaching({});
+        stop();
+    } else if ((attach || row_opened) && can) {
         if (cur_attached) pending_show_live_ = true;
-        else if (!cur->stream_url.empty() && ctx.attach_url) pending_attach_url_ = cur->stream_url;
-        else if (cur->stream_url.empty()) pending_attach_ = cur->session;
+        else if (!cur->stream_url.empty() && ctx.attach_url) {
+            attach_from_row_ = true;
+            pending_attach_url_ = cur->stream_url;
+        } else if (cur->stream_url.empty()) pending_attach_ = cur->session;
     }
 }
 
@@ -2417,13 +2391,13 @@ void LandingScreen::draw_demo_inspector(const DemoEntry& entry, const Context& c
     draw_demo_action(entry, ctx, false);
 
     if (!entry.missing_features.empty()) {
-        inspector_requires_text_ = "Python feature '" + join_strings(entry.missing_features, "', '") +
-                                   "' (caliper setup " + join_strings(entry.missing_features, " ") + ")";
+        inspector_requires_text_ = "Python feature '" + join_demo_fields(entry.missing_features, "', '") +
+                                   "' (caliper setup " + join_demo_fields(entry.missing_features, " ") + ")";
         cell_wrapped(inspector_requires_text_.c_str(), ui, font_size::ui_small, col::warning);
         const std::string help = demo_missing_feature_message(demo.title, entry.missing_features);
         cell_wrapped(help.c_str(), ui, font_size::ui_small, col::secondary);
     } else if (!demo.python_features.empty() && !entry.checking && entry.installing_feature.empty()) {
-        const std::string installed = "Installed Python features: " + join_strings(demo.python_features, ", ");
+        const std::string installed = "Installed Python features: " + join_demo_fields(demo.python_features, ", ");
         cell_wrapped(installed.c_str(), ui, font_size::ui_small, col::secondary);
     }
     if (!demo.status.empty())
@@ -2437,7 +2411,7 @@ void LandingScreen::draw_demo_inspector(const DemoEntry& entry, const Context& c
     } else if (!demo.part_names.empty()) {
         ImGui::Dummy(ImVec2(0.0f, metric::pad));
         section_heading("Instruments", nullptr);
-        const std::string parts = join_strings(demo.part_names, ", ");
+        const std::string parts = join_demo_fields(demo.part_names, ", ");
         cell_wrapped(parts.c_str(), ui, font_size::ui, col::secondary);
     }
 }
@@ -2704,7 +2678,9 @@ void LandingScreen::draw_event_log(float room) {
     // actions (JetBrains keeps its Event Log in the status bar with or without
     // news).
     std::string text = "Event Log";
-    if (newest) {
+    if (!attaching_.empty()) {
+        status_event_ = text = attaching_;
+    } else if (newest) {
         text = newest->event;
         if (!newest->object.empty()) text += "  " + newest->object;
         status_event_ = text;
@@ -2740,8 +2716,9 @@ void LandingScreen::draw_event_log(float room) {
             event_log_open_ = false;
         ImFont* ui = sternbild::fonts().ui;
         ImFont* mono = sternbild::fonts().mono;
+        if (!attaching_.empty()) ImGui::TextUnformatted(attaching_.c_str());
         if (log_.empty()) {
-            faint_line("No events.");
+            if (attaching_.empty()) faint_line("No events.");
         } else if (sternbild::begin_table("##event_log", 4, ImVec2(0.0f, 0.0f),
                                           ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX)) {
             // When is as wide as its widest value ("59 min ago"), so the column

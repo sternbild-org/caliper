@@ -8,7 +8,7 @@
 // connection — a job thread can drain while another thread queries.
 //
 // Threading: open/query/register/open_dataset serialize on one internal
-// mutex (the artifacts/metrics model). last_error() is thread-local: each
+// lock (the artifacts/metrics model). last_error() is thread-local: each
 // thread sees the error of ITS last failing call.
 //
 // No DuckDB type appears in this header (pimpl); ArrowArrayStream comes from

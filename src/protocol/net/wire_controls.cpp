@@ -563,6 +563,7 @@ Controls decode_controls(const Frame& f) {
     scene_stamp(f, false, -1, &c.stamp);   // 3.2 draft
     if (const Json* v = opt(m, "interventions", interventions_ok, "{points, active} of intervention points and interventions"))
         c.interventions = *v;
+    if (const Json* v = opt(m, "control", [](const Json& x) { return x.is_bool(); }, "a boolean")) c.control = v->as_bool();
     return c;
 }
 
@@ -570,11 +571,11 @@ Control decode_control(const Frame& f) {
     const Json& m = f.meta;
     Control c;
     c.request_id = u32(req(m, "request_id", is_u32, "a uint32"));
-    c.op = req(m, "op", is_op, "pause, resume, step, set, run or intervene").as_string();
+    c.op = req(m, "op", is_op, "pause, resume, step, set, run, intervene or interpret").as_string();
     const Json* name = opt(m, "name", is_name, "a parameter or action name");
     const bool is_named = c.op == CALIPER_NET_OP_SET || c.op == CALIPER_NET_OP_RUN;
     if (is_named && !name) bad("'" + c.op + "' needs 'name'");
-    if (c.op == CALIPER_NET_OP_SET) c.value = req(m, "value", is_set_value, "a number, a boolean or a choice");
+    if (c.op == CALIPER_NET_OP_SET) c.value = req(m, "value", is_set_value, "a finite number, a boolean, or bounded text");
     if (c.op == CALIPER_NET_OP_STEP)
         if (const Json* n = opt(m, "count", [](const Json& v) { return is_u32(v) && u64(v) >= 1; },
                                 "a positive uint32"))
@@ -620,10 +621,10 @@ ControlReply decode_control_reply(const Frame& f) {
     if ((err == nullptr) == (r.status == CALIPER_NET_STATUS_ERROR))
         bad("a control_reply carries 'error' exactly when its status is 'error'");
     if (r.status == CALIPER_NET_STATUS_QUEUED && r.op != CALIPER_NET_OP_RUN && r.op != CALIPER_NET_OP_INTERPRET)
-        bad("only 'run' is queued");
+        bad("only 'run' or 'interpret' is queued");
     r.request_id = u32(req(m, "request_id", is_u32, "a uint32"));
     if (const Json* v = opt(m, "name", is_name, "a parameter or action name")) r.name = v->as_string();
-    if (const Json* v = opt(m, "value", is_set_value, "a number, a boolean or a choice")) r.value = *v;
+    if (const Json* v = opt(m, "value", is_set_value, "a finite number, a boolean, or bounded text")) r.value = *v;
     if (const Json* v = opt(m, "message", is_text, "a string of at most 1024 bytes")) r.message = v->as_string();
     if (err) r.error = *err;
     if (const Json* result = opt(m, "result", interpretation_object, "bounded structured result")) r.result = *result;
@@ -662,6 +663,7 @@ void controls_to_meta(const Controls& c, Json& m, std::vector<Section>& sections
     m.set("actions", c.actions);
     if (c.stamp) sections.push_back(named(*c.stamp, "stamp"));   // 3.2 draft
     if (!c.interventions.is_null()) m.set("interventions", c.interventions);
+    if (c.control) m.set("control", *c.control);
 }
 
 void control_to_meta(const Control& c, Json& m, std::vector<Section>& sections) {

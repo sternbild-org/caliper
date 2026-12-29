@@ -1,3 +1,4 @@
+// Checks dashboard data and layout after history edits, a save, a reopen and journal replay.
 #include "core/session/tests/acceptance_fixture.h"
 
 TEST_CASE("acceptance in process: import, build the dashboard, undo, resolve, save, reopen and replay") {

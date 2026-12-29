@@ -1,5 +1,5 @@
 #pragma once
-// The host owns the worker list. Worker faults become job failures. Each job
+// JobSystem owns the worker list. Worker faults become job failures. Each job
 // serializes its progress and end before it releases its last worker reference.
 #include "core/end.h"
 #include "core/jobs/job_events.h"

@@ -20,11 +20,11 @@ Before a first change, read the first four pages below, then the Plan and the Gl
 4. [Development Practices](development-practices.md) states the practices of the work, the scope of a change, the method for parallel work and the response to a returned fault.
 5. [UI Principles](ui-principles.md) states the structure rules for the text, layout and behavior of the interface.
 
-The [Glossary](../reference/glossary.md) gives the one name of each concept. The [Plan](../roadmap/plan.md) gives the order of the work.
+[Source File Structure](source-file-structure.md) states what one file holds and how its content is ordered. Read it before you add or split a file. The [Glossary](../reference/glossary.md) gives the one name of each concept. The [Plan](../roadmap/plan.md) gives the order of the work.
 
 ## Setup
 
-[Setup and Build](setup-and-build.md) covers submodules, toolchains, CMake presets, Caliper Py extensions, Caliper JS bundles, WebAssembly views, shader generation, and documentation checks. [Testing](testing.md) gives the commands for individual suites.
+[Setup and Build](setup-and-build.md) covers submodules, toolchains, CMake presets, Caliper Py extensions, Caliper JS bundles, WebAssembly views, shader generation, and documentation checks. [Caliper JS Package](caliper-js-package.md) describes the private archive. [Testing](testing.md) gives the commands for individual suites.
 
 ## Subsystems
 

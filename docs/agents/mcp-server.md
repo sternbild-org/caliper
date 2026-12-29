@@ -15,17 +15,19 @@ For app calls, `caliper-mcp` reads the connection file. The client configuration
 
 ## Command Line
 
+<!-- fragment: Choose one invocation and supply the paths for the selected options. -->
 ```text
 caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent]
 caliper-mcp --version | --help
 ```
 
-| Option | Meaning |
-|---|---|
-| `--api-file <path>` | Connection file to read in place of `api.json` in the app-data folder |
-| `--docs <dir>` | Folder of documentation pages served as `caliper://docs/...` resources, such as the repository `docs` folder |
-| `--sdk <dir>` | Folder of Caliper SDK headers served as `caliper://sdk/...` resources |
-| `--origin mcp` or `agent` | Origin stated by calls. The app derives origin from the token, thus this flag only repeats it. The side chat passes `agent` |
+<!-- by hand: The options are literals in usage_text() in src/agent/mcp/main.cpp. -->
+| Option | Argument | Meaning |
+|---|---|---|
+| `--api-file` | &lt;path&gt; | Connection file to read in place of `api.json` in the app-data folder |
+| `--docs` | &lt;dir&gt; | Folder of documentation pages served as `caliper://docs/...` resources, such as the repository `docs` folder |
+| `--sdk` | &lt;dir&gt; | Folder of Caliper SDK headers served as `caliper://sdk/...` resources |
+| `--origin` | mcp or agent | The client uses the origin for connection and turn requests. The default is `mcp`. The side chat passes `agent`. The app derives the origin from the token. |
 
 Standard output carries Model Context Protocol messages only. Diagnostics go to standard error, and each line starts with `caliper-mcp:`. A usage error, or a missing `--docs` or `--sdk` folder, exits with 2.
 
@@ -36,15 +38,7 @@ Configure the stdio client to start `caliper-mcp`. Command-line arguments are op
 **Claude Code** keeps project servers in `.mcp.json` at the project root:
 
 ```json
-{
-  "mcpServers": {
-    "caliper": {
-      "command": "/absolute/path/to/caliper-mcp",
-      "args": ["--docs", "/absolute/path/to/caliper/docs"],
-      "env": {}
-    }
-  }
-}
+--8<-- "examples/documentation/mcp.json"
 ```
 
 The client also accepts the same executable and arguments through its `mcp add` command.
@@ -52,12 +46,7 @@ The client also accepts the same executable and arguments through its `mcp add` 
 **Codex** keeps servers in `~/.codex/config.toml`, or in `.codex/config.toml` of a trusted project:
 
 ```toml
-[mcp_servers.caliper]
-command = "/absolute/path/to/caliper-mcp"
-args = ["--docs", "/absolute/path/to/caliper/docs"]
-
-[mcp_servers.caliper.env]
-# CALIPER_DATA_DIR = "/path/to/the/app-data/folder"
+--8<-- "examples/documentation/config.toml"
 ```
 
 The launch tool reports a pending review through [launch status](http-api.md#post-v0instrumentsidlaunch).
@@ -120,12 +109,26 @@ The app saves the mode across restarts until you choose another. An approval car
 
 ## Resources
 
+Replace `<path>` with a relative path. Use each complete URI as shown.
+
+<!-- BEGIN checked native_tables resource uris -->
 | URI | Content |
 |---|---|
 | `caliper://docs/<path>` | Markdown page under the `--docs` folder |
 | `caliper://sdk/<path>` | Header under the `--sdk` folder |
-| `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON, format version 4 |
+| `caliper://schema/caliper-blueprint-v4.schema.json` | JSON Schema for canonical blueprint JSON |
 | `caliper://commands/command_table.json` | Command table that defines the tools |
 | `caliper://library/<path>` | Built-in piece library file: a shader module under `lib/` or a piece file under `pieces/<name>/<version>/` |
+<!-- END checked native_tables resource uris -->
 
-All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
+See [Blueprint Schema](#blueprint-schema) for the file name and format version. All resource folders stay confined. Every path must consist of plain segments whose resolved real path stays inside the root folder.
+
+### Blueprint Schema
+
+This file defines the JSON Schema for the current blueprint format.
+
+<!-- BEGIN generated registry schema -->
+| Schema File | Format Version |
+|---|---|
+| `caliper-blueprint-v4.schema.json` | 4 |
+<!-- END generated registry schema -->

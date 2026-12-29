@@ -1,7 +1,7 @@
 #pragma once
 // LoadedSource: one output of a loader run, a `table` or `tensor` source of the
-// catalog. Its catalog fields are exactly those of the catalog entry of the
-// sprint 3 contracts (section 3), and to_json() gives that entry's JSON form:
+// catalog. Its fields match the catalog entry. The to_json() method returns
+// the entry in JSON format.
 //
 //   {"id": "tensor:attn", "kind": "tensor", "name": "attn", "title": "attn",
 //    "origin": {"loader": "run42-weights", "file": "model.safetensors"},

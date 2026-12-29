@@ -53,10 +53,11 @@ import warnings
 import weakref
 from dataclasses import dataclass, replace
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
-from . import _interpret_protocol, _load_log, _wire
+from . import _interpret_protocol, _load_log, _net_programs, _wire
 from ._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_HIDDEN,
@@ -136,7 +137,7 @@ CAUSE_ABORTED = "output aborted"
 
 
 def _socket_error_text(error: OSError) -> str:
-    """The text of the native sender for the same error (sock_error_text in ws.cpp)."""
+    """The text of the native sender for the same error (sock_error_text in src/protocol/net/platform)."""
     return _platform.socket_error_text(error)
 
 
@@ -479,6 +480,7 @@ class Sub:
     snapshots_sent: int = 0
     series: Any = None                       # SeriesState for a series subscription
     next: int = 0                            # series: the next absolute index to send
+    reply: Any = None                        # the message that confirms the subscription once it is open
 
 
 class _Wake:
@@ -617,6 +619,8 @@ class Link:
         self._sending_required = False
         self.stats = collections.Counter()
         self.software: dict | None = None
+        self.announced: frozenset = frozenset()  # what the peer announced in HELLO
+        self.told: list = []                     # what this side announced last
 
     # -- queueing -------------------------------------------------------------
     def queue(self, msg) -> None:
@@ -702,11 +706,28 @@ class Link:
             self.control.append(_VIEWS)
         self.wake.set()
 
-    def start(self, capabilities: list) -> None:
-        """After WELCOME: the session list and the server's default attachment."""
+    def tell(self, capabilities: list) -> None:
+        """This side announces ``capabilities``. With what the peer announced, they decide what the link takes."""
+        self.told = capabilities
+        self.caps = (self.caps - _net_programs.CAPS) | (_net_programs.CAPS & self.announced & frozenset(capabilities))
+        if _wire.CAP_PROGRAMS not in self.caps:
+            self.caps -= {_wire.CAP_RESOURCES}
+
+    def tell_programs(self) -> None:
+        """Announce programs, resources and interventions again if they started or ended."""
+        capabilities = _net_programs.renewed(self.told)
+        if self.p.controls is None or capabilities == self.told:
+            return
+        self.tell(capabilities)
         self.queue(self.p.sessions_msg(capabilities))
+        self.p.controls.on_capabilities(self)
+
+    def start(self) -> None:
+        """After WELCOME: the session list and the server's default attachment."""
+        self.queue(self.p.sessions_msg(self.told))
         if self.follows_default:
             self.attach(self.p.identity["id"])
+        self.tell_programs()                     # a change while WELCOME went out
 
     def attach(self, session: str | None) -> None:
         if session is not None and session != self.p.identity["id"]:
@@ -817,8 +838,23 @@ class Link:
                                                     error={"code": _wire.ERR_INTERNAL,
                                                            "message": "The evaluation view is unavailable."}))
             return
-        self.queue(reply)
-        self.p.join(self, s)
+        self._join(s, reply)
+
+    def _join(self, s: Sub, reply: _wire.ViewReply) -> None:
+        """Open the subscription and confirm it. A viewer that has the reply has an open
+        subscription, thus the next call of the script reaches it."""
+        s.reply = reply
+        try:
+            self.p.join(self, s)
+        finally:
+            self.confirm(s)
+
+    def confirm(self, s: Sub) -> None:
+        """Send the reply that ``s`` still holds. The native sender calls it before its own thread
+        can send data of the subscription."""
+        if s.reply is not None:
+            reply, s.reply = s.reply, None
+            self.queue(reply)
 
     def view_request(self, msg: _wire.ViewRequest) -> None:
         s = self.subs.get(msg.sub)
@@ -837,8 +873,7 @@ class Link:
         self.p.leave(self, s)
         s.resolved = resolved
         s.view_id = v.id
-        self.queue(_wire.ViewReply(msg.request_id, msg.sub, s.view, data_view=resolved))
-        self.p.join(self, s)
+        self._join(s, _wire.ViewReply(msg.request_id, msg.sub, s.view, data_view=resolved))
 
     def drop(self, sub: int) -> None:
         s = self.subs.pop(sub, None)
@@ -1041,8 +1076,6 @@ class _Producer:
                                                            _wire.CAP_TIMELINES]
         if _wire.CAP_INTERPRETATION in caps and allow_full_occlusion and eval_full_occlude_enabled():
             caps.append(_wire.CAP_EVAL_FULL_OCCLUDE)
-        if _wire.CAP_PROGRAMS in caps:               # pieces: RESOURCE and the relayed draw halves
-            caps.append(_wire.CAP_RESOURCES)
         if _audio_enabled():
             caps.append(_wire.CAP_AUDIO)
         return sorted(caps)
@@ -1136,10 +1169,7 @@ class _Producer:
                     del v.retained[key]
                     saved = None
                 snap = saved.payload if saved is not None else None
-            if confirmation is None:
-                self._open_snapshot_sub(link, s, g, snap)
-                opened = True
-            else:
+            if confirmation is not None:
                 opened = False
                 try:
                     opened = self._open_snapshot_sub(link, s, g, snap, confirmation)
@@ -1153,8 +1183,8 @@ class _Producer:
                             del v.groups[key]
                 if not opened:
                     return False
-        self.ring.changed()
-        return opened
+        self.ring.changed()                  # the next call of the script takes a snapshot
+        return opened if confirmation is not None else self._open_snapshot_sub(link, s, g, snap)
 
     def _open_snapshot_sub(self, link: Link, s: Sub, group: Group, snap, confirmation=None) -> bool:
         if confirmation is not None and not link.queue_required(confirmation):
@@ -1229,7 +1259,8 @@ class _Producer:
 
     # -- the pump -----------------------------------------------------------------
     def pump_once(self) -> bool:
-        """Publish what completed. Returns True while work is still in flight."""
+        """Publish what completed. Returns True while work is still in flight. The pump thread runs it."""
+        _device.permit_captures()
         ring = self.ring
         if ring.views_version != self.views_version:
             with ring.lock:
@@ -1664,6 +1695,7 @@ class _Listener:
                 return
             link = Link(s.producer, peer=str(ws.remote_address))
             link.software = hello.software
+            link.announced = frozenset(hello.capabilities)
             ctl = s.producer.controls
             control = None
             if ctl is not None:
@@ -1671,10 +1703,6 @@ class _Listener:
                 link.caps = peer_caps(hello.capabilities)
                 if _wire.CAP_CONTROLS in link.caps:
                     control = link.may_control = ctl.allow and ws.control_token
-                # 3.2 draft: the resources of pieces and their draw halves go to a viewer that
-                # announced "resources" beside "programs", which watch() turns on.
-                if _wire.CAP_PROGRAMS in link.caps and _wire.CAP_RESOURCES in hello.capabilities:
-                    link.caps = link.caps | {_wire.CAP_RESOURCES}
             if _wire.CAP_SCENES in hello.capabilities:            # 3.2 draft
                 link.caps = link.caps | {_wire.CAP_SCENES}
                 if _wire.CAP_SCENE_PIECES in hello.capabilities:  # the piece form of scene batches
@@ -1688,13 +1716,14 @@ class _Listener:
                 and _wire.CAP_EVAL_FULL_OCCLUDE in hello.capabilities)
             if _wire.CAP_EVAL_FULL_OCCLUDE in caps:
                 link.caps = link.caps | {_wire.CAP_EVAL_FULL_OCCLUDE}
+            link.tell(caps)
             await ws.send(_wire.encode(_wire.Welcome(
                 _wire.ROLE_PRODUCER, caps, s.software, s.identity,
                 control=control)))
             s.producer.links.add(link)
             self.conns[ws] = link
             s.counters["connections"] += 1
-            link.start(caps)
+            link.start()
             await self.run(ws, link)
         except Exception as e:                    # a closed socket mid-handshake, a bug
             from websockets.exceptions import ConnectionClosed
@@ -2097,6 +2126,21 @@ class NetServer:
             if self._ending.is_set():
                 self._complete_end()
 
+    def _programs_changed(self) -> None:
+        """A watch started or ended. Each open connection learns it on the network thread."""
+        def tell() -> None:
+            for link in list(self.producer.links):
+                link.tell_programs()
+        self._call_on_loop(tell)
+
+    def _call_on_loop(self, fn) -> None:
+        """Run ``fn`` on the network thread, from any thread. The loop closes before the server
+        is marked closed, thus a request can find it closed. It then has no work left."""
+        try:
+            self._loop.call_soon_threadsafe(fn)
+        except RuntimeError:                          # the loop has closed
+            pass
+
     async def _start(self, port: int) -> None:
         self._pump_wake = _Wake()
         await self._listener.start(port)
@@ -2106,10 +2150,7 @@ class NetServer:
         """From the training thread: something new for the pump."""
         if self._pump_idle and not self.closed:
             self._pump_idle = False
-            try:
-                self._loop.call_soon_threadsafe(self._pump_wake.set)
-            except RuntimeError:                      # the loop has closed
-                pass
+            self._call_on_loop(self._pump_wake.set)
 
     async def _pump(self) -> None:
         p = self.producer
@@ -2344,8 +2385,8 @@ class NetServer:
 
     def _wake_end(self):
         if self._aborting.is_set():
-            self._loop.call_soon_threadsafe(self._listener.abort)
-        self._loop.call_soon_threadsafe(self._pump_wake.set)
+            self._call_on_loop(self._listener.abort)
+        self._call_on_loop(self._pump_wake.set)
 
     def _handed_over(self, busy):
         if self._aborting.is_set():
@@ -2423,7 +2464,7 @@ def _make_server(port: int, control: bool = True) -> NetServer:
     global _said_python_sender
     if os.environ.get(CALIPER_NETIO, "1") != "0":
         try:
-            from . import _netio  # noqa: F401
+            from . import _netio  # noqa: F401  This import tells _make_server whether it can use NativeServer.
         except ImportError:
             pass
         else:
@@ -2501,8 +2542,8 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
 # the stream file: how the Caliper app on this machine finds serve()'s stream
 # ---------------------------------------------------------------------------
 class AppDataRefused(RuntimeError):
-    """A test or hidden run asked for the app-data folder without a data folder
-    of its own (app_data_dir())."""
+    """A test or hidden run asked for a data folder without one of its own
+    (app_data_dir())."""
 
 
 def _test_run_reason() -> str:
@@ -2521,18 +2562,23 @@ def _test_run_reason() -> str:
 def app_data_dir() -> str:
     """Caliper's app-data folder by the app's own rule (src/protocol/base/app_paths.cpp):
     $CALIPER_DATA_DIR when it is set and not empty, else the folder of the OS.
-    A test or hidden run never gets the folder of the OS: it raises
-    AppDataRefused, so that serve() and connect() fail with that message
-    rather than writing into your own app-data folder."""
+    A test or hidden run never gets the folder of the OS or a folder inside it:
+    it raises AppDataRefused, so that serve(), connect() and a window fail with
+    that message rather than writing into your own app-data folder."""
     d = os.environ.get(CALIPER_DATA_DIR)
-    if d:
+    why = _test_run_reason()
+    if d and not why:
         return d
     folder = _platform.host().app_folder(os.path.expanduser("~"), os.environ, os.getcwd)
-    why = _test_run_reason()
-    if why:
+    if not why:
+        return folder
+    if not d:
         raise AppDataRefused(f"caliper: {why} has no data folder of its own and would use your app-data "
                              f"folder {folder}; set {CALIPER_DATA_DIR} to a folder of its own")
-    return folder
+    if Path(d).resolve().is_relative_to(Path(folder).resolve()):
+        raise AppDataRefused(f"caliper: {why} was given a data folder inside your app-data folder, {d}; "
+                             f"set {CALIPER_DATA_DIR} to a folder of its own")
+    return d
 
 
 _streams = _platform.streams()
@@ -2687,7 +2733,7 @@ def connect(url: str | None = None):
     import caliper
     ws_url = hub_stream_url(url)
     try:
-        from . import _netio  # noqa: F401
+        from . import _netio  # noqa: F401  connect() checks for the native sender before it opens a stream.
     except ImportError:
         raise RuntimeError("caliper.connect() needs the native sender (caliper._netio); build it "
                            "with `python tools/package/build_netio.py`") from None

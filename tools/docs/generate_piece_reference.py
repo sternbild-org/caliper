@@ -3,7 +3,7 @@
 
 Reads:
   - src/runtime/interface_engine/ui_defs.d.luau
-  - src/runtime/interface_engine/ui_vm.cpp
+  - src/runtime/interface_engine/ui_colormap.cpp
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
   - src/compute/programs/piece_checks.cpp
@@ -25,6 +25,7 @@ import pathlib
 import re
 import sys
 
+# A direct script call needs the checkout root to import the shared Markdown formatter.
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools.registry.registry_markdown import md_cell as text_cell, md_code  # noqa: E402
@@ -37,7 +38,8 @@ SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.d.luau"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
-UI_VM_REL = "src/runtime/interface_engine/ui_vm.cpp"
+# The call card takes the colormap names from the same table as the Luau lookup.
+UI_VM_REL = "src/runtime/interface_engine/ui_colormap.cpp"
 
 LIMIT_RE = re.compile(
     r"^\s*inline constexpr\s+[A-Za-z0-9_:]+\s+(k[A-Za-z0-9_]+)\s*=\s*([^;]+);(?:\s*//\s*(.*))?$"
@@ -363,6 +365,11 @@ def render_markdown(parsed: dict) -> str:
             ]
         )
         for pname, pspec in props.items():
+            # Show the item type and bounds of a referenced list in its own row.
+            if pspec.get("$ref", "").startswith("#/$defs/"):
+                target = defs[pspec["$ref"].removeprefix("#/$defs/")]
+                if target.get("type") == "array":
+                    pspec = target
             req_str = "Yes" if pname in req else "No"
             lines.append(
                 "| %s | %s | %s | %s |"
@@ -441,7 +448,7 @@ def render_markdown(parsed: dict) -> str:
             or code_str.startswith("program.resource_")
             or code_str.startswith("program.draw_")
             or code_str.startswith("program.ui_")
-            or code_str == "program.browser_refused"
+            or cname == "kProgramBrowserRefused"
         ):
             stage = "Host runtime"
         else:

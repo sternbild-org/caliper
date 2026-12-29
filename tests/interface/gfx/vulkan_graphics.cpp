@@ -49,6 +49,7 @@ fn panel_fs() -> FragmentOutput {
 class HeadlessSink final : public gfx::VulkanTextureSink {
 public:
     uint64_t sample(VkImageView, VkImageLayout, std::shared_ptr<void>) override { return 0; }
+    void release(uint64_t) override {}
 };
 
 void require(bool condition, const std::string& message) {
@@ -172,7 +173,7 @@ void check_render(gfx::Backend& backend) {
 }
 
 // A refused queue submission fails the texture write. The UI scene cache then records no digest
-// (live/ui_scene_host.cpp) and writes the same pixels again, which must succeed.
+// (live/source_texture_cache.cpp) and writes the same pixels again, which must succeed.
 void check_upload_retry(gfx::Backend& backend, gfx::VulkanDevice& device) {
     auto texture = backend.create_texture({kWidth, kHeight, gfx::Format::RGBA8Unorm,
                                            gfx::kSampled | gfx::kCopyDstTex | gfx::kCopySrcTex});

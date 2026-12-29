@@ -4,7 +4,7 @@
 // shared Metal buffers on Apple and host memory on Linux.
 //
 // THE CONNECTION. A network thread, created by open_net_source() and joined by
-// the destructor, owns the WebSocket (net/ws.h). It sends HELLO as a viewer,
+// the destructor, owns the WebSocket (net/ws_client.h). It sends HELLO as a viewer,
 // expects WELCOME, follows SESSIONS (the server attaches it to its one live
 // session; with `session` set it sends ATTACH for that one), subscribes to
 // every view of the VIEWS list with the view's default data view, answers
@@ -97,8 +97,12 @@ public:
     // connecting. Failed: *err says why (unreachable, refused with an HTTP
     // status, a protocol error).
     virtual Ready wait_ready(int timeout_ms, std::string* err) = 0;
+    // The window supplies the selected run's history when it accepts the stream.
+    virtual void accept_stream(std::shared_ptr<Retention>) {}
     // True until the first attachment or a final failure.
     virtual bool pending() const = 0;
+    // The server gave its first answer: a session, a failure, or no session yet, which problem() explains.
+    virtual bool answered() const { return !pending(); }
     enum class AttachmentState { pending, attached, reconnecting, ended };
     // A single snapshot of producer attachment, independent of diagnostic text.
     virtual AttachmentState attachment_state() const = 0;
@@ -128,12 +132,17 @@ public:
     virtual std::vector<ProgramAnswer> take_program_answers() { return {}; }
 };
 
+// A window can cancel the initial connection. It selects the run only after the server answers.
+enum class StreamStart { Immediate, Window, WindowWithHistory };
+inline constexpr char kStreamDeviceError[] = "the active renderer has no device for live views";
+
 // Starts the network thread. NULL with *err for a bad URL or a missing device.
 // `producer_runs` is for a caller that owns the process of the producer. The network thread asks it before each
 // connection. After the answer false, the source ends and does not connect: the token of the link ended with the
 // process, and another process can listen on its port.
 std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
                                             std::shared_ptr<Retention> retention = {},
-                                            std::function<bool()> producer_runs = {});
+                                            std::function<bool()> producer_runs = {},
+                                            StreamStart start = StreamStart::Immediate);
 
 }  // namespace caliper_live

@@ -156,6 +156,8 @@ public:
     void on_control(caliper_net::ConnId conn, const caliper_net::wire::Control& msg);
     void on_select_event(const caliper_net::wire::Event& ev);
 
+    // Sends a new CONTROLS to every attached viewer.
+    void broadcast_controls();
     // Builds the CONTROLS snapshot for a newly attached viewer and hands it to `deliver` in publish order.
     void deliver_controls_snapshot(const std::function<void(const caliper_net::wire::Controls&)>& deliver);
     // Hands the last SELECTION frame published for each space that has a selection to `deliver`, in the order of
@@ -168,7 +170,6 @@ private:
                                                 std::string* err_msg);
     caliper_net::wire::Controls build_controls_msg_locked() const;
     caliper_net::wire::Selection build_selection_msg_locked(const ItemSpaceImpl& sp) const;
-    void broadcast_controls();
     void service_work();
     void wait_while_paused();
     bool apply_pending_locked();

@@ -1,22 +1,27 @@
 // live_client.cpp: the CLIENT half of the live protocol (caliper/live.h), used
 // by the training process through Caliper Py.
 //
-// A client owns one session: the control segment "/<session>-ctl", one segment
-// per view and a JSON record in <data_root>/live/ that lets a viewer
-// find it. The client creates each name and removes it at close. The table,
-// framework capsules and device buffers retain the pages through the last read.
-// Session calls run on the producer thread. Errors go to the client error slot.
+// A client owns one session: its token, a control segment, one segment per view, the
+// socket that gives them to a viewer (live_socket.h) and a JSON record that lets the
+// session list find it. No segment has a name. Its pages go with the last descriptor and
+// the last mapping, also when a process of the session is killed. The table, framework
+// capsules and device buffers retain the pages through the last read.
+//
+// Session calls run on the producer thread, and the socket has a thread of its own. The
+// mutex of the client orders what both use. A call that takes or publishes a slot takes
+// no mutex. Errors go to the client error slot.
 #include "caliper/live.h"
 #include "caliper/live_net.h"
-#include "compute/live/platform/publication.h"
 #include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
+#include "compute/live/live_socket.h"
+#include "compute/live/platform/publication.h"
 
-static_assert(sizeof(CaliperLiveSlotMeta) == 72, "CaliperLiveSlotMeta size must match protocol v2");
+static_assert(sizeof(CaliperLiveSlotMeta) == 72, "CaliperLiveSlotMeta size must match protocol v3");
 static_assert(offsetof(CaliperLiveSlotMeta, sample_rate) == 68, "CaliperLiveSlotMeta::sample_rate offset");
-static_assert(sizeof(CaliperLiveViewEntry) == 200, "CaliperLiveViewEntry size must match protocol v2");
-static_assert(sizeof(CaliperLiveSegmentHeader) == 440, "CaliperLiveSegmentHeader size must match protocol v2");
-static_assert(sizeof(CaliperLivePublish) == 56, "CaliperLivePublish size must match protocol v2");
+static_assert(sizeof(CaliperLiveViewEntry) == 168, "CaliperLiveViewEntry size must match protocol v3");
+static_assert(sizeof(CaliperLiveSegmentHeader) == 440, "CaliperLiveSegmentHeader size must match protocol v3");
+static_assert(sizeof(CaliperLivePublish) == 56, "CaliperLivePublish size must match protocol v3");
 
 #include <algorithm>
 #include <atomic>
@@ -26,13 +31,10 @@ static_assert(sizeof(CaliperLivePublish) == 56, "CaliperLivePublish size must ma
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace caliper_live;
@@ -40,8 +42,28 @@ using namespace caliper_live;
 namespace {
 
 template <typename R> R fail(R r, std::string why) {
-    live_err() = std::move(why);
+    LiveError::set(std::move(why));
     return r;
+}
+
+// The mapping of a new segment of `len` bytes. `file` keeps the descriptor for the viewer.
+std::shared_ptr<void> new_segment(uint64_t len, ProcessFd& file, std::string* why,
+                                  caliper::device::DeviceAdapter* adapter = caliper::device::find(CALIPER_DEV_CPU),
+                                  void* device = nullptr, void** native = nullptr) {
+    auto refuse = [&](int code) {
+        *why = "cannot allocate shm: " + call_error(code);
+        file.close();
+        return std::shared_ptr<void>{};
+    };
+    if (!mapping_length_ok(len)) return refuse(EOVERFLOW);
+    file.open(new_segment_file);
+    if (!file) return refuse(errno);
+    caliper::device::SegmentFile lent{file.get()};
+    std::string reason;
+    auto segment = adapter->create_segment({{}, len, 0, &lent, device}, reason);
+    if (!segment) return refuse(lent.failure ? lent.failure : EINVAL);
+    if (native && segment->memory.kind == caliper::device::ExternalKind::NativeBuffer) *native = segment->data;
+    return {segment->memory.owner, segment->host_pointer};
 }
 
 std::string default_token() {
@@ -56,33 +78,96 @@ std::string default_token() {
 
 struct CaliperLiveSegment {
     std::atomic<int> refs{1};
-    std::string      name;               // shm name, "/<session>-v<id>"
     std::string      view_name;
     std::shared_ptr<void> mapping;       // this process's mapping
+    ProcessFd        file;               // what the viewer receives, closed with the view
     CaliperLiveSegmentHeader* hdr = nullptr;
     void* buffer = nullptr;  // the mapping retains this native view
     Layout           layout;
     uint32_t         kind = 0;
+    uint64_t         stream_id = 0;
     int              table_index = -1;   // control-table row, -1 once removed
     uint32_t         inflight = 0;       // client-local: acquired, unpublished slots
     bool             removed = false;
-    struct stat      identity{};         // the mapping keeps this inode alive
 };
 
-struct CaliperLiveClient {
+struct CaliperLiveClient final : SessionHost {
     std::string          session;
-    std::string          ctl_shm;
-    std::string          file;               // session file path, "" without one
-    SessionFile          meta;               // what the file says (views/segments refreshed)
+    SessionPaths         paths;
+    std::string          file;               // the record, "" without one
+    SessionFile          meta;               // what the record says
+    ProcessFd            token;              // the lock of the token, for the life of this client
+    ProcessFd            control_file;       // what the viewer receives
     CaliperLiveControl*  ctl = nullptr;
     std::shared_ptr<void> control;
-    Publication          publication;
     caliper::device::DeviceAdapter* adapter = nullptr;
     std::shared_ptr<void> device;
+    ProcessNamespace     process_namespace;
+    // Orders the producer thread and the socket thread for the rows with their
+    // descriptors, the record and the viewer words of the control. Only the producer
+    // thread changes a row.
+    std::mutex           mu;
     CaliperLiveSegment*  rows[CALIPER_LIVE_MAX_VIEWS] = {};
-    uint64_t             next_view_id = 1;
+    uint64_t             next_stream_id = 1;
+    std::unique_ptr<SessionServer> server;
 
-    bool owner() const { return publication.owner(*ctl); }
+    // A fork child keeps this object, and the fork handler closes its descriptors.
+    bool owner() const {
+        return token && meta.pid == (int32_t)getpid() && process_namespace.current();
+    }
+
+    ~CaliperLiveClient() override {
+        // A fork worker owns only its local references. The mutex, the thread and the
+        // files belong to its parent.
+        if (owner()) {
+            // The mark comes before the end of the connection. The viewer tells a close from a loss by it.
+            if (ctl) store_release(&ctl->state, (uint32_t)CALIPER_LIVE_SESSION_CLOSED);
+            server.reset();
+            // The token goes last, so no other producer can own a file that this one removes.
+            remove_session_files(paths);
+            unlink(paths.token.c_str());
+        } else if (server) {
+            server->forget();
+        }
+        for (int i = 0; i < CALIPER_LIVE_MAX_VIEWS; ++i) release_row(i);
+    }
+
+    void release_row(int row) {
+        CaliperLiveSegment* s = rows[row];
+        if (!s) return;
+        s->removed = true;
+        s->table_index = -1;
+        s->file.close();
+        rows[row] = nullptr;
+        caliper_live_segment_release(s);
+    }
+
+    // --- the socket thread ---
+    void viewer_changed(bool attached, int32_t pid) override {
+        std::lock_guard<std::mutex> lk(mu);
+        if (!attached) {
+            // The viewer has gone with its last read, so each slot it claimed is free.
+            for (auto* s : rows) {
+                if (!s) continue;
+                store_seqcst(&s->hdr->viewer_prev_slot, CALIPER_LIVE_SLOT_NONE);
+                store_seqcst(&s->hdr->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
+            }
+            store_release(&ctl->viewer_heartbeat_ns, (uint64_t)0);
+        }
+        store_release(&ctl->viewer_pid, pid);
+        meta.viewed = attached;
+        meta.viewer_pid = pid;
+        write_file();
+    }
+    bool lend_stream(uint64_t stream_id, const std::function<void(int)>& send) override {
+        std::lock_guard<std::mutex> lk(mu);
+        for (auto* s : rows) {
+            if (!s || s->stream_id != stream_id) continue;
+            send(s->file.get());
+            return true;
+        }
+        return false;
+    }
 
     // Seqlock writer over ctl->views[] (the viewer retries a torn read).
     void table_begin() {
@@ -95,24 +180,32 @@ struct CaliperLiveClient {
         __atomic_store_n(&ctl->generation, g + 1, __ATOMIC_RELEASE);   // even
     }
 
-    // Rewrite the session file with the current views (best effort: a failed
-    // rewrite leaves the previous, still valid, file).
-    void write_file() {
-        if (file.empty()) return;
+    // Rewrite the record with the current views and viewer, under the mutex. A failed
+    // rewrite leaves the previous record, which is still valid.
+    bool write_file(std::string* why = nullptr) {
+        if (file.empty()) return true;
         meta.views.clear();
-        meta.segments.assign(1, ctl_shm);
-        for (auto* s : rows) {
-            if (!s) continue;
-            meta.views.push_back(s->view_name);
-            meta.segments.push_back(s->name);
-        }
-        publication.update_record(file, meta);
+        for (auto* s : rows)
+            if (s) meta.views.push_back(s->view_name);
+        std::string reason;
+        return write_session_file(file, meta, why ? why : &reason);
+    }
+
+    // What the record says about this process. The control has the same script and time.
+    void describe(const char* script) {
+        meta.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
+        meta.pid = (int32_t)getpid();
+        meta.proc_start_us = proc_start_us(meta.pid);
+        meta.session = session;
+        meta.script = std::string(script && script[0] ? script : program_name())
+                          .substr(0, sizeof(CaliperLiveControl::script) - 1);
+        meta.start_unix_ms = unix_ms();
     }
 };
 
 extern "C" {
 
-const char* caliper_live_last_error(void) { return live_err().c_str(); }
+const char* caliper_live_last_error(void) { return LiveError::read().c_str(); }
 uint64_t caliper_live_now_ns(void) { return now_ns(); }
 
 CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
@@ -130,66 +223,52 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
         return fail<CaliperLiveClient*>(nullptr,
             "live_client_open: session must be 1..20 chars of [A-Za-z0-9._-]; got '" + session + "'");
 
-    const std::string ctl_shm = ctl_name(session);
-    const uint64_t len = ctl_bytes();
     auto owner = std::make_unique<CaliperLiveClient>();
     std::string reason;
+    auto refuse = [&](const std::string& why) {
+        return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + why);
+    };
     owner->adapter = caliper::device::local_storage(reason);
     if (!owner->adapter) return fail<CaliperLiveClient*>(nullptr, reason);
     owner->device = owner->adapter->native_device(desc->mtl_device, nullptr).handle;
-    if (desc->mtl_device && !owner->device)
-        return fail<CaliperLiveClient*>(nullptr, "live_client_open: invalid native device");
+    if (desc->mtl_device && !owner->device) return refuse("invalid native device");
     // A CPU publisher can start on a machine with no default graphics device.
     if (!owner->device) owner->adapter = caliper::device::find(CALIPER_DEV_CPU);
     owner->session = session;
-    owner->ctl_shm = ctl_shm;
-    NewShm control;
-    std::string error = owner->publication.create_control(control, session, ctl_shm, len, owner->control);
-    if (!error.empty()) return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + error);
+    owner->describe(script);
+    if (!owner->process_namespace.read()) return refuse(std::string("PID namespace: ") + std::strerror(errno));
+    const std::string dir = sessions_dir(data_root(droot));
+    if (!ensure_dir(dir)) return refuse("cannot create '" + dir + "': " + std::strerror(errno));
+    owner->paths = session_paths(dir, session);
+    // The token comes first and the record last. The list thus shows only a session that
+    // a viewer can open, and a dead session can always be found through its token.
+    if (!claim_token(owner->paths, session, owner->token, &reason)) return refuse(reason);
 
     auto* c = owner.get();
-    c->ctl = static_cast<CaliperLiveControl*>(c->control.get());
-    std::memset(c->ctl, 0, (size_t)len);
-    CaliperLiveControl* ctl = c->ctl;
+    c->control = new_segment(ctl_bytes(), c->control_file, &reason);
+    if (!c->control) return refuse(reason);
+    CaliperLiveControl* ctl = c->ctl = static_cast<CaliperLiveControl*>(c->control.get());
+    std::memset(ctl, 0, (size_t)ctl_bytes());
+    ctl->magic = CALIPER_LIVE_CTL_MAGIC;
     ctl->version = CALIPER_LIVE_PROTOCOL_VERSION;
     ctl->struct_size = sizeof(CaliperLiveControl);
     ctl->entry_size = sizeof(CaliperLiveViewEntry);
     ctl->max_views = CALIPER_LIVE_MAX_VIEWS;
-    ctl->client_pid = (int32_t)getpid();
-    ctl->start_unix_ms = unix_ms();
+    ctl->client_pid = c->meta.pid;
+    ctl->start_unix_ms = c->meta.start_unix_ms;
     std::snprintf(ctl->session, sizeof ctl->session, "%s", session.c_str());
-    std::snprintf(ctl->script, sizeof ctl->script, "%s", script && script[0] ? script : program_name());
+    std::snprintf(ctl->script, sizeof ctl->script, "%s", c->meta.script.c_str());
     store_release(&ctl->state, (uint32_t)CALIPER_LIVE_SESSION_OPEN);
-    store_release(&ctl->magic, (uint64_t)CALIPER_LIVE_CTL_MAGIC);   // last: "initialised"
 
-    error = c->publication.publish_control(control, session, ctl_shm);
-    if (!error.empty()) return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + error);
-    owner.release();
-
-    if (!(cflags & CALIPER_LIVE_CLIENT_NO_SESSION_FILE)) {
-        const std::string dir = sessions_dir(data_root(droot));
-        if (!ensure_dir(dir)) {
-            const std::string why = "live_client_open: cannot create '" + dir + "': " + std::strerror(errno);
-            caliper_live_client_close(c);
-            return fail<CaliperLiveClient*>(nullptr, why);
-        }
-        SessionFile& f = c->meta;
-        f.protocol = (int32_t)CALIPER_LIVE_PROTOCOL_VERSION;
-        f.pid = ctl->client_pid;
-        f.proc_start_us = proc_start_us(f.pid);
-        f.session = session;
-        f.script = ctl->script;
-        f.start_unix_ms = ctl->start_unix_ms;
-        f.segments.assign(1, ctl_shm);
-        std::string why;
-        const bool written = c->publication.write_record(dir, c->file, f, &why);
-        if (!written) {
-            caliper_live_client_close(c);
-            return fail<CaliperLiveClient*>(nullptr, "live_client_open: " + why);
-        }
+    if (!(cflags & CALIPER_LIVE_CLIENT_NO_SESSION_FILE)) c->file = c->paths.record;
+    c->server = SessionServer::start(*c, c->control_file.get(), c->paths.socket, &reason);
+    if (!c->server) return refuse(reason);
+    {
+        std::lock_guard<std::mutex> lk(c->mu);
+        if (!c->write_file(&reason)) return refuse(reason);
     }
-    live_err().clear();
-    return c;
+    LiveError::clear();
+    return owner.release();
 }
 
 const char* caliper_live_client_session(const CaliperLiveClient* c) {
@@ -293,16 +372,13 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     const uint64_t aux = (uint64_t)aux_count * sizeof(float);
     const Layout L = make_layout(payload, aux, slots);
     if (!L.segment_bytes) return vfail("view layout is too large");
-    // A name collision gives no right to the object under that name. When the
-    // client cannot prove that the object is a dead view of this session, the
-    // object stays and the view takes the next id. The table carries the name.
-    ViewName segment_name{c->session, c->next_view_id, 0, {}};
 
     auto s = std::make_unique<CaliperLiveSegment>();
     s->view_name = name;
-    NewShm view(*c->adapter, c->device.get(), s->buffer);
-    std::string error = create_view(view, segment_name, L.segment_bytes, s->mapping, s->identity);
-    if (!error.empty()) return vfail(error);
+    std::string reason;
+    s->mapping = new_segment(L.segment_bytes, s->file, &reason, c->adapter, c->device.get(), &s->buffer);
+    if (!s->mapping) return vfail(reason);
+    const uint64_t id = s->stream_id = c->next_stream_id++;
 
     s->layout = L;
     s->kind = d->kind;
@@ -315,7 +391,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     h->writer_pid = (int32_t)getpid();
     h->slot_count = slots;
     h->kind = d->kind;
-    h->view_id = segment_name.id;
+    h->view_id = id;
     h->payload_bytes = L.payload_bytes;
     h->aux_bytes = L.aux_bytes;
     h->stats_bytes = L.stats_bytes;
@@ -329,49 +405,33 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     h->viewer_prev_slot = CALIPER_LIVE_SLOT_NONE;
     store_release(&h->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
 
+    // The row and its descriptor become visible together, because a viewer asks for the
+    // view as soon as it reads the row.
+    std::lock_guard<std::mutex> lk(c->mu);
     c->table_begin();
-    StreamEntry& e = c->ctl->views[row];
+    CaliperLiveViewEntry& e = c->ctl->views[row];
     std::memset(&e, 0, sizeof e);
-    e.struct_size = sizeof(e);
+    e.struct_size = sizeof(CaliperLiveViewEntry);
     e.kind = d->kind;
     e.dtype = d->dtype;
     e.ndim = (uint32_t)d->ndim;
     e.slot_count = slots;
     for (int i = 0; i < 4; ++i) e.shape[i] = i < d->ndim ? d->shape[i] : 0;
+    e.view_id = id;
     e.slot_bytes = L.payload_bytes;
     e.stats_bytes = L.stats_bytes;
     e.segment_bytes = L.segment_bytes;
     e.aux_bytes = L.aux_bytes;
     e.aux_count = aux_count;
     std::snprintf(e.name, sizeof e.name, "%s", d->name);
-    error = publish_view(view, segment_name, *h, e);
-    if (!error.empty()) {
-        e = {};
-        c->table_end();
-        return vfail(error);
-    }
     e.state = CALIPER_LIVE_ENTRY_ACTIVE;
     c->table_end();
 
-    s->name = segment_name.name;
     s->table_index = row;
     c->rows[row] = s.release();
     c->write_file();
-    live_err().clear();
+    LiveError::clear();
     return c->rows[row];
-}
-
-static bool unlink_view(CaliperLiveSegment* s) {
-    return unlink_view_mapping(s->name, s->identity);
-}
-
-static void release_row(CaliperLiveClient* c, int row) {
-    CaliperLiveSegment* s = c->rows[row];
-    if (!s) return;
-    s->removed = true;
-    s->table_index = -1;
-    c->rows[row] = nullptr;
-    caliper_live_segment_release(s);
 }
 
 int caliper_live_client_remove_view(CaliperLiveClient* c, CaliperLiveSegment* s) {
@@ -380,37 +440,17 @@ int caliper_live_client_remove_view(CaliperLiveClient* c, CaliperLiveSegment* s)
     const int row = s->table_index;
     if (row < 0 || row >= CALIPER_LIVE_MAX_VIEWS || c->rows[row] != s)
         return fail(0, "live_remove_view: segment is not in this session");
+    std::lock_guard<std::mutex> lk(c->mu);
     c->table_begin();
-    const bool removed = unlink_view(s);
-    if (removed) c->ctl->views[row] = {};
+    c->ctl->views[row] = {};
     c->table_end();
-    if (!removed) return fail(0, "live_remove_view: cannot unlink view");
-    release_row(c, row);
+    c->release_row(row);
     c->write_file();
-    live_err().clear();
+    LiveError::clear();
     return 1;
 }
 
-void caliper_live_client_close(CaliperLiveClient* c) {
-    if (!c) return;
-    // A fork worker owns only its local references. Its parent or a
-    // replacement can still use the names when the worker exits.
-    if (c->owner()) {
-        store_release(&c->ctl->state, (uint32_t)CALIPER_LIVE_SESSION_CLOSED);
-        bool complete = true;
-        c->table_begin();
-        for (int i = 0; i < CALIPER_LIVE_MAX_VIEWS; ++i) {
-            if (!c->rows[i]) continue;
-            if (unlink_view(c->rows[i])) c->ctl->views[i] = {};
-            else complete = false;
-        }
-        c->table_end();
-        complete = complete && c->publication.unlink_control(c->ctl_shm);
-        if (!c->file.empty()) c->publication.remove_record(c->file, c->meta, complete);
-    }
-    for (int i = 0; i < CALIPER_LIVE_MAX_VIEWS; ++i) release_row(c, i);
-    delete c;
-}
+void caliper_live_client_close(CaliperLiveClient* c) { delete c; }
 
 void caliper_live_segment_retain(CaliperLiveSegment* s) {
     if (s) s->refs.fetch_add(1, std::memory_order_relaxed);
@@ -436,7 +476,6 @@ int caliper_live_segment_info(CaliperLiveSegment* s, CaliperLiveSegmentInfo* o) 
     }
     o->slot_count = s->layout.slot_count;
     o->table_index = s->table_index;
-    o->segment_name = s->name.c_str();
     o->seq = load_acquire(&h->seq);
     o->published_slot = load_acquire(&h->published_slot);
     o->viewer_reading_slot = load_acquire(&h->viewer_reading_slot);
@@ -486,7 +525,7 @@ int caliper_live_segment_acquire(CaliperLiveSegment* s, int* busy) {
     // in-order stream, but under a sustained GPU backlog it starves publishing.)
     if (busy) *busy = 1;
     fetch_add(&h->dropped_client, (uint64_t)1);
-    live_err() = "live_acquire: every free slot holds an unpublished snapshot or a viewer claim (busy)";
+    LiveError::set("live_acquire: every free slot holds an unpublished snapshot or a viewer claim (busy)");
     return -1;
 }
 

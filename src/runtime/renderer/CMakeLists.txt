@@ -1,7 +1,7 @@
 # The Linux session and its offscreen renderer share the producer's Vulkan device.
 add_library(caliper_vulkan_slot STATIC vulkan_slot.cpp)
 target_link_libraries(caliper_vulkan_slot PUBLIC caliper_gfx volk::volk caliper_live_posix
-    PRIVATE caliper_tensor_bridge caliper_device)
+    PRIVATE caliper_colormaps caliper_device)
 target_compile_features(caliper_vulkan_slot PUBLIC cxx_std_17)
 set_target_properties(caliper_vulkan_slot PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -28,25 +28,25 @@ if(NOT SKBUILD)
         ../live/live_vulkan.cpp
         vulkan_display.cpp
         vulkan_tensors.cpp
-        ${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_vulkan.cpp)
+        ${CALIPER_IMGUI_VULKAN_SOURCE})
     target_compile_definitions(caliper_vulkan_backend
         PUBLIC CALIPER_HAVE_VULKAN=1
         PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
     target_link_libraries(caliper_vulkan_backend
         PUBLIC caliper_vulkan_slot
-        PRIVATE caliper_device caliper_tensor_bridge caliper::ui_stack imgui_backends glfw)
+        PRIVATE caliper_device caliper_tensor_extent caliper_colormaps
+                caliper::ui_stack imgui_backends glfw)
     target_include_directories(caliper_vulkan_backend PRIVATE ${CMAKE_SOURCE_DIR}/src)
     set_target_properties(caliper_vulkan_backend PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     # Only the Metal storage implementation needs Objective-C++.
-    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/../live/live_net_source.mm"
+    set_source_files_properties("${CALIPER_LIVE_NET_SOURCE}"
         TARGET_DIRECTORY libcaliper PROPERTIES LANGUAGE CXX)
     target_sources(libcaliper PRIVATE
         platform/backend_linux.cpp
-        ../live/live_attach.cpp
-        ../live/live_core.cpp
+        ${CALIPER_LIVE_ATTACH_SOURCES}
         ../live/platform/viewer_linux.cpp
-        ../live/live_net_source.mm)
+        ${CALIPER_LIVE_NET_SOURCE})
     target_link_libraries(libcaliper PUBLIC caliper_vulkan_backend)
 endif()
 

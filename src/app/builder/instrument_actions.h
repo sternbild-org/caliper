@@ -3,8 +3,6 @@
 #pragma once
 
 #include "app/pages/landing_screen.h"
-
-#if CALIPER_WITH_BUILDER
 #include "app/pages/workspace_tabs.h"
 #include <core/blueprint/blueprint.h>
 #include <core/commands/command.h>
@@ -85,6 +83,7 @@ private:
     std::string source_, error_, open_copy_;
     bool published_ = false;
     bool custom_id_ = false;
+    bool enter_waits_ = false;   // Return came while the list loads; a changed name or ID clears it
     std::array<char, caliper_builder::blueprint::limits::kIdChars + 1> target_{};
     // A Unicode scalar uses at most four UTF-8 bytes.
     std::array<char, 4 * caliper_builder::blueprint::limits::kTitleChars + 1> title_{};
@@ -95,4 +94,3 @@ private:
 };
 
 }  // namespace caliper_host
-#endif

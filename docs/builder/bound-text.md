@@ -4,6 +4,7 @@ A bound text formats live values and state into a short text. Its language has n
 
 ## Format Language
 
+<!-- fragment: Supply the field names and literal text from the panel format. -->
 ```text
 text   = { literal | "{{" | "}}" | field }
 field  = "{" name [ ":" format ] "}"
@@ -12,6 +13,7 @@ format = [ "," ] "d" | [ "," ] [ "." digits ] ( "f" | "e" | "g" | "%" ) | "s" | 
 digits = one to three decimal digits with a value from 0 to 20, or 1 to 20 for "si"
 ```
 
+<!-- fragment: Supply the blueprint, a layout entry, cursor and state values, and a pick from the world panel's terrain entity. -->
 ```toml
 [[panel]]
 id = "now"
@@ -20,6 +22,7 @@ title = "Now"
 options = { format = "Step {step:,d}  Token {token:d}  Value {value:.3f}", fields = { step = { state = "cursor", field = "step" }, token = { state = "token" }, value = { selection = "world", entity = "terrain", field = "value" } } }
 ```
 
+<!-- by hand: The parser and formatter in src/core/text/bound_text.cpp interpret the formats and compute the output for the sample value. -->
 | Format | Output for 12345.678 |
 |---|---|
 | `d`, `,d` | `12346`, `12,346` |

@@ -111,15 +111,15 @@ On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter
 
 ## Programs in the Script
 
-Under `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script that does not call `caliper.watch(model, optimizer)` announces neither capability.
+With `caliper.watch(model)` or `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script without an active `caliper.watch()` announces neither capability. A viewer with an open connection learns both changes: it can send a program after the first watch starts, and the app states that the script takes no programs after the last watch ends.
 
 `caliper._producer` runs programs on Metal on macOS and as CUDA kernels on Linux. It checks each program in the sandbox and reads each input tensor in place. At a checkpoint, `caliper.step()` skips due programs if the output queue holds earlier results or a transfer of those results is in progress. That output can still refer to the program buffers. The optimizer hook calls it before the update. The panel shows a refusal or a stopped program, and the script can continue.
 
-On Linux, the model thread processes a remote install at a model step or a paused pass. The program can stay in `waiting` until then. A program reads an ordinary PyTorch CUDA tensor in place. See [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) for the exceptions.
+On Linux, the model thread processes a remote install at a model step or a paused pass. The program can stay in `waiting` until then. The model thread is the thread that steps the model. It can differ from the thread that calls `caliper.watch()`, and it can change between two steps. A program reads an ordinary PyTorch CUDA tensor in place. See [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) for the exceptions.
 
 An input is `live:<name>`. The name is a parameter name of the watched model, a parameter name with `.grad` added for its gradient, or a module name with `.act` added for the last output of the module. The script gives a geometry output to the publish path of `caliper.scene`, as a batch of the target entity. It gives a pixels output to `caliper.show`, as the live view `program.<id>`. A pick, a selection and a recording then work on the output as on any other. The script answers each PROGRAM with a PROGRAM_STATE, and it sends the status of each program again after a change and at most twice a second while programs run.
 
-The script lists named modules as intervention points. It also lists individual heads for supported attention layers. The `intervene` operation can set or clear an ablation. Step bounds can delay the start or end the intervention. The wire messages are in [Caliper Net 3.2](../reference/wire-protocol-3-2.md#gpu-programs-and-interventions).
+The script lists named modules as intervention points. It also lists individual heads for supported attention layers. The `intervene` operation can set or clear an intervention. [Live Interventions](run-control.md#live-interventions) describes the operations, step bounds and effect of controller loss. The wire messages are in [Caliper Net 3.2](../reference/wire-protocol-3-2.md#gpu-programs-and-interventions).
 
 ## Watch in a Managed Run
 

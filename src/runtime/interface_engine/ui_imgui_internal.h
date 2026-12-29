@@ -1,6 +1,24 @@
+// Coordinate the widgets and draw surfaces of one piece on its draw thread.
+// The backend keeps the last mark until the caller takes it. The host owns the frame.
+// If a piece stops early, the backend closes its open surfaces.
 #pragma once
 
+#include "runtime/interface_engine/ui_draw_surface.h"
+#include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_imgui_area.h"
+#include "runtime/interface_engine/ui_imgui_canvas.h"
+#include "runtime/interface_engine/ui_imgui_field_row.h"
+#include "runtime/interface_engine/ui_imgui_flow.h"
+#include "runtime/interface_engine/ui_imgui_key_marks.h"
+#include "runtime/interface_engine/ui_imgui_plot.h"
+#include "runtime/interface_engine/ui_imgui_plot3d.h"
+#include "runtime/interface_engine/ui_imgui_scene.h"
+#include "runtime/interface_engine/ui_imgui_table.h"
+#include "runtime/interface_engine/ui_piece_body.h"
+#include "runtime/interface_engine/ui_piece_context_scope.h"
+#include "runtime/interface_engine/ui_text_layout.h"
+#include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
 
 #include <imgui.h>
@@ -8,9 +26,11 @@
 #include <implot.h>
 #include <implot3d.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,98 +42,19 @@ struct ImGuiWindow;
 
 namespace caliper_ui {
 
-// Select the piece's three contexts together and restore the caller on exit.
-class UiPieceContextScope {
-public:
-    UiPieceContextScope() = default;
-    explicit UiPieceContextScope(const UiPanelHost& host) { select(host); }
-    ~UiPieceContextScope() { restore(); }
-
-    UiPieceContextScope(const UiPieceContextScope&) = delete;
-    UiPieceContextScope& operator=(const UiPieceContextScope&) = delete;
-
-    void select(const UiPanelHost& host) const;
-    void restore() const;
-
-    ImGuiContext* const imgui = ImGui::GetCurrentContext();
-    ImPlotContext* const implot = ImPlot::GetCurrentContext();
-    ImPlot3DContext* const implot3d = ImPlot3D::GetCurrentContext();
-};
-
-// Images up to 16,384 px (e.g. 128x128 feature maps and 28x28 digits) draw via
-// crisp pixel-exact merged rects; larger images (such as 256x256 maps) upload
-// through ImTextureData so draw lists stay compact.
-inline constexpr std::size_t kTextureUploadMinPixels = 16384;
-struct UiTextureRetirement;
-
-class UiImageTexturePool {
-public:
-    UiImageTexturePool() = default;
-    virtual ~UiImageTexturePool();
-    UiImageTexturePool(const UiImageTexturePool&) = delete;
-    UiImageTexturePool& operator=(const UiImageTexturePool&) = delete;
-
-    void prepare(ImGuiContext* destination);
-    void begin_frame();
-    virtual ImTextureData* acquire(int w, int h, const std::uint32_t* rgba_pixels);
-    virtual ImTextureData* resolve(std::string_view widget_key, const UiSourceImageRequest& req, int* out_w, int* out_h);
-    void end_frame(bool keep_existing_pins = false, bool pin_used = false);
-    void unpin_all();
-    void promote_pending();
-    void discard_pending();
-    bool uploads_ready() const;
-    // Bytes of the pixel data of the textures that the current frame uses. Every place that marks a
-    // texture as used in the frame adds to it, and begin_frame resets it.
-    virtual std::size_t frame_bytes() const { return frame_bytes_; }
-    virtual unsigned int source_texture_bank() const { return source_texture_bank_; }
-    void retain_source_texture(std::shared_ptr<const void> lease);
-    void clear();
-
-private:
-    struct Entry {
-        ImTextureData* tex = nullptr;
-        int w = 0;
-        int h = 0;
-        bool used_this_frame = false;
-        bool pinned_by_cache = false;
-        bool pinned_by_pending = false;
-        int idle_frames = 0;
-        std::string source_key;
-        std::uint64_t source_digest = 0;
-    };
-    unsigned int source_texture_bank_ = 0;
-    std::vector<std::shared_ptr<const void>> used_source_textures_;
-    std::vector<std::shared_ptr<const void>> pinned_source_textures_;
-    std::vector<std::shared_ptr<const void>> pending_source_textures_;
-    void mark_used(Entry& e);
-    std::vector<Entry> live_;
-    std::vector<ImTextureData*> dying_;
-    std::size_t frame_bytes_ = 0;
-    std::shared_ptr<UiTextureRetirement> retirement_;
-};
-
-struct UiPlot3DStore {
-    ImPlot3DContext* context = nullptr;
-    struct Press {
-        bool down = false, restorable = false;
-        float max_d2 = 0;
-        std::array<double, 4> start = {}, last = {};
-    };
-    std::map<ImGuiID, Press> presses;
-    ~UiPlot3DStore() { if (context) ImPlot3D::DestroyContext(context); }
-};
-
 // The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
 // cursor. The script passes the value of the shown step until then, and a slider draws and returns the value of the
 // person.
-struct UiSliderEdits {
-    struct Edit {
-        double value;
-        bool published = false;                  // the script moved the cursor in the frame of the edit
-        std::optional<std::int64_t> page_step;   // the page cursor after the edit
-    };
-    std::map<ImGuiID, Edit> edits;
-
+class UiSliderEdits {
+public:
+    // Draws a slider at the value of the person while the reply for its cursor is on its way.
+    template <class Value, class Draw>
+    bool draw_track(ImGuiID id, Value& value, Draw draw) {
+        if (const auto edit = edits.find(id); edit != edits.end()) value = static_cast<Value>(edit->second.value);
+        const bool changed = draw();
+        if (changed) edits[id] = {static_cast<double>(value)};
+        return changed;
+    }
     void publish() {
         for (auto& [id, edit] : edits) edit.published = true;
     }
@@ -126,39 +67,37 @@ struct UiSliderEdits {
             it = waits ? std::next(it) : edits.erase(it);
         }
     }
-};
-
-struct UiPlotItemAppearance {
-    ImGuiID id;
-    ImU32 color;
-    ImPlotMarker marker;
-    bool show;
-};
-
-struct UiPlotAppearance {
-    int colormap_index = 0;
-    int marker_index = 0;
-    std::vector<UiPlotItemAppearance> items;
-};
-
-using UiPlotAppearanceHistory = std::map<std::pair<ImGuiID, ImGuiID>, UiPlotAppearance>;
-
-// Record the vertices submitted between child decorations. Draw channels can
-// reorder indices and merge commands, but they do not move these vertices.
-class UiPieceBody {
-public:
-    void start(ImGuiWindow& root);
-    void pause();
-    void resume();
-    bool visible(const ImDrawData& data) const;
-    std::size_t bytes() const { return bytes_; }
 
 private:
-    struct Span { unsigned first, end; };
-    ImGuiWindow* root_ = nullptr;
-    unsigned first_ = 0;
-    std::map<const ImDrawList*, std::vector<Span>> spans_;
-    std::size_t bytes_ = 0;
+    struct Edit {
+        double value;
+        bool published = false;                  // the script moved the cursor in the frame of the edit
+        std::optional<std::int64_t> page_step;   // the page cursor after the edit
+    };
+    std::map<ImGuiID, Edit> edits;
+};
+
+// A private frame owns the records until it recovers or hands them to the panel.
+// A worker can lend its output vector directly for the lifetime of a backend.
+class UiWidgetRecords {
+public:
+    class Writer {
+    public:
+        Writer(std::vector<UiWidgetRect>& output);
+        void append(UiWidgetRect record);
+        std::size_t bytes() const { return bytes_; }
+
+    private:
+        std::vector<UiWidgetRect>& output_;
+        std::size_t bytes_ = 0;
+    };
+
+    Writer writer() { return Writer(records_); }
+    void clear();
+    std::vector<UiWidgetRect> take();
+
+private:
+    std::vector<UiWidgetRect> records_;
 };
 
 class ImGuiUiBackend final : public UiBackend {
@@ -167,14 +106,25 @@ public:
         const UiLookColors& look,
         ImVec2 panel_min,
         ImVec2 panel_max,
-        std::vector<UiWidgetRect>& widgets,
+        UiWidgetRecords::Writer widgets,
         std::string panel_id = {},
         UiSceneProvider* scene_provider = nullptr,
         UiImageTexturePool* image_pool = nullptr,
         bool include_overlays = false);
     ~ImGuiUiBackend() override;
 
+    // The piece lends its plot store and slider edits until the draw ends.
+    void bind_piece_controls(UiPlot3DStore& store, UiSliderEdits& edits);
+    std::vector<UiPlot3DView> take_plots3d();
+    void start_body(ImGuiWindow& root);
+    UiPieceBody finish_body();
+
+private:
     UiPieceBody body_capture;
+    UiPlot3DStore* plot3d_store = nullptr;
+    std::vector<UiPlot3DView> plots3d;
+
+public:
     std::size_t frame_host_bytes(bool exact) const override;
     std::size_t quad_bytes() const override;
     std::size_t text_bytes(std::string_view content, bool mono) override;
@@ -188,7 +138,10 @@ public:
         scene_delegate_hook_ = hook;
     }
 
-    // Implemented in ui_imgui_widgets.cpp
+    // A standalone slider can borrow edits without a plot store.
+    UiSliderEdits* slider_edits = nullptr;
+
+    // Layout and widgets
     void row_begin() override;
     void row_end() override;
     void same_line(float offset, float spacing) override;
@@ -207,16 +160,6 @@ public:
     // rule_faint, no fill), as sternbild::key_button does, and not with the style alpha. Other pieces keep the alpha.
     void set_control_chrome(bool on) { control_chrome_ = on; }
     void set_table_font(ImFont* font) { table_font_ = font; }
-    // Draws a slider at the value of the person while the reply for its cursor is on its way.
-    template <class Value, class Draw>
-    bool draw_slider(ImGuiID id, Value& value, Draw draw) {
-        if (!slider_edits) return draw();
-        auto& edits = slider_edits->edits;
-        if (const auto edit = edits.find(id); edit != edits.end()) value = static_cast<Value>(edit->second.value);
-        const bool changed = draw();
-        if (changed) edits[id] = {static_cast<double>(value)};
-        return changed;
-    }
     void disabled_begin(bool disabled) override;
     void disabled_end() override;
     void set_cursor_pos(float x, float y) override;
@@ -239,8 +182,7 @@ public:
     void area_end() override;
     void area_link_write() override;
     void area_link_read(UiLinkReadKind kind, std::string_view id = {}) override;
-    std::vector<UiAreaLinkRegion> area_links;
-    void finalize_areas();
+    std::vector<UiAreaLinkRegion> finalize_areas();
     bool begin_table(std::string_view id, int cols, const UiTableOptions& opts) override;
     void table_setup_column(std::string_view label, float width) override;
     void table_headers_row() override;
@@ -326,7 +268,7 @@ public:
         float disp_w,
         float disp_h) override;
 
-    // Implemented in ui_imgui_graphics.cpp
+    // Plots and draw surfaces
     bool plot_begin(std::string_view title, const UiPlotOptions& opts) override;
     void plot_line(std::string_view label, const double* xs, const double* ys, std::size_t count) override;
     void plot_line_ex(
@@ -342,9 +284,6 @@ public:
         std::size_t count,
         const UiPlotSpec& spec) override;
     void plot_scatter3d_source(std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) override;
-    UiPlot3DStore* plot3d_store = nullptr;
-    UiSliderEdits* slider_edits = nullptr;
-    std::vector<UiPlot3DView> plots3d;
     void plot_scatter_source(
         std::string_view label,
         const UiPlotSourcePoints& pts) override;
@@ -671,7 +610,7 @@ public:
     void set_key_space_view(const std::map<std::string, UiKeySpaceSnapshot>* spaces) override;
     std::shared_ptr<const caliper_pick::MaskSnapshot> key_mask_snapshot(std::string_view space) override;
     bool begin_key_mask_frame() override;
-    bool defer_key_mask_commit = false;
+    void defer_key_mask_commit();
     void commit_key_mask_frame();
     bool release_key_mask_frame();
     void finish_key_mask_frame(bool commit) override;
@@ -744,19 +683,17 @@ public:
 
     UiThemeTokens theme_tokens() const override;
     std::uint32_t theme_series_color(std::size_t index_1based) const override;
-    bool theme_colormap(std::string_view name, double t, std::uint32_t* out_rgba) const override;
 
-    // Shared helpers implemented in ui_imgui.cpp and ui_imgui_graphics.cpp
+    // Operations that widgets and draw surfaces share
     void finish_open_canvas_for_imgui();
-    void restore_plot_input_map();
-    bool require_active_vector_surface(std::string* error_out) const;
-    bool use_legacy_canvas_path(bool has_opts) const;
+    void report_plot_pick(const UiPlotSpec& style, const std::string& label, std::size_t index,
+                          double x, double y, std::optional<std::size_t>& hovered,
+                          std::optional<std::size_t>& clicked);
     TextOptions resolve_vector_text_options(const UiCanvasTextOptions& opts) const;
-    VectorPointerScreen make_vector_pointer(ImVec2 rmin, const UiCanvasInput& inp) const;
-    bool consume_vector_error(std::string* error_out);
 
     void before_item();
-    void clear_last_field_item() { last_field_item_ = {}; }
+    UiCanvasRect open_canvas(std::string_view id, float w, float h, bool legacy);
+    void clear_last_field_item() { fields_.clear_item(); }
     void record_last_item(const char* kind, const std::string& label);
     void record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax);
     void draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width);
@@ -774,18 +711,6 @@ public:
     void analyze_text_layout(
         std::vector<std::string>& clipped_out,
         std::vector<std::string>& overlap_out) const;
-    UiCanvasInput capture_canvas_input_from_flags(
-        ImVec2 rmin,
-        ImVec2 rmax,
-        bool hovered,
-        bool active,
-        bool activated,
-        bool deactivated,
-        bool owns_wheel_y,
-        bool owns_wheel_x) const;
-    UiCanvasInput capture_last_item_canvas_input(ImVec2 rmin, ImVec2 rmax) const;
-    UiCanvasInput capture_plot_canvas_input(ImVec2 rmin, ImVec2 rmax) const;
-    bool plot_is_hovered_zero_lag() const;
     void mark_highlight_colors(bool hovered, bool selected, ImU32* ring_out, ImU32* halo_out) const;
     void draw_key_highlight(ImDrawList* dl, std::string_view space, const UiPickKey& key,
                             bool just_hovered, bool just_clicked,
@@ -882,76 +807,6 @@ public:
         int img_h,
         bool border) const;
 
-    struct FlowScope {
-        bool is_row = false;
-        int item_count = 0;
-    };
-
-    struct AreaChildEntry {
-        ImGuiWindow* window = nullptr;
-        double order = 0.0;
-        std::size_t seq = 0;
-    };
-
-    struct AreaScope {
-        ImGuiWindow* parent_window = nullptr;
-        ImGuiWindow* child_window = nullptr;
-        ImVec2 saved_cursor_pos{};
-        ImVec2 saved_cursor_pos_prev_line{};
-        ImVec2 saved_cursor_max_pos{};
-        ImVec2 saved_ideal_max_pos{};
-        ImVec2 saved_prev_line_size{};
-        ImVec2 saved_curr_line_size{};
-        bool saved_is_same_line = false;
-        bool saved_is_set_pos = false;
-        ImVec2 saved_panel_min{};
-        ImVec2 saved_panel_max{};
-        std::vector<FlowScope> saved_flow_stack;
-        bool saved_manual_same_line_pending = false;
-        ImVec2 area_min{};
-        ImVec2 area_max{};
-        double order = 0.0;
-        std::size_t seq = 0;
-        bool border = false;
-        bool scroll = false;
-        bool visible = false;
-    };
-
-    struct FieldRowMetrics {
-        float total_w = 0.0f;
-        float label_w = 0.0f;
-        float label_gap = 0.0f;
-        float control_w = 0.0f;
-        float value_gap = 0.0f;
-        float value_w = 0.0f;
-        bool has_value = false;
-    };
-
-    struct LastFieldItemState {
-        bool valid = false;
-        bool active = false;
-        bool hovered = false;
-        bool hovered_allow_disabled = false;
-        bool deactivated_after_edit = false;
-    };
-
-    struct FieldRowState {
-        std::string label;
-        std::string value_text;
-        ImVec2 origin{0.0f, 0.0f};
-        float row_h = 0.0f;
-        FieldRowMetrics metrics{};
-    };
-
-    // `value_w` is the width of the longest value text, and none without a value column. A cut number reads as
-    // another number, thus a `number` shows complete or does not show. With fixed decimals, one of the two ends of a
-    // slider has the longest text. The width must not follow the present value, because a drag reads the value from
-    // the position in the track. A format with %g can give a longer text between the ends, and the row then cuts it.
-    FieldRowMetrics compute_field_row_metrics(float total_w, std::optional<float> value_w, bool number) const;
-    float consume_field_row_width() const;
-    void draw_field_label_column(ImVec2 origin, float label_w, float row_h, std::string_view vis_label);
-    void draw_field_value_column(ImVec2 origin, float value_w, float row_h, std::string_view value_text);
-
     const UiLookColors& look_;
     ImFont* table_font_ = nullptr;
     bool control_chrome_ = false;
@@ -959,7 +814,7 @@ public:
     std::vector<bool> disabled_tokens_;
     ImVec2 panel_min_;
     ImVec2 panel_max_;
-    std::vector<UiWidgetRect>& widgets_;
+    UiWidgetRecords::Writer widgets_;
     bool include_overlays_ = false;
     // The panel window that this backend draws into, and its draw data before the frame.
     ImGuiWindow* root_window_ = nullptr;
@@ -968,111 +823,32 @@ public:
     // draw bytes that a host call adds to a window it opens and closes.
     mutable std::map<const ImGuiWindow*, std::size_t> seen_draw_bytes_;
     mutable std::size_t draw_bytes_ = 0;
-    std::size_t scene_staged_bytes_ = 0;
-    std::size_t widget_bytes_ = 0;
 
-    struct TableScope {
-        bool pushed_style = false;
-        bool booktabs = false;
-        bool scroll_y = false;
-        float row_height = 0.0f;
-        int ncols = 0;
-    };
+    ImGuiArea areas_;
+    ImGuiFlow flow_;
+    ImGuiFieldRow fields_;
+    ImGuiTables tables_;
 
-    std::vector<FlowScope> flow_stack_;
-    std::vector<FieldRowState> field_row_stack_;
-    LastFieldItemState last_field_item_{};
-    bool manual_same_line_pending_ = false;
-    std::vector<TableScope> table_stack_;
-    int open_table_depth_ = 0;
+    using ActiveSurfaceKind = UiDrawSurface::Kind;
 
-    enum class ActiveSurfaceKind {
-        None,
-        Canvas,
-        Plot,
-        Scene,
-    };
-
-    std::string active_plot_title_;
-    bool plot_style_active_ = false;
     UiPlotAppearanceHistory* plot_appearance_history_ = nullptr;
     ImGuiID plot_body_id_ = 0;
-    bool plot_no_inputs_ = false;
-    bool plot_pushed_font_ = false;
-    bool plot_pushed_colormap_ = false;
-    int plot_pushed_colors_ = 0;
-    int plot_pushed_vars_ = 0;
-    bool plot_tool_active_ = false;
     const std::function<void()>* plot_overlay_hook_ = nullptr;
-    std::optional<double> plot_explicit_x_span_;
-    std::optional<double> plot_explicit_y_span_;
-    std::size_t canvas_source_image_seq_ = 0;
-    bool next_plot_suppress_pan_ = false;
-    bool plot_pan_suppressed_ = false;
-    bool next_plot_capture_active_ = false;
-    bool plot_capture_active_ = false;
-    bool plot_input_map_saved_ = false;
-    ImPlotInputMap saved_plot_input_map_{};
-    bool plot_has_pre_pan_limits_ = false;
-    double plot_pre_pan_x_min_ = 0.0;
-    double plot_pre_pan_x_max_ = 1.0;
-    double plot_pre_pan_y_min_ = 0.0;
-    double plot_pre_pan_y_max_ = 1.0;
-    ImVec2 plot_rect_min_{0.0f, 0.0f};
-    ImVec2 plot_rect_max_{0.0f, 0.0f};
-    ImVec2 plot_clip_min_{0.0f, 0.0f};
-    ImVec2 plot_clip_max_{0.0f, 0.0f};
+    ImGuiPlot plot_;
 
-    ActiveSurfaceKind active_surface_kind_ = ActiveSurfaceKind::None;
-    bool has_canvas_ = false;
-    bool canvas_legacy_mode_ = false;
-    bool canvas_vector_finished_ = false;
-    std::string canvas_saved_hit_;
-    ImVec2 canvas_rect_min_{0.0f, 0.0f};
-    ImVec2 canvas_rect_max_{0.0f, 0.0f};
-    ImVec2 canvas_clip_min_{0.0f, 0.0f};
-    ImVec2 canvas_clip_max_{0.0f, 0.0f};
-    UiCanvasInput last_canvas_input_{};
-    VectorSurface vector_surface_;
+    ImGuiCanvas canvas_;
+    UiDrawSurface vector_surface_;
 
     std::string panel_id_;
     UiSceneProvider* scene_provider_ = nullptr;
-    bool key_mask_frame_active_ = false;
+    ImGuiKeyMarks key_marks_;
     UiImageTexturePool* image_pool_ = nullptr;
-    bool next_scene_suppress_left_drag_ = false;
-    const std::map<std::string, UiKeySpaceSnapshot>* key_spaces_ = nullptr;
-    UiSourceMarkPick last_mark_pick_;
     const std::function<bool(float, float, float, float)>* scene_delegate_hook_ = nullptr;
-    bool scene_open_ = false;
-    bool scene_delegated_ = false;
-    bool scene_splitter_active_ = false;
-    ImDrawList* scene_draw_list_ = nullptr;
-    ImDrawListSplitter scene_splitter_{};
-    ImVec2 scene_clip_min_{0.0f, 0.0f};
-    ImVec2 scene_clip_max_{0.0f, 0.0f};
-    ImVec2 scene_rect_min_{0.0f, 0.0f};
-    UiCanvasRect scene_rect_{};
-    UiSceneInput last_scene_input_{};
-    double fallback_center_x_ = 0.0;
-    double fallback_center_y_ = 0.0;
-    double fallback_half_height_ = 1.25;
-    bool fallback_y_down_ = false;
+    ImGuiScene scene_;
 
-    std::vector<UiTextItem> text_items_;
-    int next_region_id_ = 1;
-    std::vector<int> window_region_stack_{0};
-    int scroll_depth_ = 0;
-    int table_scroll_depth_ = 0;
-    int plot_region_id_ = 0;
-    int canvas_region_id_ = 0;
-    int scene_region_id_ = 0;
-
-    std::vector<AreaScope> area_stack_;
-    std::vector<std::pair<ImGuiWindow*, std::vector<AreaChildEntry>>> area_children_by_parent_;
-    std::size_t next_area_seq_ = 0;
+    UiTextLayout text_layout_;
+    UiTextRegions text_regions_;
 };
-
-bool imgui_mouse_dragged_before_release(const ImGuiIO& io, int button);
 
 // Marks a complete frame of another step than the step of a placed cursor, in the page and in a live panel.
 // `gate` has the sources of `input`, and `drawn_step` is the cursor step that the script of the frame read.

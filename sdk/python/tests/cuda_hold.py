@@ -1,4 +1,4 @@
-"""Test-only gate on a CUDA stream for calls that must not wait for CUDA work."""
+"""Test-only gates for CUDA: a held stream, and a graph capture beside a thread of Caliper."""
 import ctypes
 import threading
 
@@ -39,3 +39,43 @@ def cuda_hold():
         return result
 
     return run
+
+
+@pytest.fixture
+def cuda_capture():
+    """Capture a graph in the default mode of PyTorch, call a function during the capture, and run the graph."""
+    def run(during):
+        graph, weight = torch.cuda.CUDAGraph(), torch.zeros(4, device="cuda")
+        with torch.cuda.graph(graph):
+            weight.add_(1)
+            during()
+        graph.replay()
+        assert weight.tolist() == [1] * 4
+
+    return run
+
+
+@pytest.fixture
+def held_question(monkeypatch):
+    """Hold each question of one thread for the end of CUDA work. The result lets them go and waits for the first."""
+    ask, let, asked = torch.cuda.Event.query, threading.Event(), threading.Event()
+
+    def hold(thread):
+        def query(event):
+            if threading.current_thread().name != thread:
+                return ask(event)
+            let.wait()
+            try:
+                return ask(event)
+            finally:
+                asked.set()
+
+        def release():
+            let.set()
+            asked.wait()
+
+        monkeypatch.setattr(torch.cuda.Event, "query", query)
+        return release
+
+    yield hold
+    let.set()                                               # a failed test leaves no thread behind

@@ -1,3 +1,4 @@
+// Checks interpretation messages against shared fixtures and numeric format rules.
 import { CALIPER_WIRE_FIXTURES } from '../env.gen.js';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -47,9 +48,9 @@ test('Shared Control Fixture Bytes', () => {
   for (const name of names)
     assert.throws(() => decode(readFileSync(join(fixtures, 'v3_2/invalid', name))),
       (error: unknown) => error instanceof MessageError && error.code === invalid[name].error, name);
-  // The fixture is fixed: v3_1 holds 13 such frames and v3_2 holds 8.
-  assert.equal(valid, 21);
-  assert.equal(names.length, 11);
+  // The fixture is fixed: v3_1 holds 13 such frames and v3_2 holds 9.
+  assert.equal(valid, 22);
+  assert.equal(names.length, 12);
 });
 
 test('Native Interpretation Metadata Cases', () => {

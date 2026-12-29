@@ -1,11 +1,13 @@
 // The frame thread binds file actions to the open builder document.
 // A failed command leaves its error in the dialog.
 #include "app/builder/instrument_actions.h"
+#include "core/command_keys.gen.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/builder/save_prompt.h"
 #include "core/platform/device_query.h"
 #include "core/session/instrument_files.h"
+#include "core/session/session.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -17,8 +19,11 @@
 #include <chrono>
 #include <cstdio>
 #include <imgui.h>
+#include <utility>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 namespace {
 
 using Action = LandingScreen::FileAction;
@@ -69,7 +74,7 @@ bool InstrumentActions::refresh(AppSession& app) {
     if (journal_ == version) return true;
     caliper_builder::CommandInvocation inv;
     inv.name = "instrument.list";
-    inv.args = {{"include_occupied", true}};
+    inv.args = {{cmd::InstrumentListArgs::kIncludeOccupied, true}};
     inv.origin = caliper_builder::CommandOrigin::ui;
     scan_version_ = version;
     scan_ = app.session()->queue().submit_following(std::move(inv));
@@ -174,7 +179,7 @@ void InstrumentActions::save_original(AppSession& app, const std::string& id, st
 void InstrumentActions::save_untitled(AppSession& app, std::function<void(bool)> done) {
     action_ = Action::save;
     source_.clear();
-    published_ = custom_id_ = false;
+    published_ = custom_id_ = enter_waits_ = false;
     error_.clear();
     done_ = std::move(done);
     save_documents_ = app.documents_opened();
@@ -205,7 +210,7 @@ bool InstrumentActions::name_in_use(const std::string& id, bool new_manifest) co
 void InstrumentActions::begin(Action action, const std::string& id) {
     action_ = action;
     source_ = id;
-    published_ = custom_id_ = false;
+    published_ = custom_id_ = enter_waits_ = false;
     error_.clear();
     done_ = {};
     std::string target = id;
@@ -258,11 +263,15 @@ bool InstrumentActions::apply(AppSession& app) {
     };
     if (published_) return run("instrument.open", {{"id", target}});
     switch (*action_) {
-        case Action::rename: return run("instrument.rename", {{"id", source_}, {"to", target}});
+        case Action::rename:
+            return run("instrument.rename",
+                       {{cmd::InstrumentRenameArgs::kId, source_}, {cmd::InstrumentRenameArgs::kTo, target}});
         case Action::remove: return run("instrument.remove", {{"id", source_}});
         case Action::duplicate:
         case Action::open_copy:
-            return run("instrument.copy", {{"from", source_}, {"id", target}, {"title", title_.data()}});
+            return run("instrument.copy", {{cmd::InstrumentCopyArgs::kFrom, source_},
+                                           {cmd::InstrumentCopyArgs::kId, target},
+                                           {cmd::InstrumentCopyArgs::kTitle, title_.data()}});
         case Action::save_copy: {
             const auto open = editor_document(app);
             if (!open || open->id != source_ || app.documents_opened() != save_documents_) {
@@ -307,7 +316,8 @@ void InstrumentActions::draw(AppSession& app) {
     const sternbild::AccentScope accent(sternbild::kCaliperAccent);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, sternbild::col::caliper_teal);
     ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, sternbild::with_alpha(sternbild::col::caliper_teal, 64));
-    if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+    const bool opens = !ImGui::IsPopupOpen(title);
+    if (opens) ImGui::OpenPopup(title);
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::PopStyleColor(2);
         return;
@@ -352,6 +362,7 @@ void InstrumentActions::draw(AppSession& app) {
             if (appearing) ImGui::SetKeyboardFocusHere();
             if (ImGui::InputText("##name", title_.data(), title_.size(), ImGuiInputTextFlags_AutoSelectAll)) {
                 error_.clear();
+                enter_waits_ = false;
                 if (!custom_id_) {
                     const auto id = *action_ == Action::save ? available_save_id(title_.data())
                                                              : caliper_builder::make_id(title_.data());
@@ -363,6 +374,7 @@ void InstrumentActions::draw(AppSession& app) {
         if (appearing && !named) ImGui::SetKeyboardFocusHere();
         if (ImGui::InputText("##id", target_.data(), target_.size(), ImGuiInputTextFlags_AutoSelectAll)) {
             error_.clear();
+            enter_waits_ = false;
             custom_id_ = true;
         }
         ImGui::EndDisabled();
@@ -379,8 +391,14 @@ void InstrumentActions::draw(AppSession& app) {
     ImGui::BeginDisabled(!ready);
     // The default button, filled as the macOS save sheet fills it; Return presses it.
     const char* submit_label = published_ ? "Open" : *action_ == Action::save ? "Save" : title;
-    const bool submit = sternbild::solid_button(submit_label) ||
-                        ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    bool submit = sternbild::solid_button(submit_label);
+    // A Return on a menu item is still pressed in the frame that opens the dialog. It is no answer to the dialog.
+    const bool enter = !opens && !request_ &&
+                       (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+    // A Return that comes while the list loads presses the button in the frame that has the list. When the button is
+    // disabled in that frame, the dialog shows why, and the person presses Return again.
+    enter_waits_ |= enter;
+    if (scanned) submit |= std::exchange(enter_waits_, false);
     ImGui::EndDisabled();
     if (ready) sternbild::item_help("Enter");
     ImGui::SameLine();

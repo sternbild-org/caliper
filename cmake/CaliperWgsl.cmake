@@ -102,7 +102,7 @@ elseif(CALIPER_WGSL_FROM_SOURCE)
     endif()
     set(_wgsl_sources
         "${_wgsl_crate}/Cargo.toml" "${_wgsl_crate}/Cargo.lock" "${_wgsl_crate}/src/lib.rs"
-        "${_wgsl_crate}/src/cuda.rs" "${_wgsl_crate}/src/cuda_prelude.h"
+        "${_wgsl_crate}/src/cuda.rs" "${_wgsl_crate}/src/cuda_prelude.h" "${_wgsl_crate}/src/pack.rs"
         "${_wgsl_crate}/build_library.py")
     set(_wgsl_platform_dir "${CMAKE_CURRENT_LIST_DIR}/../tools/shaders/shader_platform")
     add_custom_command(

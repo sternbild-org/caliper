@@ -1,7 +1,11 @@
 // The pane and the command registry edit a real source on the session thread.
 // Compare the saved transforms with the canonical JSON of the input.
 #include "app/builder/builder_pane.h"
+#include "app/builder/builder_transforms.h"
+#include "app/builder/session_builder_port.h"
 #include "blueprint_test_workspace.h"
+
+#include <doctest/doctest.h>
 
 using namespace caliper_host;
 namespace cb = caliper_builder;
@@ -69,4 +73,19 @@ index = 0
     REQUIRE(after[1].at("index") == 1);
     INFO("before " << before[0].dump() << " after " << after[0].dump());
     CHECK(after[0] == before[0]);
+}
+
+TEST_CASE("A refused slice edit leaves no clamp note" * doctest::test_suite("components")) {
+    caliper_host::BuilderTransforms transforms;
+    caliper_builder::blueprint::Transform step;
+    step.op = caliper_builder::blueprint::TransformOp::slice;
+    step.axis = {0};
+    caliper_host::PaneShape shape;
+    shape.known = true;
+    shape.dims = {4};
+    CHECK_FALSE(transforms.set_index(step, {shape}, 0, 9, [](const auto&) { return false; }));
+    CHECK(transforms.note().empty());
+    CHECK(transforms.set_index(step, {shape}, 0, 9, [](const auto& edit) { return edit.at("index") == 3; }));
+    CHECK_FALSE(transforms.note().empty());
+    CHECK(transforms.note_step() == 0);
 }

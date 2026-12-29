@@ -9,7 +9,7 @@
 namespace caliper_gfx {
 
 // `storage` holds each buffer of the layer, which the host and a kernel both
-// address. The thread that opened it is the one thread of this backend.
+// address. One thread at a time calls the storage and this backend.
 std::unique_ptr<Backend> make_cuda_backend(std::shared_ptr<caliper::device::Storage> storage,
                                            std::shared_ptr<caliper::device::Kernels> kernels);
 

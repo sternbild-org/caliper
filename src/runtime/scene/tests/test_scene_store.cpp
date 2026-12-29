@@ -3,8 +3,6 @@
 #include "runtime/scene/scene.h"
 #include "../../../../tests/support/scene/scene_fixtures.h"
 
-#include <ostream>  // doctest prints a std::string_view operand, which needs the complete stream type on MSVC
-
 #include <doctest/doctest.h>
 
 #include <string>
@@ -311,7 +309,7 @@ TEST_CASE("a clear of named parts removes only those parts, by layer, over the s
 TEST_CASE("the class table: entries, the palette rule and its limits") {
     SceneTree t;
     std::string err;
-    REQUIRE(t.set_classes({{0, "floor", 0xff112233u}, {7, "obstacle", 0x80445566u}}, true, &err));
+    REQUIRE(t.set_classes({{0, "floor", 0xff112233u}, {7, "obstacle", 0x80445566u}}, &err));
     static uint32_t texels[kMaxClassId + 1];
     t.class_texels(texels);
     CHECK(texels[0] == 0xff112233u);
@@ -320,13 +318,32 @@ TEST_CASE("the class table: entries, the palette rule and its limits") {
     CHECK(texels[kMaxClassId] == kPalette[kMaxClassId % 16]);
     CHECK(t.class_label(7) == "obstacle");
     CHECK(t.class_label(9) == "9");
-    CHECK_FALSE(t.set_classes({{kMaxClassId + 1, "x", 0}}, true, &err));
+    CHECK_FALSE(t.set_classes({{kMaxClassId + 1, "x", 0}}, &err));
     std::vector<ClassEntry> big(kMaxClasses + 1);
     for (uint32_t i = 0; i < big.size(); ++i) big[i].id = i;
-    CHECK_FALSE(t.set_classes(big, true, &err));
+    CHECK_FALSE(t.set_classes(big, &err));
     // A clear leaves the class table.
     t.clear(t.root(), true, true);
     CHECK(t.classes().size() == 2);
+}
+
+TEST_CASE("a class table replaces the table before it") {
+    SceneTree t;
+    REQUIRE(t.set_classes({{5, "car", 0xff0000ffu}, {6, "road", 0xff00ffffu}}));
+    REQUIRE(t.set_classes({{5, "tree", 0xff00ff00u}}));
+    CHECK(t.class_label(5) == "tree");
+    CHECK(t.class_label(6) == "6");
+    static uint32_t texels[kMaxClassId + 1];
+    t.class_texels(texels);
+    CHECK(texels[5] == 0xff00ff00u);
+    CHECK(texels[6] == kPalette[6]);
+
+    // An empty table empties the scene's table.
+    REQUIRE(t.set_classes({}));
+    CHECK(t.classes().empty());
+    CHECK(t.class_label(5) == "5");
+    t.class_texels(texels);
+    CHECK(texels[5] == kPalette[5]);
 }
 
 TEST_CASE("updates mark what changed") {

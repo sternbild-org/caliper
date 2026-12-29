@@ -78,7 +78,7 @@ The command table defines 120 commands across 35 groups: 104 MCP tools for agent
 | Job Commands | `job.*` | 1 | `change` |
 | Event Stream Commands | `events.*` | 1 | `read` |
 | GPU Program Commands | `program.*` | 5 | `edit`, `read` |
-| Piece Library Commands | `piece.*` | 7 | `change`, `read` |
+| Piece Library Commands | `piece.*` | 7 | `change`, `edit`, `read` |
 | Feature Dictionary Commands | `feature.*` | 3 | `read` |
 | Attribution Trace Commands | `trace.*` | 4 | `read`, `run` |
 | Activation Patch Commands | `patch.*` | 1 | `run` |
@@ -4078,13 +4078,18 @@ Reads session events, pending approvals, job states and app changes. The MCP too
 
 **Summary**
 
-Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the cursor of each result to the next call. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing.
+Returns the events that came after a cursor: picks and selections in the app's views and scene panels, changes of controls, changes of the running script (state, parameters, actions, attachment), edits of the open blueprint, approvals, the compile, refusal and stop of GPU programs, writes of state variables, cursor moves, chat changes, job states and app changes. An approval ID has a requested event and one answer, allowed, denied or cancelled. A cancelled request can name a replacement ID. It answers at once when events wait, and otherwise holds the call until one comes or timeout_s ends. Pass the session and the cursor of each result to the next call. A cursor with a missing or different session ID gets events.other_session. The field error.session is the present session. Then read events again without a cursor. Each kind has its own history. The lost count counts those that were dropped before you read them. Hovers are not events. It changes nothing.
+
+#### Codes in the Command Summary
+
+`events.other_session`
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.cursor` | Optional | integer, minimum `0`, default `0` | The cursor of the previous result; 0, the default, returns the oldest events the app still keeps. |
+| `$.session` | Optional | string | The session of the previous result. A cursor needs it. |
+| `$.cursor` | Optional | integer, minimum `0` | The cursor of the previous result. Omit for the oldest events the app still keeps. |
 | `$.job` | Optional | integer, minimum `1` | Positive ID from the command receipt. Omit for all jobs. |
 | `$.snapshot` | Optional | boolean | Return pending approvals and current job and app states at one cursor. Omit for changes after a cursor. |
 | `$.follow` | Optional | boolean | Wait until a matching event or session close. This takes precedence over timeout_s. A snapshot always answers immediately. |
@@ -4101,6 +4106,7 @@ The reply supplies the result directly.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
+| `$.session` | Required | string | The session that the events belong to, to pass to the next call with the cursor. |
 | `$.events` | Required | list of object | Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete. |
 | `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
 | `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |
@@ -4821,7 +4827,7 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.files.derive` | Optional | string, maxLength `65536` | derive.wgsl: the derive half's compute entry points. |
 | `$.piece.files.draw` | Optional | string, maxLength `65536` | draw.wgsl: the draw half's entry points. |
 | `$.piece.files.ui` | Optional | string, maxLength `262144` | ui.luau: the sandboxed Luau script for a ui panel. |
-| `$.headers` | Optional | boolean | Whether the result carries the generated headers; true when absent. |
+| `$.headers` | Optional | boolean, default `true` | Whether the result carries the generated headers; true when absent. |
 
 **Result**
 
@@ -4866,7 +4872,7 @@ Returns a job ID. Follow job events with events.wait for the result or failure. 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.from` | Optional | one of `"library"`, `"workspace"`, `"inline"` | Only the pieces of this source; every source when absent. |
-| `$.match` | Optional | string, minLength `1`, maxLength `64` | Only the pieces whose names match this glob, such as glow_*; every piece when absent. |
+| `$.match` | Optional | string, minLength `1`, maxLength `64` | Only the pieces whose names match this glob, such as glow_*. A text without * or ? finds each name that contains it. Every piece when absent. |
 
 **Result**
 
@@ -5048,17 +5054,17 @@ The reply supplies the result directly.
 
 ### `piece.save`
 
-Extracts an inline piece from the active blueprint into a versioned workspace piece. The MCP tool is `piece_save`.
+Extracts an inline piece into the workspace or returns an approval ID at once. The MCP tool is `piece_save`.
 
-**Effect** `change`
+**Effect** `edit`
 
-**Flags** `mutates`, `frame-thread`
+**Flags** `mutates`, `frame-thread`, `approval`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first.
 
 #### Codes in the Command Summary
 
@@ -5075,6 +5081,8 @@ Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;
 **Result**
 
 The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
@@ -5129,17 +5137,17 @@ The reply supplies the result directly.
 
 ### `piece.update`
 
-Writes a new checked version of a workspace piece and optionally updates blueprint pins. The MCP tool is `piece_update`.
+Writes a new version of a workspace piece or returns an approval ID at once. The MCP tool is `piece_update`.
 
-**Effect** `change`
+**Effect** `edit`
 
-**Flags** `mutates`
+**Flags** `mutates`, `approval`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Writes a new version of a workspace piece after it passes the checks: the version must be above every saved one, and the next one when absent. With base_version, matching workspace pins in the open blueprint move to the new version in one undo step. A call without base_version changes no open instrument and needs no review: write each draft that way, and move the pin once.
 
 **Parameters**
 
@@ -5274,6 +5282,8 @@ Writes a new version of a workspace piece after it passes the checks: the versio
 **Result**
 
 The reply supplies the result directly.
+
+The command can require approval. Use `approval.result` after the decision.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
@@ -5666,7 +5676,7 @@ Schedules an intervention on a model probe point or returns an approval ID at on
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model, applied at the script's next step through the module hooks. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. It lasts until intervene.clear, or from from_step until until_step. The result says it is pending; a run event of change intervene reports the step the script applied it at. intervene.points lists the points.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one intervention on a point of the attached model. Kinds are ablate, add, scale, clamp, and patch. Steer stays reserved. The result reports a pending intervention. The script installs the hook at the next step that meets the lower bound from_step, if any. The script removes the intervention when it processes intervene.clear. If set, until_step excludes that step and all later steps. Caliper Py checks for connections that can control the run. If it detects none for 5 seconds, it ends all pending and active interventions. For a managed run, the model runner has a separate connection. Detach in Caliper App leaves interventions in place while that connection can control the run. When the attached app detects a new active intervention, a run event of change intervene reports its step. intervene.points lists the points.
 
 **Parameters**
 
@@ -5699,7 +5709,7 @@ The command can require approval. Use `approval.result` after the decision.
 |---|---|---|---|
 | `$.point` | Required | string | The point. |
 | `$.op` | Required | string | The op sent. |
-| `$.pending` | Required | boolean | True: the intervention waits for the script's next step. |
+| `$.pending` | Required | boolean | True when the request awaits the script. |
 
 ### `intervene.clear`
 
@@ -5745,7 +5755,7 @@ Lists queued, active, and finished interventions on the attached model. The MCP 
 
 **Summary**
 
-Lists the interventions on the attached model with their points, ops, step ranges and states: pending until the script's next step, active, or ended after their last step. It changes nothing.
+Lists the points, operations, step ranges and states of interventions on the attached model. Each intervention is pending, active or ended. The command changes nothing.
 
 **Parameters**
 
@@ -5775,7 +5785,7 @@ The reply supplies the result directly.
 | `$.interventions[*].source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
 | `$.interventions[*].dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
 | `$.interventions[*].since_step` | Required | integer or null | The first step whose data has the intervention, or null while it is pending. |
-| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | pending until the script's next step, active, or ended after until_step. |
+| `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | Pending before activation, active while the hook applies, or ended after expiry, controller loss or a hook error. |
 | `$.interventions[*].error` | Optional | string, maxLength `1024` | The execution refusal, when present. |
 | `$.interventions[*].error_code` | Optional | string, maxLength `63` | The structured refusal code, when present. |
 

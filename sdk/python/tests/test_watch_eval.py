@@ -39,7 +39,7 @@ from test_dataview import FakeTransport
 from test_net_controls import CAPS, Viewer, run, until
 
 try:
-    from caliper import _netio  # noqa: F401
+    from caliper import _netio  # noqa: F401  The evaluation tests use this probe to select the native sender cases.
     NATIVE = True
 except ImportError:
     NATIVE = False

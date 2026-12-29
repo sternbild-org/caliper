@@ -22,7 +22,7 @@ The digest is a pure function of the bytes, so identical bytes always land at th
 
 **Run Lineage.** The `run` argument links a blob to the `caliper.metrics.v1` run that produced it. The value `run = 0` means the blob is unlinked, for example a standalone export. Caliper App can list the artifacts of a run with its `by_run` query, so a checkpoint always knows which run made it.
 
-**File Errors.** Caliper App supplies the service even if the store fails to open. If the store cannot open or check a file, `put` returns `false`, `path_of` returns `nullptr`, and `exists` returns `false`. No exception crosses the C boundary. For an unknown digest or name, `path_of` returns `nullptr` and `exists` returns `false`.
+**File Errors.** Caliper App supplies the service even if the store fails to open. If the store cannot open, check or write a file, `put` returns `false`, `path_of` returns `nullptr`, and `exists` returns `false`. No exception crosses the C boundary. For an unknown digest or name, `path_of` returns `nullptr` and `exists` returns `false`.
 
 ### Threading and String Lifetime
 
@@ -38,6 +38,7 @@ The artifacts index opens with its own DuckDB thread count and memory limit. Set
 
 The [`caliper::Artifacts`](../cpp-sugar.md) wrapper does nothing and tests false when the service is absent. It also hides the `out_digest` buffer.
 
+<!-- fragment: Include the Caliper SDK header. Supply the instrument host, artifact bytes and run ID in a job callback. -->
 ```cpp
 caliper::Artifacts art(host);           // falsy if the app does not vend it
 std::string digest = art.put("mnist-model", bytes.data(), bytes.size(), run);

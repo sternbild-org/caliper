@@ -23,8 +23,9 @@
  *   caliper_producer_remove() / caliper_producer_release() / caliper_producer_destroy()
  *
  * Rules:
- *   - Threads: one runtime is used from one thread, the training thread
- *     (decision 17 of src/compute/gfx/gfx.h). The runtime adds no thread.
+ *   - Threads: one runtime is used from one thread at a time, the training thread
+ *     (decision 16 of src/compute/gfx/gfx.h), which can change between two calls.
+ *     The runtime adds no thread.
  *   - Read-only: an import never gets a write binding. The runtime refuses a
  *     program whose input binding is not var<storage, read> before any backend
  *     sees it, and the layer's read_only flag of the import refuses it again.
@@ -41,6 +42,8 @@
  */
 #ifndef CALIPER_PRODUCER_H
 #define CALIPER_PRODUCER_H
+
+#include "compute/device/tensor_layout.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -80,20 +83,6 @@ typedef struct caliper_producer_error {
     uint32_t column;
     char* message;      /* one plain sentence, owned; caliper_producer_error_free() frees it           */
 } caliper_producer_error;
-
-/* The element types of an imported tensor (DLPack's, as caliper._native maps them). */
-typedef enum caliper_producer_dtype {
-    CALIPER_PRODUCER_F32 = 0,
-    CALIPER_PRODUCER_F16 = 1,
-    CALIPER_PRODUCER_BF16 = 2,
-    CALIPER_PRODUCER_I32 = 3,
-    CALIPER_PRODUCER_U32 = 4,
-    CALIPER_PRODUCER_I64 = 5,
-    CALIPER_PRODUCER_U8 = 6,
-    CALIPER_PRODUCER_U16 = 7
-} caliper_producer_dtype;
-
-#define CALIPER_PRODUCER_MAX_DIMS 8u
 
 /* A tensor to import, from a DLPack capsule of device kDLMetal: the storage's
  * id<MTLBuffer> and the byte offset of the tensor in it. The tensor must be
@@ -289,8 +278,8 @@ caliper_producer_status caliper_producer_read_status(caliper_producer* runtime, 
 void caliper_producer_remove(caliper_producer* runtime, uint32_t program);
 
 /* Stops every program, releases every import and frees the runtime. NULL is a
- * no-op. Call after the last use of the runtime on its owning thread. The backend
- * keeps resources for pending GPU work in a reaper until that work ends. */
+ * no-op. Call after the last use of the runtime. The backend keeps resources
+ * for pending GPU work in a reaper until that work ends. */
 void caliper_producer_destroy(caliper_producer* runtime);
 
 /* The number of destroyed runtimes whose last pass still runs on the GPU. The

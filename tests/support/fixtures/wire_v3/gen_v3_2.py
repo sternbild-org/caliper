@@ -706,6 +706,7 @@ def _program_vectors() -> dict:
                                                  intervene={"clear_all": True}),
         "control_reply_intervene": w.ControlReply(21, w.OP_INTERVENE, w.STATUS_ERROR, error={
             "code": "intervene.unknown_point", "message": "The model has no point blocks.9."}),
+        "controls_refused": w.Controls({"state": w.RUN_RUNNING, "step": 8}, [], [], control=False),
         "controls_interventions": w.Controls(
             {"state": w.RUN_RUNNING, "step": 1200, "steps_left": 0}, [], [],
             interventions={
@@ -836,6 +837,7 @@ def _program_invalid() -> dict:
         "control_intervene_step": (intervene({"set": {"point": "a", "op": "ablate",
                                                       "from_step": -1}}), bad),
         "control_intervene_op": (intervene({"set": {"point": "a"}}), bad),
+        "controls_control_kind": (_meta_frame(CS, {"run": run, "params": [], "actions": [], "control": 0}), bad),
         "controls_interventions_kind": (controls(points=[dict(point, kind="layer")]), bad),
         "controls_interventions_active": (controls(active=[active] * 65), bad),
         "controls_interventions_shape": (controls(points=[dict(point, shape=[1] * 9)]), bad),
@@ -1123,15 +1125,17 @@ def _resource_split_invalid(resource, bad) -> dict:
 
 def _scene_bundles(messages):
     """Each scene part in the same layout that the Python network sender writes."""
-    from types import SimpleNamespace
     from caliper import _scene_pieces
+    from caliper._scene_records import Batch
+
     out = {}
     for index, (name, message) in enumerate(list(messages.items()), 100):
         if not isinstance(message, w.SceneUpdate) or not message.arrays or message.program or message.part == "camera":
             continue
         if message.params.get("form") == "encoded":
             continue
-        batch = SimpleNamespace(part=message.part, arrays=message.arrays, params=message.params, packed=None)
+        batch = Batch(message.view, message.path, message.part, message.seq, message.stamp_ns,
+                      message.static, message.params, tensors={}, stats=None, arrays=message.arrays)
         piece = _scene_pieces.route(batch)
         names, resources = _scene_pieces.pack(batch, piece)
         program = f"scene.{index}"

@@ -150,6 +150,7 @@ class Controls(_Msg):
     actions: list = field(default_factory=list)
     stamp: Any = None                            # 3.2 draft: when the state or a value changed
     interventions: dict | None = None            # 3.2 draft: {"points", "active"}
+    control: bool | None = None                  # capability session_control: False while the session refuses control
 
     def to_meta(self):
         meta = {"run": dict(self.run), "params": list(self.params),
@@ -159,6 +160,8 @@ class Controls(_Msg):
             if "points" in iv and iv["points"] is None:
                 del iv["points"]
             meta["interventions"] = iv
+        if self.control is not None:
+            meta["control"] = self.control
         return meta
 
     def to_sections(self):
@@ -177,6 +180,7 @@ class Controls(_Msg):
         c.stamp, _ = _stamp(f, False)                                         # 3.2 draft
         c.interventions = _opt(m, "interventions", _interventions,            # 3.2 draft
                                "{points, active} of intervention points and interventions")
+        c.control = _opt(m, "control", _bool, "a boolean")
         return c
 
 
@@ -194,7 +198,7 @@ class Control(_Msg):
     point}`` or ``{"clear_all": true}``."""
     TYPE: ClassVar[MsgType] = MsgType.CONTROL
     request_id: int
-    op: str                                      # "pause", "resume", "step", "set", "run", "intervene"
+    op: str                                      # one of OPS
     name: str | None = None                      # set, run
     value: Any = None                            # set
     count: int | None = None                     # step: default 1
@@ -225,7 +229,7 @@ class Control(_Msg):
     def from_frame(cls, f):
         m = f.meta
         rid = _req(m, "request_id", _u32, "a uint32")
-        op = _req(m, "op", lambda v: v in OPS, "pause, resume, step, set, run or intervene")
+        op = _req(m, "op", lambda v: v in OPS, "pause, resume, step, set, run, intervene or interpret")
         name = _opt(m, "name", _name, "a parameter or action name")
         if op in (OP_SET, OP_RUN) and name is None:
             _bad(f"'{op}' needs 'name'")
@@ -263,8 +267,8 @@ def _reply_error(v) -> bool:
 @dataclass
 class ControlReply(_Msg):
     """Producer to the viewer that sent a CONTROL: ``status`` "ok", "error"
-    (with ``error`` = {"code", "message"}) or, for ``run``, first "queued" and
-    later one more reply, "ok" or "error". ``value`` is the value a ``set``
+    (with ``error`` = {"code", "message"}) or, for ``run`` and ``interpret``, first
+    "queued" and later one more reply, "ok" or "error". ``value`` is the value a ``set``
     was accepted with, after clamping; ``message`` an action's result text."""
     TYPE: ClassVar[MsgType] = MsgType.CONTROL_REPLY
     request_id: int
@@ -296,7 +300,7 @@ class ControlReply(_Msg):
         if (err is None) == (status == STATUS_ERROR):
             _bad("a control_reply carries 'error' exactly when its status is 'error'")
         if status == STATUS_QUEUED and op not in (OP_RUN, OP_INTERPRET):
-            _bad("only 'run' is queued")
+            _bad("only 'run' or 'interpret' is queued")
         result = _opt(m, "result", _interpret_protocol.bounded, "bounded structured result")
         if "result" in m and (op != OP_INTERPRET or status != STATUS_OK):
             _bad("result requires a successful interpretation reply")

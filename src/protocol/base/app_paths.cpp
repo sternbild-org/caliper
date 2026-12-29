@@ -1,7 +1,8 @@
 // Resolve app paths and enforce the data guard. Set overrides before threads
 // start. A guarded run without its own data folder must stop before writes.
-#include "protocol/platform/paths.h"
 #include "protocol/base/app_paths.h"
+#include "protocol/base/process_info.h"
+#include "protocol/base/system_paths.h"
 #include "protocol/env_gen.h"
 
 #include <atomic>

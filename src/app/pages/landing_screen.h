@@ -14,9 +14,9 @@
 //   rail          the Caliper icon in full colour, CALIPER and the version, and
 //                 the four sections:
 //                   Projects     the recent projects (recent_workspaces.h), newest
-//                                first, with New Project, Open Project and
-//                                Attach Session. Home also offers the shipped
-//                                MNIST demo and the current or latest run.
+//                                first, with the actions that create, open or
+//                                attach. Home also offers the shipped MNIST
+//                                demo and the current or latest run.
 //                   Demos        the built-in demos and the demo inspector
 //                   Instruments  the installed instruments and the Inspector
 //                   Sessions     the live sessions of training scripts and the
@@ -72,7 +72,9 @@ public:
     struct LiveSession {
         std::string session;   // its session id, as the session list names its row
         std::string script;
-        bool ended = false;    // the script has exited; its last frames stay
+        bool ended = false;    // the script has gone; its last frames stay
+        bool lost = false;     // it went without a close
+        const char* end_text() const { return lost ? "Session lost" : "Session ended"; }
     };
 
     struct RunPreview {
@@ -131,9 +133,9 @@ public:
         // only when InstrumentLoader::restartable says so.
         std::function<void(int)> restart;
         std::function<void(const std::string&)> stop_instrument;
-        // Sessions (Attach Session or F4): the live sessions (relisted once a
-        // second while the section shows) and attach-by-token. Null when the
-        // build has no live sessions; Attach Session then says why.
+        // Sessions (F4): the live sessions (relisted once a second while the
+        // section shows) and attach-by-token. Null when the build has no live
+        // sessions; the action to attach then says why.
         caliper_live::SessionList* sessions = nullptr;
         std::function<void(const std::string&)> attach;
         // Called after the command bar and the status bar, before the rail and
@@ -205,6 +207,9 @@ public:
     // already called renderer->new_frame().
     void draw(const Context& ctx);
 
+    // A pending stream occupies the event line until the attempt ends.
+    void set_attaching(const std::string& link, std::function<void()> cancel = {});
+
     // Appends an event to the log (When, Event, Object, Detail; newest first,
     // relative time). `event` is a short verb ("launch", "scanned", "home");
     // `object` the thing it acted on; `detail` optional.
@@ -273,10 +278,6 @@ public:
     // Plain-text requirement line shown in the demo inspector for the
     // selected built-in demo when a Python feature is missing, or "" otherwise.
     const std::string& inspector_requires_text() const { return inspector_requires_text_; }
-
-    // Formats the missing-feature guidance message for a built-in demo.
-    static std::string demo_missing_feature_message(const std::string& title,
-                                                    const std::vector<std::string>& missing_features);
 
 private:
     enum class LogKind { event, own };
@@ -395,11 +396,14 @@ private:
     std::map<std::string, Rect4> item_rects_;
     std::map<std::string, std::string> row_status_;
     // Sessions: the selection is the session token, so a relist keeps it.
-    bool open_sessions_ = false;     // F4 / Attach Session: show Sessions after the frame
+    bool open_sessions_ = false;     // F4 or its action: show Sessions after the frame
     std::string session_selected_;
     std::string pending_attach_;     // Enter / double-click: attach after the frame
     std::string stream_link_;        // the stream link typed or pasted under the list
     bool stream_link_active_ = false;   // the link field had the keys last frame
+    bool attach_from_row_ = false;
+    std::string attaching_;
+    std::function<void()> cancel_attach_;
     std::string pending_attach_url_; // Attach link: attach after the frame
     bool scroll_to_session_ = false;
     // New Project's form and the folder request.

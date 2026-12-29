@@ -1,3 +1,4 @@
+// The crash guard reports signals and exceptions from instrument calls.
 #pragma once
 #include <functional>
 #include <string>

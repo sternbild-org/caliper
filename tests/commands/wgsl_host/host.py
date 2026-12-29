@@ -176,7 +176,8 @@ def run_set(entries, controls):
 
 
 # In expected.json, a buffer is a list of words, or the count of its zero words. A number with a
-# decimal point is an f32, and each other number is an integer modulo 2^32.
+# decimal point is an f32, and each other number is an integer modulo 2^32. Three numbers are the
+# smallest, the expected and the largest f32 that WGSL permits (expected_f32.py).
 def words(buffer):
     return [0] * buffer if isinstance(buffer, int) else buffer
 
@@ -186,14 +187,13 @@ def pack(word):
 
 
 def agrees(want, got):
-    # WGSL permits an error of 2^-11 for sin and cos, and tan is their
-    # quotient. No other function of the set may have a larger error.
-    if isinstance(want, float):
-        return abs(struct.unpack("<f", got)[0] - want) <= 2**-10 * max(1, abs(want))
+    if isinstance(want, list):
+        low, _, high = (struct.unpack("<f", pack(word))[0] for word in want)
+        return low <= struct.unpack("<f", got)[0] <= high
     return pack(want) == got
 
 
-def run_cases(run, cases):
+def run_cases(place, run, cases):
     wrong = []
     for name, case in cases.items():
         before = [words(buffer) for buffer in case["before"]]
@@ -202,10 +202,10 @@ def run_cases(run, cases):
             want = case["after"].get(str(j), before[j])
             for k, (x, y) in enumerate(zip(want, struct.iter_unpack("4s", after), strict=True)):
                 if not agrees(x, y[0]):
-                    wrong.append(f"{name}: word {k} of buffer {j} is {y[0][::-1].hex()} and not {x}")
+                    wrong.append(f"{name}: word {k} of buffer {j} is {y[0][::-1].hex()} on {place} and not {x}")
     if wrong:
         raise ValueError("\n".join(wrong))
-    print(f"{len(cases)} cases with the defined results")
+    print(f"{len(cases)} cases with the defined results on {place}")
 
 
 if __name__ == "__main__":
@@ -218,5 +218,5 @@ if __name__ == "__main__":
     print(f"Read the text of {len(entries)} programs", flush=True)
     compile_host(entries)
     index = {name: (i, threads) for i, (name, threads, *_) in enumerate(entries)}
-    run_cases(lambda name, data, grid: execute("checked", *index[name], data, grid), expected["cases"])
+    run_cases("the processor", lambda name, data, grid: execute("checked", *index[name], data, grid), expected["cases"])
     run_set(entries, expected["controls"])

@@ -1,3 +1,4 @@
+// Keeps instruments in the host process when shared surface transport is unavailable.
 #include "runtime/instrument_host/surface_session.h"
 
 namespace caliper_surface {

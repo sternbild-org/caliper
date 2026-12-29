@@ -476,8 +476,10 @@ bool parse_and_validate_piece(const wire::Program& msg, ProgramRecord& p, Json* 
                 }
             } else {
                 const Json* cv = x.find("count");
-                if (!cv || !cv->get_u64(&u) || u < 1) {
-                    return fail(caliper_codes::kProgramBadResource, "Buffer resource requires positive count.");
+                // The producer applies the limits to the count that this member holds.
+                if (!cv || !cv->get_u64(&u) || u < 1 || u > UINT32_MAX) {
+                    return fail(caliper_codes::kProgramBadResource,
+                                "The buffer '" + r.id + "' needs a count from 1 to " + std::to_string(UINT32_MAX) + ".");
                 }
                 r.count = static_cast<uint32_t>(u);
             }
@@ -714,6 +716,7 @@ struct ProgramManager::Impl {
     mutable std::mutex mu;
     ProgramCallbacks cbs;
     std::function<void()> pre_sync;
+    std::atomic<bool> enabled{true};   // written under mu
 
     std::map<std::string, PublishedEntry> published;
     uint64_t pub_version = 0;
@@ -727,6 +730,18 @@ struct ProgramManager::Impl {
     std::vector<uint32_t> pending_remove_handles;
     uint64_t split_version = 0;
     bool shutting_down = false;
+    std::set<std::string> warned_outputs;   // programs whose output error the script knows
+
+    // Writes the reason to the standard error one time for each program, as Caliper Py warns.
+    void warn_output(const std::string& id, const std::string& reason) {
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            if (!warned_outputs.insert(id).second) return;
+        }
+        // The JSON form of the reason holds no control character.
+        const std::string text = "caliper: publishing the output of program " + id + " failed: " + Json(reason).dump();
+        std::fprintf(stderr, "%s\n", text.c_str());
+    }
 
     // A lost device invalidates the runtime and its imports. Live compute programs wait for
     // compilation if the replacement exists, or stop if its creation fails.
@@ -1124,6 +1139,20 @@ void ProgramManager::set_pre_sync(std::function<void()> fn) {
     impl_->pre_sync = std::move(fn);
 }
 
+void ProgramManager::enable(bool on) {
+    std::vector<std::function<void()>> post_actions;
+    {
+        std::lock_guard<std::mutex> lk(impl_->mu);
+        impl_->enabled = on;
+        if (!on)
+            for (const std::string& id : std::vector<std::string>(impl_->program_order))
+                impl_->remove_program_locked(id, &post_actions);
+    }
+    for (auto& fn : post_actions) fn();
+}
+
+bool ProgramManager::enabled() const { return impl_->enabled; }
+
 void ProgramManager::publish_tensor(const std::string& name, const TensorView& tensor) {
     if (!valid_publish_name(name))
         throw std::invalid_argument(
@@ -1175,7 +1204,7 @@ void ProgramManager::on_peer_attached(ConnId conn, bool cap_programs, bool cap_r
         std::lock_guard<std::mutex> lk(impl_->mu);
         if (impl_->shutting_down) return;
         send_peer = impl_->cbs.send_peer;
-        if (cap_programs && !impl_->programs.empty()) ps = impl_->build_state_locked(std::nullopt, cur_step);
+        if (cap_programs) ps = impl_->build_state_locked(std::nullopt, cur_step);
         if (cap_resources) {
             for (const auto& pid : impl_->program_order) {
                 auto it = impl_->programs.find(pid);
@@ -1242,7 +1271,9 @@ void ProgramManager::on_program(ConnId conn, const wire::Program& msg) {
     {
         std::lock_guard<std::mutex> lk(impl_->mu);
         if (impl_->shutting_down) return;
-        if (msg.op == CALIPER_NET_PROGRAM_REMOVE) {
+        if (!impl_->enabled) {   // the sender took it before the setting changed
+            err_reply = std::make_pair(CALIPER_NET_ERR_UNSUPPORTED, std::string("the session takes no programs now"));
+        } else if (msg.op == CALIPER_NET_PROGRAM_REMOVE) {
             impl_->remove_program_locked(msg.id, &post_actions);
             state_reply = impl_->build_state_locked(msg.request_id, cur_step);
         } else if (msg.op == CALIPER_NET_PROGRAM_PARAMS) {
@@ -1345,6 +1376,7 @@ void ProgramManager::run_at_step(int64_t step) {
     if (sync_fn) sync_fn();
 
     struct PendingOutput {
+        std::string program;
         std::function<void()> emit;
     };
     std::vector<PendingOutput> outputs;
@@ -1381,7 +1413,7 @@ void ProgramManager::run_at_step(int64_t step) {
                     p.relayed = true;
                     if (broadcast) {
                         wire::Program rmsg = p.build_relay_set_msg();
-                        outputs.push_back({[broadcast, rmsg = std::move(rmsg)]() {
+                        outputs.push_back({p.id, [broadcast, rmsg = std::move(rmsg)]() {
                             broadcast(rmsg, CALIPER_NET_CAP_RESOURCES);
                         }});
                     }
@@ -1568,7 +1600,7 @@ void ProgramManager::run_at_step(int64_t step) {
                                 &impl_->split_version);
                             auto bfn = impl_->cbs.broadcast_frame;
                             if (bfn) {
-                                outputs.push_back({[bfn, frames = std::move(frames)]() {
+                                outputs.push_back({p.id, [bfn, frames = std::move(frames)]() {
                                     for (const auto& f : frames) bfn(f, CALIPER_NET_CAP_RESOURCES);
                                 }});
                             }
@@ -1592,7 +1624,7 @@ void ProgramManager::run_at_step(int64_t step) {
                             TensorView tv = TensorView::from_cpu(buf->data(), DType::F32, p.tensor_shape, {}, buf);
                             auto pv = impl_->cbs.publish_view;
                             std::string vname = "program." + p.id;
-                            if (pv) outputs.push_back({[pv, vname, tv]() { pv(vname, tv); }});
+                            if (pv) outputs.push_back({p.id, [pv, vname, tv]() { pv(vname, tv); }});
                         }
                     } else {
                         g_api.error_free(&oe);
@@ -1611,7 +1643,7 @@ void ProgramManager::run_at_step(int64_t step) {
                                 {static_cast<int64_t>(p.height), static_cast<int64_t>(p.width), 4}, {}, buf);
                             auto pv = impl_->cbs.publish_view;
                             std::string vname = "program." + p.id;
-                            if (pv) outputs.push_back({[pv, vname, tv]() { pv(vname, tv); }});
+                            if (pv) outputs.push_back({p.id, [pv, vname, tv]() { pv(vname, tv); }});
                         }
                     } else {
                         g_api.error_free(&oe);
@@ -1663,11 +1695,12 @@ void ProgramManager::run_at_step(int64_t step) {
                                 else rads.reset();
                             }
                         }
+                        if (cols) vals.reset();   // a scene takes one of the two, as in Caliper Py
                         auto pg = impl_->cbs.publish_geometry;
                         if (pg) {
-                            outputs.push_back({[pg, sc = p.scene, ent = p.entity, pt = p.part,
-                                                pos = *pos, cols, vals, rads, cm = p.style_cmap,
-                                                vn = p.style_vmin, vx = p.style_vmax]() {
+                            outputs.push_back({p.id, [pg, sc = p.scene, ent = p.entity, pt = p.part,
+                                                      pos = *pos, cols, vals, rads, cm = p.style_cmap,
+                                                      vn = p.style_vmin, vx = p.style_vmax]() {
                                 pg(sc, ent, pt, pos, cols, vals, rads, cm, vn, vx);
                             }});
                         }
@@ -1679,7 +1712,14 @@ void ProgramManager::run_at_step(int64_t step) {
         if (state_changed) state_broadcast = impl_->build_state_locked(std::nullopt, step);
     }
 
-    for (auto& o : outputs) o.emit();
+    // An output that a view cannot take leaves the step and the program running.
+    for (const PendingOutput& o : outputs) {
+        try {
+            o.emit();
+        } catch (const std::exception& e) {
+            impl_->warn_output(o.program, e.what());
+        }
+    }
     if (state_broadcast.has_value() && broadcast) broadcast(*state_broadcast, CALIPER_NET_CAP_PROGRAMS);
 }
 

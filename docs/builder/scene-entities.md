@@ -6,6 +6,7 @@ A scene panel draws entities that Caliper builds from the sources of the bluepri
 
 Each entity is a table in the array `panel.entity` of a scene panel. A panel holds at most 64 entities. A scene panel with at least one entity needs no `scene` slot. When it also binds a live scene, it draws both in one view with one camera.
 
+<!-- fragment: Supply the blueprint, its layout, and the source and output arrays for the terrain entity. -->
 ```toml
 [[panel]]
 id = "world"
@@ -27,24 +28,31 @@ bind = { x = "loss_window.step", z = "loss_window.value" }
 options = { mode = "strip", y = "max", own = ["z"], width_px = 2.0 }
 ```
 
+<!-- BEGIN checked schemas fields entity -->
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `path` | 1 to 8 segments of `[a-z0-9_-]`, joined by `/` | Yes | The name of the entity. It is unique in the panel. |
-| `draw` | `points`, `lines` or `surface` | Yes | The draw kind |
-| `title` | Text | No | The name in the legend and the tooltip. The default is the path. |
-| `bind` | Source id, or a table of slots | Yes | A source id binds each array of a geometry source to the slot of the same name. |
-| `options` | Table | No | The options of the draw kind |
-| `pose` | `{ position, rotation, scale }` | No | A translation, a quaternion `[x, y, z, w]` and a scale, all literals |
+| `path` | `String (1 to 255)` | Yes | The name of the entity. It is unique in the panel. It has 1 to 8 segments of `[a-z0-9_-]`, with `/` between them. |
+| `draw` | `points, lines, surface` | Yes | The draw kind |
+| `title` | `String (1 to 256)` | No | The name in the legend and the tooltip. |
+| `bind` | `String or Object` | Yes | A source id or a table of slots. A source id binds each array of a geometry source to the slot of the same name. |
+| `options` | `entity_options` | No | The options of the draw kind |
+| `pose` | `{position?, rotation?, scale?}` | No | A translation (`position`), a quaternion (`rotation`) in the order `[x, y, z, w]` and a `scale`. All values are literals. |
+| `x` | `extension` | No | Extensions |
+<!-- END checked schemas fields entity -->
+
+The title defaults to the path. A question mark identifies an optional key in the pose.
 
 The entities stand under the root `blueprint/` of the scene of the panel, thus the entity `terrain` has the path `blueprint/terrain` there. The commands `entity.set` and `entity.remove` edit one entity. `panel.create` and `panel.patch` also take the array `entity`.
 
 ## Draw Kinds
 
+<!-- BEGIN checked schemas draws -->
 | Draw | Slots | Options |
 |---|---|---|
-| `points` | `positions` (N, 3), or `x`, `y` and `z` (N) each. Also `values` (N), `colors` and `radii` (N). | `colormap`, `vmin`, `vmax`, `size_px`, `shape`, `x`, `y`, `z`, `own`, `depth_offset`, `highlight`, `visible` |
-| `lines` | The slots of `points` without `radii` | The options of `points` without `size_px` and `shape`, plus `mode` (`strip` or `segments`) and `width_px` |
-| `surface` | `height` (R, C), which is required. Also `values` (R, C), `x` (R) and `y` (C). | `colormap`, `vmin`, `vmax`, `depth_offset`, `highlight`, `visible` |
+| `points` | `positions` (N, 3), or `x`, `y` and `z` (N) each. Also `values` (N), `colors` and `radii` (N). | `colormap, vmin, vmax, size_px, shape, x, y, z, own, depth_offset, highlight, visible` |
+| `lines` | The slots of `points` without `radii` | `colormap, vmin, vmax, width_px, mode (strip, segments), x, y, z, own, depth_offset, highlight, visible` |
+| `surface` | `height` (R, C), which is required. Also `values` (R, C), `x` (R) and `y` (C). | `colormap, vmin, vmax, depth_offset, highlight, visible` |
+<!-- END checked schemas draws -->
 
 Positions need either `positions` or at least two of `x`, `y` and `z`. An axis without a slot takes the option of the same name. The option holds a number in data units, or `min` or `max` of the data box. Thus `y = "max"` puts the loss line on the back wall of the box. The option `own` lists the axes that map the data range of the entity onto the box.
 
@@ -62,7 +70,8 @@ A wrong shape or length does not stop the panel. The entity draws nothing, the p
 
 A pick on an entity gives a set of fields. The `pick` event carries them in its key `fields`, a `selection` reference reads one of them, and the panel option `select` writes one into a [state variable](state-and-references.md).
 
-| Field | Meaning | Draw kinds |
+<!-- by hand: No declaration maps the fields of a pick to the draw kinds that supply them. -->
+| Field | Meaning | Draw Kinds |
 |---|---|---|
 | `entity` | The path of the entity | All |
 | `index` | The item, or the vertex nearest to the pick on a line | `points`, `lines` |
@@ -71,12 +80,13 @@ A pick on an entity gives a set of fields. The `pick` event carries them in its 
 | `x`, `y`, `z` | The picked position in data units | All |
 | `value` | The color value at the pick | All with values |
 | `step` | The step of the row, when `x` came from a `window` | `surface`, `lines` |
+| `annotation` | The `id` of the annotation, when the pick is on its marker or label | Annotations |
 
 ## Data Box
 
 A wide flat scene, such as a terrain of 2,048 steps by 16 rows, is a thin strip at its true proportions. A scene panel with entities thus scales its data box on each axis. The option `box` is three positive numbers, which are the proportions of the drawn box, or `auto`. With `auto`, no side of the box is more than four times another side.
 
-The scale applies to the entities of the blueprint only. A live scene from the script keeps its own units. Picks report data units. With `axes = true`, the panel draws the three back walls of the box with ticks in data units and the titles `x_label`, `y_label` and `z_label`.
+The scale applies to the entities of the blueprint only. A live scene from the script keeps its own units. Picks report data units. With `axes = true`, the panel draws grid lines on the three back walls of the box at intervals in data units.
 
 ## Camera and Saved Views
 

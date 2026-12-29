@@ -323,13 +323,14 @@ struct Controls {   // the run state, parameters and actions of a script
     Json actions = Json::array();          // action entries, validated
     std::optional<Section> stamp;          // 3.2 draft: when the run state or a value changed
     Json interventions;                    // 3.2 draft: {"points", "active"} as given; null when absent
+    std::optional<bool> control;           // capability session_control: false while the session refuses control
 };
-struct Control {    // pause, resume, step, set, run, intervene (3.2 draft)
+struct Control {    // pause, resume, step, set, run, intervene (3.2 draft), interpret (capability interpretation)
     static constexpr uint16_t kType = CALIPER_NET_MSG_CONTROL;
     uint32_t request_id = 0;
     std::string op;
     std::optional<std::string> name;       // set, run
-    Json value;                            // set: a number, a boolean or a choice; null otherwise
+    Json value;                            // set: a finite number, a boolean or text; null otherwise
     std::optional<uint32_t> count;         // step: at least 1; absent means 1
     Json interpretation;                   // capability interpretation: {version, method, params}
     Json intervene;                        // intervene: exactly one of set, clear and clear_all, as given; null otherwise
@@ -533,7 +534,7 @@ struct Resource {                    // producer to viewer or hub, hub to viewer
     std::optional<std::string> element;
     std::optional<uint32_t> elements;
     // A part of a version in parts: the sender's counter of such versions, this part's number from 0, the
-    // number of parts (2 to CALIPER_NET_MAX_PIECES) and the first element that `data` holds.
+    // number of parts (2 to CALIPER_NET_RESOURCE_MAX_PARTS) and the first element that `data` holds.
     struct Split {
         uint64_t version = 0;
         uint32_t part = 0, parts = 0, first = 0;

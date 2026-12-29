@@ -669,6 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         # --8<-- [start:modes]
         if args.mode == "attach":
             try:
+                # Attach mode checks for the live transport before it starts the viewer.
                 from caliper.live import SessionTransport  # noqa: F401
             except ImportError as exc:
                 print(f"attach mode needs caliper.live.SessionTransport: {exc}", file=sys.stderr)
@@ -687,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
             link = "" if private else f", or open {server.url}"
             print(
                 f"stream {server.session} (pid {os.getpid()}): in Caliper, press F4 "
-                f"(Attach to process) and open this script's row{link}",
+                f"(Attach Session) and open this script's row{link}",
                 flush=True,
             )
             if not wait_for_app(args.wait):

@@ -55,7 +55,8 @@ cadence is slower (the floor), which the cadence does not count.
 
 THREADS. The wire path may call :func:`install`, :func:`remove` and :func:`status` from any
 thread. One lock orders them with :func:`at_step` on the training thread, thus the runtime is
-never used from two threads at once. :data:`listeners` are called after the lock is released.
+never used from two threads at once. The training thread is the thread of the last pass, and before
+the first pass the thread of ``caliper.watch``. :data:`listeners` are called after the lock is released.
 :func:`install` compiles the program for the device before it takes the lock
 (``caliper._producer.prepare``, which uses no runtime and lets the GIL go), thus the compile under
 the lock takes the checks and the binder only, and the training thread never waits for the device
@@ -301,7 +302,6 @@ def _detach_locked():
     _STATE["model"] = None
     _STATE["model_thread"] = None
     _STATE["optimizer"] = None
-    _collect_stream()
 
 
 def _drop_act_hooks() -> None:
@@ -392,7 +392,7 @@ def _producer_module():
     if _STATE["mod"] is None:
         try:
             from . import _producer
-        except ImportError as e:
+        except (ImportError, OSError) as e:
             raise _Refused(PROGRAM_UNAVAILABLE,
                            f"The producer runtime caliper._producer cannot load here: {e}") from e
         have = getattr(_producer, "ABI_VERSION", None)
@@ -417,7 +417,11 @@ def _runtime():
 
 
 def _collect_stream():
-    """Free the registered pages without an owner on the thread that made them."""
+    """Wait for the device, then free the registered pages without an owner. The wait ends a graph
+    capture of the script, thus the pages stay for the next pass while the model runs on another thread."""
+    model_thread = _STATE["model_thread"]
+    if model_thread is not threading.current_thread() and model_thread in threading.enumerate():
+        return
     module = _STATE["mod"]
     collect = getattr(module, "collect_stream", None)
     if collect is not None:
@@ -453,7 +457,11 @@ def _refusal(e) -> _Refused:
 
 def _import(name: str, t) -> _Import:
     """The import of tensor ``t`` under ``name``, made again when its storage changed."""
-    caps = _device.tensor(t).capabilities
+    caps = _device.tensor(t).import_capabilities
+    if isinstance(caps, _device.RegistryUnavailable):
+        # Report the required producer first when both native dependencies fail.
+        _producer_module()
+        raise _Refused(PROGRAM_UNAVAILABLE, caps.message)
     if not (caps.object_buffer or caps.registered_storage):
         raise _Refused(PROGRAM_IMPORT_REFUSED,
                        f"The tensor {name} is on {t.device}. The producer needs importable device storage.")
@@ -477,8 +485,8 @@ def _import(name: str, t) -> _Import:
 
 
 def _release_unused() -> None:
-    """Release each import that no program binds. An older import of a name stays while a
-    program still binds it, thus programs that share an input compile again one by one."""
+    """Release each import that no program binds, and the pages without an owner. An older import of a name
+    stays while a program still binds it, thus programs that share an input compile again one by one."""
     used = {im.handle for p in _PROGS.values() for im in p.bound.values()}
     rt = _STATE["rt"]
     for h in [h for h in _LIVE if h not in used]:
@@ -487,6 +495,7 @@ def _release_unused() -> None:
             del _IMPORTS[im.name]
         if rt is not None:
             rt.release(h)
+    _collect_stream()
 
 
 def _check(p: _Program) -> None:
