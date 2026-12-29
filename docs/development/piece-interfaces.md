@@ -943,7 +943,7 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 | `piece_ui_input_text_bytes_max` | `kInputTextBytesMax` | 4,096 B (4 KiB) | The byte limit applies to `ui.input_text` and to strings in `state.set`. |
 | `piece_ui_table_columns_max` | `kTableColumnsMax` | 256 | The column limit applies to `ui.begin_table`. |
 | `piece_ui_choice_items_max` | `kChoiceItemsMax` | 1,024 | The item limit applies to `ui.combo`, `ui.segmented` and `ui.tabs`. |
-| `piece_ui_tensor_values_max` | `kTensorValuesMax` | 1,048,576 | The guard counts all values that a panel reads in one frame because each copy uses memory outside the Luau heap. |
+| `piece_ui_tensor_values_max` | `kTensorValuesMax` | 1,048,576 | The guard counts all values that a panel reads in one frame because each copy uses memory outside the Luau heap. To be derived. |
 | `piece_ui_table_rows_max` | `kTableRowsMax` | 262,144 | The row count limits native copies of table rows outside the Luau heap. To be derived. |
 | `piece_ui_resource_elements_max` | `kResourceElementsMax` | 131,072 | The element count limits native copies of resource elements and cursor steps. To be derived. |
 | `piece_ui_cmd_array_values_max` | `kCmdArrayValuesMax` | 262,144 | The count of numbers in flat arrays limits the native JSON expansion of `cmd.run` arguments. To be derived. |
