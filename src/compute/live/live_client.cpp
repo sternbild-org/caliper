@@ -87,6 +87,7 @@ struct CaliperLiveSegment {
     uint32_t         kind = 0;
     uint64_t         stream_id = 0;
     int              table_index = -1;   // control-table row, -1 once removed
+    uint64_t         series_first = 0, series_count = 0, appends = 0;
     uint32_t         inflight = 0;       // client-local: acquired, unpublished slots
     bool             removed = false;
 };
@@ -370,7 +371,9 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     uint64_t payload = dtype_bytes(d->dtype);
     for (int i = 0; i < d->ndim; ++i) payload *= (uint64_t)d->shape[i];
     const uint64_t aux = (uint64_t)aux_count * sizeof(float);
-    const Layout L = make_layout(payload, aux, slots);
+    const bool by_step = d->kind == CALIPER_LIVE_KIND_SERIES && d->struct_size >= sizeof(CaliperLiveSeriesDesc) &&
+                         reinterpret_cast<const CaliperLiveSeriesDesc*>(d)->by_step == 1;
+    const Layout L = make_layout(payload, aux, slots, by_step);
     if (!L.segment_bytes) return vfail("view layout is too large");
 
     auto s = std::make_unique<CaliperLiveSegment>();
@@ -387,7 +390,11 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     CaliperLiveSegmentHeader* h = s->hdr;
     h->magic = CALIPER_LIVE_SEG_MAGIC;
     h->version = CALIPER_LIVE_PROTOCOL_VERSION;
-    h->struct_size = sizeof(CaliperLiveSegmentHeader);
+    h->struct_size = by_step ? sizeof(CaliperLiveSeriesHeader) : sizeof(CaliperLiveSegmentHeader);
+    if (by_step) {
+        auto* series = reinterpret_cast<CaliperLiveSeriesHeader*>(h);
+        series->first_cut = series->pending_cut = INT64_MAX;
+    }
     h->writer_pid = (int32_t)getpid();
     h->slot_count = slots;
     h->kind = d->kind;
@@ -529,6 +536,42 @@ int caliper_live_segment_acquire(CaliperLiveSegment* s, int* busy) {
     return -1;
 }
 
+// Keep slot zero as the original append ring. The additional arrays hold the revised line.
+// The writer alone owns the circular positions. The reader can only reset the pending cut.
+static bool publish_series(CaliperLiveSegment& s, const CaliperLiveSeriesPublish& p) {
+    const auto* steps = p.axis.steps;
+    const int64_t cut = p.axis.replace_from;
+    if (!p.values || !steps || !p.count || cut < 0 || steps[0] < cut || p.count > UINT64_MAX - s.appends)
+        return false;
+    for (uint64_t i = 1; i < p.count; ++i)
+        if (steps[i] <= steps[i - 1]) return false;
+
+    auto* h = reinterpret_cast<CaliperLiveSeriesHeader*>(s.hdr);
+    auto* bytes = static_cast<uint8_t*>(s.mapping.get());
+    const uint64_t capacity = s.layout.payload_bytes / sizeof(float);
+    auto* legacy = reinterpret_cast<float*>(bytes + s.layout.slot_offset[0]);
+    auto* coordinates = reinterpret_cast<int64_t*>(bytes + s.layout.series_offset);
+    auto* values = reinterpret_cast<float*>(coordinates + capacity);
+
+    store_seqcst(&h->revision, uint64_t{0});
+    retain_series_cut(&h->pending_cut, cut);
+    store_release(&h->first_cut, std::min(load_acquire(&h->first_cut), cut));
+    while (s.series_count && load_acquire(&coordinates[(s.series_first + s.series_count - 1) % capacity]) >= cut)
+        --s.series_count;
+    for (uint64_t i = 0; i < p.count; ++i) {
+        float value = p.values[i];
+        legacy[s.appends++ % capacity] = value;
+        const uint64_t pos = (s.series_first + s.series_count) % capacity;
+        store_release(&coordinates[pos], steps[i]);
+        __atomic_store(&values[pos], &value, __ATOMIC_RELEASE);
+        if (s.series_count == capacity) s.series_first = (s.series_first + 1) % capacity;
+        else ++s.series_count;
+    }
+    store_release(&h->first, s.series_first);
+    store_release(&h->count, s.series_count);
+    return true;
+}
+
 static int publish_impl(CaliperLiveSegment* s, int slot, const CaliperLivePublish* m, bool need_acquired) {
     using P = CaliperLivePublish;
     if (!s || s->removed) return fail(0, "live_publish: segment removed");
@@ -539,7 +582,11 @@ static int publish_impl(CaliperLiveSegment* s, int slot, const CaliperLivePublis
     if (need_acquired && s->layout.slot_count > 1 && !(s->inflight & (1u << slot)))
         return fail(0, "live_publish: slot " + std::to_string(slot) + " was not acquired");
     CaliperLiveSegmentHeader* h = s->hdr;
-    const uint64_t seq = h->seq + 1;   // the client is the only writer of seq
+    if (s->layout.series_offset &&
+        (m->struct_size < sizeof(CaliperLiveSeriesPublish) ||
+         !publish_series(*s, *reinterpret_cast<const CaliperLiveSeriesPublish*>(m))))
+        return fail(0, "live_publish: invalid series steps");
+    const uint64_t seq = load_acquire(&h->seq) + 1;   // the client is the only writer of seq
     CaliperLiveSlotMeta& meta = h->slot[slot];
     meta.seq = seq;
     meta.stamp_ns = m->stamp_ns;
@@ -547,7 +594,7 @@ static int publish_impl(CaliperLiveSegment* s, int slot, const CaliperLivePublis
     meta.flags = m->flags;
     meta.vmin = m->vmin;
     meta.vmax = m->vmax;
-    meta.series_total = m->series_total;
+    meta.series_total = s->layout.series_offset ? s->appends : m->series_total;
     meta.points_dims = m->points_dims;
     meta.label_count = m->label_count;
     meta.stats_count = m->stats_count > 0
@@ -562,6 +609,8 @@ static int publish_impl(CaliperLiveSegment* s, int slot, const CaliperLivePublis
     store_seqcst(&h->published_slot, (uint32_t)slot);   // releases the meta above
     store_release(&h->stamp_ns, m->stamp_ns);
     store_release(&h->seq, seq);
+    if (s->layout.series_offset)
+        store_release(&reinterpret_cast<CaliperLiveSeriesHeader*>(h)->revision, seq);
     s->inflight &= ~(1u << slot);
     return 1;
 }

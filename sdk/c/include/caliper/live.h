@@ -309,6 +309,22 @@ typedef struct CaliperLiveSegmentHeader {
     uint64_t aux_offset[CALIPER_LIVE_SLOTS];
 } CaliperLiveSegmentHeader;
 
+/**
+ * Version 3 extension for a series by step. The base keeps the original float ring and append count.
+ * Its struct_size includes this extension. After the original segment, one i64 array and one float
+ * array each have the capacity of the ring. The two arrays use the same circular positions.
+ * Access the extension and the two arrays with atomic operations. A revision of zero means that
+ * the writer can change the arrays. Accept only equal nonzero revisions before and after a copy.
+ */
+typedef struct CaliperLiveSeriesHeader {
+    CaliperLiveSegmentHeader base;
+    uint64_t revision;
+    uint64_t first;         /**< Position of the oldest retained sample. */
+    uint64_t count;
+    int64_t first_cut;     /**< First step to replace for a reader new to this producer. */
+    int64_t pending_cut;   /**< Minimum cut since the last read, or INT64_MAX before the next write. */
+} CaliperLiveSeriesHeader;
+
 /* --- client API (training process) ----------------------------------------
  * Implemented in src/compute/live/live_client.cpp. Each function returns 0/NULL on
  * refusal with a reason in caliper_live_last_error() (thread-local). */
@@ -389,6 +405,12 @@ typedef struct CaliperLiveViewDesc {
     int64_t     aux_count;
 } CaliperLiveViewDesc;
 
+/** Set base.struct_size to the full size and by_step to 1 to request a series by step. */
+typedef struct CaliperLiveSeriesDesc {
+    CaliperLiveViewDesc base;
+    uint32_t by_step;
+} CaliperLiveSeriesDesc;
+
 /** The live description of a view segment, which `caliper_live_segment_info` fills. */
 typedef struct CaliperLiveSegmentInfo {
     /** `sizeof(CaliperLiveSegmentInfo)`. */
@@ -465,6 +487,24 @@ typedef struct CaliperLivePublish {
     /** The number of meaningful `float` values in the stats region. With 0, the call uses 2. Added in protocol v2. */
     int32_t  stats_count;
 } CaliperLivePublish;
+
+/** A nonnegative step per value in strictly increasing order. The cut can precede the first retained step. */
+typedef struct CaliperLiveSeriesAxis {
+    const int64_t* steps;
+    int64_t replace_from;
+} CaliperLiveSeriesAxis;
+
+/**
+ * One complete replacement for a series by step. Set base.struct_size to the full size.
+ * Both arrays have count elements and remain valid until the publish call returns.
+ * The writer also appends each value to slot zero and maintains the legacy series_total.
+ */
+typedef struct CaliperLiveSeriesPublish {
+    CaliperLivePublish base;
+    CaliperLiveSeriesAxis axis;
+    const float* values;
+    uint64_t count;
+} CaliperLiveSeriesPublish;
 
 /**
  * Return the reason for the most recent refusal on this thread, as a string that is valid until the next live call

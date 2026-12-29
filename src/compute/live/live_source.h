@@ -66,6 +66,7 @@ struct Snapshot {
     const float* stats = nullptr;   // producer stats (CPU-readable, in the claimed slot)
     int32_t  stats_count = 0;
     uint64_t series_total = 0;      // SERIES
+    CaliperLiveSeriesAxis series_axis{};  // A complete suffix when steps is non-null.
     int32_t  points_dims = 0;       // POINTS
     int32_t  label_count = 0;       // POINTS
     uint32_t slot = 0;

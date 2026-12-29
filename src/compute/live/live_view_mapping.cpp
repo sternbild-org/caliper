@@ -42,10 +42,67 @@ bool ViewMapping::open(const StreamEntry& e, int fd, int32_t producer, caliper::
     return true;
 }
 
+// A series has no slot claim. Copy both arrays between matching revisions. A concurrent
+// publish invalidates the copy, but the earlier cut must still reach the next take.
+bool ViewMapping::take_series(uint64_t seq, uint64_t after_seq, Snapshot* out) {
+    auto* h = reinterpret_cast<CaliperLiveSeriesHeader*>(hdr_);
+    if (seq <= after_seq || load_acquire(&h->revision) != seq) return false;
+    const uint64_t capacity = layout_.payload_bytes / sizeof(float);
+    const uint64_t first = load_acquire(&h->first);
+    const uint64_t count = load_acquire(&h->count);
+    if (!count || count > capacity || first >= capacity) return false;
+    const auto* steps = reinterpret_cast<const int64_t*>(static_cast<uint8_t*>(mapping_.get()) + layout_.series_offset);
+    const auto* values = reinterpret_cast<const float*>(steps + capacity);
+    struct Copy {
+        std::vector<int64_t> steps;
+        std::vector<float> values;
+    };
+    auto copy = std::make_shared<Copy>();
+    const auto pending = __atomic_exchange_n(&h->pending_cut, INT64_MAX, __ATOMIC_ACQ_REL);
+    int64_t cut = after_seq ? pending : load_acquire(&h->first_cut);
+    if (after_seq < series_seq_) cut = std::min(cut, series_cut_);  // previous take was not adopted
+    bool valid = cut >= 0;
+    int64_t previous = -1;
+    for (uint64_t i = 0; i < count; ++i) {
+        const auto pos = (first + i) % capacity;
+        const int64_t step = load_acquire(&steps[pos]);
+        if (step <= previous) {
+            valid = false;
+            break;
+        }
+        previous = step;
+        if (step < cut) continue;
+        float value;
+        __atomic_load(&values[pos], &value, __ATOMIC_ACQUIRE);
+        copy->steps.push_back(step);
+        copy->values.push_back(value);
+    }
+    const uint64_t stamp = load_acquire(&hdr_->stamp_ns);
+    if (!valid || copy->steps.empty() || load_seqcst(&h->revision) != seq) {
+        retain_series_cut(&h->pending_cut, pending);
+        return false;
+    }
+    series_seq_ = seq;
+    series_cut_ = cut;
+    *out = Snapshot{};
+    out->borrow_host(copy->values.data(), copy->values.size() * sizeof(float));
+    out->kind = kind_;
+    out->dtype = dtype_;
+    out->ndim = 1;
+    out->shape[0] = out->series_total = copy->steps.size();
+    out->series_axis = {copy->steps.data(), cut};
+    out->seq = seq;
+    out->stamp_ns = stamp;
+    out->copied_bytes = copy->steps.size() * (sizeof(int64_t) + sizeof(float));
+    out->memory.owner = std::move(copy);
+    return true;
+}
+
 bool ViewMapping::take(uint64_t after_seq, Snapshot* out) {
     CaliperLiveSegmentHeader* h = hdr_;
     uint64_t seq = load_acquire(&h->seq);
     if (seq == 0 || seq == after_seq) return false;
+    if (layout_.series_offset) return take_series(seq, after_seq, out);
 
     if (layout_.slot_count == 1) {
         // SERIES: one never-claimed slot. Read its meta between two equal
@@ -192,6 +249,7 @@ void ViewMapping::fill(uint32_t s, const CaliperLiveSlotMeta& meta, Snapshot* ou
     const int32_t cap = (int32_t)(layout_.stats_bytes / sizeof(float));
     out->stats_count = std::max(0, std::min(meta.stats_count > 0 ? meta.stats_count : 2, cap));
     out->series_total = meta.series_total;
+    out->series_axis = {};
     out->points_dims = meta.points_dims;
     out->label_count = meta.label_count;
     out->slot = s;

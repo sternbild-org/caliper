@@ -147,6 +147,16 @@ typedef struct CaliperLiveSnapshot {
     int64_t              step;
 } CaliperLiveSnapshot;
 
+/**
+ * A complete series suffix. Set base.struct_size to the size of this structure.
+ * The payload and axis.steps contain base.series_total samples, oldest first.
+ * Replace the samples at or above axis.replace_from. The snapshot stamp does not select an axis.
+ */
+typedef struct CaliperLiveSeriesSnapshot {
+    CaliperLiveSnapshot base;
+    CaliperLiveSeriesAxis axis;
+} CaliperLiveSeriesSnapshot;
+
 /** The measured state of one typed live view, which `caliper_core_live_view_info` fills. */
 typedef struct CaliperLiveViewInfo {
     /** `sizeof(CaliperLiveViewInfo)`, as the caller built it. */

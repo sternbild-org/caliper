@@ -67,6 +67,9 @@ private:
     // it in one of the two words at each moment. The next take() stores the same slot there again,
     // and release_prev() clears it.
     void restore();
+    bool take_series(uint64_t seq, uint64_t after_seq, Snapshot* out);
+    uint64_t series_seq_ = 0;
+    int64_t series_cut_ = INT64_MAX;
 
     void fill(uint32_t s, const CaliperLiveSlotMeta& meta, Snapshot* out) const;
 

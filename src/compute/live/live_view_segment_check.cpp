@@ -73,6 +73,14 @@ bool view_segment_ok(const CaliperLiveSegmentHeader* h, const StreamEntry& e, in
         layout.segment_bytes != e.segment_bytes || layout.stats_bytes != e.stats_bytes ||
         layout.aux_bytes != e.aux_bytes || !header_ok(&layout, e.segment_bytes, nullptr))
         return false;
+    checked->series_offset = 0;
+    if (layout.kind == CALIPER_LIVE_KIND_SERIES && layout.struct_size >= sizeof(CaliperLiveSeriesHeader)) {
+        const auto expected = make_layout(layout.payload_bytes, 0, 1, true);
+        if (!expected.series_offset || layout.segment_bytes != expected.segment_bytes ||
+            layout.slot_offset[0] != expected.slot_offset[0] || layout.stats_offset[0] != expected.stats_offset[0])
+            return false;
+        checked->series_offset = expected.series_offset;
+    }
     checked->slot_count = layout.slot_count;
     checked->segment_bytes = layout.segment_bytes;
     checked->payload_bytes = layout.payload_bytes;

@@ -16,6 +16,7 @@
 #include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <charconv>
@@ -68,6 +69,14 @@ template <typename T> inline T load_seqcst(const T* p)  { return __atomic_load_n
 template <typename T> inline void store_release(T* p, T v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 template <typename T> inline void store_seqcst(T* p, T v)  { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
 template <typename T> inline T fetch_add(T* p, T v) { return __atomic_fetch_add(p, v, __ATOMIC_ACQ_REL); }
+
+// Only the admitted reader resets the cut. A concurrent publish must retain the earlier step.
+inline void retain_series_cut(int64_t* pending, int64_t step) {
+    int64_t old = load_acquire(pending);
+    // Publish even an unchanged minimum. An exchange after this write must see the invalid revision.
+    while (!__atomic_compare_exchange_n(pending, &old, std::min(old, step), false,
+                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {}
+}
 
 inline uint64_t unix_ms() {
     struct timespec ts{};
@@ -125,6 +134,7 @@ struct Layout {
     uint64_t stats_bytes = CALIPER_LIVE_STATS_BYTES;
     uint64_t slot_stride = 0;
     uint64_t segment_bytes = 0;
+    uint64_t series_offset = 0;      // zero for the original layout
     uint64_t slot_offset[CALIPER_LIVE_SLOTS] = {};
     uint64_t aux_offset[CALIPER_LIVE_SLOTS] = {};
     uint64_t stats_offset[CALIPER_LIVE_SLOTS] = {};
@@ -139,7 +149,7 @@ inline size_t dtype_bytes(int32_t dt) {
 }
 
 inline Layout make_layout(uint64_t payload_bytes, uint64_t aux_bytes = 0,
-                          uint32_t slot_count = CALIPER_LIVE_SLOTS) {
+                          uint32_t slot_count = CALIPER_LIVE_SLOTS, bool by_step = false) {
     Layout L;
     const uint64_t pg = page_size();
     L.slot_count = slot_count;
@@ -160,6 +170,17 @@ inline Layout make_layout(uint64_t payload_bytes, uint64_t aux_bytes = 0,
         L.slot_offset[i] = L.header_bytes + (uint64_t)i * L.slot_stride;
         L.aux_offset[i] = aux_bytes ? L.slot_offset[i] + pay : 0;
         L.stats_offset[i] = L.slot_offset[i] + pay + aux;
+    }
+    if (by_step) {
+        // One i64 and one f32 for each f32 of the legacy ring.
+        uint64_t bytes;
+        L.series_offset = L.segment_bytes;
+        if (sizeof(CaliperLiveSeriesHeader) > L.header_bytes ||
+            __builtin_mul_overflow(payload_bytes, 1 + sizeof(int64_t) / sizeof(float), &bytes) ||
+            !round_up(bytes, pg, &bytes) ||
+            __builtin_add_overflow(L.segment_bytes, bytes, &L.segment_bytes) ||
+            !mapping_length_ok(L.segment_bytes))
+            return {};
     }
     return L;
 }
