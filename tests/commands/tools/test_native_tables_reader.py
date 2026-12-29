@@ -30,3 +30,15 @@ class NativeTablesReader(unittest.TestCase):
         self.source("compute/live/live_source.h", "enum class SessionState { New, NEXT(State) };")
         with self.assertRaisesRegex(ValueError, "SessionState"):
             native_tables.read("session states", self.root)
+
+    def test_cursor_range_excludes_the_current_step(self):
+        self.source("core/session/history.h", """
+            struct CursorState {
+                std::int64_t step = 0;
+                std::int64_t oldest = 0;
+                std::int64_t newest = 0;
+                bool live = true;
+            };
+        """)
+        self.assertEqual(native_tables.read("cursor bounds", self.root).rows,
+                         [("oldest",), ("newest",)])

@@ -98,6 +98,12 @@ def bundle_bounds(root: Path) -> Table:
 def read(name: str, root: Path) -> Table:
     if name == "bundle bounds":
         return bundle_bounds(root)
+    if name == "cursor bounds":
+        path = "src/core/session/history.h"
+        state = body(source(root, path), r"struct\s+CursorState")
+        # The current step and both ends of the range are signed step numbers.
+        steps = re.findall(r"\bstd::int64_t\s+(\w+)\s*=", state)
+        return Table(("Field",), [(field,) for field in steps if field != "step"], [path], code={"Field"})
     if name == "mnist exemplars":
         path = "src/runtime/loading/workspace_loading.cpp"
         guides = initializer(source(root, path), r"constexpr DemoGuide\s+mnist_guides\[\]")

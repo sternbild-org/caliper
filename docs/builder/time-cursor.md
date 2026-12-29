@@ -128,11 +128,12 @@ The command schema `cursor_state` defines the response fields.
 The app uses the first step the cursor can show. A source can keep an earlier step outside this range.
 The command description of `latest` refers to a kept step. The two descriptions differ when the app receives a step that no source keeps.
 
-<!-- by hand: The command schema describes source history. The app uses the first usable step and the latest received step. -->
+<!-- BEGIN checked native_tables cursor bounds -->
 | Field | Meaning in the App |
 |---|---|
 | `first` | The first step that the cursor can hold |
 | `latest` | The newest step that the app received |
+<!-- END checked native_tables cursor bounds -->
 
 The command `cursor.set` accepts a speed from 0.1 to 1,000 steps per second.
 
