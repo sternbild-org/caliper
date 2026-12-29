@@ -18,7 +18,7 @@ The `caliper-embed` package installs all service headers under `include/caliper-
 | `caliper.artifacts.v1` | `services/artifacts_v1.h` | `CaliperArtifactsV1` | Any thread | Store content-addressed blobs by SHA-256 and resolve paths (`path_of` uses a thread-local buffer). |
 | `caliper.data.v1` | `services/data_v1.h` | `CaliperDataV1` | Any thread | Run SQL over `data.duckdb`, register CSV or Parquet datasets, and stream Arrow results. |
 | `caliper.device.v1` | `services/device_v1.h` | `CaliperDeviceV1` | Any thread | Query the negotiated compute device kind, ordinal, name, and free-memory hint. |
-| `caliper.feed.v1` | `services/feed_v1.h` | `CaliperFeedV1` | Any thread | Read platform hardware telemetry channels sampled at 10 Hz on macOS and Windows. |
+| `caliper.feed.v1` | `services/feed_v1.h` | `CaliperFeedV1` | Any thread | Read system sensors at 10 Hz on macOS, Linux and Windows. |
 | `caliper.jobs.v1` | `services/jobs_v1.h` | `CaliperJobsV1` | Any thread | Submit background worker jobs with progress reporting and cooperative cancel. |
 | `caliper.log.v1` | `services/log_v1.h` | `CaliperLogV1` | Any thread | Emit reentrant log lines (routed to `CaliperCoreDesc.log_fn` with `[instrument] ` prefix). |
 | `caliper.metrics.v1` | `services/metrics_v1.h` | `CaliperMetricsV1` | Any thread | Write runs, scalars, histograms, images, and hyperparameters to `metrics.duckdb`. |
