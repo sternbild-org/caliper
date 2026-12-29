@@ -12,10 +12,10 @@ def log_image(run, name: str, *, step: int, png: Png | None = None) -> None:
 
     Args:
         run: The active Weights & Biases run.
-        name: The view ID or the name of the instrument in the PNG.
+        name: The instrument or view name for the picture.
         step: A run step that the script has yet to commit.
         png: Original PNG bytes or a local file path. Omit this argument to
-            read the named view from the in-process canvas.
+            capture the entire offscreen canvas.
     """
     with run_image(name, step, png) as image:
         picture = wandb.Image(image, caption=f"{name} (step {step})")

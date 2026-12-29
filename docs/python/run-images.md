@@ -6,7 +6,7 @@ kind: procedure
 
 Use Caliper Py to add a picture to a run that your script owns. Install the tracker in the same Python environment. Both adapters leave the run open and keep your notes intact.
 
-For a heatmap, image or points view, the adapter calls [`caliper.live_view_readback`][caliper.live_view_readback] on the in-process canvas. This option needs the [native module](native-modules.md) on macOS. The step labels the current picture. It does not select a past frame.
+By default, the adapter calls [`caliper.render()`][caliper.render] to capture the entire offscreen canvas. This option needs the [native module](native-modules.md) on macOS. Put only the views that you want to share on the canvas. The name and step label the current picture. They do not select a panel or a past frame.
 
 For a saved instrument picture, supply PNG bytes or a local path with `png=`. Both adapters keep the original PNG bytes. This option needs no canvas.
 

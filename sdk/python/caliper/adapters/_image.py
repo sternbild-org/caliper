@@ -1,4 +1,4 @@
-"""Supply a named Caliper view or a saved PNG to a run."""
+"""Supply the offscreen canvas or a saved PNG to a run."""
 
 from contextlib import contextmanager
 from os import PathLike
@@ -16,7 +16,7 @@ Png = bytes | str | PathLike[str]
 @contextmanager
 def run_image(name: str, step: int, png: Png | None):
     if png is None:
-        yield Image.fromarray(caliper.live_view_readback(name))
+        yield Image.fromarray(caliper.render())
         return
 
     # Both trackers can copy a file without a second PNG encoding.

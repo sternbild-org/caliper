@@ -10,14 +10,14 @@ from ._image import Png, run_image
 
 
 def log_image(run, name: str, *, step: int, png: Png | None = None) -> None:
-    """Log a view at a run step or copy a saved PNG to the run artifacts.
+    """Log the offscreen canvas at a run step or copy a saved PNG to the run artifacts.
 
     Args:
         run: The active MLflow run.
-        name: The view ID or the name of the instrument in the PNG.
+        name: The instrument or view name for the picture.
         step: The run step for the picture.
         png: Original PNG bytes or a local file path. Omit this argument to
-            read the named view from the in-process canvas.
+            capture the entire offscreen canvas.
     """
     client = MlflowClient()
     with run_image(name, step, png) as image:

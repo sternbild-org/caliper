@@ -33,9 +33,9 @@ def tracker(monkeypatch):
             delattr(caliper.adapters, name)
 
 
-def test_mlflow_logs_the_named_view_at_the_run_step(monkeypatch, tracker):
+def test_mlflow_labels_the_offscreen_frame_with_the_name_and_step(monkeypatch, tracker):
     pixels = np.array([[[12, 45, 67, 255]]], dtype=np.uint8)
-    monkeypatch.setattr(caliper, "live_view_readback", {"fc1.weight": pixels}.__getitem__)
+    monkeypatch.setattr(caliper, "render", lambda: pixels)
     images = []
 
     # MLflow 3.19.0, mlflow/tracking/client.py:3173.
