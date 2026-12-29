@@ -3,6 +3,7 @@
 
 #include "app/builder/session_builder_port.h"
 #include "runtime/interface_engine/luau_checks.h"
+#include "runtime/ui/control_press.h"
 #include "blueprint_test_workspace.h"
 #include "../../../../tests/support/headless_landing_ui.h"
 
@@ -38,12 +39,16 @@ TEST_CASE("A primitive tap reaches the pane once" * doctest::test_suite("compone
         ImGui::End();
     };
     ui.frame(draw);
-    ui.frame(draw);
     const auto first = pane_primitives().front();
-    const auto* item = items.find(std::string("primitive:") + caliper_builder::blueprint::to_string(first));
+    const auto name = std::string("primitive:") + caliper_builder::blueprint::to_string(first);
+    const auto* item = items.find(name);
     REQUIRE(item);
-    const float rect[] = {item->x, item->y, item->w, item->h};
-    ui.click_center(rect, draw);
+    caliper_ui::ControlPress press;
+    press.offer(name);
+    ui.frame(draw);
+    REQUIRE(press.finish());
+    REQUIRE(chosen.size() == 1);
+    ui.frame(draw);   // An idle draw must not add the primitive again.
     REQUIRE(chosen.size() == 1);
     CHECK(chosen.front() == first);
 }

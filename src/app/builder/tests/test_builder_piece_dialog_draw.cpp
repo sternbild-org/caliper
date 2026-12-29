@@ -1,6 +1,7 @@
 // A confirmation in the modal dialog reaches the pane once.
 #include "app/builder/builder_piece_dialog_draw.h"
 
+#include "runtime/ui/control_press.h"
 #include "../../../../tests/support/headless_landing_ui.h"
 
 #include <doctest/doctest.h>
@@ -11,17 +12,11 @@ TEST_CASE("The piece dialog reports a removal when the button is clicked" * doct
     BuilderPieceDialog dialog;
     dialog.select({{"name", "Plot"}, {"version", 1}, {"from", "workspace"}});
     dialog.choose(PieceAction::remove);
-    float rect[4]{};
+    float width = 0;
     bool open = true;
     int confirmations = 0;
     const auto item = [&](const std::string& name) {
-        if (name != "piece:confirm-remove") return;
-        const auto pos = ImGui::GetItemRectMin();
-        const auto size = ImGui::GetItemRectSize();
-        rect[0] = pos.x;
-        rect[1] = pos.y;
-        rect[2] = size.x;
-        rect[3] = size.y;
+        if (name == "piece:confirm-remove") width = ImGui::GetItemRectSize().x;
     };
     auto draw = [&] {
         ImGui::Begin("Pieces");
@@ -31,9 +26,13 @@ TEST_CASE("The piece dialog reports a removal when the button is clicked" * doct
         open = false;
     };
     ui.frame(draw);
-    ui.frame(draw);
-    REQUIRE(rect[2] > 0);
+    REQUIRE(width > 0);
     CHECK(confirmations == 0);
-    ui.click_center(rect, draw);
+    caliper_ui::ControlPress press;
+    press.offer("piece:confirm-remove");
+    ui.frame(draw);
+    REQUIRE(press.finish());
+    CHECK(confirmations == 1);
+    ui.frame(draw);   // The open dialog must not repeat the confirmation.
     CHECK(confirmations == 1);
 }

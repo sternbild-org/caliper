@@ -6,6 +6,7 @@
 #include "app/pages/page_capture.h"
 #include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
+#include "runtime/ui/control_press.h"
 
 #include <core/blueprint/format.h>
 #include <doctest/doctest.h>
@@ -26,6 +27,13 @@ using caliper_test::node_editor::mnist_path;
 using caliper_test::node_editor::parse_file;
 
 namespace {
+
+void press_mode(HeadlessImGui& ui, BuilderPane& pane, const char* name) {
+    caliper_ui::ControlPress press;
+    press.offer(name);
+    ui.draw_frame(pane);
+    REQUIRE_MESSAGE(press.finish(), name);
+}
 
 struct ScopedEnvVar {
     std::string name;
@@ -64,7 +72,7 @@ TEST_CASE("node_editor: Graph is available in Build mode by default") {
     CHECK(pane.item_rect("bar:canvas", &button));
     REQUIRE(pane.item_rect("bar:graph", &button));
 
-    ui.click_point(pane, button.x + button.w * 0.5f, button.y + button.h * 0.5f);
+    press_mode(ui, pane, "bar:graph");
     CHECK(pane.graph_mode());
     CHECK(pane.item_rect("graph:canvas", &graph_canvas));
     CHECK(pane.sent().empty());
@@ -157,13 +165,14 @@ TEST_CASE("node_editor: Canvas and Graph buttons switch the editor") {
     BlueprintRect canvas_btn, graph_btn;
     REQUIRE(pane.item_rect("bar:canvas", &canvas_btn));
     REQUIRE(pane.item_rect("bar:graph", &graph_btn));
+    // At the default scale, mode_button_width adds 9 pixels on each side of the label.
     CHECK(canvas_btn.w > 10.0f);
     CHECK(graph_btn.w > 10.0f);
 
-    ui.click_point(pane, graph_btn.x + graph_btn.w * 0.5f, graph_btn.y + graph_btn.h * 0.5f);
+    press_mode(ui, pane, "bar:graph");
     CHECK(pane.graph_mode());
     REQUIRE(pane.item_rect("bar:canvas", &canvas_btn));
-    ui.click_point(pane, canvas_btn.x + canvas_btn.w * 0.5f, canvas_btn.y + canvas_btn.h * 0.5f);
+    press_mode(ui, pane, "bar:canvas");
     CHECK_FALSE(pane.graph_mode());
     CHECK(pane.sent().empty());
 }
