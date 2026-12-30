@@ -26,7 +26,7 @@ The target `Caliper::Caliper` links the shared library `libcaliper_cpp` and expo
 
 ### Lazy GPU Producer
 
-On macOS, Caliper also installs `libcaliper_producer.dylib` (`caliper_producer_shared`) beside `libcaliper_cpp.dylib`. That second shared library links Metal and Foundation privately to execute sandboxed GPU derive programs.
+On macOS, Caliper also installs `libcaliper_producer.dylib` (`caliper_producer_shared`) beside `libcaliper_cpp.dylib`. That second shared library links Metal and Foundation privately to execute sandboxed GPU programs.
 
 `libcaliper_cpp` loads `libcaliper_producer.dylib` with `dlopen` only when a viewer sends a `PROGRAM` wire message. A program that only streams tensors never loads Metal into its address space, and `Session::producer_loaded()` stays `false`.
 
