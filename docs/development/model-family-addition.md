@@ -88,7 +88,7 @@ Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/cal
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
 At each step boundary, the run updates traces, output bars, examples and generated text.
 
-The deterministic CPU fixture suite in `tests/commands/interp/` (19 test files, zero network downloads) covers model families and interpretability. This command runs it:
+The deterministic CPU fixture suite in `tests/commands/interp/` (zero network downloads) covers model families and interpretability. This command runs it:
 
 <!-- recipe -->
 ```bash
