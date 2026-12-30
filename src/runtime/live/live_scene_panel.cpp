@@ -99,9 +99,8 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         sc->poll();
         char tel[160], line[320];
         telemetry(tel, sizeof tel, S, v);
-        const SceneCost& k = sc->cost();
-        std::snprintf(line, sizeof line, "scene %s  compile %.3f ms  submit %.3f ms  %s", tel, k.compile_ms,
-                      k.submit_ms, sc->camera_text().c_str());
+        std::snprintf(line, sizeof line, "scene %s  submit %.3f ms  %s", tel, sc->cost().submit_ms,
+                      sc->camera_text().c_str());
         debug_line(core, line);
     }
     if (!sc) {

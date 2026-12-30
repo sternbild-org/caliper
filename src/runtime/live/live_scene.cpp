@@ -1736,7 +1736,6 @@ bool SceneView::render(uint32_t width, uint32_t height, float pixel_scale, uint3
         dirty_ = true;
     }
 
-    const auto t0 = std::chrono::steady_clock::now();
     // The view follows the scene until the person moves its camera: it opens on its starting
     // camera, filled from the fit, once the scene has bounds, and frames them again when they
     // grow past what it framed (a late attach, parts that arrive one by one) or when the picture
@@ -1796,7 +1795,6 @@ bool SceneView::render(uint32_t width, uint32_t height, float pixel_scale, uint3
     // A late program keeps its submitted frame until the GPU completes it.
     const bool late = late_programs();
     if (late && picture_ && !(key_masks_ && (gpu_pick_dirty_ || gpu_hovered_))) return true;
-    cost_.compile_ms = ms_since(t0);
     cost_.draws = uint32_t(draws_.size());
     caliper_gfx::Frame frame;
     caliper_gfx::RenderTarget target;

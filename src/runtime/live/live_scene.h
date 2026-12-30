@@ -34,7 +34,6 @@ namespace caliper_live_views {
 
 // What the last drawn frame of a scene view cost.
 struct SceneCost {
-    double compile_ms = 0;     // piece reconciliation, CPU
     double submit_ms = 0;      // the layer's validation and encode of the submit, CPU
     double gpu_ms = -1;        // GPU time of the latest completed frames; < 0 when unknown
     uint32_t draws = 0;
