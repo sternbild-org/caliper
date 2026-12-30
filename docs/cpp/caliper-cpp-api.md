@@ -1,6 +1,6 @@
 # Caliper C++ Reference
 
-Caliper C++ provides two C++17 CMake targets (`Caliper::Caliper` and `Caliper::Embed`) plus the installable `caliper-embed` C view library (`caliper::embed`). `Caliper::Caliper` exposes `<caliper/caliper.hpp>` and `<caliper/torch.hpp>` for headless export, run control, and model watch. `Caliper::Embed` adds `<caliper/embed.hpp>` for in-process window and offscreen views. See [CMake Setup](cmake-setup.md) and [Package Linking](linking.md) for build and link steps.
+Caliper C++ provides two C++17 CMake targets (`Caliper::Caliper` and `Caliper::Embed`) plus the installable `caliper-embed` C view library (`caliper::embed`). `Caliper::Caliper` exposes `<caliper/caliper.hpp>`, `<caliper/torch.hpp>`, and `<caliper/live_net.h>` for headless export, run control, and model watch. `Caliper::Embed` adds `<caliper/embed.hpp>` for in-process window and offscreen views. See [CMake Setup](cmake-setup.md) and [Package Linking](linking.md) for build and link steps.
 
 The reference pages cover every public call and option struct:
 
