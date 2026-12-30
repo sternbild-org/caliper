@@ -217,6 +217,14 @@ The `landing` label selects `caliper_pages_tests` and `caliper_demo_workspace_te
 
 The Mac jobs set `CALIPER_SANITIZER_PLATFORM_ONLY=ON`. CMake marks each portable CTest entry with `linux_sanitizer`, and it excludes a test binary from the default build when no other entry needs it. The Mac jobs skip this label in both the CPU and GPU steps. They retain platform services, Metal and suites with cases for both systems. They also skip the label `boundary`, because these source checks start no instrumented program.
 
+The `KEEP_MAC` option keeps `builder_mcp`, `caliper_stores_tests` and `caliper_layout_tests` in both sets of jobs. On the Mac, these suites also cover the endpoint, file descriptor and font code for that platform. The general GPU step sets `CALIPER_REQUIRE_GPU=1` for `caliper_device_metal`. If Metal supplies no device, the entry fails.
+
+The Linux sanitizer jobs run the native loader cases in `builder_loaders_python`. The separate `builder_loaders_python_host` entry runs the Python interpreter with no instrumented Caliper binary. The catalog suite `caliper_catalog_providers_tests` includes the audio cases. A separate `caliper_live_catalog_audio_tests` entry would repeat them.
+
+The `caliper_cpp_embed_abi_tests` entry needs the shared embed library. Only macOS and Windows build it. The Mac sanitizer jobs select the entry with the `embed` label.
+
+The Linux job in Build runs `caliper_wgsl_host` separately. This test compiles its own programs with ASan and UBSan. Its controls require sanitizer reports, which fail the native sanitizer jobs.
+
 Mac shards divide the suites of each sanitizer to shorten the run. In one job, ThreadSanitizer took 3948 seconds in the median of eight runs. AddressSanitizer took 2967 seconds in the merge queue run of December 24, 2026. The `main` shard runs the CPU tests and the other GPU tests. The `blueprint` shard runs the serial `blueprint_runtime` tests. ThreadSanitizer has a third shard, `stress`.
 
 The shards are the matrix entries of the jobs `asan-all` and `tsan-all`. The shards of one job build the same objects and read the same archives. A failed shard does not stop the other shards, thus one run reports the findings of each.
