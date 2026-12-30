@@ -70,7 +70,7 @@ The source tree moves into the eight layer folders of [System Architecture](../d
 
 ### Enforced Boundaries
 
-The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. [Source Boundaries](../development/ci.md#source-boundaries) checks the direction of each include and import. CMake checks some links.
+The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. [Source Boundaries](../development/ci.md#source-boundaries) checks the direction of includes, imports and native target links.
 
 [Source File Structure](../development/source-file-structure.md) states what one file is. A file holds one component, such as a type with its operations, an interface, an algorithm, a table or a script library. The main application file went first, because it combined independent areas, such as workspace selection and the live session. These areas now have separate files in `src/app/application/`. A count on 19 December 2026 found 28 product files and 23 test files with more than 2,000 lines. This count sets no limit and has no effect on the split list.
 

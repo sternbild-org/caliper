@@ -97,21 +97,30 @@ jobs:
             dbus-daemon gnome-keyring  # CMake registers the Secret Service test with both programs.
       - name: Native Targets
         run: |
+          # Exercise the graph reader with the CMake version of each image.
+          cmake --version
+          python -m unittest tests/commands/tools/test_links.py
           mkdir -p build/native/.cmake/api/v1/query
-          touch build/native/.cmake/api/v1/query/codemodel-v2
+          touch build/native/.cmake/api/v1/query/{codemodel-v2,cache-v2}
+          cp tools/boundaries/links/CMakeGraphVizOptions.cmake build/native/
           # No src/ target requires LibTorch. Include the device tests even
           # on a host without a GPU because this step only configures targets.
           # Windows leaves the builder off by default. Its model runner
           # owns the Windows child process source.
-          opts=(-DCALIPER_WITH_BUILDER=ON)
+          # The codemodel can omit project interfaces with no source files.
+          native=(-B build/native --graphviz=build/native/links.dot -DCALIPER_WITH_BUILDER=ON
+                  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=tools/boundaries/links/project_targets.cmake)
+          opts=("${native[@]}")
           if [[ "$RUNNER_OS" == Linux ]]; then opts+=(-DCALIPER_TEST_VULKAN_CUDA=ON); fi
-          cmake --preset release-notorch -B build/native "${opts[@]}"
+          cmake --preset release-notorch "${opts[@]}"
+          python -m tools.boundaries.check links build/native
           python tools/ci/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
           if [[ "$RUNNER_OS" == Linux ]]; then
             # A build without Vulkan selects the renderer fallback. A build
             # without Secret Service selects the unavailable key store.
-            cmake --preset release-notorch -B build/native -DCALIPER_WITH_BUILDER=ON \
+            cmake --preset release-notorch "${native[@]}" \
               -DCALIPER_WITH_VULKAN=OFF -DCALIPER_TEST_VULKAN_CUDA=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
+            python -m tools.boundaries.check links build/native
             python tools/ci/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
           fi
       # The browser has a separate CMake project. Configure it once with
