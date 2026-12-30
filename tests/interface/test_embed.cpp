@@ -547,7 +547,9 @@ bool drain_step_value(ArrowArrayStream* st,
 TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
           "while a jobs.v1 worker streams them; non-SELECT refused") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    ScalarStream s{};  // Shutdown joins the worker before its input goes out of scope.
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* metrics = (const CaliperMetricsV1*)caliper_core_get_service(core, CALIPER_METRICS_V1);
@@ -565,12 +567,11 @@ TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
     uint64_t run = metrics->begin_run("compass", "arrow-stream");
     if (run == 0) {   // metrics store failed to open on this box: nothing to read
         MESSAGE("metrics store not open — skipping the metrics.v1_1 Arrow case");
-        caliper_core_shutdown(core);
         return;
     }
 
     const int N = 200;
-    ScalarStream s{metrics, run, N};
+    s = {metrics, run, N};
     uint64_t jid = jobs->submit("stream-scalars", &stream_scalars, &s);
     REQUIRE(jid != 0);
 
@@ -626,7 +627,7 @@ TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
         st2.release(&st2);   // the runs table survived the refused DROP
     }
 
-    caliper_core_shutdown(core);         // joins the worker (cancel_all_and_join)
+    owner.reset();         // joins the worker (cancel_all_and_join)
 }
 
 // ===========================================================================
