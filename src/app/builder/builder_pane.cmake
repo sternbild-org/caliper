@@ -165,6 +165,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${_pane_dir}/app_session.cpp
             ${_pane_dir}/chat_pane.cpp
             ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp
+            ${CMAKE_SOURCE_DIR}/src/app/pages/landing_observations.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${_pane_dir}/instrument_actions.cpp
             ${_pane_dir}/save_prompt.cpp

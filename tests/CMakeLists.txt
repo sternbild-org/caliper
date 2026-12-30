@@ -136,7 +136,6 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_executable(caliper_api_commands_tests support/test_main.cpp commands/test_api_commands.cpp ../src/app/api/tests/test_snapshot_encoder.cpp)
     target_link_libraries(caliper_api_commands_tests PRIVATE caliper_test_support caliper_api_session caliper_ui_vm
         caliper_subprocess caliper_builder_duckdb caliper_test_run_marker)
-    target_include_directories(caliper_api_commands_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests)
     set_target_properties(caliper_api_commands_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_dependencies(caliper_api_commands_tests caliper-mcp)
     target_compile_definitions(caliper_api_commands_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
@@ -1023,9 +1022,8 @@ endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
 # caliper_embed_tests — the embed C ABI (caliper/embed.h) battery (R4 L2a).
 # Links libcaliper (the embeddable core) and drives it as an embedder would:
 # offscreen core -> load the hello_world fixture -> pump -> read_pixels -> shutdown,
-# plus the refusal gates. Needs a live GPU for the pixel cases (skips like the
-# gfx suite when none is present: counted, exit 77 -> ctest "Skipped"); the
-# gate cases are GPU-free.
+# plus the refusal gates, which need no GPU. The pixel cases need one. They are in the suite gpu,
+# which the entry caliper_embed_tests_gpu runs (exit 77 with no device -> ctest "Skipped").
 # ---------------------------------------------------------------------------
 # install/embed_c_check.c compiles the embed headers as C and checks the version macros.
 add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_check.c)
@@ -1127,7 +1125,7 @@ if(APPLE)
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
 endif()
 # The network part (interface/test_live_net.cpp): a fake wire protocol v3 producer on
-# loopback (net/ws.h server, net/wire.h encoder) streams every kind to a core
+# loopback (net/ws_server.h server, net/wire.h encoder) streams every kind to a core
 # attached by URL (caliper_core_live_attach_url, live_net_source.h).
 target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
 # The app's program host over the builder session (AppProgramHost in
@@ -1491,6 +1489,21 @@ endif()
 
 add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_demo_feature_guidance.cpp
+    ../src/app/pages/tests/test_host_status_items.cpp
+    ../src/app/pages/tests/test_landing_event_log.cpp
+    ../src/app/pages/tests/test_landing_command_editor.cpp
+    ../src/app/pages/tests/test_landing_navigation.cpp
+    ../src/app/pages/tests/test_landing_observations.cpp
+    ../src/app/pages/tests/test_landing_recent_model.cpp
+    ../src/app/pages/tests/test_landing_demo_model.cpp
+    ../src/app/pages/tests/test_landing_instrument_model.cpp
+    ../src/app/pages/tests/test_landing_project_form.cpp
+    ../src/app/pages/tests/test_landing_controls.cpp
+    ../src/app/pages/tests/test_landing_projects_view.cpp
+    ../src/app/pages/tests/test_landing_demo_view.cpp
+    ../src/app/pages/tests/test_landing_instruments_view.cpp
+    ../src/app/pages/tests/test_landing_project_form_view.cpp
+    ../src/app/pages/tests/test_landing_run_preview.cpp
     ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp

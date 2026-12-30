@@ -30,8 +30,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     target_link_libraries(caliper_approval_cards_tests PRIVATE caliper_builder_test_main caliper_test_support
         caliper_widget_surface caliper_builder_duckdb caliper_builder_acp)
     target_include_directories(caliper_approval_cards_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
-        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests
-        ${CMAKE_SOURCE_DIR}/tests)
+        ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_approval_cards_tests PRIVATE
         CALIPER_BLUEPRINT_FIXTURES="${CMAKE_SOURCE_DIR}/src/core/blueprint/tests/fixtures"
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/approval-test-tmp")
