@@ -27,6 +27,8 @@ if(NOT SKBUILD)
         platform/linux_vulkan.cpp
         platform/vulkan_display_binding_linux.cpp
         platform/vulkan_frame_readback_linux.cpp
+        platform/vulkan_frame_submission_linux.cpp
+        platform/vulkan_ui_textures_linux.cpp
         platform/vulkan_capture_request_linux.cpp
         ../live/live_vulkan.cpp
         vulkan_display.cpp

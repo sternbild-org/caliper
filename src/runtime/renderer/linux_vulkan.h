@@ -1,11 +1,17 @@
+// The Linux renderer attaches a Vulkan window or canvas and coordinates its frames.
+// The renderer thread borrows the window and ImGui context until shutdown.
 // The live viewer borrows the window's CUDA context and Vulkan queue.
+// Attachment failures set start_error(). The frame and texture owners
+// manage GPU resources within the lifetime of the display.
 #pragma once
 
 #include "compute/gfx/vulkan_graphics.h"
-#include "runtime/renderer/vulkan_slot.h"
 #include "runtime/renderer/host_renderer.h"
+#include "runtime/renderer/vulkan_slot.h"
 
 #include <functional>
+#include <memory>
+#include <string>
 
 namespace caliper_host {
 
