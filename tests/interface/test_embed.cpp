@@ -764,7 +764,8 @@ TEST_CASE("embed/log: log_fn receives each declared level, and INFO for a level 
 
 TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path unchanged)") {
     CaliperCoreDesc d = base_desc();   // no log_fn: the caliper exe configuration
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
@@ -779,7 +780,7 @@ TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path uncha
     bool on_stderr = err.find("compass-stderr-probe") != std::string::npos;
     CHECK(on_stderr);   // the built-in stderr writer, exactly as v0 / the exe
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sink, "
