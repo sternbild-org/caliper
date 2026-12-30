@@ -164,7 +164,7 @@ When none of them holds Caliper SDK, `build` prints where it looked and lets CMa
 - Configure fails. When CMake finds no C++ compiler, build tool, or Caliper SDK, the last line states the cause and install steps. An example is `caliper: no Caliper SDK was found. Install it from a Caliper App build with cmake --install <build folder> --prefix <prefix> --component sdk, then set CALIPER_SDK_DIR=<prefix> or use the prefix ~/caliper-sdk`.
 - The build fails, or an instrument in the build folder fails the checks.
 
-`build` is built and tested on macOS. The Windows build refuses it (see [Windows Limits](cli.md#windows-limits)). On Windows, configure and build with CMake as [Caliper SDK Package](../instruments/sdk-package.md#package-usage) describes.
+`build` runs on macOS and Linux. The Windows build refuses it (see [Windows Limits](cli.md#windows-limits)). On Windows, configure and build with CMake as [Caliper SDK Package](../instruments/sdk-package.md#package-usage) describes.
 
 ## `caliper info`
 
