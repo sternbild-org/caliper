@@ -29,7 +29,7 @@ Apply parameter values after `caliper.step()` so every batch runs under one cons
 --8<-- "sdk/python/tests/test_script_controls.py:checkpoint"
 ```
 
-The first value sets the control type: `float` or `int` makes a slider or numeric field, and `bool` makes a toggle. A `str` with `choices=` makes a menu. Call `lr.set(0.5)` to update a parameter from Python.
+The first value sets the control type: `float` or `int` makes a slider or numeric field, and `bool` makes a toggle. A `str` with `choices=` makes a menu, and a `str` without `choices=` makes a text field. Call `lr.set(0.5)` to update a parameter from Python.
 
 ## Actions and Graceful Stop
 

@@ -9,7 +9,7 @@ The calls of Caliper Py and `caliper.live` live on these pages:
 - [Network Streaming Calls](network-streaming-calls.md): `serve`, `connect`, and `widget`.
 - [Scene Calls](scene-calls.md): `scene` and its calls for points, lines, arrows, boxes, meshes, images, depth, segmentation, cameras, entity transforms, the class table, and clears.
 - [Data View Calls](data-view-calls.md): `dims`, `data_view`, `set_data_view`, `offer`, and `update`.
-- [Run Control Calls](run-control-calls.md): `step`, `pause`, `param`, `action`, `items`, and `controls`.
+- [Run Control Calls](run-control-calls.md): `step`, `finish`, `pause`, `param`, `action`, `items`, and `controls`.
 - [Interpretability Calls](interpretability-calls.md): `publish`, `load_backend`, `Tracer`, `Graph`, `FeatureIndex`, `LiveFeatureIndex`, `patch_sweep`, and test backend builders in `caliper.interp`.
 
 [Live Sessions](live-streaming.md) explains the design, and [MNIST](../examples/mnist.md) walks through a complete training script.
@@ -34,13 +34,15 @@ View names in a session are 1 to 63 bytes, and a session holds at most 64 views.
 
 ## Environment Variables
 
+<!-- BEGIN generated registry env CALIPER_SESSION CALIPER_DATA_DIR CALIPER_VIEWER CALIPER_PY_LOG CALIPER_PY_LIVE_APPLY -->
 | Variable | Effect |
 |---|---|
-| `CALIPER_SESSION` | `0` stops the first view call from opening a session (default `1`) |
-| `CALIPER_DATA_DIR` | Root of the session files (`<root>/live`) for the script, Caliper App, and Caliper Viewer (`caliper-viewer`). Also the data folder of the Caliper C++ view part when no `data_dir` is set. For the app, it moves the app-data folder ([Folders and Environment](../reference/folders-and-environment.md#app-data-folder)) |
-| `CALIPER_VIEWER` | Path of `caliper-viewer` for `auto_launch` and `viewer_executable()` |
-| `CALIPER_PY_LOG` | Non-empty and not `0`: echo the log lines of the in-process core to stderr |
-| `CALIPER_PY_LIVE_APPLY` | `0`: in-process heatmaps and images use the Caliper C++ view part v1.2 view path (`view_tensor` with `WAIT_GPU` on the frame thread) instead of typed live views |
+| `CALIPER_DATA_DIR` | Moves the entire [App-Data Folder](../reference/folders-and-environment.md#app-data-folder) for Caliper App, Caliper CLI, Caliper C++, Caliper Viewer, and Caliper Py. |
+| `CALIPER_SESSION` | Set to `0` to prevent the first view call from automatic live-session creation. |
+| `CALIPER_VIEWER` | Sets the `caliper-viewer` executable path in place of the binary inside Caliper Py. |
+| `CALIPER_PY_LOG` | Set to any non-zero value to echo diagnostic lines from the in-process core of the Caliper C++ view part to stderr. |
+| `CALIPER_PY_LIVE_APPLY` | Set to `0` to route heatmap and image snapshots through the direct tensor path of the Caliper C++ view part instead of `live_apply`. |
+<!-- END generated registry env CALIPER_SESSION CALIPER_DATA_DIR CALIPER_VIEWER CALIPER_PY_LOG CALIPER_PY_LIVE_APPLY -->
 
 ## Threading
 

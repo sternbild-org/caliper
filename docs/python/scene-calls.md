@@ -20,7 +20,7 @@ do nothing there. Caliper App, Caliper Viewer (`caliper-viewer`),
 notebook widgets, and Caliper JS draw a scene on the GPU
 ([Caliper Viewer](viewer.md#scene-windows)). In a browser it needs WebGPU and Caliper's WebAssembly views, and
 without them the scene's plate shows a notice in its place. The scene view
-draws points, lines (segments and strips), and meshes. The renderer also supports arrows, boxes, color images, depth images, and masks within the limits of each piece
+draws points, lines (segments, strips, and index-pair edges), and meshes. The renderer also supports arrows, boxes, color images, depth images, and masks within the limits of each piece
 ([Versioning](../reference/wire-protocol-3-2.md#versioning)).
 
 <!-- fragment: Supply a notebook with point and edge data, a camera rotation and an image. -->

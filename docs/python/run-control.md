@@ -26,7 +26,7 @@ When no control request waits, `caliper.step()` checks one `busy` flag, incremen
 
 1. Apply every pending parameter update and increment each parameter version.
 2. Apply pending intervention changes (install, update, or remove forward hooks).
-3. Service pending interpretability requests if an `InterpretationService` is bound.
+3. Service pending interpretability requests if an `InterpretationService` is bound, then service pending `run.eval` requests if a `WatchEvalService` is bound.
 4. Drain queued actions one at a time in FIFO order on the training thread.
 5. Enter the pause wait on a pause request. The script holds the paused announcement until it processes the data for that step.
 6. Run due GPU derive programs after step control work completes.
@@ -55,8 +55,8 @@ The control layer validates each new value. It sets `Param.value` in `RUN_NONE` 
 
 ```mermaid
 stateDiagram-v2
-    [*] --> no_checkpoint
-    no_checkpoint --> running : first step()
+    [*] --> none
+    none --> running : first step()
     running --> pausing : Pause or pause()
     pausing --> paused : checkpoint holds the run
     paused --> running : Resume or last route loss
@@ -68,7 +68,7 @@ stateDiagram-v2
     running --> [*] : caliper.stop or exit
 ```
 
-- **`no_checkpoint` (`RUN_NONE`):** Initial state before the first `caliper.step()`.
+- **`none` (`RUN_NONE`):** Initial state before the first `caliper.step()`. The viewer shows "no checkpoint yet".
 - **`running` (`RUN_RUNNING`):** Normal execution where the producer publishes its current step number at most once per second while viewers connect.
 - **`pausing` (`RUN_PAUSING`):** A viewer or `caliper.pause()` requested a halt. The run can enter `paused` at a checkpoint or during a paced hold. It processes the programs and pending views before it announces the pause.
 - **`paused` (`RUN_PAUSED`):** The training thread waits on a condition variable while it still serves parameters, actions, and interventions.
@@ -83,7 +83,7 @@ In managed runs launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch(
 
 ## Live Interventions
 
-Watched models expose live intervention points through `caliper._ablate.points(model)` and `InterventionExecutor`. Each named module registers under its dotted name, such as `fc1`. The unnamed root has no entry. Bounded convolutional layers also expose per-channel points (`conv1#3` up to 256 channels), and multi-head attention layers expose per-head points (`blocks.0.attn#2`). `HookedTransformer` models also expose semantic probe points (`layers.0.resid_pre`, `layers.0.attn_out`, `layers.0.mlp_out`, and `layers.0.mlp_in`).
+Watched models expose live intervention points through `caliper._ablate.points(model)` and `InterventionExecutor`. Each named module registers under its dotted name, such as `fc1`. The unnamed root has no entry. Bounded convolutional layers with 2 to 256 output channels expose per-channel points (`conv1#3`). Attention layers other than `torch.nn.MultiheadAttention` expose per-head points (`blocks.0.attn#2`) when Caliper recognizes their projection or `hook_z`. `HookedTransformer` models also expose semantic probe points (`layers.0.resid_pre`, `layers.0.attn_out`, read-only `layers.0.attn_pattern`, `layers.0.mlp_out`, and `layers.0.mlp_in` when `cfg.use_hook_mlp_in` is true).
 
 Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` suspends interventions for the full scope. `caliper._ablate.rows(model, indices)` limits interventions to specified batch rows.
 

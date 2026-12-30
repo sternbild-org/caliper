@@ -16,13 +16,13 @@ A data view decides which data of a tensor travels. It is a slice, selection, pr
 caliper.show(t, name="tensor", ..., *, dims=None, data_view=None)
 caliper.points(z, labels=None, name="points", ..., *, dims=None, data_view=None)
 caliper.histogram(t, name="histogram", ..., *, dims=None, data_view=None)
-caliper.offer(name, sources, kind="heatmap", dims=None, *, data_view=None, rate=None, **options)
+caliper.offer(name, sources, kind="heatmap", dims=None, *, data_view=None, rate=None, items=None, **options)
 caliper.watch(model, ..., groups=True)       # the grouped views of watch
 ```
 
 | Argument | Type | Default | Meaning |
 |---|---|---|---|
-| `dims` | sequence of `str` or `None` | `None` | One name for each dimension of the tensor, 1 to 63 bytes each, at most 8. An image names every dimension but the color one (the rule of [`show`][caliper.show] says which one it is). Points name every dimension but the last, which holds the 2 or 3 coordinates, and end with the point dimension. With `data_view` and no `dims`, the names are `dim0`, `dim1`, ... |
+| `dims` | sequence of `str` or `None` | `None` | One unique name for each dimension of the tensor (not a bare `str`), 1 to 63 bytes each, at most 8. An image names every dimension but the color one (the rule of [`show`][caliper.show] says which one it is). Points name every dimension but the last, which holds the 2 or 3 coordinates, and end with the point dimension. With `data_view` and no `dims`, the names are `dim0`, `dim1`, ... |
 | `data_view` | `dict` or `None` | `None` | The default data view of the view, in the form below |
 
 A call with neither argument keeps the layouts of `show`, `points` and `histogram`. With either argument, the view has one source, the tensor of the call, named after the view.
@@ -39,7 +39,7 @@ A data view is a dict in which every field is optional:
 | `index` | `{"<dim>": i}`, `{"<dim>": [start, stop]}` or `{"<dim>": [start, stop, step]}` | An integer selects one position and drops the dimension. A range keeps the dimension |
 | `reduce` | `{"<dim>": op}`, with `op` one of `"mean"`, `"sum"`, `"max"`, `"min"` and `"norm"` | Reduces over the dimension and removes it. `"norm"` is the square root of the sum of squares |
 | `tile` | `"<dim>"` | Heatmaps only: lays out a kept dimension as a mosaic of cells |
-| `budget` | `{"max_extent": n, "pool": op, "max_points": n}` | The largest heatmap or image extent (default 512, at most 4096), how a heatmap is pooled to meet it (`"mean"`, `"max"` or `"min"`, and an image always by mean), and the largest number of points (default 100,000, at most 1,000,000) |
+| `budget` | `{"max_extent": n, "pool": op, "max_points": n, "max_backfill": n}` | `max_extent` caps heatmap and image extent (default 512, limit 4096). `pool` chooses heatmap pooling (`"mean"` by default, `"max"`, or `"min"`), while images always use mean. `max_points` caps points (default 100,000, limit 1,000,000). `max_backfill` caps series backfill (0 or more, default producer retention). |
 
 Indices count from 0, and a negative index counts from the end, as in Python. A field that a request names replaces the field of the default as a whole. `budget` is the exception, because its keys are taken one by one. Thus `{}` is the default and `{"index": {}}` is the default without its indexing.
 
