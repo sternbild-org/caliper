@@ -67,7 +67,7 @@ The public MPS stream calls of torch are not internally serialized. Command buff
 
 ## `alloc_registry.hpp`
 
-`AllocRegistry` maps a raw device pointer back to the exportable allocation that contains it, so an adapter can hand the bridge an `(alloc, offset)` pair instead of a bare pointer. It is plain C++ with no CUDA dependency and works on every platform.
+`AllocRegistry` maps a raw device pointer back to the exportable allocation that contains it. Thus an adapter can hand the bridge an `(alloc, offset)` pair instead of a bare pointer. `AllocRegistry` is plain C++ with no CUDA dependency and works on every platform.
 
 - `add(base, size, os_handle)` records an allocation by its base address, and `remove(base)` forgets it.
 - `find(p, extent_bytes)` returns a `Hit` with the operating-system handle, the allocation size, the byte `offset` of `p` inside it and the `base`. It returns nothing when `p` lies outside every recorded allocation or when fewer than `extent_bytes` remain after `p`.
