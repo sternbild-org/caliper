@@ -113,7 +113,8 @@ public:
         Error error;
     };
     // Sets the event's seq (and its ts when empty), redacts its arguments,
-    // writes the line and flushes it. On failure no seq is used up.
+    // writes the line and flushes it. A failed rotation can return both
+    // an error and the seq of the line written to the current file.
     Append append(JournalEvent event);
 
     std::uint64_t last_seq() const;
