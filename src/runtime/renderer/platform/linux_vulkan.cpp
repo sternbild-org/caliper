@@ -300,21 +300,23 @@ struct Rendering {
             }
     }
 
-    void submit(ImDrawData* data, bool copy, ImDrawData* page = nullptr) {
+    void submit(ImDrawData* data, bool copy, ImDrawData* page = nullptr, const CanvasTarget* into = nullptr) {
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
         auto& frame = next();
         auto cmd = frame.command;
         auto& vk = d.vk;
         const Target* acquired = window ? &targets.images[image_index] : nullptr;
         const bool via_color = !window || (copy && !page && !targets.direct_copy);
-        const Target& target = via_color ? targets.color : *acquired;
+        Target borrowed;
+        if (into) borrowed.framebuffer = into->framebuffer;
+        const Target& target = into ? borrowed : via_color ? targets.color : *acquired;
         check(vk.vkResetCommandPool(d.device, frame.pool, 0), "vkResetCommandPool");
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check(vk.vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
         VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         pass.renderPass = targets.pass;
-        pass.renderArea.extent = targets.extent;
+        pass.renderArea.extent = into ? into->extent : targets.extent;
         const VkClearValue clear{{{0.05f, 0.05f, 0.08f, 1.0f}}};  // C1 desktop background
         pass.clearValueCount = 1;
         pass.pClearValues = &clear;
@@ -330,7 +332,8 @@ struct Rendering {
             targets.finish(cmd, targets.color, nullptr, &readback);
         }
         render(target, data);
-        targets.finish(cmd, target, acquired, copy && !page ? &readback : nullptr);
+        if (into) into->finish(cmd);
+        else targets.finish(cmd, target, acquired, copy && !page ? &readback : nullptr);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -722,18 +725,14 @@ public:
         ImGui::NewFrame();
     }
 
-    void canvas_render() override {
-        FrameEnd end{*this};
-        ImGui::Render();
-        if (!failure_.empty()) return;
-        try {
-            r_->submit(ImGui::GetDrawData(), true);
-            // Match the desktop canvas contract. The owner can retire a
-            // shared atlas page as soon as this canvas returns to it.
-            r_->retire(r_->next(), true);
-        } catch (const std::exception& e) {
-            stop(e.what());
-        }
+    void canvas_render() override { draw_canvas(nullptr); }
+
+    VkRenderPass canvas_pass() const override { return r_ ? r_->targets.pass : VK_NULL_HANDLE; }
+
+    bool canvas_render_to(const CanvasTarget& target, std::string& error) override {
+        draw_canvas(&target);
+        error = failure_;
+        return error.empty();
     }
 
     bool canvas_read_pixels(uint8_t* dst, int stride) override {
@@ -753,6 +752,20 @@ private:
     std::string failure_;
 
     bool paired() const { return r_ && r_->tensors; }
+
+    void draw_canvas(const CanvasTarget* into) {
+        FrameEnd end{*this};
+        ImGui::Render();
+        if (!failure_.empty()) return;
+        try {
+            r_->submit(ImGui::GetDrawData(), !into, nullptr, into);
+            // Match the desktop canvas contract. The owner can retire a
+            // shared atlas page as soon as this canvas returns to it.
+            r_->retire(r_->next(), true);
+        } catch (const std::exception& e) {
+            stop(e.what());
+        }
+    }
 
     const VulkanTexture* tensor_target(uint64_t tex) const {
         if (!paired() || !failure_.empty()) return nullptr;

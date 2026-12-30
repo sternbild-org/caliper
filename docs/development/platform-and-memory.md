@@ -158,6 +158,10 @@ Two rules bound the memory of the unused objects:
 
 Under each rule, the release waits for the queued work of the model. An instrument that changes the size of its textures can meet this wait. An update of a texture that already has its two images never does.
 
+### Frames of an Instrument Process on Linux
+
+A C++ library instrument draws in the process `caliper-instrument-host` ([Processes](data-flow-and-threads.md#processes)). Its canvas renderer draws each frame directly into an image that the app shares, thus the frame uses device tensors in the same way as a frame of the app. It draws the front image of each texture, waits on the GPU for the last value of the texture, and signals its own end. The process tells the app that the image is ready only after the GPU ended the frame. Thus the app needs no wait for the instrument.
+
 ### Linux Device Tests
 
 `caliper_gfx_tests` covers these paths on a Linux machine with a desktop session and an NVIDIA GPU. The cases `gfx/Vulkan+CUDA*` compare the pixels with the CPU reference. The cases `gfx/Linux tensors*` need a build with `-DCALIPER_TEST_VULKAN_CUDA=ON` and the CUDA toolkit. They hold a stream, check that no call waits for it, and check that the copy counters stay at zero.
