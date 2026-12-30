@@ -99,7 +99,7 @@ The custom Naga driver enforces strict backend binding rules. On Metal (MSL 2.4)
 
 Metal compiles every generated shader with fast math off unless `manifest.json` sets `"fast_math": true`. Portable WGSL rules also forbid vertex-stage storage reads and require `@interpolate(flat, either)` on flat varyings so one source serves compatibility-mode WebGPU. A program can omit one target from `outputs` and name a custom header under `hand_written` in `manifest.json` to keep a platform-specific shader.
 
-[Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) gives the commands that regenerate and check the shaders. Continuous integration runs `generate.py --check`, `tests/commands/tools/test_generate.py`, `tools/shaders/validate_spirv.py` (with `spirv-val`), `caliper_shader_tests`, and `web/test/shaders.spec.ts`.
+[Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors) gives the commands that regenerate and check the shaders. Continuous integration runs `python3 tools/shaders/generate.py --check`, `tests/commands/tools/test_generate.py`, and `python3 tools/shaders/validate_spirv.py` (with `spirv-val`). It also runs `caliper_shader_tests` and `web/test/shaders.spec.ts`.
 
 ## Runtime WGSL Sandbox and Piece Composition
 
