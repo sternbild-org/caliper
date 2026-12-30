@@ -38,7 +38,7 @@ Section i starts at the first offset that is a multiple of 8, counted from the f
 
 The metadata is one JSON object (RFC 8259) in UTF-8. It is at least 2 bytes long, has no byte order mark, and nests objects and arrays at most 16 deep. It holds no `NaN` or `Infinity`, which JSON cannot express. A sender never repeats a key in an object.
 
-The sender writes `null` for a non-finite value. An optional key can use `null` for an absent value. Omit `encoding` for a raw section because [receivers differ](#frame-decoding) on `null`.
+The sender writes `null` for a non-finite value. An optional key can use `null` for an absent value.
 
 The largest safe integer in JavaScript is 2<sup>53</sup> − 1. A JavaScript number can represent 2<sup>53</sup> exactly, but it cannot distinguish that value from the next integer. The monotonic clock `stamp_ns` can exceed this range. Binary sections store timeline stamps as signed 64-bit integers. The minimum value, −2<sup>63</sup>, means that the timeline has no stamp. A conversion to a JavaScript number can thus change the latency display by a few nanoseconds.
 
@@ -76,7 +76,7 @@ Producers of 3.1 send `f32` and `u8` payloads. Version 3.2 messages also carry `
 
 ### Frame Decoding
 
-The protocol specifies this order for the checks. The receivers differ for a section descriptor with `"encoding": null`. The JavaScript receiver reads a raw array, but the Python and C++ receivers reject the frame with code 4000.
+The protocol specifies this order for the checks. For a section descriptor with `"encoding": null`, every receiver reads a raw array.
 
 <!-- by hand: No declaration pairs each decoder check with its position and close code. The codecs implement the order. -->
 | Step | Check | Close Code |
