@@ -155,6 +155,11 @@ std::pair<Value, bool> draw_value(ImGuiUiBackend& ui, ImGuiFieldRow& fields, UiS
 
 }  // namespace
 
+float width(std::string_view label) {
+    const bool labeled = !label.empty() && label.substr(0, 2) != "##";
+    return labeled ? controls::labeled_row_width() : controls::field_width({});
+}
+
 std::pair<double, bool> draw(ImGuiUiBackend& ui, ImGuiFieldRow& fields, UiSliderEdits* edits,
                           const UiLookColors& look, std::string_view label, double value,
                           double min_v, double max_v, const UiSliderOptions& opts) {

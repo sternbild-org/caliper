@@ -690,7 +690,7 @@ public:
                           std::optional<std::size_t>& clicked);
     TextOptions resolve_vector_text_options(const UiCanvasTextOptions& opts) const;
 
-    void before_item();
+    void before_item(float width = 0.0f);
     UiCanvasRect open_canvas(std::string_view id, float w, float h, bool legacy);
     void clear_last_field_item() { fields_.clear_item(); }
     void record_last_item(const char* kind, const std::string& label);

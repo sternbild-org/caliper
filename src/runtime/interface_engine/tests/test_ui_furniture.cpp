@@ -830,12 +830,14 @@ TEST_CASE("furniture: a text line at the edge of its panel cuts a word and keeps
         ui.small_button("after")
 )luau");
         const std::string line = "active 21.3% of conv1";
-        const auto left = [](const LinePanel::Result& r) {
+        const auto button = [](const LinePanel::Result& r) {
             for (const auto& widget : r.out.widgets)
-                if (widget.kind == "small_button") return widget.rect[0];
-            return -1.0f;
+                if (widget.kind == "small_button") return ImVec2(widget.rect[0], widget.rect[1]);
+            return ImVec2(-1.0f, -1.0f);
         };
         const auto wide = panel.run(400, line);
+        const ImVec2 beside = button(wide);
+        CHECK(beside.x >= panel.width_of(line));
         CHECK(wide.shown == "active21.3%ofconv1");
         CHECK(wide.out.clipped_text.empty());
         const std::pair<const char*, const char*> cuts[] = {
@@ -850,7 +852,9 @@ TEST_CASE("furniture: a text line at the edge of its panel cuts a word and keeps
             // The window keeps its last point clear, and one character has more than two.
             const auto narrow = panel.run(std::ceil(panel.width_of(room)) + 2, line);
             CHECK(narrow.shown == std::string(shown));
-            CHECK(left(narrow) == left(wide));
+            // The button has no room beside the text, thus it starts the next line.
+            CHECK(button(narrow).x == 0.0f);
+            CHECK(button(narrow).y >= beside.y + panel.size);
             REQUIRE(narrow.out.clipped_text.size() == 1);
             CHECK(narrow.out.clipped_text[0].find('"' + line + '"') == 0);
         }
@@ -875,7 +879,7 @@ TEST_CASE("furniture: a text line at the edge of its panel cuts a word and keeps
         // A long text takes its width from its visible lines, and a line out of view is not measured.
         std::string log;
         for (int i = 0; i < 500; ++i) log += "step 400\n";
-        CHECK(left(panel.run(400, log + std::string(90, 'x'))) == left(panel.run(400, log)));
+        CHECK(button(panel.run(400, log + std::string(90, 'x'))).x == button(panel.run(400, log)).x);
     }
 }
 
