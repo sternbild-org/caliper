@@ -715,7 +715,8 @@ TEST_CASE("embed/log: with log_fn installed, a log.v1 line reaches the sink "
     reset_log_capture();
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
@@ -736,7 +737,7 @@ TEST_CASE("embed/log: with log_fn installed, a log.v1 line reaches the sink "
     CHECK(tagged_instrument);
     CHECK(absent_from_stderr);
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // The host treats a level outside 0 to 3 as CALIPER_LOG_INFO (caliper/services/log_v1.h), also for the log_fn.
