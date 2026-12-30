@@ -33,6 +33,7 @@ if(BUILD_TESTS)
             net/tests/test_ws_reader.cpp
             net/tests/test_ws_url.cpp
             net/tests/test_ws_connection.cpp
+            net/tests/test_ws_close_reason.cpp
             net/tests/test_ws_client.cpp
             net/tests/test_ws_server.cpp
         LIBS caliper_net)
