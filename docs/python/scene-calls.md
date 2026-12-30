@@ -46,8 +46,12 @@ caliper.widget("world", "scene", height=480)
 When no route is open, the first call can try to open a live session. The view shows `units`
 on its scale bar, with an SI prefix for m, s and g, and `units=""` shows the number alone. The starting camera
 travels in the scene's entry in VIEWS, and a view moves to a new one only until a person moves its camera.
-`caliper.remove(name)` removes the scene and what it retains, and `caliper.widget(name, "scene")` shows it in a
-notebook.
+`caliper.widget(name, "scene")` shows the scene in a notebook.
+
+`caliper.close()` keeps the scene and its retained data for the next session.
+`caliper.remove(name)` removes the scene and its data. At script exit, Caliper Py waits for the device
+to finish each upload from a private host copy. Then it releases the copies and the retained scenes
+before Python clears PyTorch.
 
 ## Primitives
 
