@@ -788,7 +788,8 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
     reset_log_capture();
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(128, 128);
@@ -796,7 +797,6 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (instrument-log routing case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -816,7 +816,7 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
     CHECK(instrument_line_off_stderr);    // no longer leaks to raw stderr
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ===========================================================================
