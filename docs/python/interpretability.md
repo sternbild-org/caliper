@@ -72,7 +72,7 @@ graph = tracer.trace("Fact: the capital of the state containing Dallas is")
 caliper.step()
 ```
 
-Prompts accept up to 32 tokens with BOS. By default, pruning uses `node_threshold=0.8` and `edge_threshold=0.98` from the attribution trace command in `registry/commands.toml`. Pass explicit `node_threshold` and `edge_threshold` values to request a different graph. Call `caliper.step()` once after a standalone trace, and derive programs and `attribution_graph@1` read the published `live:trace.*` tensors.
+Prompts accept up to 32 tokens with BOS. By default, pruning uses `node_threshold=0.8` and `edge_threshold=0.98` from the attribution trace command in `registry/commands.toml`. Pass explicit `node_threshold` and `edge_threshold` values to request a different graph. Call `caliper.step()` once after a standalone trace. One-pass GPU programs and piece derive passes, such as `attribution_graph@1`, then read the published `live:trace.*` tensors.
 
 ## Clean Versus Steered Outputs
 
