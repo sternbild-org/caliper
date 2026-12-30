@@ -81,9 +81,8 @@ public:
     void readback_async(caliper_gfx::Texture tex, uint32_t w, uint32_t h,
                         std::function<void(std::vector<uint8_t>)> done);
     // Mean milliseconds from queue submit to "work done" over the frames
-    // rendered so far, and how many frames that covers.
+    // rendered so far.
     double gpu_ms_mean() const { return gpu_n_ ? gpu_ms_sum_ / (double)gpu_n_ : 0.0; }
-    uint64_t gpu_frames() const { return gpu_n_; }
     uint64_t colormap_dispatches() const { return dispatches_; }
     // Live textures and released texture views that await the end of the frame.
     size_t texture_count() const { return tex_.size(); }

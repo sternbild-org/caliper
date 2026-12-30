@@ -14,7 +14,7 @@ The blueprint schema gives the values for panels, scene entities and controls. T
 | `blueprint::ControlKind` | `src/core/blueprint/control.h` | `kind` | `slider, button, transport` |
 <!-- END checked schemas taxonomies -->
 
-Keep the live payloads and the renderer separate from these fields. `CaliperLiveKind` in `sdk/c/include/caliper/live.h` defines `HEATMAP`, `IMAGE`, `POINTS`, `SERIES`, `HISTOGRAM` and `AUDIO`. The callback interface `PanelRenderer` in `src/runtime/blueprint_runtime/blueprint_offscreen.h` renders a panel to PNG for `panel.render`.
+Keep the live payloads and the renderer separate from these fields. `CaliperLiveKind` in `sdk/c/include/caliper/live.h` defines `HEATMAP`, `IMAGE`, `POINTS`, `SERIES`, `HISTOGRAM` and `AUDIO`. The callback interface `PanelRenderer` in `src/runtime/blueprint_runtime/offscreen_panel_renderer.h` renders a panel to PNG for `panel.render`.
 
 ## Frozen Primitive Lowering
 

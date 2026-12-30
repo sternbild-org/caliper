@@ -51,8 +51,6 @@ struct LoadedSource {
 
     // The catalog entry's JSON form.
     nlohmann::json to_json() const;
-    // The storage fields: {"table_mode", "tensor", "data_file", "data_offset", "derived"}.
-    nlohmann::json storage_json() const;
 };
 
 }  // namespace caliper_builder

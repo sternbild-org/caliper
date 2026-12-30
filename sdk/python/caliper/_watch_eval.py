@@ -451,7 +451,7 @@ class WatchEvalService:
     def _wire_rings(self):
         """The rings of the wire routes with their views (``caliper._net_ring.NetRing``), which a session
         advertises at most ``MAX_VIEWS`` of. A session or window route keeps a snapshot ring without them."""
-        for route in self._pkg._routes:
+        for route in self._pkg._ROUTES.current():
             ring = getattr(route, "ring", None)
             views = getattr(ring, "views", None)
             if views is not None and hasattr(ring, "lock") and hasattr(ring, "immediate_publish"):
@@ -526,7 +526,7 @@ class WatchEvalService:
         if not items:
             return failed
         pkg = self._pkg
-        routes = pkg._routes
+        routes = pkg._ROUTES.current()
         if not routes:
             return failed
         immediate = [publish for route in routes
@@ -686,7 +686,7 @@ class WatchEvalService:
         if publications:
             view_names = tuple(name for name, _, _, _ in show_items)
             current_subs = set()
-            for route in self._pkg._routes:
+            for route in self._pkg._ROUTES.current():
                 ring = getattr(route, "ring", None)
                 if ring is not None and hasattr(ring, "immediate_publish"):
                     current_subs.update(ring.snapshot_subscriptions(view_names))

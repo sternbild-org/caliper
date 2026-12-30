@@ -116,10 +116,6 @@ public:
     void reply_audio(uint64_t ticket, caliper_api::AudioClip clip) {
         if (server_) server_->reply_audio(ticket, std::move(clip));
     }
-    void set_audio_lookup(caliper_api::AudioLookup lookup) {
-        audio_lookup_ = lookup;
-        if (server_) server_->set_audio_lookup(std::move(lookup));
-    }
 
     // The command layer behind POST /v0/commands/{name} (api/command_gateway.h;
     // api/session_gateway.h makes one over the app's builder session). Set it
@@ -147,8 +143,7 @@ public:
     // the page exchanges for the browser session (api_server.h, THE BROWSER
     // SESSION). Making it ends the browser session the app held. Never the
     // person's session token nor the API file's or the viewer's: none, with the
-    // reason, when the API is not running, when this build has no blueprint
-    // page, or when `instrument` is not an id.
+    // reason, when the API is not running or when viewer_link_possible() gives one.
     std::optional<BrowserLink> browser_link(const std::string& instrument, std::string* why);
     // Ends the browser session and any unused launch code, saying `why` on the
     // log: the page came back to the app. stop() ends it too.
@@ -159,17 +154,16 @@ public:
     // CommandSource::connection of the present browser session, or empty without one.
     std::string browser_connection() const { return server_ ? server_->browser_connection() : std::string(); }
     // Whether browser_link() can give a link of `instrument` once the API runs:
-    // false, with the reason, for a build with no browser viewer or an id that
-    // is not a workspace's instrument id: a lower-case letter, then at most 63
-    // lower-case letters, digits, _ or -. Needs no running API, so that a
-    // caller asks before it starts one.
+    // false, with the reason, for a build with no blueprint page or no
+    // WebAssembly views, or an id that is not a workspace's instrument id: a
+    // lower-case letter, then at most 63 lower-case letters, digits, _ or -.
+    // Needs no running API, so that a caller asks before it starts one.
     static bool viewer_link_possible(const std::string& instrument, std::string* why);
 
 private:
     std::string file_json(const std::string& token) const;
     std::unique_ptr<caliper_api::Server> server_;
     std::shared_ptr<caliper_api::CommandGateway> gateway_;
-    caliper_api::AudioLookup audio_lookup_;
     std::string file_, file_text_;
     std::string data_folder_;
     struct AgentFile {

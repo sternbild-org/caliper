@@ -652,7 +652,7 @@ void LiveCatalog::retain_column(const std::string& session, const std::string& n
         }
     }
     if (ready.empty()) return;
-    history.refill_view(kProbeCatalog, CALIPER_LIVE_KIND_HEATMAP, ready, probe_.pending.size() * bytes);
+    history.refill_view(kProbeCatalog, ready, probe_.pending.size() * bytes);
     // A late prefix changes the window even when the ordinary snapshot
     // already shows the last step. Invalidate the served panel in that case.
     if (auto current = views_.find(kProbeLogits); current != views_.end() && current->second.copy.valid()) {
@@ -700,7 +700,6 @@ TensorData LiveCatalog::retain_snapshot(const std::string& name, const caliper_l
     }
     ViewFrame f;
     f.name = name;
-    f.kind = snapshot.kind;
     f.dtype = snapshot.dtype == CALIPER_DT_U8 ? DType::u8 : DType::f32;
     f.shape.assign(snapshot.shape, snapshot.shape + snapshot.ndim);
     f.data = static_cast<const std::uint8_t*>(snapshot.host_base) + snapshot.byte_offset;
@@ -716,12 +715,6 @@ TensorData LiveCatalog::retain_snapshot(const std::string& name, const caliper_l
         f.tile_cols = map.tile_cols;
         f.shape = {f.cells, f.cell_h, f.cell_w};
     }
-    if (snapshot.map && snapshot.map->axes.size() == f.shape.size()) {
-        for (std::size_t i = 0; i < f.shape.size(); ++i) {
-            if (snapshot.map->axes[i].size != f.shape[i]) { f.dims.clear(); break; }
-            f.dims.push_back(snapshot.map->axes[i].dim);
-        }
-    }
     if (shape_bytes(f.dtype, f.shape) > options_.max_view_bytes) return {};
     auto copied = copy_payload(f);
     if (copied.error) return {};
@@ -731,33 +724,9 @@ TensorData LiveCatalog::retain_snapshot(const std::string& name, const caliper_l
             if (header.paired && header.step != snapshot.step) return {};
             if (pen_retains(*options_.history, name, header.paired)) return copied.tensor;
         }
-        options_.history->append_view(make_catalog_id(CatalogKind::live, name), snapshot.step, copied.tensor,
-                                       false, f.kind, f.dims);
+        options_.history->append_view(make_catalog_id(CatalogKind::live, name), snapshot.step, copied.tensor);
     }
     return copied.tensor;
-}
-
-void LiveCatalog::restore() {
-    if (!options_.history) return;
-    const auto values = options_.history->latest_views();
-    std::vector<ViewFrame> frames;
-    for (const auto& [id, value] : values) {
-        ViewFrame f;
-        f.name = stream_name(id).value_or(id);
-        f.retained = true;
-        f.kind = value.kind;
-        f.dims = value.dims;
-        f.has_payload = true;
-        f.dtype = value.value.dtype();
-        f.shape = value.value.shape();
-        f.data = value.value.data();
-        f.payload_bytes = value.value.nbytes();
-        f.sample_rate_hz = value.value.sample_rate_hz();
-        f.updates = 1;
-        f.step = value.step;
-        frames.push_back(std::move(f));
-    }
-    apply(true, options_.history->run(), frames, {false, true, {}});
 }
 
 void LiveCatalog::update(const caliper_live::Attachment& attachment, bool starting_run,
@@ -1400,13 +1369,13 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
         const auto epoch = options_.history->epoch();
         const SeriesLook look = look_series(t, *f, epoch);
         if (!look.unchanged &&
-            !options_.history->series_events(id, f->kind, look.corrections, look.tail, look.tail_values, epoch))
+            !options_.history->series_events(id, look.corrections, look.tail, look.tail_values, epoch))
             return;
         // The append already kept each changed sample. Refill only incomplete rings.
         const std::size_t changed = track_series(t, *f, look);
         const std::size_t from = look.unchanged ? changed : t.steps.size();
         const caliper_builder::SeriesSync kept =
-            options_.history->sync_series(id, f->kind, t.steps, t.content, from, epoch);
+            options_.history->sync_series(id, t.steps, t.content, from, epoch);
         if (kept.skipped) return;
         std::string& note = notes[f->name];
         if (kept.budget_first) {
@@ -1437,7 +1406,7 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
             if (!owned_frame(f->name) ||
                 !pen_retains(*options_.history, f->name, evaluation_header(f->data, f->payload_bytes).paired))
                 options_.history->append_view(make_catalog_id(CatalogKind::live, f->name), step->second, m->second,
-                                              f->kind == CALIPER_LIVE_KIND_SERIES, f->kind, f->dims);
+                                              f->kind == CALIPER_LIVE_KIND_SERIES);
         }
         ++m;
     }

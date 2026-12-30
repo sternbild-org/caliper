@@ -5,6 +5,7 @@
 // static source verification.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_limits.h"
 
 #include <core/blueprint/blueprint.h>

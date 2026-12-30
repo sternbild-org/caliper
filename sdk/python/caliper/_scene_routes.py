@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import warnings
 
+from ._route_registry import ROUTES
 from ._scene_state import SCENES, SceneState
 
 
@@ -39,14 +40,6 @@ class _SceneRoutes:
 
 
 _scene_routes = _SceneRoutes()
-_CALIPER = None
-
-
-def _caliper():
-    global _CALIPER
-    import caliper
-    _CALIPER = caliper
-    return caliper
 
 
 def attach_ring(ring) -> None:
@@ -58,8 +51,7 @@ def attach_ring(ring) -> None:
 
 
 def _ensure_routes(st: SceneState) -> tuple:
-    caliper = _CALIPER or _caliper()
-    routes = _scene_routes(caliper._routes or caliper._auto_routes())
+    routes = _scene_routes(ROUTES.current() or ROUTES.auto_routes())
     for sr in routes:
         sr.ensure(st)
     return routes
@@ -69,6 +61,5 @@ def _watching(st: SceneState, *, auto: bool = True) -> list:
     if auto:
         routes = _ensure_routes(st)
     else:
-        caliper = _CALIPER or _caliper()
-        routes = _scene_routes(caliper._routes)
+        routes = _scene_routes(ROUTES.current())
     return [sr for sr in routes if sr.watched(st.name)]

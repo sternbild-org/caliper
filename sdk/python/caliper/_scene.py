@@ -87,6 +87,7 @@ from ._scene_checks import (
 from ._scene_compose import _compose
 from ._scene_limits import _check_resource_limits, _frame_bytes
 from ._scene_records import Batch, Classes, Clear, Transform, _Spec
+from ._route_registry import ROUTES
 from ._scene_routes import _ensure_routes, _scene_routes, _watching, attach_ring as attach_ring
 from ._scene_snapshot import _snapshot
 from ._scene_state import (
@@ -128,8 +129,7 @@ def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", 
     if rate is not None:
         _interval(rate)
     vc = None if view_camera is None else _check_view_camera(view_camera, space)
-    import caliper
-    routes = caliper._routes or caliper._auto_routes()
+    routes = ROUTES.current() or ROUTES.auto_routes()
     st = _state_for(name, space, up, units, rate, vc)
     for sr in _scene_routes(routes):
         sr.ensure(st)

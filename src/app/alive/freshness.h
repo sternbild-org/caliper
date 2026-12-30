@@ -92,7 +92,6 @@ public:
                                std::int64_t viewer_wall_ns);
 
     void set_run_paused(bool paused, std::int64_t viewer_wall_ns);
-    bool is_run_paused() const { return paused_; }
 
     ViewFreshness evaluate(std::string_view view_id,
                            std::int64_t viewer_wall_ns,
