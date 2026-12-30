@@ -90,7 +90,7 @@ The table lists the public configure presets in `CMakePresets.json` and includes
 | `release-notorch` | `Ninja` | `cmake-build-notorch` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON, CALIPER_WITH_TORCH=OFF, USE_CUDA=OFF` |
 <!-- END generated build presets -->
 
-Configure and build the release target from the repository root. On macOS and Linux the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`. On Linux, install the [build packages](#linux-training-build) or pass `-DCALIPER_WITH_SECRET_SERVICE=OFF`. On Linux aarch64, also set [`CALIPER_TORCH_DIR`](#libtorch-cache-and-fetchcontent-pins) or use `release-notorch`.
+Configure and build the release target from the repository root. On macOS and Linux the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`. On Linux, install the [build packages](#linux-training-build). On Linux aarch64, also set [`CALIPER_TORCH_DIR`](#libtorch-cache-and-fetchcontent-pins) or use `release-notorch`.
 
 <!-- recipe -->
 ```sh
