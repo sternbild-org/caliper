@@ -106,7 +106,7 @@ Caliper has no fallback renderer. When Metal on macOS or Vulkan on Windows canno
 
 ## Linux Vulkan and CUDA Interoperability
 
-On Linux, the desktop renderer (`src/runtime/renderer/platform/linux_vulkan.cpp`) gives the tensor updates to `src/runtime/renderer/vulkan_tensors.cpp`, which contains no OS code. Three parts support that file:
+On Linux, `src/runtime/renderer/platform/vulkan_ui_textures_linux.cpp` gives tensor updates to `src/runtime/renderer/vulkan_tensors.cpp`. The latter contains no OS code. Three parts support that file:
 
 - **Shared Vulkan objects:** `src/compute/gfx/vulkan_share.cpp` makes the images, buffers and timeline semaphores that CUDA imports, and it imports the allocations that CUDA exports. `src/compute/gfx/platform/vulkan_handle.h` is the only part that knows the type of the OS handle.
 - **CUDA side:** `src/compute/device/cuda/cuda_interop.cpp` imports the objects and launches the kernels. `src/compute/device/cuda/platform/interop_linux.cpp` passes the file descriptors to the driver.
@@ -137,9 +137,15 @@ Each texture has one timeline semaphore, and the renderer has one for its frames
 3. Run the kernel.
 4. Signal the next value of the texture.
 
-The next frame waits on the GPU for the last value of each image that it draws. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. The objects of a released texture stay in use until its last value and its last frame are complete.
+On Linux, `vulkan_frame_submission_linux.cpp` submits the waits for the next frame. The GPU waits for the last value of each image in that frame. For an imported allocation with a stream, the stream signals the value and the Vulkan program waits for it. The objects of a released texture stay in use until its last value and its last frame are complete.
 
 If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
+
+### Pages of the Font Atlas
+
+Dear ImGui asks its renderer for each page of the font atlas and for each new glyph. On Linux, `VulkanUiTextures` uploads each page through the graphics layer of its owner. The upload has a submission of its own, and the frame that draws the glyph follows it on the same queue. Thus no upload waits on the CPU.
+
+The Vulkan backend of Dear ImGui waits for the whole queue after each upload. This queue can hold an update that waits for the model. Thus the renderer gives that backend no texture request. Each other renderer with Vulkan still uses the uploads of that backend.
 
 ### Memory of Released Textures
 
@@ -151,6 +157,10 @@ Two rules bound the memory of the unused objects:
 - **Failed allocation:** when Vulkan or CUDA cannot allocate a shared object, the renderer frees all unused objects and tries once more. The CUDA allocator of PyTorch does the same with its cached blocks.
 
 Under each rule, the release waits for the queued work of the model. An instrument that changes the size of its textures can meet this wait. An update of a texture that already has its two images never does.
+
+### Frames of an Instrument Process on Linux
+
+A C++ library instrument draws in the process `caliper-instrument-host` ([Processes](data-flow-and-threads.md#processes)). Its canvas renderer draws each frame directly into an image that the app shares, thus the frame uses device tensors in the same way as a frame of the app. It draws the front image of each texture, waits on the GPU for the last value of the texture, and signals its own end. The process tells the app that the image is ready only after the GPU ended the frame. Thus the app needs no wait for the instrument.
 
 ### Linux Device Tests
 

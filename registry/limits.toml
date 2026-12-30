@@ -331,8 +331,8 @@ copies = [
 ]
 
 [limit.mcp_silence_watchdog]
-summary = "Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow."
-source = "The default silence window is 30 s. Socket reads and writes reset the timer."
+summary = "Caliper MCP limits silence during writes and reads, except before the first response byte for commands and the instrument list."
+source = "Three heartbeat intervals allow a pause in transfer. Each transfer resets the timer. The frame thread can wait without socket traffic."
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -577,8 +577,8 @@ class = "wait"
 copies = []
 
 [limit.api_frame_timeout_ms]
-summary = "Maximum wait in milliseconds for the frame thread to answer a Caliper API call."
-source = "Returns HTTP 504 if the frame thread stalls past 5 s in caliper_api::Options."
+summary = "Frame deadline in milliseconds for PNG capture and page.snapshot."
+source = "Caliper App returns HTTP 504 if no frame draws the capture or takes page.snapshot within 5 s."
 status = "active"
 class = "wait"
 value = 5000
@@ -4844,14 +4844,14 @@ copies = [
 
 [limit.panel_series_raw_max]
 summary = "Maximum raw points drawn on a series line before min-max bucket decimation."
-source = "8,192-point decimation threshold shared by panel_data.h, blueprint_prepare.h, and live_views_draw.cpp."
+source = "8,192-point decimation threshold shared by panel_data.h, blueprint_prepare.h, and live_plots.cpp."
 status = "active"
 class = "tuning"
 value = 8192
 copies = [
     { file = "src/core/session/panel_data.h", pattern = 'series_raw_max = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'series_raw_max = (?P<value>\d+);' },
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kSeriesRawMax = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_plots.cpp", pattern = 'kSeriesRawMax = (?P<value>\d+);' },
 ]
 
 [limit.panel_series_buckets]
@@ -4943,12 +4943,12 @@ copies = [
 
 [limit.live_view_resize_hysteresis_px]
 summary = "Pixel change tolerance that prevents offscreen render-target reallocation during small resizes."
-source = "8-pixel resize deadband in live_views_draw.cpp and live_views_scene.cpp."
+source = "8-pixel resize deadband in live_scene_panel.h and live_views_scene.cpp."
 status = "active"
 class = "tuning"
 value = 8
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kHysteresisPx = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_scene_panel.h", pattern = 'kHysteresisPx = (?P<value>\d+);' },
     { file = "src/runtime/live/live_views_scene.cpp", pattern = 'kHysteresisPx = (?P<value>\d+);' },
 ]
 
@@ -4959,7 +4959,7 @@ status = "active"
 class = "tuning"
 value = 8192
 copies = [
-    { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxTarget = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_scene_panel.h", pattern = 'kMaxTarget = (?P<value>\d+);' },
     { file = "src/runtime/live/live_views_scene.cpp", pattern = 'kMaxTarget = (?P<value>\d+),' },
 ]
 
@@ -5016,12 +5016,12 @@ copies = [
 
 [limit.live_net_max_replies]
 summary = "Maximum unread CONTROL_REPLY messages retained between UI frames."
-source = "256-reply queue bound in src/runtime/live/live_net_source.mm."
+source = "256-reply queue bound in src/runtime/live/live_net_control_exchange.h."
 status = "active"
 class = "tuning"
 value = 256
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_control_exchange.h", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
 ]
 
 [limit.live_net_max_program_answers]
@@ -5451,12 +5451,12 @@ copies = [
 
 [limit.py_flush_timeout_s]
 summary = "Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots."
-source = "Public docstring default in `sdk/python/caliper/__init__.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls."
+source = "Public docstring default in `sdk/python/caliper/_route_calls.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls."
 status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/__init__.py", pattern = '^def flush\(timeout: float = (?P<value>[0-9.]+)\) -> int:$' },
+    { file = "sdk/python/caliper/_route_calls.py", pattern = '^def flush\(timeout: float = (?P<value>[0-9.]+)\) -> int:$' },
     { file = "sdk/python/caliper/_ring.py", pattern = 'def flush\(self, name: str \| None = None, timeout: float = (?P<value>[0-9.]+)\) -> int:' },
 ]
 
@@ -5467,7 +5467,7 @@ status = "active"
 class = "wait"
 value = 1.0
 copies = [
-    { file = "sdk/python/caliper/__init__.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
+    { file = "sdk/python/caliper/_route_registry.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
     { file = "sdk/python/caliper/_inproc.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
 ]
 
@@ -6760,7 +6760,7 @@ copies = [
 
 [limit.cpp_default_histogram_bins]
 summary = "Default histogram bin count in the Caliper C++ sending API."
-source = "Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/__init__.py`."
+source = "Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/_stream_calls.py`."
 status = "active"
 class = "tuning"
 value = 64

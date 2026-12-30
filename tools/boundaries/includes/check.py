@@ -1,6 +1,7 @@
 """Use Chromium's line interface so late includes and inline files count too."""
 
 from collections import defaultdict
+import copy
 from pathlib import Path
 import posixpath
 import re
@@ -59,7 +60,12 @@ def scan(root):
     for name in files:
         by_name[posixpath.basename(name)].append(name)
     for path in sources(root, FOLDERS):
-        policy = next(policies[p] for p in path.parents if p in policies)
+        folder = next(p for p in path.parents if p in policies)
+        policy = policies[folder]
+        # A test of a module uses the shared fixtures.
+        if "tests" in path.parts:
+            policy = copy.deepcopy(policy)
+            policy.AddRule("+tests", str(folder), "the shared fixtures")
         for line in (root / path).read_text().splitlines():
             found = INCLUDE.match(line)
             if not found:

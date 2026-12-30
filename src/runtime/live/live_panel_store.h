@@ -19,6 +19,7 @@
 #include "runtime/live/live_audio_payload.h"
 #include "runtime/live/live_images.h"
 #include "runtime/live/live_auto_range.h"
+#include "runtime/live/live_plots.h"
 #include "runtime/live/live_points_box.h"
 #include "runtime/live/live_panel_chrome.h"
 #include "runtime/live/live_panel_events.h"
@@ -29,6 +30,7 @@
 #include "runtime/live/live_value_payload.h"
 #include "runtime/live/live_points_payload.h"
 #include "runtime/live/live_points_panel.h"
+#include "runtime/live/live_scene_panel.h"
 #include "runtime/live/live_texture_payload.h"
 #include "runtime/live/live_views_draw.h"
 #include "runtime/scene/camera_defaults.h"   // the 3-D views' default camera
@@ -92,19 +94,18 @@ constexpr float kCamFit = (float)caliper_scene::kDefaultFitMargin;
 static_assert(kCamAz == 0.95f && kCamEl == 0.42f && kCamFit == 1.15f, "the points view's camera as before");
 constexpr float kRotateRate = 0.35f;
 
-struct View : PanelCell, PanelChrome, Images {
+struct View : PanelCell, PanelChrome, Images, Plots {
     View() = default;
     View(const std::string& name, int32_t kind) : name(name), kind(kind) {}
 
     void count_update(uint64_t sequence) { ++updates; seq = sequence; }
     void count_target() { ++creates; }
     void count_redraw(double elapsed_ms) { draw_cpu_ms = elapsed_ms; ++redraws; }
+    void set_target_size(int width, int height) { tex_w = width; tex_h = height; }
     void set_target_count(uint64_t targets) { creates = targets; }
     void set_sequence(uint64_t sequence) { seq = sequence; }
     void set_item_count(int64_t items) { count = items; }
 
-    void set_follow(const EventSink& sink, bool on);
-    void toggle_plot_tool(const EventSink& sink, Tool tool);
     void record_points(uint64_t n, caliper_gfx::Route route);
     void record_texture(const caliper_embed_views::TensorView* tv);
     void record_slot(const caliper_embed_views::TensorView& image, const caliper_live::Snapshot& s,
@@ -143,11 +144,10 @@ struct View : PanelCell, PanelChrome, Images {
 
     // SCENE: its scene view and the layer it draws through (live_views_scene.h).
     std::shared_ptr<SceneHolder> scene;
+    ScenePanel scene_panel;
 
     // SERIES / HISTOGRAM.
     ValuePayload        numeric;
-    std::vector<double> xs, ys;               // draw cache (series decimation / bar centres)
-    bool                draw_dirty = true;
 
     // AUDIO: frames-first f32 PCM (frames * channels floats) and sample rate in Hz.
     AudioPayload audio;
@@ -156,28 +156,11 @@ struct View : PanelCell, PanelChrome, Images {
     caliper_live::PayloadMap map;     // of the last applied snapshot (set_payload_map)
     PanelGesture gesture;
     PanelEvents panel_events;
-    // SERIES / HISTOGRAM: the selected steps [s0, s1) or bins [b0, b1), s1 == s0: none.
-    int64_t sel_s0 = 0, sel_s1 = 0;
-    // SERIES / HISTOGRAM: follow (the axes fit the data every frame) or keep
-    // the user's pan and zoom, and a log scale for y. fit_once: fit next frame.
-    bool    follow = true, log_y = false, fit_once = false;
-    bool    log_fit_now = false;          // fit a log y axis to the positive values this frame
-    bool    pan_pending = false;          // a drag that stopped following: pan by it next frame
-    float   pan_dx = 0.0f, pan_dy = 0.0f;
-    bool    zoom_limits = false;          // set these limits (x0, x1, y0, y1) this frame
-    double  zoom_lim[4] = {};
-    float   zoom_rate_saved = 0.0f;       // ImPlot's own wheel zoom, off while the view zooms
     // Linked selection (wire protocol 3.1): the items of an item space that the
     // host says one axis of this view carries, sorted. Points are drawn over
     // the dimmed rest, heatmap rows or columns are marked, series steps get
     // markers.
     PanelLink link;
-    // SCENE: whether the pick in flight answers a click (else a hover), when and where the pointer
-    // last asked for a hover, and the hovered item's text for the tooltip.
-    bool    scene_click = false;
-    double  scene_hover_ms = -1e9;
-    float   scene_hx = -1.0f, scene_hy = -1.0f;
-    std::string scene_hover;
     PointSelection point_selection;
 };
 

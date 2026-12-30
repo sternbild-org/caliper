@@ -90,7 +90,7 @@ index = { anyOf = [{ type = "integer" }, { type = "array", items = { type = "int
 item = { type = "integer", minimum = 0, description = "pick of a piece's item: the element index in the item map's resource." }
 row_id = { anyOf = [{ type = "integer" }, { type = "null" }], description = "pick: the item's row in the script's source tensor, or null when the scene does not say." }
 # The scene point has x, y and z coordinates. Image pixels have only x and y.
-position = { anyOf = [{ type = "array", items = { type = "number" }, minItems = 3, maxItems = 3 }, { type = "null" }], description = "pick: the point hit, in scene coordinates, or null without depth." }
+position = { anyOf = [{ type = "array", items = { type = "number" }, minItems = 2, maxItems = 3 }, { type = "null" }], description = "pick: the point hit. A scene gives x, y and z in scene coordinates, or null without depth. An annotation of a plot gives x and y in plot coordinates." }
 pixel = { type = "array", minItems = 2, maxItems = 2, items = { type = "integer" }, description = "pick on an image: the pixel, x then y." }
 truncated = { type = "boolean", description = "True if the selection exceeded the item limit." }
 fields = { description = "Pick fields or item map values by name." }

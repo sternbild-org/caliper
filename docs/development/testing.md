@@ -136,7 +136,7 @@ The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk
 
 With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^builder_'` for the builder suites. Their sources are in `src/core/*/tests/`, `src/compute/programs/tests/` and `src/agent/*/tests/`.
 
-For Caliper Py, run `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers`. Omit the `-m` expression on a local macOS Metal host.
+For Caliper Py, run `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "(not gpu or gpu(hosted=True)) and not window and not notebook and not timing" --strict-markers`. Omit the `-m` expression on a local macOS Metal host.
 
 For the interpretability fixtures, run `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers`. The 18 `test_*.py` suites cover probes, leases, the service and sidecar RPC. Run `pytest -q src/core/runner/tests/test_inference_entry.py` for the CPU subprocess checks of prompt isolation in `caliper.interp._entry`.
 
@@ -156,7 +156,7 @@ To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--
 
 A merge group runs the complete set of tests for a change. This set of tests is the merge run. A push to `main` repeats it only if the commit lacks a [passed merge group](ci.md#cache-transfer). A pull request runs the same tests without the wheel build and the Mac sanitizer suites, which its merge group runs ([Sanitizer Workflow](ci.md#sanitizer-workflow)). The [path filters](ci.md#workflow-selection-and-merging) leave out the workflows that a change cannot affect. No test runs on a schedule. The merge run has the behavior tests on macOS and Windows, the wire golden tests, the crash and data-loss tests, and the acceptance suites. It also has the SDK install checks, the [archive installation check](#package-and-boundary-tests), the check of the minimum macOS version, the registry checks and the documentation links.
 
-The `macos-release` and `linux` jobs run `tools/ci/caliper_py_tests.py` with the test Python of each runner. Both pytest calls use strict markers and exclude cases with the `gpu`, `window`, `notebook` or `timing` marker. The first call uses pytest-xdist for Caliper Py, the acceptance tests and the model runner tests. It excludes cases with the `serial` marker. The second call runs only the `serial` cases of Caliper Py because concurrent workers can affect the benchmark. A failure in either call fails the job.
+The `macos-release` and `linux` jobs run `tools/ci/caliper_py_tests.py` with the test Python of each runner. Both pytest calls use strict markers and exclude cases with the `window`, `notebook` or `timing` marker. They also exclude `gpu` cases without `hosted=True`. The first call uses pytest-xdist for Caliper Py, the acceptance tests and the model runner tests. It excludes cases with the `serial` marker. The second call runs only the `serial` cases of Caliper Py because concurrent workers can affect the benchmark. A failure in either call fails the job.
 
 The CTest label `long` marks the native tests that take many minutes. These are the tests with measured bounds, the soak runs, the saved image comparisons, and the pixel parity. The job `macos-long` runs them beside the other Mac tests. It sets `CALIPER_SLOW_TESTS=1` for the full colormap comparisons. Windows also registers some of these entries, and only the Mac runs them.
 
@@ -189,9 +189,11 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The sanitizer jobs exclude the `long`, `manual`, `acceptance`, `slow` and `soak` labels.
+The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for an entry with Mac platform cases. The Mac jobs then run the entry too. Also use it for an entry that only the Mac build registers, because the Linux jobs do not have that entry. Use `KEEP_PROGRAM` when only other entries of the program need the Mac, such as its GPU or app entries. The Mac jobs then build the program and do not repeat the headless entry. The sanitizer jobs exclude the `long`, `manual`, `acceptance`, `slow`, `soak` and `boundary` labels.
 
-On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
+A headless entry selects no case that needs a GPU device, because a skipped entry fails the Linux jobs. Put such a case into the doctest suite `gpu`, and give that suite an entry of its own.
+
+On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. On Ubuntu 24.04, also install `libstdc++-14-dev`. The hosted runner has this library, and Clang takes the newest one. Code can compile with version 13 and fail with version 14. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
 
 Use Clang and not the GCC of Ubuntu. That GCC sets `_FORTIFY_SOURCE`, which replaces `siglongjmp` with `__longjmp_chk`. ThreadSanitizer does not see this jump and continues as if the signal handler still runs. Each job with a caught fault then gives false reports of a signal-unsafe call.
 
@@ -306,7 +308,6 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_blueprint_runtime_gpu` | Native release |
 | `caliper_blueprint_runtime_gpu_exemplars` | Native release |
 | `caliper_blueprint_runtime_gpu_gallery` | Native release |
-| `caliper_blueprint_runtime_gpu_long` | Native release |
 | `caliper_browser_run_again_acceptance` | Local real model (Linux) |
 | `caliper_browser_session_acceptance` | Local real model (Linux) |
 | `caliper_builder_app` | Native release |
@@ -314,6 +315,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_builder_pane` | Native release |
 | `caliper_builder_pane_gpu` | Native release |
 | `caliper_catalog_providers_tests` | Native release |
+| `caliper_catalog_providers_tests_gpu` | Native release |
 | `caliper_chart_history_acceptance` | Local real model (Linux) |
 | `caliper_chat_pane` | Native release |
 | `caliper_chat_tests` | Native release |
@@ -380,6 +382,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_device_test_adapter` | Build / sender, DGX Spark |
 | `caliper_draw_parity_tests` | Native release |
 | `caliper_embed_tests` | Native release |
+| `caliper_embed_tests_gpu` | Native release |
 | `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
@@ -412,7 +415,6 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_launch_stages_py` | Native release |
 | `caliper_layout_tests` | Native release |
 | `caliper_live_camera_tests` | Native release |
-| `caliper_live_catalog_audio_tests` | Native release |
 | `caliper_live_components_tests` | Native release |
 | `caliper_live_net_values_tests` | Native release |
 | `caliper_live_panels_tests` | Native release |
@@ -442,7 +444,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_recording_tests` | Native release |
 | `caliper_registry` | Native release |
 | `caliper_registry_script` | Native release |
-| `caliper_renderer_tests` | Native release |
+| `caliper_renderer_tests` | Build / linux, Native release |
 | `caliper_run_controls` | Native release |
 | `caliper_runner` | Native release |
 | `caliper_runs_panel` | Native release |
@@ -479,6 +481,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_widget_surface` | Native release |
 | `caliper_widget_surface_agent` | Native release |
 | `caliper_widget_surface_gpu` | Native release |
+| `caliper_workspace_tests` | Native release |
 | `test_audio_engine` | Native release |
 | `test_ui_audio` | Native release |
 <!-- END generated reach tests -->
@@ -518,6 +521,8 @@ On the DGX Spark, enable CUDA, Vulkan and `CALIPER_TEST_VULKAN_CUDA`. Set `CALIP
 The file `web/test/blueprint-e2e.spec.ts` drives the hidden app and its browser page. The `macos-release` job runs it. No hosted Linux job runs it, because the app on Linux does not start without a CUDA device. On a Linux machine with the NVIDIA driver, copy the WebAssembly views into `sdk/python/caliper/_web/` and run `npm run build:test`. Set `CALIPER_BIN` to the built app and `CALIPER_PYTHON` to a Python with PyArrow. Then run `npx playwright test --project=swiftshader test/blueprint-e2e.spec.ts` in `web/`.
 
 Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m "gpu or notebook or window or timing"` with the required device and test dependencies. Use the Spark for one CUDA device and the Mac for Metal. The Spark has one GPU. On a host with two CUDA devices, run `python -m pytest sdk/python/tests -m "gpu(devices=2)"`. These cases check labels from a different device. Set `CALIPER_WATCH_TIMING=1` for the watch benchmark. Run `python -m pytest tests/interface/headless` with the notebook environment and headless Chromium.
+
+Each case that needs a GPU has the `gpu` marker. The hosted jobs also select cases with `gpu(hosted=True)`. These cases report a skip when the runner has no suitable device. A case that only CUDA can run names the device, as `gpu(device="cuda")`. The Reach report reads the marker to find the local gate of a case. A marker without a device is for a case that also runs on Metal.
 
 ## Local Real-Model Gate
 
@@ -607,7 +612,7 @@ The runtime build runs `caliper_piece_commands_tests` with the Luau compiler. It
 
 The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bridge_tests`, `caliper_layout_tests`, `caliper_live_camera_tests`, `caliper_live_wire_tests` and `caliper_loading_tests`. The loader and layout suites use different instrument fixtures. The loading suite checks the progress of a load, the waits that the views report and the state of the run on a loading card. The layout suite also checks display fonts, kerning and window bars.
 
-The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. In the `protocol` layer, `caliper_machine_budget_tests` checks the budget rules of `base` and `caliper_system_tests` checks the RAM probe of `platform` on a POSIX host. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
+The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_workspace_tests` target checks file operations, staging cleanup and the workspace lock. In the `protocol` layer, `caliper_machine_budget_tests` checks the budget rules of `base` and `caliper_system_tests` checks the RAM probe of `platform` on a POSIX host. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
 The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The interface engine checks compiler diagnostics.
 
@@ -722,6 +727,8 @@ They require a real pick and selection events, then compare the selected picture
 
 Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
+The browser tests that draw on the backend of the module and read its targets need the test build of the module. Run `python3 tools/package/build_wasm.py --tests` for them. The test build links the objects of the module with the sources in `tests/interface/browser_module/`, and it stays in the folder `tests` of the module's build folder. Without it, these tests skip with the reason, and in CI they fail.
+
 The WebAssembly views of Caliper JS draw through the WebGPU backend of the graphics layer. `web/test/wasm.spec.ts` checks it in headless Chromium on SwiftShader and on the machine's GPU, on a default and a compatibility-mode device.
 
 - A frame of compute dispatches, a buffer-to-texture copy, an indexed quad and instanced draws with an ID target, depth and blending goes through the layer with its draw program already released. Every target read back through its asynchronous readback equals the CPU's expectation byte for byte.
@@ -756,9 +763,11 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 ## Caliper C++ View Part and Live Streaming
 
-`caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. It creates an offscreen core, loads the `hello_world` instrument, pumps frames, reads pixels back, shuts down, and checks the refusal gates.
+`caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. The entry checks the refusal gates, the services and the log of a core with no canvas, and it needs no GPU. The entry `caliper_embed_tests_gpu` attaches an offscreen canvas, loads the `hello_world` instrument, pumps frames, reads pixels back, and shuts down.
 
 `caliper_instrument_process_tests` checks the service proxies of an instrument process on macOS and Linux. The proxies must give the same runs, Arrow data, artifacts, log lines and jobs as the direct service tables. A child that exits must release its pending query.
+
+On Linux with CUDA and Vulkan, `caliper_instrument_surface_tests` starts the instrument process and reads each pixel of its shared images. A test instrument shows a CUDA tensor and an imported allocation there.
 
 `caliper_live_posix_tests` starts a separate producer and uses the shared-memory reader on macOS and Linux.
 It checks discovery, slot claims, view replacement, detach and cleanup after producer death.
@@ -958,7 +967,7 @@ The driver waits for events and published state. The entry has the labels `progr
 
 The folder `tests/interface/draw_parity/` compares Caliper App and Caliper Web on the same frame. A fixture holds two instances, `attention_field` and `ring_arcs`, as PROGRAM frames and one RESOURCE frame for each, thus no training runs. `caliper_draw_parity_tests` checks what needs no GPU: the frames, the decode with the hash of the pin, the packed params, the refusals of the module, and an install of each program on the recording backend. `caliper_draw_parity_app` draws the fixture with the draw runtime of the app on Metal into a folder of the build. It exits with 77 and prints the reason when no Metal device exists.
 
-The browser side is `web/test/draw_parity.spec.ts`. It draws the same frames with the WebAssembly module in headless Chromium. Both sides run the same draw runtime, `caliper_draw::DrawRuntime`, on the same data. Thus each program of the browser must give the same count of draw records and the same sum of instances as the app. The app writes these counts into `app/counts.json`. If the app drew and this file is missing, the test fails.
+The browser side is `web/test/draw_parity.spec.ts`. It draws the same frames with the [test build](#webassembly-views) of the WebAssembly module in headless Chromium. Both sides run the same draw runtime, `caliper_draw::DrawRuntime`, on the same data. Thus each program of the browser must give the same count of draw records and the same sum of instances as the app. The app writes these counts into `app/counts.json`. If the app drew and this file is missing, the test fails.
 
 The test then compares the color and the ID targets with the files of the app. An interior pixel has one ID in its 3 by 3 neighborhood in both images. It must have the same ID and the same color in both images. The color rule accepts two pixels when their CIELAB difference ΔE*ab is at most 2.3 and their alpha is equal. `web/test/color.ts` converts sRGB to CIELAB with the sample code of the W3C CSS Color Module Level 4. The reference white is the D65 white of sRGB for both colors.
 
@@ -1074,7 +1083,7 @@ A separate build adds one adapter folder and one registry row for a private devi
 
 ## GPU Tests
 
-A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
+A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
 

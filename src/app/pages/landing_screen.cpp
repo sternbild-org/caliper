@@ -30,7 +30,6 @@
 
 #include "app/pages/app_icon.h"
 #include "app/pages/demo_feature_guidance.h"
-#include "app/pages/host_status_items.h"
 #include "app/pages/landing_command_editor.h"
 #include "app/pages/landing_controls.h"
 #include "app/pages/landing_demo_model.h"
@@ -45,6 +44,11 @@
 #include "app/pages/landing_projects_view.h"
 #include "app/pages/landing_recent_model.h"
 #include "app/pages/landing_run_preview.h"
+#include "app/pages/landing_session_model.h"
+#include "app/pages/landing_sessions_view.h"
+#include "app/pages/landing_status_view.h"
+#include "app/platform/shortcuts.h"
+#include "protocol/platform/process.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
 #endif
@@ -54,18 +58,13 @@
 #include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/instrument_host/instrument_loader.h"
-#include "core/platform/device_query.h"
-#include "runtime/instrument_host/host_services.h"
 #include "runtime/live/live_attach.h"
 
 #include <imgui.h>
-#include <imgui_internal.h>   // SetKeyOwner, GetActiveID, ItemAdd, RenderTextEllipsis
+#include <imgui_internal.h>
 
 #include <algorithm>
-#include <cctype>
-#include <chrono>
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -73,15 +72,10 @@
 #include <utility>
 #include <vector>
 
-#include "app/platform/shortcuts.h"
-#include "protocol/platform/process.h"
-#include "protocol/base/machine_budget.h"
-
 namespace {
 
 using namespace landing_controls;
 using caliper_host::demo_missing_feature_message;
-using caliper_host::InstrumentStatus;
 namespace col = sternbild::col;
 namespace metric = sternbild::metric;
 using namespace caliper_host::shortcuts;
@@ -110,29 +104,6 @@ const char* key(const KeyCap& k) {
 }
 
 // ---- Small helpers ----------------------------------------------------------
-// std::string-backed InputText: the resize callback from imgui_stdlib.cpp,
-// which is not compiled into the imgui target.
-int grow_string(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* s = static_cast<std::string*>(data->UserData);
-        s->resize(static_cast<size_t>(data->BufTextLen));
-        data->Buf = s->data();
-    }
-    return 0;
-}
-
-bool any_popup_open() {
-    return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
-                                           ImGuiPopupFlags_AnyPopupLevel);
-}
-
-std::string gigabytes(uint64_t bytes) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.1f GB",
-                  (double)bytes / (1024.0 * 1024.0 * 1024.0));
-    return buf;
-}
-
 constexpr const char* kSectionNames[4] = {"Projects", "Demos", "Instruments", "Sessions"};
 constexpr const char* kSectionIds[4] = {"projects", "demos", "instruments", "sessions"};
 
@@ -145,49 +116,6 @@ constexpr float kRailRow = metric::row + metric::pad;   // a section's row
 // The share of a section's width that its list takes beside its inspector:
 // the old landing's split (0.62).
 constexpr float kListShare = 0.62f;
-
-// A ruled fill-in line (SPEC §6.4): no box, no fill, only a 1 px rule under
-// the text that turns teal while editing. Returns true on Enter.
-bool ruled_input(const char* id, const char* hint, std::string* text, float width, bool* active) {
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32_BLACK_TRANS);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
-    ImGui::SetNextItemWidth(width);
-    const bool entered = ImGui::InputTextWithHint(id, hint, text->data(), text->capacity() + 1,
-                                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                                  grow_string, text);
-    *active = ImGui::IsItemActive();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(3);
-    const ImVec2 mn = ImGui::GetItemRectMin();
-    const ImVec2 mx = ImGui::GetItemRectMax();
-    sternbild::rule_h(ImGui::GetWindowDrawList(), std::floor(mn.x), std::floor(mx.x), std::floor(mx.y) - 1.0f,
-                      *active ? col::focus_indicator : col::rule);
-    return entered;
-}
-
-// The Event Log's When column: relative, coarse, recomputed every frame, so it
-// never needs a clock and never shows a time zone (VS Code Output, Datadog logs).
-std::string ago(double seconds) {
-    char buf[32];
-    if (seconds < 5.0) return "just now";
-    if (seconds < 60.0)
-        std::snprintf(buf, sizeof buf, "%d s ago", (int)seconds);
-    else if (seconds < 3600.0)
-        std::snprintf(buf, sizeof buf, "%d min ago", (int)(seconds / 60.0));
-    else if (seconds < 86400.0)
-        std::snprintf(buf, sizeof buf, "%d h ago", (int)(seconds / 3600.0));
-    else
-        std::snprintf(buf, sizeof buf, "%d d ago", (int)(seconds / 86400.0));
-    return buf;
-}
-
-double now_epoch() {
-    using clock = std::chrono::system_clock;
-    return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
-}
 
 }  // namespace
 
@@ -336,7 +264,7 @@ void LandingScreen::draw(const Context& ctx) {
     if (*kLivePageKey && has_live_ && ImGui::IsKeyPressed(ImGuiKey_F5, false) && !any_popup_open())
         navigation_.request_live();
     draw_command_bar(ctx.running_jobs);
-    draw_status_bar(ctx);
+    status_.draw_status_bar({ctx.renderer_name, ctx.loader, log_, sessions_.status(), content_rect_, observations_});
     // The jobs tray's progress bars are state: teal on this screen.
     if (ctx.after_bars) {
         ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::live_mark);
@@ -415,14 +343,10 @@ void LandingScreen::draw(const Context& ctx) {
     if (navigation_.open_sessions()) {
         if (ctx.sessions) ctx.sessions->refresh(/*force=*/true);
     }
-    if (!pending_attach_.empty()) {
-        const std::string session = std::move(pending_attach_);
-        pending_attach_.clear();
+    if (const std::string session = sessions_.take_session(); !session.empty()) {
         if (ctx.attach) ctx.attach(session);
     }
-    if (!pending_attach_url_.empty()) {
-        const std::string link = std::move(pending_attach_url_);
-        pending_attach_url_.clear();
+    if (const std::string link = sessions_.take_link(); !link.empty()) {
         if (ctx.attach_url) ctx.attach_url(link);
     }
     if (navigation_.take_live_request()) {
@@ -449,13 +373,13 @@ void LandingScreen::draw(const Context& ctx) {
 }
 
 void LandingScreen::log_own(std::string event, std::string object, std::string detail) {
-    log_.append({now_epoch(), std::move(event), std::move(object),
+    log_.append({LandingEventLog::now_epoch(), std::move(event), std::move(object),
                  std::move(detail), LandingEventLog::Kind::own});
 }
 
 void LandingScreen::log(std::string event, std::string object,
                         std::string detail) {
-    log_.append({now_epoch(), std::move(event), std::move(object),
+    log_.append({LandingEventLog::now_epoch(), std::move(event), std::move(object),
                  std::move(detail), LandingEventLog::Kind::event});
 }
 
@@ -785,7 +709,7 @@ void LandingScreen::draw_body(const Context& ctx, const LandingInstrumentsView& 
             ImGui::SetCursorScreenPos(ImVec2(x0 - inset, y0));
             if (ImGui::BeginChild("##sessions_list", ImVec2(std::max(1.0f, x1 - x0 + 2.0f * inset), std::max(1.0f, y1 - y0)),
                                   ImGuiChildFlags_AlwaysUseWindowPadding, flags))
-                draw_sessions(ctx);
+                LandingSessionsView{sessions_, navigation_, observations_, editor_, has_live_ ? &live_ : nullptr}.draw_sessions(ctx);
             ImGui::EndChild();
             ImGui::PopStyleVar();
             break;
@@ -847,224 +771,8 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
     }
 }
 
-// Sessions (Attach Session): the live sessions of training scripts on this
-// machine, read from their session files (<app data>/live), and
-// the streams of caliper.serve() from their stream files (<app data>/streams/
-// <pid>.json, state "stream", attached by their stream URL), relisted once a
-// second, as a dense table like Instruments: script, pid, start
-// time, state and the views it shows. The live core's listing rules apply: a
-// killed script's row goes at the next listing, and an already-viewed one stays,
-// marked, and cannot be attached. ↑↓ move, Enter or a double click attaches; under the table the
-// Attach plate (disabled with the reason beside it when the row cannot
-// attach) and the stream link field.
-bool LandingScreen::attached(const caliper_live::SessionEntry& e) const {
-    return has_live_ && !live_.session.empty() && e.session == live_.session;
-}
-
 void LandingScreen::set_attaching(const std::string& link, std::function<void()> cancel) {
-    attaching_ = link.empty() ? std::string() : "Attaching to " + link.substr(0, link.find('?'));
-    cancel_attach_ = std::move(cancel);
-    if (attaching_.empty()) attach_from_row_ = false;
-}
-
-void LandingScreen::draw_sessions(const Context& ctx) {
-    if (!ctx.sessions || !ctx.attach) {
-        section_heading("Sessions", nullptr);
-        faint_line("Live sessions are not available in this build.");
-        return;
-    }
-    caliper_live::SessionList& list = *ctx.sessions;
-    list.refresh();
-    const auto& rows = list.sessions();
-    {
-        char subtitle[64];
-        const int n = (int)rows.size();
-        std::snprintf(subtitle, sizeof subtitle, n == 1 ? "%d session" : "%d sessions", n);
-        section_heading("Sessions", subtitle);
-    }
-    ImFont* ui = sternbild::fonts().ui;
-    ImFont* mono = sternbild::fonts().mono;
-
-    // The selection follows the token, so a relist that reorders or drops rows
-    // keeps it; with none, the first row that can attach takes it.
-    int sel = list.find(session_selected_);
-    if (sel < 0 && !rows.empty()) {
-        sel = 0;
-        for (size_t i = 0; i < rows.size(); ++i) {
-            if (caliper_live::can_attach(rows[i]) || attached(rows[i])) {
-                sel = (int)i;
-                break;
-            }
-        }
-    }
-
-    // The section's keys, claimed like the other lists' so ImGui's nav cursor
-    // does not also act on them. While a field has the keys, they are its own.
-    bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
-    if (!any_popup_open() && !stream_link_active_ && !editor_.active()) {
-        const ImGuiID owner = ImGui::GetID("##session_keys");
-        for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
-            ImGui::SetKeyOwner(k, owner);
-        int step = navigation_.step();
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) step += 1;
-        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) step -= 1;
-        if (step != 0 && !rows.empty()) {
-            sel = std::clamp(sel + step, 0, (int)rows.size() - 1);
-            scroll_to_session_ = true;
-        }
-        attach = ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                 ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    }
-
-    // The footer is the plate and a padding above and below it, as in the
-    // Inspector (plus the stream link row when the host takes links); the
-    // table takes the rest of the section.
-    const float footer_h =
-        kPlate + 2.0f * metric::pad + (ctx.attach_url ? kPlate + metric::gap : 0.0f);
-    const float table_y = ImGui::GetCursorPosY();
-    const float table_h =
-        std::max(metric::row * 2.0f, ImGui::GetContentRegionAvail().y - footer_h);
-    if (list_table("##sessions", 5, ImVec2(0.0f, table_h),
-                               ImGuiTableFlags_SizingFixedFit)) {
-        ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Script", ImGuiTableColumnFlags_WidthFixed, 150.0f);
-        ImGui::TableSetupColumn(">Pid", ImGuiTableColumnFlags_WidthFixed, 56.0f);
-        ImGui::TableSetupColumn("Started", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-        ImGui::TableSetupColumn("Views", ImGuiTableColumnFlags_WidthStretch);
-        sternbild::table_header_row(/*top_rule=*/false);   // the heading's rule stands in for it
-
-        for (int i = 0; i < (int)rows.size(); ++i) {
-            const caliper_live::SessionEntry& e = rows[(size_t)i];
-            const bool selected = i == sel;
-            const bool here = attached(e);
-            const bool can = here || caliper_live::can_attach(e);
-            ImGui::PushID(e.session.c_str());
-            ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
-
-            ImGui::TableNextColumn();
-            const float cell_x = ImGui::GetCursorPosX();
-            bool double_clicked = false;
-            if (teal_row("##row", selected, &double_clicked)) sel = i;
-            remember_rect("session-row:" + e.session);
-            if (double_clicked && can) {
-                sel = i;
-                row_opened = true;
-            }
-            if (selected && scroll_to_session_) {
-                const ImVec2 clip_min = ImGui::GetWindowDrawList()->GetClipRectMin();
-                const ImVec2 clip_max = ImGui::GetWindowDrawList()->GetClipRectMax();
-                if (ImGui::GetItemRectMin().y < clip_min.y ||
-                    ImGui::GetItemRectMax().y > clip_max.y)
-                    ImGui::SetScrollHereY(0.5f);
-            }
-
-            // Unavailable sessions still take selection. Keep their text legible on the teal surface.
-            const ImU32 ink = can ? col::parchment : col::secondary;
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(cell_x);
-            cell_text(e.script.empty() ? e.session.c_str() : e.script.c_str(), ui, font_size::ui, ink);
-            ImGui::TableNextColumn();
-            cell_text(std::to_string(e.pid).c_str(), mono, font_size::mono, ink, true);
-            ImGui::TableNextColumn();
-            const std::string started = caliper_live::clock_time(e.start_unix_ms) + "  " +
-                                        caliper_live::age_text(e.start_unix_ms);
-            cell_text(started.c_str(), mono, font_size::mono, col::secondary);
-            ImGui::TableNextColumn();
-            cell_text(here ? "attached" : caliper_live::state_text(e).c_str(), ui, font_size::ui,
-                      here && !selected ? col::live_mark : col::secondary);
-            ImGui::TableNextColumn();
-            cell_text(caliper_live::view_names(e).c_str(), mono, font_size::mono, col::secondary);
-            ImGui::PopID();
-        }
-        if (rows.empty())
-            empty_row(list.error().empty()
-                          ? "No live sessions. A script opens one on its first "
-                            "caliper.show() or caliper.serve(), and it is listed here while it runs."
-                          : list.error().c_str());
-        sternbild::end_table();
-    }
-    scroll_to_session_ = false;
-    session_selected_ = sel >= 0 ? rows[(size_t)sel].session : std::string();
-
-    // Footer: Attach, disabled with the reason beside it when the selected
-    // row cannot attach.
-    ImGui::SetCursorPosY(table_y + table_h + metric::pad);
-    const caliper_live::SessionEntry* cur = sel >= 0 ? &rows[(size_t)sel] : nullptr;
-    const bool cur_attached = cur && attached(*cur);
-    const bool can = cur && (cur_attached || caliper_live::can_attach(*cur));
-    const float button_y = ImGui::GetCursorPosY();
-    const bool cancel_row = cancel_attach_ && attach_from_row_;
-    const bool cancel_link = cancel_attach_ && !attach_from_row_;
-    ImGui::BeginDisabled(!can && !cancel_row);
-    const char* action = cancel_row ? "session:cancel" : "session:attach";
-    const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
-    if (caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter")))
-        attach = true;
-    remember_rect(action);
-    ImGui::EndDisabled();
-    bool cancel = cancel_row && attach;
-    if (!can && !cancel_row) {
-        const char* reason = "no session to attach to";
-        if (cur) {
-            switch (caliper_live::session_state(*cur)) {
-                case caliper_live::SessionState::Viewed:
-                    reason = "another viewer is attached (one per session)";
-                    break;
-                case caliper_live::SessionState::Incompatible:
-                    reason = "written by another Caliper version";
-                    break;
-                default:
-                    break;
-            }
-        }
-        // The plate gave its label's line to the row, so the reason sits on it.
-        ImGui::SameLine(0.0f, metric::gap);
-        ImGui::PushStyleColor(ImGuiCol_Text, col::faint);
-        ImGui::TextUnformatted(reason);
-        ImGui::PopStyleColor();
-    }
-
-    // A stream on this machine by its link (wire protocol v3), for a script
-    // that streams with caliper.serve(): Enter in the field or Attach link.
-    if (ctx.attach_url) {
-        ImGui::SetCursorPosY(button_y + kPlate + metric::gap);
-        ImGui::SetNextItemWidth(std::max(160.0f, ImGui::GetContentRegionAvail().x - 120.0f));
-        const bool entered = caliper_ui::ControlPress::item("session:link", "##stream_link", [&](const char* id) {
-            return ImGui::InputTextWithHint(id, "or a stream link: http://127.0.0.1:<port>/?token=...",
-                                            stream_link_.data(), stream_link_.capacity() + 1,
-                                            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                            grow_string, &stream_link_);
-        });
-        stream_link_active_ = ImGui::IsItemActive();
-        ImGui::SameLine(0.0f, metric::gap);
-        ImGui::BeginDisabled(stream_link_.empty() && !cancel_link);
-        const bool clicked = caliper_ui::pressed(cancel_link ? "session:cancel" : "session:attach-link",
-                                                 sternbild::word_button(cancel_link ? "Cancel" : "Attach link"));
-        ImGui::EndDisabled();
-        if (entered || clicked) {
-            if (cancel_link) cancel = true;
-            else if (!stream_link_.empty()) {
-                attach_from_row_ = false;
-                pending_attach_url_ = stream_link_;
-            }
-        }
-    }
-
-    // A caliper.serve() stream's row attaches by its stream URL, as a pasted
-    // link does; the token in it is never shown. The attached session's row
-    // shows its page.
-    if (cancel) {
-        auto stop = std::move(cancel_attach_);
-        set_attaching({});
-        stop();
-    } else if ((attach || row_opened) && can) {
-        if (cur_attached) navigation_.request_live();
-        else if (!cur->stream_url.empty() && ctx.attach_url) {
-            attach_from_row_ = true;
-            pending_attach_url_ = cur->stream_url;
-        } else if (cur->stream_url.empty()) pending_attach_ = cur->session;
-    }
+    sessions_.set_attaching(link, std::move(cancel));
 }
 
 void LandingScreen::remember_item(const std::string& name) {
@@ -1073,165 +781,4 @@ void LandingScreen::remember_item(const std::string& name) {
 
 void LandingScreen::remember_rect(const std::string& name) {
     landing_controls::remember_rect(observations_, name);
-}
-
-// ============================================================================
-// Event Log
-// ============================================================================
-
-// Event Log behind the status bar (JetBrains: the status bar shows the newest
-// event, and a click opens the Event Log): the newest event at the bar's left,
-// cut to the room that the bar's facts leave, and a click on it opens or closes
-// the Event Log window over the content area's lower half with the log as a
-// table (When, Event, Object, Detail), newest first and with a relative When.
-// The status bar opens the event history.
-void LandingScreen::draw_event_log(float room) {
-    // The newest entry that is not the person's own action, which the log
-    // keeps but the start screen does not show: on Home no instrument is
-    // current (the JetBrains Welcome window shows no project or file).
-    const auto* newest = log_.newest_event();
-    status_event_.clear();
-    // With no entry to show, the place reads "Event Log", so the window always
-    // opens from the same place, also when the log holds only the person's own
-    // actions (JetBrains keeps its Event Log in the status bar with or without
-    // news).
-    std::string text = "Event Log";
-    if (!attaching_.empty()) {
-        status_event_ = text = attaching_;
-    } else if (newest) {
-        text = newest->event;
-        if (!newest->object.empty()) text += "  " + newest->object;
-        status_event_ = text;
-    }
-    ImGui::PushFont(sternbild::fonts().ui, font_size::ui_small);
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float h = ImGui::GetFrameHeight();
-    const float w = std::max(1.0f, std::min(ImGui::CalcTextSize(text.c_str()).x, room));
-    if (caliper_ui::pressed("status:event",
-            ImGui::InvisibleButton("##newest_event", ImVec2(w, h)))) event_log_open_ = !event_log_open_;
-    remember_rect("status:event");
-    const bool hovered = ImGui::IsItemHovered();
-    if (newest) ImGui::SetItemTooltip("Event Log");
-    const float ty = at.y + ImGui::GetStyle().FramePadding.y;
-    ImGui::PushStyleColor(ImGuiCol_Text, hovered || event_log_open_ ? col::parchment : newest ? col::secondary : col::faint);
-    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(at.x, ty), ImVec2(at.x + w, ty + h), at.x + w,
-                              text.c_str(), nullptr, nullptr);
-    ImGui::PopStyleColor();
-    ImGui::PopFont();
-    if (!event_log_open_) return;
-
-    const ImRect area = caliper_host::work_area();
-    const float x0 = content_rect_[2] > content_rect_[0] ? content_rect_[0] : area.Min.x;
-    const float half = std::floor(area.GetHeight() * 0.5f);
-    ImGui::SetNextWindowPos(ImVec2(x0, area.Max.y - half), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSize(ImVec2(area.Max.x - x0, half), ImGuiCond_Appearing);
-    if (ImGui::Begin("Event Log", &event_log_open_,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking)) {
-        const ImVec2 mn = ImGui::GetWindowPos();
-        const ImVec2 size = ImGui::GetWindowSize();
-        observations_.record("event-log", mn.x, mn.y, size.x, size.y);
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            event_log_open_ = false;
-        ImFont* ui = sternbild::fonts().ui;
-        ImFont* mono = sternbild::fonts().mono;
-        if (!attaching_.empty()) ImGui::TextUnformatted(attaching_.c_str());
-        const auto& lines = log_.lines();
-        if (lines.empty()) {
-            if (attaching_.empty()) faint_line("No events.");
-        } else if (sternbild::begin_table("##event_log", 4, ImVec2(0.0f, 0.0f),
-                                          ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX)) {
-            // When is as wide as its widest value ("59 min ago"), so the column
-            // never jitters as the times tick over.
-            ImGui::PushFont(mono, font_size::mono);
-            const float when_w = ImGui::CalcTextSize("59 min ago").x;
-            ImGui::PopFont();
-            ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("When", ImGuiTableColumnFlags_WidthFixed, when_w);
-            ImGui::TableSetupColumn("Event", ImGuiTableColumnFlags_WidthFixed);
-            ImGui::TableSetupColumn("Object", ImGuiTableColumnFlags_WidthFixed);
-            ImGui::TableSetupColumn("Detail", ImGuiTableColumnFlags_WidthFixed);
-            sternbild::table_header_row();
-            const double now = now_epoch();
-            ImGuiListClipper clipper;
-            clipper.Begin((int)lines.size(), metric::row);
-            while (clipper.Step()) {
-                for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
-                    const auto& line = lines[lines.size() - 1 - (size_t)r];   // newest first
-                    ImGui::TableNextRow(ImGuiTableRowFlags_None, metric::row);
-                    ImGui::TableNextColumn();
-                    cell_text(ago(std::max(0.0, now - line.time_sec)).c_str(), mono, font_size::mono, col::faint);
-                    ImGui::TableNextColumn();
-                    cell_text(line.event.c_str(), ui, font_size::ui, col::parchment);
-                    ImGui::TableNextColumn();
-                    cell_text(line.object.c_str(), mono, font_size::mono, col::parchment);
-                    ImGui::TableNextColumn();
-                    cell_text(line.detail.c_str(), mono, font_size::mono, col::secondary);
-                }
-            }
-            sternbild::end_table();
-        }
-    }
-    ImGui::End();
-}
-
-// ============================================================================
-// Status bar
-// ============================================================================
-
-// Status bar (VS Code / JetBrains): the machine at a glance, always in the
-// same place: backend, device, memory, what is installed. Facts only: every
-// action is a key button in the command bar or a section, so none appears
-// twice.
-void LandingScreen::draw_status_bar(const Context& ctx) {
-    const auto& dev = caliper_host::device_info();
-    static const uint64_t total_memory = caliper_host::machine_budget_detail::physical_memory_bytes();
-
-    sternbild::status_bar_begin();
-    // The newest event at the bar's left, in the room that the facts, placed
-    // at the right end by their width last frame, leave.
-    const float bar_x = ImGui::GetCursorScreenPos().x;
-    const float avail = ImGui::GetContentRegionAvail().x;
-    draw_event_log(std::max(0.0f, avail - status_facts_w_ - metric::gap));
-    if (status_facts_w_ > 0.0f) {
-        ImGui::SameLine(0.0f, 0.0f);
-        ImGui::SetCursorScreenPos(ImVec2(std::max(ImGui::GetCursorScreenPos().x + metric::gap,
-                                                  bar_x + avail - status_facts_w_),
-                                         ImGui::GetCursorScreenPos().y));
-    }
-    const float facts_x = ImGui::GetCursorScreenPos().x;
-    // status_item() places itself after the previous item, dot-separated.
-    for (const auto& item : host_status_items(ctx.renderer_name)) sternbild::status_item(item.text.c_str(), item.color);
-    if (total_memory > 0) {
-        sternbild::status_item((gigabytes(total_memory) + " RAM").c_str());
-    }
-    // free_memory_hint is the device's working-set budget (Metal reports its
-    // recommendedMaxWorkingSetSize), not free memory, so it is named that.
-    if (dev.free_memory_hint > 0) {
-        const std::string budget = gigabytes(dev.free_memory_hint) + " GPU budget";
-        sternbild::status_item(budget.c_str());
-    }
-    if (ctx.loader) {
-        int unavailable = 0;
-        // A shadowed copy is another copy of a listed instrument, not an
-        // instrument of its own.
-        int n = 0;
-        for (int i = 0; i < ctx.loader->count(); ++i) {
-            const InstrumentStatus s = ctx.loader->at(i).status;
-            // The open project's own instruments are in its workspace.
-            if (s == InstrumentStatus::Shadowed || LandingInstrumentModel::project_instrument(*ctx.loader, i)) continue;
-            n++;
-            unavailable += (s != InstrumentStatus::Ready && s != InstrumentStatus::Active);
-        }
-        char text[64];
-        std::snprintf(text, sizeof text,
-                      n == 1 ? "%d instrument" : "%d instruments", n);
-        sternbild::status_item(text);
-        if (unavailable > 0) {
-            std::snprintf(text, sizeof text, "%d unavailable", unavailable);
-            sternbild::status_item(text);
-        }
-    }
-    status_facts_w_ = ImGui::GetItemRectMax().x - facts_x;
-
-    sternbild::status_bar_end();
 }

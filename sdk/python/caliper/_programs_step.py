@@ -8,6 +8,7 @@ from threading import current_thread
 from time import perf_counter
 
 from . import _controls
+from ._route_registry import ROUTES
 from ._codes_gen import (PROGRAM_DEVICE_LOST, PROGRAM_IMPORT_REFUSED, PROGRAM_PASS_FAILED,
                          PROGRAM_UNAVAILABLE)
 from ._programs_types import _STOP_TEXT, _Import, _Program, _Refused, _Waiting
@@ -423,10 +424,11 @@ class PausedPrograms:
                                   if p.state in ("waiting", "compiled", "running") and self._due(p))
 
     def _service(self, controls):
-        from . import _programs as _mod, _routes
+        from . import _programs as _mod
 
+        routes = ROUTES.current()
         _mod._pump()
-        rings = [r.ring for r in _routes if hasattr(r.ring, "immediate_publish")]
+        rings = [r.ring for r in routes if hasattr(r.ring, "immediate_publish")]
         with _mod._LOCK:
             if _mod._OUTPUT_DRAINING or _mod._OUTPUT_EVENTS:
                 return

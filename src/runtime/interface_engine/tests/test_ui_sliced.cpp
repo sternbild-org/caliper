@@ -1,6 +1,7 @@
 // The browser schedule on a test clock: a due frame suspends the script, and the next display frame continues it.
 #include "runtime/interface_engine/platform/schedule.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "../../../../tests/support/headless_landing_ui.h"
 
 #include <doctest/doctest.h>

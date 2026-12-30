@@ -643,8 +643,8 @@ def test_an_update_gives_the_cadence_the_schedule_of_its_source(monkeypatch):
     from caliper import _dataview
     import torch
 
-    monkeypatch.setattr(caliper, "_routes", ())
-    monkeypatch.setattr(caliper, "_auto_routes", lambda: [])
+    monkeypatch.setattr(caliper._ROUTES, "current", lambda: ())
+    monkeypatch.setattr(caliper._ROUTES, "auto_routes", lambda: [])
     P._CAD.updates.clear()
     caliper.offer("o", torch.zeros(2, 2))
     try:
@@ -934,8 +934,8 @@ class _RingClock:
 
 def _ring_on_clock(monkeypatch, s, names):
     """A real ring on the fake clock of ``s``, with a subscribed view of each name in ``names``,
-    and the view calls of one step as caliper._dispatch makes them: NetTransport.attached(),
-    then due() and take_call(). The sender is not there, thus each snapshot's staging buffers
+    and the view calls of one step as ``caliper._snapshot_dispatch._dispatch`` makes them:
+    NetTransport.attached(), then due() and take_call(). With no sender, the staging buffers
     are free again at once. Returns the ring and a function that makes the calls of one step
     and returns the snapshots they took as (name, gate open) pairs."""
     import torch

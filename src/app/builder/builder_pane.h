@@ -417,7 +417,6 @@ private:
     std::string next_group();
     DropPlanner drop_planner() const;
     BuilderProperties properties() const;
-    std::string panel_title_text() const;
 
     std::unique_ptr<BuilderPort> port_;
     Options options_;

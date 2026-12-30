@@ -375,7 +375,7 @@ Returns a job ID. Follow job events with events.wait for the result or failure. 
 | `$.limit` | Optional | integer, minimum `1`, maximum `1000`, default `20` | For a tabular source, the most rows to give, from 1 to 1000; 20 when absent. |
 | `$.start` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's first index on each axis, one per axis; zeros when absent. |
 | `$.start[*]` | Each item | integer, minimum `0` |  |
-| `$.count` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all; as many as fit when absent. |
+| `$.count` | Optional | list of integer, maxItems `8` | For a tensor-shaped source, the box's size on each axis, one per axis, each at most 64 and at most 4096 values in all. When absent, every axis gets the same limit, the largest size that keeps the full box within these bounds, such as 16 for 3 axes, or fewer values when the axis ends first. |
 | `$.count[*]` | Each item | integer, minimum `0`, maximum `64` |  |
 
 **Result**
@@ -673,7 +673,7 @@ The command can require approval. Use `approval.result` after the decision.
 
 ### `loader.delete`
 
-Deletes a saved data loader and optional outputs or returns an approval ID at once. The MCP tool is `loader_delete`.
+Deletes a saved data loader and its outputs or returns an approval ID at once. The MCP tool is `loader_delete`.
 
 **Effect** `change`
 
@@ -683,14 +683,18 @@ Deletes a saved data loader and optional outputs or returns an approval ID at on
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and, unless keep_outputs is true, the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The id comes from loader.list.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Deletes a saved loader and the catalog sources it made. An agent's call needs the person's approval. Undo restores the recipe; its outputs come back when it runs again. The sources cannot stay without the loader: keep_outputs true gives loader.unsupported and deletes nothing. The id comes from loader.list.
+
+#### Codes in the Command Summary
+
+`loader.unsupported`
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The loader's id, from loader.list. |
-| `$.keep_outputs` | Optional | boolean, default `false` | Whether to keep the sources it made; false when absent. |
+| `$.keep_outputs` | Optional | boolean, default `false` | Not available: true gives loader.unsupported and deletes nothing. When false or absent, the sources go with the loader. |
 
 **Result**
 
@@ -807,6 +811,7 @@ The reply supplies the result directly.
 | `$.open_in_app` | Optional | boolean | With instrument: whether the app has that instrument open, so that its live sources, values and kept steps reach panel.data; a saved instrument that is not open shows no live data. |
 | `$.text` | Optional | string | The blueprint as TOML text, in canonical form. |
 | `$.json` | Optional | object | The blueprint's canonical JSON form: the TOML tables as JSON objects, as the blueprint format's JSON Schema describes them. |
+| `$.progress` | Optional | object | With instrument, while the app has that instrument open: the progress of the attached or starting run, with its state, stage, label, done, total, started_at, elapsed_s, error and panels, or the object that the run gives in its parameter output.progress. Absent when no run gives progress. |
 
 ### `blueprint.set_text`
 
@@ -1424,7 +1429,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The new panel's id. |
 | `$.primitive` | Required | one of `"series"`, `"heatmap"`, `"points"`, `"histogram"`, `"table"`, `"image"`, `"text"`, `"scene"`, `"ui"` | What the panel draws. Required slots: series y; heatmap values; points x and y, or positions; histogram values; table rows; image values; text none; scene scene; ui none (optional named series slots). |
-| `$.title` | Optional | string, minLength `1`, maxLength `256` | The panel's title; the id when absent. |
+| `$.title` | Optional | string, minLength `1`, maxLength `256` | The panel's title. When absent, the panel shows the name of its bound data, such as loss for metrics.loss. A ui panel, or a panel without such a name, shows its primitive, such as UI. |
 | `$.closable` | Optional | boolean | Whether the panel can be closed or removed; true when absent. |
 | `$.bind` | Optional | object | The bindings by slot: a blueprint source id, or &lt;source&gt;.&lt;column&gt; for one column of a tabular source. |
 | `$.bind.x` | Optional | string, minLength `1`, maxLength `320`, pattern `"^[a-z][a-z0-9_-]{0,63}([.].+)?$"` or object | series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works. |
@@ -2040,7 +2045,7 @@ The reply supplies the result directly.
 | `$.source_gate.step` | Required | integer or null | The selected snapshot step, or null for static sources. |
 | `$.source_gate.title` | Required | string | The shared title for the loading or empty state. |
 | `$.source_gate.detail` | Required | string | The shared text below the title: the readiness count, the absent source, or the next step for the run. |
-| `$.data` | Required | object or null | The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, steps and lines of binding, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value. ui: series, states, step and ui_piece. |
+| `$.data` | Required | object or null | The primitive's data, null with an error, a state or unchanged. Arrays of numbers are objects of dtype (f32 or f64), shape and base64, the little-endian bytes; tables, cells and counts are JSON. series: x_index, x_name, steps and lines of binding, name, row, count, last, x and y. heatmap: source_rows, source_cols, stride_rows, stride_cols and values. image: source_rows, source_cols, stride, channels, float and values. points: three_d, total, stride, x, y, z, color, color_integer and size. histogram: lo, hi, total, outside and counts. table: columns, rows, total_rows and truncated. text: value and optional fields. scene: scene, programs, cursor_info and optional entities. ui: series, tensors, raw_sources, tables, ui_piece, states, step, cursor_info and optional audio_sources, programs and run_state. control: id, kind, title, bind, value, text, enabled, why and optional min and max. all panels: bound_sources and optional cursor. |
 
 ## Layout Commands
 
@@ -4117,7 +4122,7 @@ The reply supplies the result directly.
 | `$.events[*].index` | Optional | integer or list of integer | Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1. |
 | `$.events[*].item` | Optional | integer, minimum `0` | pick of a piece's item: the element index in the item map's resource. |
 | `$.events[*].row_id` | Optional | integer or null | pick: the item's row in the script's source tensor, or null when the scene does not say. |
-| `$.events[*].position` | Optional | list of number, minItems `3`, maxItems `3` or null | pick: the point hit, in scene coordinates, or null without depth. |
+| `$.events[*].position` | Optional | list of number, minItems `2`, maxItems `3` or null | pick: the point hit. A scene gives x, y and z in scene coordinates, or null without depth. An annotation of a plot gives x and y in plot coordinates. |
 | `$.events[*].pixel` | Optional | list of integer, minItems `2`, maxItems `2` | pick on an image: the pixel, x then y. |
 | `$.events[*].truncated` | Optional | boolean | True if the selection exceeded the item limit. |
 | `$.events[*].fields` | Optional | any value | Pick fields or item map values by name. |
@@ -4284,7 +4289,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.inline.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.inline.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.inline.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.inline.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.inline.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.inline.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.inline.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.inline.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
@@ -4738,7 +4743,7 @@ Checks a piece without a save: manifest, imports, derive and draw passes, and Lu
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
@@ -4959,7 +4964,7 @@ The reply supplies the result directly.
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |
@@ -5189,7 +5194,7 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.piece.resources[*].width` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest width of a version in pixels. |
 | `$.piece.resources[*].height` | Optional | integer, minimum `1`, maximum `8192` | texture: the largest height of a version in pixels. |
 | `$.piece.resources[*].format` | Optional | one of `"rgba8unorm"`, `"r8unorm"`, `"r32uint"` | texture: rgba8unorm when absent, r8unorm (one byte a texel) or r32uint (sampled with textureLoad). |
-| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; the largest version holds at most 128 MiB when published. |
+| `$.piece.resources[*].texels` | Optional | integer, minimum `1`, maximum `67108864` | texture: the most texels of a version, width times height when absent; a version holds at most 268435456 bytes when published. |
 | `$.piece.resources[*].publish` | Optional | boolean | false: a private resource of the derive half that keeps state between runs and is never sent; true when absent, and the resource is an output that viewers and other pieces read. |
 | `$.piece.resources[*].clear` | Optional | boolean | true: zeroed before each run of the derive passes; false when absent, and the contents stay from the run before. |
 | `$.piece.resources[*].keep` | Optional | integer, minimum `1`, maximum `4096` | The versions that the app's step history keeps, thinned evenly over the run; 256 when absent. |

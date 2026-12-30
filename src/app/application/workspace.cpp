@@ -54,11 +54,6 @@
 
 namespace caliper_app {
 
-// The builder session's workspace (app_session_options()), whose
-// instruments/ folder the loader searches for blueprint-based instruments.
-// Before initialize(); reading it creates nothing.
-void CaliperApp::set_workspace(std::string dir) { workspace_dir_ = std::move(dir); }
-
 // The workspace at launch (launch_choice, recent_workspaces.h): the last
 // workspace, a project or a demo, reopens, as JetBrains reopens the last
 // project on startup; a workspace that the command line names, a live link

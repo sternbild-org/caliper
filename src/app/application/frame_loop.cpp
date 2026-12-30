@@ -153,7 +153,17 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // core's order: poll, then frame). Never waits on the script. The
         // attachment lasts across every page until Detach, so it is
         // polled on every page, for the catalog's live sources.
-        if (live_.attached()) live_.poll();
+        if (live_.attached()) {
+            const bool awaiting_producer = !live_url_.empty() && live_.status().pending;
+            live_.poll();
+            // The first answer from the producer supplies the name for the attachment event.
+            const auto& status = live_.status();
+            if (awaiting_producer && !status.pending && status.alive) {
+                live_script_ = live_display_text(status.script, live_display_text(status.session, live_script_));
+                live_pid_ = status.pid;
+                if (live) set_live_title();
+            }
+        }
         if (autoattach_pid_ > 0 && page_ == AppPage::Landing) autoattach();
         note_live_events();
         note_control_lines();

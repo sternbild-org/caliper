@@ -71,9 +71,7 @@ Backend vk_backend() {
 Backend new_vk_backend() {
     vk_slot().reset();
     vk_slot() = std::make_unique<VkEnv>();
-    Backend b = vk_backend();
-    if (vk_env().ok) vk_draw_frame(b.renderer, 0);
-    return b;
+    return vk_backend();
 }
 
 // CUDA device tests need a current context to allocate source buffers. On a
