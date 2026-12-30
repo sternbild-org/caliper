@@ -4,7 +4,7 @@ kind: concept
 
 # Architecture
 
-Caliper separates instruments from the runtime in Caliper App through one downward dependency rule. An instrument written in C++ loads as a shared library through Instrument ABI. An instrument written as a blueprint runs from validated TOML text and sandboxed WGSL pieces. [System Architecture](../development/system-architecture.md) gives contributors the layers of the source tree and the command path, and [Data Flow and Threads](../development/data-flow-and-threads.md) gives the processes.
+Caliper separates instruments from the runtime in Caliper App through one downward dependency rule. An instrument written in C++ loads as a shared library through Instrument ABI. An instrument written as a blueprint runs from validated TOML text and sandboxed WGSL and Luau pieces. [System Architecture](../development/system-architecture.md) gives contributors the layers of the source tree and the command path, and [Data Flow and Threads](../development/data-flow-and-threads.md) gives the processes.
 
 ```mermaid
 flowchart TB
@@ -22,13 +22,13 @@ Arrows point down only, from each layer to the layer that it depends on or imple
 
 ## Components
 
-The top layer holds instruments, and an instrument is anything Caliper App opens. An instrument written in C++ is a shared library beside a `<stem>.caliper.toml` manifest (`kind = "library"`). The app loads it at run time through [Instrument ABI](../instruments/instrument-contract.md). An instrument written as a blueprint (`caliper_blueprint = 4`) declares sources, panels, controls, and WGSL [Pieces](../agents/pieces.md) in TOML without native code. The repository includes two canonical examples written in C++: [Hello World](../instruments/hello-world.md) (`examples/hello_world/`) and [MNIST Example](../instruments/mnist-example.md) (`examples/mnist/`).
+The top layer holds instruments, and an instrument is anything Caliper App opens. An instrument written in C++ is a shared library beside a `<stem>.caliper.toml` manifest (`kind = "library"`). The app loads it at run time through [Instrument ABI](../instruments/instrument-contract.md). An instrument written as a blueprint (`caliper_blueprint = 4`) declares sources, panels, controls, and WGSL or Luau [Pieces](../agents/pieces.md) in TOML without native code. The repository includes two canonical examples written in C++: [Hello World](../instruments/hello-world.md) (`examples/hello_world/`) and [MNIST Example](../instruments/mnist-example.md) (`examples/mnist/`).
 
 Caliper SDK is the `caliper-sdk` package for instruments written in C++. It holds Instrument ABI in `abi.h`, which an epoch versions, and the `CaliperTensor` type in `tensor.h`. It also provides the Arrow C interface in `arrow_c.h`, named C service tables in `services/*.h`, and C++ sugar headers in `caliper.hpp`. Adapter headers, the fixture host, and the CMake package with `caliper_add_instrument()` complete it. [Instrument ABI](../instruments/instrument-contract.md), [Tensor and Arrow Headers](../instruments/tensor-and-arrow-headers.md), and [Caliper SDK Package](../instruments/sdk-package.md) describe these parts.
 
 The UI stack is a set of pinned libraries: ImGui, ImPlot, ImPlot3D, and ImGuiFileDialog. Caliper SDK ships them as sources, and instruments match the binary layout of Caliper App.
 
-Caliper App consists of the `caliper` executable and the Caliper C++ view part, which builds as static `libcaliper` and shared `caliper_embed`. It owns the window, frame loop, `HostRenderer`, instrument loader, blueprint runtime, and WGSL draw runtime. It also provides the service implementations, crash guard, and frame watchdog.
+Caliper App consists of the `caliper` executable, the `caliper-instrument-host` helper on macOS and Linux Vulkan builds, and the Caliper C++ view part. The view part builds as static `libcaliper` and, on macOS and Windows, as shared `caliper_embed`. It owns the window, frame loop, `HostRenderer`, instrument loader, blueprint runtime, and WGSL draw runtime. It also provides the service implementations, crash guard, and frame watchdog.
 
 ## Dependency Rule
 
@@ -36,7 +36,7 @@ Instruments written in C++ depend on Caliper SDK and the UI stack, while Caliper
 
 The services `caliper.ui.v1` and `caliper.ui.v1_1` expose the UI toolkit. Every other service describes data, such as tensors, tables, and files, and never an ImGui, Metal, or Vulkan type. A host with a different toolkit can thus reuse these services. Instrument ABI never names a graphics backend, and instruments written in C++ render only through ImGui and ImPlot. Textures cross the boundary as an opaque `CaliperTextureId`, and thus a renderer change causes no epoch bump ([Rendering](../instruments/rendering.md)). [`caliper.ui.v1`](../instruments/services/caliper-ui-v1.md) supplies the ImGui, ImPlot, and ImPlot3D contexts.
 
-Instruments written as blueprints and WGSL [Pieces](../agents/pieces.md) depend on neither Instrument ABI nor native host headers. The builder validates each blueprint and checks every WGSL piece in the sandbox before pipeline compilation.
+Instruments written as blueprints and WGSL or Luau [Pieces](../agents/pieces.md) depend on neither Instrument ABI nor native host headers. The builder validates each blueprint and checks every WGSL shader and Luau script in its sandbox before launch.
 
 The `caliper` target depends on no instrument. A build with tests or `CALIPER_BUILD_INSTRUMENTS` includes the Hello World instrument. The MNIST instrument also requires `CALIPER_WITH_TORCH`. External C++ instruments use `find_package(caliper-sdk)` and `caliper_add_instrument()`. The examples can also use the Caliper SDK targets in the source tree. [Caliper SDK Package](../instruments/sdk-package.md) lists the build options for in-tree instruments.
 
@@ -50,7 +50,7 @@ The frame thread performs no I/O, as [Threads and Data Flow](../development/syst
 
 ## Caliper C++ View Part
 
-The Caliper C++ view part is Caliper App without the window, built as static `libcaliper` and packaged as shared `caliper_embed`. It holds the instrument loader, service registry, services, `HostRenderer`, tensor bridge, and live views behind a C interface. Thus another native program can operate the instrument canvas inside its own view. The `caliper` executable is the first embedder.
+The Caliper C++ view part is Caliper App without the window. It builds as static `libcaliper` and packages as shared `caliper_embed` on macOS and Windows. It holds the instrument loader, service registry, services, `HostRenderer`, tensor bridge, and live views behind a C interface. Thus another native program can operate the instrument canvas inside its own view. The `caliper` executable is the first embedder.
 
 The embedder supplies a native view and input events, and `libcaliper` owns the instrument canvas end to end. The ImGui context, renderer, and tensor bridge all operate inside it. The embedder chrome wraps around the canvas and never paints instrument pixels. One canvas owner keeps Instrument ABI identical in every host.
 
