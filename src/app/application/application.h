@@ -94,7 +94,6 @@ private:
     void start_frame_log();
     void log_frame(FrameTrace& trace);
 
-    void set_workspace(std::string dir);
     void reopen_at_launch();
     void configure_workspace_session(caliper_host::AppSession::Options so);
 

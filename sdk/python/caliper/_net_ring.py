@@ -756,9 +756,6 @@ class NetRing:
         self.counters["ticks"] += 1
         self._wake()
 
-    def take(self, name: str, plan, now: float) -> bool:
-        return self.take_call(name, plan, now, None)
-
     def take_call(self, name: str, plan, now: float, args) -> bool:
         """Reduce ``plan`` for every due group of view ``name`` and queue the
         copies to pinned memory. Returns True if a snapshot was queued."""
@@ -867,14 +864,8 @@ class NetRing:
                        self.cadence if self.gate_open and self.cadence else None,
                        retain=getattr(self._immediate, "retain", True), by_pass=self._by_pass())
 
-    def append(self, name, sp, now, interval) -> bool:
-        return False                         # series come through tap()
-
     def poll(self) -> int:
         return 0                             # the network thread publishes
-
-    def has_pending(self) -> bool:
-        return False
 
     # -- series (caliper.series, before its route loop) -------------------------
     def tap(self, name: str, value) -> bool:

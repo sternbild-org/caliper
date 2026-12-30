@@ -1496,9 +1496,6 @@ class NetTransport:
         import torch
         return torch.empty(shape, dtype=dtype, pin_memory=not _device.of(spec.device).host)
 
-    def reading_slot(self, name: str) -> int:
-        return -1
-
     def publish(self, name: str, slot: Slot, meta: SnapshotMeta) -> None:
         self.producer.deliver(meta.pending)
 

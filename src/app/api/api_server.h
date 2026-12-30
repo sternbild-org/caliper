@@ -452,8 +452,6 @@ public:
     void return_capture(uint64_t ticket);
     // Answers an Audio call with raw little-endian float32 PCM and metadata headers.
     void reply_audio(uint64_t ticket, AudioClip clip);
-    // Installs or replaces a direct audio clip lookup handler (thread-safe).
-    void set_audio_lookup(AudioLookup lookup);
     // take() also hands the command requests and approval lookups that wait
     // to the command gateway, and answers the commands it has answered; it
     // returns only the calls above.
@@ -505,7 +503,6 @@ private:
     const std::string api_connection_;
     const std::string viewer_connection_;
     std::shared_ptr<CommandGateway> gateway_;
-    AudioLookup audio_lookup_;
     std::unique_ptr<Impl> impl_;
 };
 

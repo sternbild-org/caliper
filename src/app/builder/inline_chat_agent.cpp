@@ -22,16 +22,6 @@ WidgetTarget WidgetTarget::for_panel(std::string id) {
     return t;
 }
 
-const char* widget_target_kind_name(WidgetTarget::Kind kind) {
-    switch (kind) {
-        case WidgetTarget::Kind::panel: return "panel";
-        case WidgetTarget::Kind::selection: return "selection";
-        case WidgetTarget::Kind::dropped_file: return "dropped_file";
-        case WidgetTarget::Kind::property: return "property";
-    }
-    return "panel";
-}
-
 WidgetTarget WidgetTarget::for_selection(std::string panel, caliper_builder::WidgetSelection selection) {
     WidgetTarget t;
     t.kind = Kind::selection;
@@ -87,19 +77,6 @@ json WidgetTarget::preview_scope() const {
         case Kind::dropped_file: return json::object();
     }
     return json::object();
-}
-
-const char* widget_agent_event_name(WidgetAgentEvent::Kind kind) {
-    switch (kind) {
-        case WidgetAgentEvent::Kind::started: return "started";
-        case WidgetAgentEvent::Kind::progress: return "progress";
-        case WidgetAgentEvent::Kind::thought: return "thought";
-        case WidgetAgentEvent::Kind::message: return "message";
-        case WidgetAgentEvent::Kind::finished: return "finished";
-        case WidgetAgentEvent::Kind::failed: return "failed";
-        case WidgetAgentEvent::Kind::exited: return "exited";
-    }
-    return "progress";
 }
 
 // ---- the scripted agent ----------------------------------------------------------------

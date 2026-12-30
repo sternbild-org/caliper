@@ -38,9 +38,7 @@ public:
     bool collect_garbage_and_recover();
 
     const UiDiagnostic& diagnostic() const;
-    const UiFrameLimits& limits() const;
     bool ready() const;
-    std::size_t loaded_source_bytes() const;
     std::size_t current_memory_bytes() const;
     std::size_t peak_memory_bytes() const;
     std::string last_canvas_hit(std::string_view canvas_id) const;

@@ -1,6 +1,4 @@
-// The checks of pieces for the draw tests (draw/draw_runtime.h, DrawChecks): the functions of
-// programs/pieces.h, with the stand-ins of example_pieces.h where this tree's answer
-// program.not_built, so that the render graph is tested before and after the checks of pieces.
+// Helpers of the draw tests over the pieces of example_pieces.h.
 #pragma once
 
 #include "runtime/draw/draw_runtime.h"
@@ -15,19 +13,6 @@ namespace caliper_test_pieces {
 // use covers both copies, including the depth read when the target has one.
 inline bool wait_for_pick_readbacks(caliper_gfx::Backend& gfx, caliper_gfx::Texture ids, caliper_gfx::Texture depth) {
     return gfx.wait(std::max(gfx.last_use(ids), gfx.last_use(depth)));
-}
-
-inline caliper_draw::DrawChecks draw_checks() {
-    caliper_draw::DrawChecks c = caliper_draw::DrawChecks::pieces();
-    const cs::Piece p = ring_arcs();
-    if (cp::check_piece_manifest(p).code == cp::kProgramNotBuilt) c.manifest = [](const cs::Piece&) { return cp::Verdict{}; };
-    if (cp::check_piece_source("", 1).code == cp::kProgramNotBuilt)
-        c.source = [](std::string_view, std::size_t) { return cp::Verdict{}; };
-    if (cp::resolve_imports(p).verdict.code == cp::kProgramNotBuilt) c.resolve = resolve;
-    cp::ElementLayout e;
-    if (cp::element_layout(element("f32"), &e).code == cp::kProgramNotBuilt) c.layout = layout;
-    if (cp::piece_hash(p).empty()) c.hash = hash;
-    return c;
 }
 
 // Packs params in the manifest's order, as the host packs Params.
