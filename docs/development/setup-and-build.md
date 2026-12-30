@@ -90,8 +90,9 @@ The table lists the public configure presets in `CMakePresets.json` and includes
 | `release-notorch` | `Ninja` | `cmake-build-notorch` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON, CALIPER_WITH_TORCH=OFF, USE_CUDA=OFF` |
 <!-- END generated build presets -->
 
-Configure and build the release target from the repository root. On macOS the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`.
+Configure and build the release target from the repository root. On macOS and Linux the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`. On Linux, install the [build packages](#linux-training-build) or pass `-DCALIPER_WITH_SECRET_SERVICE=OFF`. On Linux aarch64, also set [`CALIPER_TORCH_DIR`](#libtorch-cache-and-fetchcontent-pins) or use `release-notorch`.
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build --preset release
@@ -391,14 +392,12 @@ An editor uses the same settings with the repository root as its workspace root.
 
 ### Symbol Lookup
 
-The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
+The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`. The first command below prints these three values for `refs` and `unused`.
 
 <!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py symbol app_data_path --language cpp
-python3 tools/navigation/code_lookup.py symbol app_data_path --language cpp \
-  | awk -F'[: ]+' '$4 == "app_data_path" { print $1, $2, $3; exit }' \
-  | { read -r file line col && python3 tools/navigation/code_lookup.py refs "$file" "$line" "$col"; }
+python3 tools/navigation/code_lookup.py refs <file> <line> <column>
 ```
 
 `refs` gives the declaration and each use that the server resolves. Three kinds of use stay out of the result:
@@ -429,9 +428,7 @@ python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.
 
 <!-- recipe -->
 ```sh
-python3 tools/navigation/code_lookup.py symbol app_data_path --language cpp \
-  | awk -F'[: ]+' '$4 == "app_data_path" { print $1, $2, $3; exit }' \
-  | { read -r file line col && python3 tools/navigation/code_lookup.py unused "$file" "$line" "$col"; }
+python3 tools/navigation/code_lookup.py unused <file> <line> <column>
 ```
 
 `rename` applies the edits of the server and prints the edit count for each file. Then a word search of all tracked files lists each line that keeps the old name as `not changed`. Check these lines. Code for another platform, untyped Python code, comments, documentation and export aliases can need an edit by hand.
