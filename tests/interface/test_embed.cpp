@@ -372,7 +372,8 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
     using namespace caliper_host;
 
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     const int W = 4, H = 3;
@@ -381,7 +382,6 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (offscreen attach failed, §7 case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -418,7 +418,7 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
     CHECK(got == ref);   // byte-exact: the embed-core-wired seam == the CPU ref
 
     bridge->release_texture(id);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ===========================================================================
