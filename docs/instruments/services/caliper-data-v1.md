@@ -84,7 +84,7 @@ This example caps metrics and artifacts at 1 GB and gives the data store 8 GB:
 
 <!-- recipe -->
 ```bash
-CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./build/caliper
+CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./cmake-build-release/caliper
 ```
 
 ### C++ Sugar
