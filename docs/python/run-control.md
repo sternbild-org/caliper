@@ -4,7 +4,7 @@ kind: concept
 
 # Run Control
 
-Run control lets viewers pause a training script, step it one batch at a time, update registered parameters, invoke registered actions, and apply live model interventions without breaking step atomicity. Remote controls use Caliper Net. Parameter changes take effect at once in the initial state. The script applies pending changes at checkpoints and during holds.
+Run control lets viewers pause a training script and step it one batch at a time. It also lets viewers update registered parameters, invoke registered actions, and apply live model interventions. These five run-control operations do not break step atomicity. Remote controls use Caliper Net. Parameter changes take effect at once in the initial state. The script applies pending changes at checkpoints and during holds.
 
 ```mermaid
 flowchart LR
