@@ -1,4 +1,5 @@
 // live_views_scene.cpp: the scene view in the typed live views (live_views_scene.h).
+#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/live/live_views_scene.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -10,6 +11,7 @@
 #include "runtime/live/camera_input.h"
 #include "core/platform/mouse_latency.h"
 #include "runtime/live/live_scene.h"
+#include "runtime/loading/view_loading.h"
 #include "runtime/live/scene_overlays.h"
 #include "runtime/scene/pick.h"   // PickResult
 #if defined(CALIPER_HAVE_DRAW)
@@ -605,6 +607,12 @@ SceneRectResult draw_scene_view_in_rect(SceneView& view, float pixel_scale, cons
     if (!sc->render(uint32_t(want_w), uint32_t(want_h), scale, clear, &why) && !why.empty()) sc->note(why);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
+    if (sc->waiting_for_frame()) {
+        caliper_host::ViewLoading::note_panel_loading_surface();
+        caliper_ui::draw_scene_wait(dl, p0, p1, {}, sc->compiling());
+        if (released) state.down = state.selecting = false;
+        return SceneRectResult::drawn;
+    }
     draw_scene_image(*sc, *dl, p0, p1);
     std::vector<caliper_host::LabelRect> keep_clear;   // the view's own texts, which no label covers
     if (!sc->notes().empty()) {

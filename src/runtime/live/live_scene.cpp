@@ -119,8 +119,7 @@ void SceneView::ShapesDeleter::operator()(caliper_draw::ScenePieces* p) const {
 }
 
 SceneView::SceneView(caliper_gfx::Backend& backend, const caliper_gfx::ProgramDesc* programs)
-    : gfx_(backend), serial_(++g_view_serial) {
-    (void)programs;
+    : gfx_(backend), programs_(programs), serial_(++g_view_serial) {
 #if defined(CALIPER_SCENE_PIECES)
     shapes_.reset(new caliper_draw::ScenePieces());
 #endif
@@ -176,6 +175,7 @@ struct SceneView::ColorTarget {
 SceneView::~SceneView() {
     program_pick_.reset();   // its readbacks go back to the layer with the view
     shape_pick_.reset();
+    requested_.reset();
     draws_.clear();
     shapes_.reset();
     if (id_) gfx_.release(id_);
@@ -499,7 +499,7 @@ std::vector<LabelAnchor> SceneView::labels() const {
 // ---- picking ---------------------------------------------------------------------------------------
 
 bool SceneView::request_pick(float x, float y, std::string* why) {
-    if (!width_ || !height_ || !id_) {
+    if (!picture_ || !width_ || !height_ || !id_) {
         if (why) *why = "the scene view has not drawn yet";
         return false;
     }
@@ -576,7 +576,7 @@ bool SceneView::normalized_program_camera() const {
     return program_pan_zoom() && !tree_.scene_bounds().valid;
 }
 
-void SceneView::sync_shapes() {
+void SceneView::sync_shapes(uint32_t width, uint32_t height) {
     piece_highlight_ = false;
 #if defined(CALIPER_SCENE_PIECES)
     if (!shapes_) return;
@@ -598,8 +598,8 @@ void SceneView::sync_shapes() {
             }
         }
     uint64_t lit = 0;
-    piece_highlight_ = !rows.empty() && shapes_->set_highlight(rows, clear_, width_, height_, &lit);
-    if (!piece_highlight_) shapes_->set_highlight({}, clear_, width_, height_, nullptr);
+    piece_highlight_ = !rows.empty() && shapes_->set_highlight(rows, clear_, width, height, &lit);
+    if (!piece_highlight_) shapes_->set_highlight({}, clear_, width, height, nullptr);
     highlighted_ = piece_highlight_ ? lit : 0;
 #endif
 }
@@ -721,31 +721,22 @@ void SceneView::reconcile_programs() {
     const uint64_t srev = shapes ? shapes->revision() : ~1ull, frev = draw_feed_ ? draw_feed_->revision() : ~1ull,
                    mrev = marks ? marks->revision() : ~1ull;
     if (srev == shape_revision_ && frev == draw_revision_ && mrev == marks_revision_) return;
-    shape_revision_ = srev;
-    draw_revision_ = frev;
-    marks_revision_ = mrev;
     const bool webgpu = std::strcmp(gfx_.caps().backend, "webgpu") == 0 || std::strcmp(gfx_.caps().backend, "dawn") == 0;
-    std::vector<std::unique_ptr<ProgramSlot>> next;
-    for (caliper_draw::DrawFeed* feed : {shapes, draw_feed_, marks}) {
-        if (!feed) continue;
+    auto append = [&](Programs& next, caliper_draw::DrawFeed* feed) {
+        if (!feed) return;
         const bool shape = feed == shapes, mark = feed == marks;
         for (const caliper_draw::PanelProgram& p : feed->programs()) {
             if (!p.refused.ok()) continue;   // the feed reports a refusal before any runtime
-            std::unique_ptr<ProgramSlot> slot;
-            for (size_t i = 0; i < draws_.size(); ++i) {
-                auto& d = draws_[i];
-                if (d && d->shape == shape && d->marks == mark && d->program == p.instance.program &&
-                    d->revision == p.revision) {
-                    // Draw order resolves equal depths. A feed revision alone
-                    // can concern a different panel.
-                    if (!mark && i != next.size()) pick_dirty_ = true;
-                    slot = std::move(d);
-                    break;
-                }
-            }
+            auto find = [&](const Programs& set) -> std::shared_ptr<ProgramSlot> {
+                for (const auto& d : set)
+                    if (d->shape == shape && d->marks == mark && d->program == p.instance.program &&
+                        d->revision == p.revision) return d;
+                return {};
+            };
+            auto slot = find(draws_);
+            if (!slot && requested_) slot = find(*requested_);
             if (!slot) {
-                if (!mark) pick_dirty_ = true;   // a new ID or depth writer
-                slot = std::make_unique<ProgramSlot>();
+                slot = std::make_shared<ProgramSlot>();
                 slot->program = p.instance.program;
                 slot->revision = p.revision;
                 slot->shape = shape;
@@ -753,22 +744,74 @@ void SceneView::reconcile_programs() {
                 slot->runtime = std::make_unique<caliper_draw::DrawRuntime>(gfx_, webgpu, feed->checks());
                 slot->runtime->install(p.piece, p.instance, p.pick_id);
                 slot->installed = std::chrono::steady_clock::now();
-#if defined(CALIPER_SCENE_PIECES)
-                if (shape) shapes_->installed(p.instance.program);
-#endif
-                report_state(feed, &slot->reported, &slot->reported_step, &slot->reported_ms,
-                             &slot->reported_frames, &slot->reported_draws, &slot->reported_instances,
-                             &slot->reported_warning, *slot->runtime);
             }
             next.push_back(std::move(slot));
         }
+    };
+    if (srev != shape_revision_ || mrev != marks_revision_) {
+        // The device already has every tree result. Keep the current blueprint between
+        // the tree and its highlight, even when the next blueprint is incomplete.
+        Programs next;
+        append(next, shapes);
+        for (const auto& slot : draws_)
+            if (!slot->shape && !slot->marks) next.push_back(slot);
+        append(next, marks);
+        shape_revision_ = srev;
+        marks_revision_ = mrev;
+        set_draws(std::move(next));
     }
-    for (const auto& d : draws_)
-        if (d && !d->marks) pick_dirty_ = true;   // a removed writer
-    draws_ = std::move(next);   // a program no longer in the feed releases its objects
+    if (frev != draw_revision_) {
+        Programs next;
+        append(next, draw_feed_);
+        draw_revision_ = frev;
+        requested_ = std::move(next);
+        changed();
+    }
+#endif
+}
+
+void SceneView::publish_programs() {
+#if defined(CALIPER_HAVE_DRAW)
+    compiling_ = false;
+    if (requested_)
+        for (auto& d : *requested_)
+            if (!d->runtime->poll_install()) compiling_ = true;
+    if (key_masks_ && !key_masks_->prepare()) {
+        if (key_masks_->error().empty()) compiling_ = true;
+        else note(key_masks_->error());
+    }
+    if (compiling_ || !requested_) return;
+
+    Programs next;
+    for (const auto& slot : draws_) if (slot->shape) next.push_back(slot);
+    next.insert(next.end(), requested_->begin(), requested_->end());
+    for (const auto& slot : draws_) if (slot->marks) next.push_back(slot);
+    requested_.reset();
+    set_draws(std::move(next));
+#endif
+}
+
+void SceneView::set_draws(Programs next) {
+#if defined(CALIPER_HAVE_DRAW)
+    // A refusal is a result. Publish each status with the set that will draw this frame.
+    auto previous = std::move(draws_);
+    draws_ = std::move(next);
+    for (size_t i = 0; i < draws_.size(); ++i) {
+        auto& d = draws_[i];
+        if (!d->marks && (i >= previous.size() || previous[i] != d)) pick_dirty_ = true;
+#if defined(CALIPER_SCENE_PIECES)
+        if (d->shape && d->reported < 0) shapes_->installed(d->program);
+#endif
+        report_state(slot_feed(*d), &d->reported, &d->reported_step, &d->reported_ms, &d->reported_frames,
+                     &d->reported_draws, &d->reported_instances, &d->reported_warning, *d->runtime);
+    }
+    for (size_t i = draws_.size(); i < previous.size(); ++i)
+        if (!previous[i]->marks) pick_dirty_ = true;
     refresh_piece_notes();
     panel_over_ = 0;
     changed();
+#else
+    (void)next;
 #endif
 }
 
@@ -812,6 +855,7 @@ bool SceneView::prepare_program_targets(std::string* why) {
 }
 
 void SceneView::draw_programs() {
+    awaiting_inputs_ = false;
 #if defined(CALIPER_HAVE_DRAW)
     const auto now = std::chrono::steady_clock::now();
     const double dt = last_program_frame_.time_since_epoch().count() == 0
@@ -926,6 +970,8 @@ void SceneView::draw_programs() {
             caliper_gfx::Frame color;
             d->runtime->encode_color(&color, &draw_target);
             if (!gfx_.submit(std::move(color))) d->runtime->frame_refused(gfx_.last_error());
+        } else if (!picture_ && gfx_.scenes->interactive && d->runtime->waiting_for_resources()) {
+            awaiting_inputs_ = true;
         }
         const auto step = d->reported_step;
         const auto draws = d->reported_draws;
@@ -1157,7 +1203,7 @@ PickResult SceneView::poll_pick(Hit* out) {
 
 uint64_t SceneView::request_program_pick(float x, float y, std::string* why) {
 #if defined(CALIPER_HAVE_DRAW)
-    if (!external_draws() || !id_) {
+    if (!picture_ || !external_draws() || !id_) {
         if (why) *why = "the view draws no program";
         return 0;
     }
@@ -1599,7 +1645,25 @@ bool SceneView::render(uint32_t width, uint32_t height, float pixel_scale, uint3
     if (tree_.revision() != drawn_revision_ || tree_.pose_revision() != drawn_pose_) changed();
     // The feed's programs draw in every frame: their time, their draw state and their resources
     // move. Scene pieces draw when the scene changes.
+    if (dirty_ || compiling_) {
+        tree_.update();
+        sync_shapes(width, height);
+    }
+#if defined(CALIPER_SCENE_PIECES)
+    if (!picture_ && !caliper_draw::ScenePieces::ready(gfx_, programs_)) {
+        compiling_ = true;
+        gpu_clicked_ = false;
+        gpu_region_kind_ = 0;
+        return true;
+    }
+#endif
     reconcile_programs();
+    publish_programs();
+    if (compiling_ && !picture_) {
+        gpu_clicked_ = false;
+        gpu_region_kind_ = 0;
+        return true;
+    }
     if (active_external_draws()) changed();
     // The piece selects the host camera even when the empty scene defaults to 3-D.
     const bool pan_zoom = program_pan_zoom();
@@ -1671,7 +1735,6 @@ bool SceneView::render(uint32_t width, uint32_t height, float pixel_scale, uint3
     }
 
     const auto t0 = std::chrono::steady_clock::now();
-    tree_.update();
     // The view follows the scene until the person moves its camera: it opens on its starting
     // camera, filled from the fit, once the scene has bounds, and frames them again when they
     // grow past what it framed (a late attach, parts that arrive one by one) or when the picture
@@ -1728,14 +1791,7 @@ bool SceneView::render(uint32_t width, uint32_t height, float pixel_scale, uint3
             fitted_aspect_ = aspect;
         }
     }
-    // Reconcile library pieces with the updated scene tree.
-    sync_shapes();
-    reconcile_programs();
-    // A late frame draws late and is never dropped: a late program submits nothing until its frame
-    // is done (DrawRuntime::encode), thus a clear now would leave the target without its draw. The
-    // view keeps the picture it holds and stays changed, and poll() marks it changed again when the
-    // frame is done. A target without a picture takes what the other programs draw meanwhile.
-    // GPU selection replays cached color passes and applies the current gesture even while late.
+    // A late program keeps its submitted frame until the GPU completes it.
     const bool late = late_programs();
     if (late && picture_ && !(key_masks_ && (gpu_pick_dirty_ || gpu_hovered_))) return true;
     cost_.compile_ms = ms_since(t0);
@@ -1759,11 +1815,12 @@ bool SceneView::render(uint32_t width, uint32_t height, float pixel_scale, uint3
         if (why) *why = "the layer refused the frame: " + gfx_.last_error();
         return false;
     }
+    draw_programs();
+    if (awaiting_inputs_) return true;
     ++cost_.frames;
     ++generation_;
     dirty_ = false;
     picture_ = true;
-    draw_programs();
     // Publish one version after all writers submit. Compare the camera after
     // the fit, because a press can restore it before the draw.
     const ViewCamera camera = effective_camera();

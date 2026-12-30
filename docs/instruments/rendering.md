@@ -33,6 +33,20 @@ Instruments written in C++ render only through ImGui and ImPlot and never issue 
 
 Vulkan supplies the Windows app interface and tensor textures without a scene draw path. Metal is the sole desktop backend on macOS, and Vulkan is the sole desktop backend on Windows. [No Fallback Renderer](#no-fallback-renderer) defines behavior when a backend cannot start. Every backend produces byte-identical pixels for the same tensor, and the graphics test suite compares backend readbacks against the CPU reference conversion.
 
+## Scene Programs
+
+Metal on macOS and Vulkan on Linux use one compiler per device. The worker prepares the shader functions and pipelines for a scene. The frame thread takes the complete objects and draws each pass before it shows the picture. A new program revision replaces the previous request. Views on the same device share a request for the same program.
+
+The device keeps the results for all built-in shape programs, the key mask and the selection colormap. The first interactive scene waits for these results. Each tree change then updates the shapes and highlights in the same frame. The blueprint programs change together after the last result. A refusal counts as a result. The frame thread can still create pipelines for tensors and images.
+
+<!-- by hand: The renderer hooks and the region program select the scene path for each system. -->
+| System | Difference | Reason |
+|---|---|---|
+| Linux Vulkan | A separate pass writes the region mask. | This path uses checked atomic operations. |
+| Windows Vulkan | The renderer has no scene programs. | It supplies the app interface and tensor textures. |
+| Browser WebGPU | The browser creates the program on the main thread. | The native device worker runs only in the desktop app. |
+| CUDA | The producer creates its own kernels. | CUDA supplies data for the renderer. |
+
 ## No Fallback Renderer
 
 Caliper uses Metal on macOS and Vulkan on Windows. On Linux, a build with Vulkan uses the native Vulkan renderer. Caliper JS uses WebGPU. Caliper has no native fallback renderer because the OpenGL renderer no longer exists.

@@ -282,7 +282,9 @@ public:
     bool render(uint32_t width, uint32_t height, float pixel_scale, uint32_t clear_rgba, std::string* why);
     // Picks up the GPU time of completed frames; call once per frame.
     void poll();
-    bool has_target() const { return bool(color_); }
+    bool compiling() const { return compiling_; }
+    bool waiting_for_frame() const { return (compiling_ && !picture_) || awaiting_inputs_; }
+    bool has_target() const { return picture_; }
     uint64_t imgui_texture() const;
     // A retained target stays immutable until its last cached frame releases it.
     std::shared_ptr<const void> retain_color_target() const { return color_target_; }
@@ -367,6 +369,7 @@ private:
     void changed() { dirty_ = true; }
 
     caliper_gfx::Backend& gfx_;
+    const caliper_gfx::ProgramDesc* programs_;
     caliper_draw::KeyMasks* key_masks_ = nullptr;
     std::vector<std::shared_ptr<const int>> key_mask_consumers_;
     std::map<std::pair<std::string, int>, PickBinding> pick_bindings_;
@@ -430,6 +433,7 @@ private:
     uint32_t width_ = 0, height_ = 0, clear_ = 0;
     float scale_ = 1.0f;
     uint64_t target_creates_ = 0;
+    bool compiling_ = false, awaiting_inputs_ = false;
     bool picture_ = false;             // the colour target holds a submitted frame since it was made
     uint64_t drawn_revision_ = 0, drawn_pose_ = 0;
     caliper_scene::ViewCamera drawn_camera_;   // the camera of the last submitted frame
@@ -437,7 +441,11 @@ private:
     // The programs of pieces: their runtimes with their pending submits, the feed's revision drawn,
     // the ID target, the host's colormaps, the pointer and the polls over the panel's limit.
     struct ProgramSlot;
-    std::vector<std::unique_ptr<ProgramSlot>> draws_;
+    // Only blueprint slots wait together. The current tree surrounds them with shapes and marks.
+    using Programs = std::vector<std::shared_ptr<ProgramSlot>>;
+    void set_draws(Programs next);
+    Programs draws_;
+    std::optional<Programs> requested_;
     // The shapes' pieces, their revision drawn, and the pick of their IDs that request_pick() asks
     // beside the pick pass: its readback, whether it and the pass answered, and their hits.
     // Deleted in live_scene.cpp, which knows the type only where the build has the pieces.
@@ -449,7 +457,7 @@ private:
     std::unique_ptr<caliper_scene::FramePick> shape_pick_;
     bool shape_asked_ = false;
     uint64_t shape_generation_ = 0;   // the pick generation that the readback reads
-    void sync_shapes();
+    void sync_shapes(uint32_t width, uint32_t height);
     void refresh_piece_notes();
     bool external_draws() const;
     bool active_external_draws() const;
@@ -468,6 +476,7 @@ private:
     void reconcile_programs();
     bool prepare_program_targets(std::string* why);
     void draw_programs();
+    void publish_programs();
     void poll_programs();
 
     SceneCounts counts_;

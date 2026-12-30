@@ -137,6 +137,11 @@ bool ImGuiScene::finish(UiSceneProvider* provider, const UiLookColors& look) {
         scene_splitter_.SetCurrentChannel(dl, 0);
         if (provider) {
             last_scene_input_ = provider->finish_viewport(dl);
+            if (last_scene_input_.waiting) {
+                // Hide the overlays until the first scene draw.
+                scene_splitter_._Channels[1]._CmdBuffer.clear();
+                scene_splitter_._Channels[1]._IdxBuffer.clear();
+            }
         } else {
             const ImVec2 p0(scene_rect_.x, scene_rect_.y);
             const ImVec2 p1(scene_rect_.x + scene_rect_.w, scene_rect_.y + scene_rect_.h);

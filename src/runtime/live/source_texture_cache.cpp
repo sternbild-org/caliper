@@ -405,6 +405,9 @@ void SourceTextureCache::release(caliper_gfx::Backend* gfx) {
     }
     cmap_group1 = {};
     cmap_pipeline = {};
+#if defined(CALIPER_SCENE_COMPILER)
+    cmap_compile = {};
+#endif
     cmap_program = {};
 }
 
@@ -507,6 +510,10 @@ bool SourceTextureCache::ensure_colormap_pipeline(caliper_gfx::Backend* gfx, con
     if (cmap_program && cmap_pipeline && cmap_group1)
         return true;
     const std::uint32_t prog_idx = static_cast<std::uint32_t>(caliper_gfx::shaders::ProgramId::colormap_texture);
+#if defined(CALIPER_SCENE_COMPILER)
+    if (gfx->compile_device() &&
+        !cmap_compile.prepare(*gfx, programs[prog_idx], cmap_program, cmap_pipeline)) return false;
+#endif
     if (!cmap_program) {
         cmap_program = gfx->create_program(programs[prog_idx]);
         if (!cmap_program)

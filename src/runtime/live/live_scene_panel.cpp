@@ -2,6 +2,7 @@
 #include "runtime/live/live_scene_panel.h"
 
 #include "runtime/embed/embed_core.h"
+#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/embed/render_stats.h"
 #include "runtime/live/live_panel_chrome.h"
 #include "runtime/live/live_panel_events.h"
@@ -179,7 +180,12 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     v.set_target_size((int)sc->width(), (int)sc->height());
     v.set_target_count(sc->target_creates());
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    draw_scene_image(*sc, *dl, p0, ImVec2(p0.x + avail.x, p0.y + avail.y));
+    const ImVec2 end(p0.x + avail.x, p0.y + avail.y);
+    if (sc->waiting_for_frame()) {
+        caliper_ui::draw_scene_wait(dl, p0, end, {}, sc->compiling());
+        return;
+    }
+    draw_scene_image(*sc, *dl, p0, end);
     std::string bar_text;   // where the bar is, for the UI driver's `where` and the module's geometry
     v.set_scale_bar({}, {});
     std::vector<caliper_host::LabelRect> keep_clear;   // the view's own texts, which no label covers
