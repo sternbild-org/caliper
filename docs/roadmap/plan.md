@@ -414,9 +414,9 @@ The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-comm
 | Vulkan Capture Request | `vulkan_capture_request_linux` (done) | State and failure reason of one window capture request | Frame | Owner First |
 | Vulkan Frame Readback | `vulkan_frame_readback_linux` (done) | Mapped transfer buffer, pixel extent and serial of the copy | Renderer thread | Owner First |
 | Vulkan Display Binding | `vulkan_display_binding_linux` (done) | Device and context pair, active and window display references, dispatch lock and scoped bindings | Renderer thread, with guarded shared dispatch | Owner First |
-| Vulkan UI Textures | `vulkan_ui_textures_linux` | Descriptor and texture maps, image claims and last-use serials, graphics, tensor and slot renderer references | Renderer thread | Owner First |
-| Vulkan Frame Submission | `vulkan_frame_submission_linux` | Targets, rebuild flag, acquired image index, frame resources and submission and completion serials | Renderer thread | Owner First |
-| Linux Vulkan Renderer | `linux_vulkan.h`, `platform/linux_vulkan.cpp`, `test_linux_vulkan.cpp` | Renderer attachment, borrowed window and ImGui context, ImGui and GLFW backend state, retained window graphics reference, frame waits, draw provider and renderer failure | Renderer thread | Center |
+| Vulkan UI Textures | `vulkan_ui_textures_linux` (done) | Descriptor and texture maps, image claims and last-use serials, graphics, tensor and slot renderer references | Renderer thread | Owner First |
+| Vulkan Frame Submission | `vulkan_frame_submission_linux` (done) | Targets, rebuild flag, acquired image index, frame resources and submission and completion serials | Renderer thread | Owner First |
+| Linux Vulkan Renderer | `linux_vulkan.h`, `platform/linux_vulkan.cpp`, `test_linux_vulkan.cpp` (done) | Renderer attachment, borrowed window and ImGui context, ImGui and GLFW backend state, retained window graphics reference, frame waits, draw provider and renderer failure | Renderer thread | Center |
 
 The split follows Platform Conditions. The renderer thread is the desktop frame thread or the thread that owns the offscreen canvas. The five new components are private to `src/runtime/renderer/platform/`. Their tests use the same root names in the renderer test folder. The Linux and Windows factories stay separate.
 

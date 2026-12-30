@@ -13,10 +13,13 @@ caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_ext
     LIBS caliper_tensor_extent)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)
     target_sources(caliper_renderer_tests PRIVATE
+        src/runtime/renderer/tests/platform/test_linux_vulkan.cpp
         src/runtime/renderer/tests/platform/test_vulkan_display_binding_linux.cpp
         src/runtime/renderer/tests/platform/test_vulkan_frame_readback_linux.cpp
+        src/runtime/renderer/tests/platform/test_vulkan_frame_submission_linux.cpp
+        src/runtime/renderer/tests/platform/test_vulkan_ui_textures_linux.cpp
         src/runtime/renderer/tests/platform/test_vulkan_capture_request_linux.cpp)
-    target_link_libraries(caliper_renderer_tests PRIVATE caliper_vulkan_backend)
+    target_link_libraries(caliper_renderer_tests PRIVATE caliper_vulkan_backend imgui)
 endif()
 
 caliper_module_tests(instrument_host KEEP_MAC SOURCES
