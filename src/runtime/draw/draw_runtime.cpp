@@ -1245,6 +1245,17 @@ gfx::Buffer make_buffer(gfx::Backend& g, std::uint64_t size, std::uint32_t usage
 
 // ---- decode ------------------------------------------------------------------------------
 
+std::optional<Instance::BufferSource> Instance::buffer_source(const std::string& input) const {
+    const auto it = bind.find(input);
+    if (it == bind.end()) return std::nullopt;
+    const auto& value = it->second;
+    constexpr std::string_view prefix = "program:";
+    if (value.compare(0, prefix.size(), prefix) != 0) return std::nullopt;
+    const auto slash = value.find('/', prefix.size());
+    if (slash == std::string::npos || slash == prefix.size() || slash + 1 == value.size()) return std::nullopt;
+    return BufferSource{value.substr(prefix.size(), slash - prefix.size()), value.substr(slash + 1)};
+}
+
 Verdict DrawRuntime::decode(std::string_view declaration_json, std::string_view common_wgsl, std::string_view draw_wgsl,
                             caliper_builder::blueprint::Piece* piece, Instance* instance, const DrawChecks& checks,
                             std::string_view derive_wgsl) {
@@ -1428,6 +1439,8 @@ Verdict DrawRuntime::begin_install(const cs::Piece& piece, const Instance& insta
         s.id = in.name;
         s.keep_cpu = cpu_ids.count(in.name) != 0;
         s.unbound = in.optional && instance.bind.find(in.name) == instance.bind.end();
+        // A panel can only supply buffer inputs with a program source. Other feeds supply slots directly.
+        s.awaiting_version = !s.unbound && (!instance.inputs || instance.buffer_source(in.name));
         if (Verdict v = c.layout(in.layout, &s.layout); !v.ok()) return refuse(v);
         // Another program's published buffer: at most kPublishedResourceBytesMax, whatever its stride.
         s.declared_bytes = std::min<std::uint64_t>(cp::layout_bytes(s.layout, pl::kCountMax),
@@ -1763,6 +1776,8 @@ Verdict DrawRuntime::set_resource(const ResourceVersion& version) {
     if (s->unbound)
         return refusal(cp::kProgramUnknownResource,
                        "The optional input " + s->id + " of " + m.instance.program + " is unbound and takes no version.");
+    // A refusal answers the first request but leaves the last accepted version intact.
+    s->awaiting_version = false;
     const std::string where = "resources[" + s->id + "]";
     if (version.size > 0 && version.bytes == nullptr)
         return refusal(cp::kProgramBadResource, "A version of " + s->id + " has a size but no bytes.", where);
@@ -1922,7 +1937,7 @@ std::uint64_t DrawRuntime::presentation_uploads() const { return impl_->resource
 bool DrawRuntime::waiting_for_resources() const {
     const auto& m = *impl_;
     if (m.status.state != DrawState::compiled && m.status.state != DrawState::running) return false;
-    return std::any_of(m.slots.begin(), m.slots.end(), [](const auto& slot) { return !slot.has_version; });
+    return std::any_of(m.slots.begin(), m.slots.end(), [](const auto& slot) { return slot.awaiting_version; });
 }
 
 bool DrawRuntime::encode(std::vector<caliper_gfx::Frame>* frames, const FrameInputs& in, const HostTarget& target) {
@@ -1938,7 +1953,8 @@ bool DrawRuntime::encode(std::vector<caliper_gfx::Frame>* frames, const FrameInp
     }
     if (m.late) return false;   // nothing piles up behind a frame that is not done
     if (!target.color || target.width == 0 || target.height == 0) return false;
-    if (waiting_for_resources()) return false;
+    for (const auto& slot : m.slots)
+        if (!slot.has_version) return false;
     gfx::Backend& g = *m.gfx;
     const cs::Draw& draw = *m.piece.draw;
 

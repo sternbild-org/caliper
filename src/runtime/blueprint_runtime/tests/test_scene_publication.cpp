@@ -7,6 +7,7 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/draw/library_pieces.h"
 #include "runtime/draw/scene_compiler.h"
+#include "runtime/draw/scene_pieces.h"
 #include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/live/live_panel_store.h"
 #include "runtime/live/live_scene.h"
@@ -752,6 +753,73 @@ TEST_CASE("StoppedOnFirstDraw") {
     CHECK(p.feed.states.at("field").frames == 1);
     CHECK(p.feed.states.at("second").state == cd::DrawState::stopped);
     CHECK(p.feed.states.at("second").error.message.find("Stopped second") != std::string::npos);
+}
+
+TEST_CASE("A refused resource version releases the first scene and a later version draws") {
+    PanelRevision r;
+    r.p.release();
+    auto& view = r.p.view;
+    shape(view, "point");
+    r.blueprint.programs.back().panel = "plot";
+    r.host.set_resources([&](const auto& name, const auto&, auto, auto* out, auto*) {
+        *out = fixture::version("pattern", r.p.feed.values, *r.step);
+        if (name == "first" && *r.step == 1) --out->size;
+        return true;
+    });
+    r.host.reconcile(r.blueprint);
+    REQUIRE(caliper::source_gate(r.host.feed("plot")->sources()).complete());
+    r.p.draw();
+    drain(r.p.backend);
+    r.p.draw();
+    REQUIRE_FALSE(view.compiling());
+    REQUIRE(view.shape_runtimes().size() == 1);
+    CHECK(view.shape_runtimes().front()->status().draws > 0);
+    const auto programs = view.draw_runtimes();
+    REQUIRE(programs.size() == 2);
+    CHECK(programs[0]->instance().program == "field");
+    CHECK(programs[0]->status().frames == 0);
+    CHECK(programs[0]->status().draws == 0);
+    CHECK(programs[1]->status().draws > 0);
+    CHECK_FALSE(view.waiting_for_frame());
+    CHECK(view.has_target());
+    r.step = 2;
+    r.p.draw();
+    CHECK(programs[0]->status().resource_step == 2);
+    CHECK(programs[0]->status().draws > 0);
+}
+
+TEST_CASE("A buffer without a source cannot hold the other programs") {
+    PanelRevision r;
+    r.p.release();
+    r.blueprint.programs.back().panel = "plot";
+    auto& bindings = r.blueprint.programs.front().bind;
+    SUBCASE("No binding") { bindings.clear(); }
+    SUBCASE("A tensor instead of a buffer") { bindings["pattern"] = "live:pattern"; }
+    r.host.reconcile(r.blueprint);
+    REQUIRE(caliper::source_gate(r.host.feed("plot")->sources()).complete());
+    r.p.draw();
+    drain(r.p.backend);
+    r.p.draw();
+    REQUIRE_FALSE(r.p.view.compiling());
+    REQUIRE(r.p.view.draw_runtimes().size() == 2);
+    CHECK(r.drawn().status().frames == 0);
+    CHECK(r.p.view.draw_runtimes().back()->status().draws > 0);
+    CHECK(r.p.view.has_target());
+}
+
+TEST_CASE("A refused resource of a shape ends the wait for its batch") {
+    Publication p;
+    p.view.set_draw_feed(nullptr);
+    shape(p.view, "line", true);
+    cd::PieceBatch batch;
+    batch.piece = "lines";
+    // The first resource lacks the bytes of its segment. The batch has no later delivery.
+    batch.resources = {{"segments", 1, {}}, {"picks", 0, {}}, {"info", 0, {}}};
+    p.view.set_piece_batch("line", caliper_scene::Primitive::Lines, &batch);
+    p.draw();
+    REQUIRE(p.view.shape_runtimes().size() == 1);
+    CHECK(p.view.shape_runtimes().front()->status().frames == 0);
+    CHECK(p.view.has_target());
 }
 
 TEST_CASE("EmptyVersionAfterMissingInput") {

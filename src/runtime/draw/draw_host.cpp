@@ -49,17 +49,6 @@ Verdict review(const cs::Blueprint& blueprint, const cs::Program& p, const cs::P
     return refusal(cp::kProgramNeedsReview, v.message, "piece");
 }
 
-// "program:<id>/<resource>" as its two names; false for another form.
-bool program_binding(const std::string& bind, std::string* program, std::string* resource) {
-    static const std::string prefix = "program:";
-    if (bind.compare(0, prefix.size(), prefix) != 0) return false;
-    const auto slash = bind.find('/', prefix.size());
-    if (slash == std::string::npos) return false;
-    *program = bind.substr(prefix.size(), slash - prefix.size());
-    *resource = bind.substr(slash + 1);
-    return !program->empty() && !resource->empty();
-}
-
 }  // namespace
 
 nlohmann::json draw_status_json(const DrawStatus& s) {
@@ -141,10 +130,8 @@ public:
                 if (resource.publish) add(record.program, resource.id, resource.id);
             for (const auto& input : record.draw.piece.inputs) {
                 if (input.kind != cs::InputKind::buffer) continue;
-                const auto binding = record.draw.instance.bind.find(input.name);
-                std::string program, resource;
-                if (binding != record.draw.instance.bind.end() && program_binding(binding->second, &program, &resource))
-                    add(program, resource, input.name);
+                if (const auto source = record.draw.instance.buffer_source(input.name))
+                    add(source->program, source->resource, input.name);
             }
         }
         return out;
@@ -176,10 +163,8 @@ public:
                 if (resource.publish) add(record.program, resource.id, resource.id);
             for (const auto& input : record.draw.piece.inputs) {
                 if (input.kind != cs::InputKind::buffer) continue;
-                const auto binding = record.draw.instance.bind.find(input.name);
-                std::string program, resource;
-                if (binding != record.draw.instance.bind.end() && program_binding(binding->second, &program, &resource))
-                    add(program, resource, input.name);
+                if (const auto source = record.draw.instance.buffer_source(input.name))
+                    add(source->program, source->resource, input.name);
             }
             out->captured.push_back(std::move(p));
         }
@@ -222,10 +207,8 @@ public:
             if (res.publish) give(instance.program, res.id, res.id);
         for (const cs::PieceInput& input : piece.inputs) {
             if (input.kind != cs::InputKind::buffer) continue;
-            const auto b = instance.bind.find(input.name);
-            std::string program, resource;
-            if (b != instance.bind.end() && program_binding(b->second, &program, &resource))
-                give(program, resource, input.name);
+            if (const auto source = instance.buffer_source(input.name))
+                give(source->program, source->resource, input.name);
         }
         in->params = host_.pack_params(piece, instance);
         in->selection = host_.selection_;

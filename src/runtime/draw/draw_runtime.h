@@ -102,6 +102,9 @@ struct Instance {
     caliper_builder::blueprint::PieceFrom from = caliper_builder::blueprint::PieceFrom::workspace;
     // The panel and its installed slots share parameter references for this revision only.
     std::shared_ptr<struct PanelInputs> inputs;
+
+    struct BufferSource { std::string program, resource; };
+    std::optional<BufferSource> buffer_source(const std::string& input) const;
 };
 
 // One version of a published resource: the bytes of a RESOURCE message, or
@@ -289,7 +292,7 @@ public:
     // Uploads needed by the displayed version, excluding background history uploads.
     std::uint64_t presentation_uploads() const;
 
-    // A version with no elements is ready. A stopped or refused program needs no input.
+    // A version or a refusal ends the wait for that slot. A stopped or refused program needs no input.
     bool waiting_for_resources() const;
 
     // Records the program's passes of one frame into frames that it appends to

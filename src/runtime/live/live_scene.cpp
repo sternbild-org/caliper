@@ -970,7 +970,9 @@ void SceneView::draw_programs() {
             caliper_gfx::Frame color;
             d->runtime->encode_color(&color, &draw_target);
             if (!gfx_.submit(std::move(color))) d->runtime->frame_refused(gfx_.last_error());
-        } else if (!picture_ && gfx_.scenes->interactive && d->runtime->waiting_for_resources()) {
+        } else if (!picture_ && gfx_.scenes->interactive && !d->shape && !d->marks &&
+                   d->runtime->waiting_for_resources()) {
+            // Shapes and marks supply a whole batch in one call, even when the runtime refuses it.
             awaiting_inputs_ = true;
         }
         const auto step = d->reported_step;
