@@ -983,7 +983,8 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
 
 TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     std::vector<float> f(8 * 8, 0.5f);
@@ -1011,7 +1012,7 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (the gates case's canvas half): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
+        owner.reset();
         return;
     }
 
@@ -1049,11 +1050,15 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         vd.tensor = &tf;
         CHECK(caliper_core_view_tensor(core, &vd) == 1);
         caliper_core_frame(core);
-        caliper_core_shutdown(core);   // live view: released before the renderer
+        owner.reset();   // live view: released before the renderer
+    } else {
+        // The platform helper already shut down the core before it freed the device buffer.
+        owner.release();
     }
 
     // A fresh core after a shutdown-with-views works and starts empty.
-    CaliperCore* again = caliper_core_create(&d);
+    owner = caliper_test::create_core(d);
+    CaliperCore* again = owner.get();
     REQUIRE(again != nullptr);
     CHECK(caliper_core_view_count(again) == 0);
     CaliperCanvasDesc c2 = offscreen_desc(32, 32);
@@ -1064,7 +1069,7 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         CHECK(caliper_core_view_tensor(again, &vd) == 1);
         caliper_core_frame(again);
     }
-    caliper_core_shutdown(again);
+    owner.reset();
 }
 
 TEST_CASE("embed/error: last_error persists across succeeding calls and updates on set_error and raw refusals") {
