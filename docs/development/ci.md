@@ -341,7 +341,8 @@ Run the commands from the repository root in a Python environment.
 
 The link check reads the layer order from the `STRINGS` property of `CALIPER_TOP_LAYER` in the CMake cache.
 The CMake graph keeps the declared links in a cycle, where the codemodel can change the order of dependencies.
-The codemodel identifies compiled sources, object libraries and explicit build order.
+The codemodel identifies the compiled sources of each target.
+The graph also shows dependencies from `$<TARGET_OBJECTS:...>` and `add_dependencies`, which follow the same layer order.
 The check follows links through targets outside the layers. It excludes the separate CMake project in `web/wasm/`.
 
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.

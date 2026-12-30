@@ -1,4 +1,7 @@
-"""Reject every boundary violation in the source tree or a configured native build."""
+"""Reject every boundary violation in the source tree or a configured native build.
+
+No check permits an exception or compares violations with a base commit.
+"""
 
 import argparse
 from importlib import import_module

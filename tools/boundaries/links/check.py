@@ -65,16 +65,15 @@ def scan(build):
         model = read(entries["codemodel-v2"]["jsonFile"])
         if not model["configurations"]:
             raise ValueError("Empty CMake codemodel")
+        links = _read_graph(build / "links.dot")
         for config in model["configurations"]:
-            links = _read_graph(build / "links.dot")
-            targets = {ref["id"]: read(ref["jsonFile"]) for ref in config["targets"]}
-            layers = {t["name"]: _place(t, order) for t in targets.values() if t["type"] != "UTILITY"}
+            targets = (read(ref["jsonFile"]) for ref in config["targets"])
+            layers = {t["name"]: _place(t, order) for t in targets if t["type"] != "UTILITY"}
             if not layers:
                 raise ValueError("No targets in the CMake codemodel")
             missing = layers.keys() - links.keys()
             if missing:
                 raise ValueError("Missing targets in links.dot: " + ", ".join(sorted(missing)))
-            _adjust_links(links, targets)
             yield from _violations(links, layers, order)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
         yield build, f"Cannot read CMake link data: {error}"
@@ -123,23 +122,6 @@ def _place(target, order):
             or paths and all(p[0] == "third_party" for p in paths)):
         return "third_party"
     return None
-
-
-def _adjust_links(links, targets):
-    # CMake rearranges dependencies in a static cycle and adds transitive
-    # pairs. Use only the evidence for build order and source objects here.
-    for target in targets.values():
-        if target["type"] == "UTILITY":
-            continue
-        graph = target["backtraceGraph"]
-        for dep in target.get("dependencies", []):
-            other = targets[dep["id"]]
-            if "backtrace" in dep:
-                node = graph["nodes"][dep["backtrace"]]
-                if "command" in node and graph["commands"][node["command"]] == "add_dependencies":
-                    links[target["name"]].discard(other["name"])
-            elif other["type"] == "OBJECT_LIBRARY":
-                links[target["name"]].add(other["name"])
 
 
 def _violations(links, layers, order):

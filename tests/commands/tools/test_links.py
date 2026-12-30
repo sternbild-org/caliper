@@ -94,16 +94,32 @@ target_link_libraries(early PRIVATE bridge)
         with patch.dict(check.OUTSIDE, {"bridge": "Library of the example"}):
             self.assertEqual(self.findings(), [("early", "(first) -> bridge -> late (last)")])
 
-    def test_object_sources_and_links_exclude_build_order(self):
+    def test_build_order_cannot_hide_a_link(self):
+        self.configure("""
+add_library(order_first STATIC src/first/a.c)
+add_dependencies(order_first late)
+target_link_libraries(order_first PRIVATE late)
+add_library(link_first STATIC src/first/a.c)
+target_link_libraries(link_first PRIVATE late)
+add_dependencies(link_first late)
+""")
+        self.assertCountEqual(self.findings(), [
+            ("order_first", "(first) -> late (last)"),
+            ("link_first", "(first) -> late (last)"),
+        ])
+
+    def test_object_sources_links_and_build_order(self):
         self.configure("""
 add_library(objects OBJECT src/last/b.c)
 add_library(copy STATIC src/first/a.c $<TARGET_OBJECTS:objects>)
+add_dependencies(copy objects)
 add_library(link STATIC src/first/a.c)
 target_link_libraries(link PRIVATE objects)
 add_dependencies(early objects)
 """)
         self.assertCountEqual(self.findings(), [
             ("copy", "(first) -> objects (last)"),
+            ("early", "(first) -> objects (last)"),
             ("link", "(first) -> objects (last)"),
         ])
 
