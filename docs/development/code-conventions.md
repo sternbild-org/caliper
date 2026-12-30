@@ -104,7 +104,7 @@ Caliper versions Instrument ABI, service revisions, Caliper SDK, instruments, an
 
 All host chrome and instrument layouts follow [UI Principles](ui-principles.md), which give the visual direction and the text rules of the interface. Every host theme color reads from `sternbild_tokens.h` (pinned to `design-v2.1.0` in `cmake/SternbildTokens.cmake`). `src/runtime/ui/sternbild_theme_colors.inc` maps tokens into `sternbild::col`, and `sdk/js/colors/palette.gen.ts` mirrors them for TypeScript.
 
-`tools/colors/check_theme_colors.py` scans `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, and `src/runtime/ui/sternbild_fonts.h`. It fails on any raw color literal outside the single `// BEGIN colours without a token` ... `// END colours without a token` block, and it runs `tools/colors/shared_colors.py --check` to verify every generated color copy.
+`tools/colors/check_theme_colors.py` scans `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, and `src/runtime/ui/sternbild_fonts.h`. It fails on any raw color literal outside the single `// BEGIN colours without a token` ... `// END colours without a token` block. Without file arguments, it runs the check of `python3 tools/colors/shared_colors.py --check` in process on every generated color copy.
 
 ## Limits, Behaviors and Permissions
 
@@ -257,7 +257,7 @@ These rules keep the documentation correct and in one place:
 - **Canonical demo.** The built-in MNIST demo is the canonical example of the docs. Language-model examples, such as Circuit Trace, live in their own repositories, and `registry/examples.toml` lists them.
 - **Published result.** After a docs or site change merges, check the published page when the Deploy Pages workflow ends.
 
-CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, `tools/docs/generate_piece_reference.py --check`, `tools/registry/registry.py --check`, and `tools/docs/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
+CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-docs check-headings`, `python3 tools/docs/generate_piece_reference.py --check`, `tools/registry/registry.py --check`, and `python3 tools/docs/check_doc_references.py`. CI also runs `mkdocs build --strict`, which generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files` (see [Setup and Build](setup-and-build.md#reference-generation-and-documentation-preview)).
 
 ### Bound Tables
 

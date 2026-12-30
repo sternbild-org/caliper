@@ -20,9 +20,10 @@ The table names the operation that needs a command in that case.
 | Automatic launch at startup | `application.cpp`, `initialize`, and `instruments.cpp`, `note_blueprint_instruments` | Direct launch by index for ordinary instruments. Demo instruments use the Home action after the feature check. | Window |
 | Launch through the instrument route | `src/app/api/api_server.cpp`, `Route::Launch` | `app.launch`. The app opens a session first if none is open. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
-| Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
+| Stop a library instrument | `instruments.cpp` and `frame_loop.cpp` call `request_instrument_stop` in `src/app/builder/app_session.cpp`, which calls `loader_->stop_process` in `workspace.cpp` | `app.stop_instrument` in an open session. Direct stop without an open session. | Window, Caliper API and agents |
+| Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp` calls `BlueprintPage::finish_tab_input` in `src/app/builder/blueprint_page.cpp` | `instrument.open` | Window, Caliper API and agents |
 | Press a tab or answer the question about unsaved changes in the browser page | `blueprint_page.cpp`, `open_tab`, and `save_prompt.cpp`, `answer`, in `src/app/builder/` | `app.open_tab` and `app.decide_save` | Browser session |
-| Show the open document again | `instruments.cpp`, `open_blueprint_page` | `window.show` without a file read | Window |
+| Show the open document again | `instruments.cpp`, `show_current_blueprint` calls `open_blueprint_page` | `window.show` without a file read. Direct open from a library page. | Window |
 | Open a blueprint outside the workspace | `instruments.cpp`, `launch_blueprint_instrument` calls `enter_file` | Direct page selection through the launch handler | Same callers as `app.launch` |
 | New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |
 | Create, open or restore a workspace | `frame_loop.cpp` and `workspace.cpp`, `open_project_now` and `switch_workspace` | Direct workspace selection and session replacement | Window |
@@ -51,7 +52,7 @@ The start screen uses the open blueprint. The live page keeps a blueprint with u
 If the drop needs a new blueprint, the window first submits `blueprint.new`.
 A library page refuses the drop and keeps its windows.
 
-The pane selects the new sources after the job ends.
+The pane selects the first imported source after the job ends.
 The journal records the import once. A second client can follow the job through
 [command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
 The `app` event gives the page and attachment after the frame applies the changes.
@@ -70,7 +71,7 @@ This check includes commands that the session accepted while the window waited.
 
 Only the local window can submit a private queue item. No API token, browser session or agent can submit one.
 An action before a session exists stays in the window because there is no session journal or client.
-The following table lists the intended replacements for direct calls. A name in this table is a journal name.
+This table lists the private queue items. Only `window.open_workspace`, `window.open_demo` and `window.restart` remain planned replacements for direct calls. A name in this table is a journal name.
 
 <!-- by hand: No declaration maps each window input to its handler and its private queue item. -->
 | Window Input | Handler | Private Item |

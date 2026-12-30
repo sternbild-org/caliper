@@ -162,7 +162,7 @@ Use `npm run typecheck -w sdk/js` for Caliper JS alone.
 Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build`. The tests of Caliper JS use only its own bundles, and `npm run build -w sdk/js` is sufficient for them.
 Both suites use the fixtures in `tests/support/browser/`.
 
-To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
+To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `-p conftest --noconftest` to `python -m pytest`. For example, run `PYTHONPATH=sdk/python python -m pytest -p conftest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
 
 ## Merge Run
 
@@ -1097,7 +1097,7 @@ The entry has the labels `instrument_building` and `acceptance`. It needs PyTorc
 
 The interpretability suites in `tests/commands/interp/` use deterministic fixtures with no downloads. They cover model probes, transcoder dictionaries, publication leases, text parameters, and the interpretation service. If the process exceeds its memory budget, the hosted loader must stop before the backend can allocate weights.
 
-Use this command for the offline suite. When MPS is available, `test_backend.py` also runs its small model fixture on MPS.
+Use this command for the offline CPU suite. Omit `and not gpu` to include the MPS model fixture in `test_backend.py` when MPS is available.
 
 ```bash
 PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \

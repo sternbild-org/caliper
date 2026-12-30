@@ -325,8 +325,9 @@ The root npm workspace builds Caliper JS before Caliper Web because the viewer p
 Run `npm ci` at the repository root to install the shared tools from one lock file.
 Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.
 Use `npm run build -w web` to assemble the pages with those bundles.
+Use `npm run build -w web` to assemble the pages with those bundles.
 
-Only `tools/colors/shared_colors.py --write` updates the generated palette. Use `python3 tools/colors/shared_colors.py --check` to detect drift.
+Only `python3 tools/colors/shared_colors.py --write` updates the generated palette. Use `python3 tools/colors/shared_colors.py --check` to detect drift.
 The WebAssembly module has a separate build in `web/wasm/`.
 
 `tools/package/build_web.py` runs `npm ci` and `npm run build` at the repository root. It then copies `caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html` into `sdk/python/caliper/_web/`. Those five bundles stay committed so Python users need no Node.js, and CMake embeds `sdk/python/caliper/_web/blueprint.html` into `caliper_blueprint_page`.

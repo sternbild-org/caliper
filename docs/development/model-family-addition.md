@@ -6,7 +6,7 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 
 `sdk/python/caliper/interp/_backend.py` provides `load_backend()`, `Backend`, and `DictionaryView` as the unified entry point over `transformer-lens`, `circuit-tracer`, and `sae-lens`. At import time, the module sets `os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")` so TransformerLens permits Apple Silicon MPS execution. `default_device()` selects CUDA, MPS, or CPU explicitly.
 
-`load_backend()` currently supports two model families, two sparse dictionary adapters, and two offline CPU test fixtures:
+`load_backend()` supports two load paths (transcoder circuits and standalone SAEs) and the `tiny-lm` fixture, while `make_tiny_sae_backend()` builds the offline SAE fixture directly:
 
 <!-- by hand: In sdk/python/caliper/interp/_backend.py, load_backend selects the model, dictionary and load sequence. make_tiny_backend and make_tiny_sae_backend construct the offline fixtures. -->
 | Load Path | Model Class | Dictionary Class | Staging Rule |
@@ -60,11 +60,11 @@ Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease
 
 `tools/interp/build_index.py` builds or queries `FeatureIndex` folders up to `MAX_TOKENS = 2_000_000` tokens (`context_length <= 256`, machine-derived memory budget by default). Input sources accept `--text-jsonl`, `--local-dataset-manifest`, or FineWeb streams (`tools/interp/text_stream.py`). Builds write into `index.tmp`, replace `index` atomically on completion, and check `StopControl` (`sdk/python/caliper/interp/_memory.py`).
 
-When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, and `labels()` through `Backend.top_examples()`. If `allow_online=True`, `neuronpedia_id` is set, and `CALIPER_AGENT_OFFLINE != "1"`, `top_examples()` queries `sae_lens.analysis.neuronpedia_integration.get_neuronpedia_feature()`. Otherwise it runs a bounded min-heap scan across `recent_prompts` and `DEFAULT_CORPUS` to return up to 16 centered 33-token windows (`WINDOW_TOKENS = 33`).
+When no on-disk index exists, `LiveFeatureIndex` backs `show()` and `examples()` through `Backend.top_examples()`, while `labels()` computes promoted-token labels through `_promoted_many()`. If `allow_online=True`, `neuronpedia_id` is set, and `CALIPER_AGENT_OFFLINE != "1"`, `top_examples()` queries `sae_lens.analysis.neuronpedia_integration.get_neuronpedia_feature()`. Otherwise it runs a bounded min-heap scan across `recent_prompts` and `DEFAULT_CORPUS` to return up to 16 centered 33-token windows (`WINDOW_TOKENS = 33`).
 
 ## Attribution Graphs and Patching
 
-`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at `TOKEN_CAP = 32` tokens. After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. `sdk/python/caliper/_trace_defaults_gen.py` supplies the default pruning thresholds (`0.8` for nodes and `0.98` for edges) from the attribution trace command in `registry/commands.toml`.
+`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at 32 tokens, and `_graph.py` defines `TOKEN_CAP = 32`. After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. `sdk/python/caliper/_trace_defaults_gen.py` supplies the default pruning thresholds (`0.8` for nodes and `0.98` for edges) from the attribution trace command in `registry/commands.toml`.
 
 `Tracer` keeps a 16-entry LRU cache keyed by prompt, active intervention signature, limits, thresholds, and label identity. `Graph.build()` allocates fixed-capacity device tensors at two tiers: `(NODE_CAP = 512, EDGE_CAP = 8192)` or `(LARGE_NODE_CAP = 8192, LARGE_EDGE_CAP = 262144)`. `Graph.publish()` atomically publishes `live:trace.counts`, `trace.node_i`, `trace.node_f`, `trace.edge_i`, `trace.edge_f`, `trace.label_text`, `trace.probs`, `trace.logit_tokens`, and `trace.logit_label_text`. `Graph.read()` serves bounded JSON pages (up to 256 nodes and 256 edges per page) from CPU lists with no GPU readbacks.
 
@@ -82,13 +82,13 @@ The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` f
 `_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.
 `HostedInference.start()` registers `HostedService` from `_hosted_service.py` before the weights load.
 Thus viewers receive progress through `output.status` and `output.progress`.
-The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
+The service exposes writable parameters (`prompt`, `selected_node`, `clamp`, `retrace`), read-only output parameters (`clamp.status`, `output.baseline`, `output.steered`), and actions (`run`, `generate`, `reset`, `apply_clamp`). It also registers `dallas.cell<n>` preset actions when `CALIPER_PRESET_MANIFEST` names a manifest file on a 26-layer transcoder with at least 16,384 latents.
 
 Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
 At each step boundary, the run updates traces, output bars, examples and generated text.
 
-The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
+The deterministic CPU fixture suite in `tests/commands/interp/` (19 test files, zero network downloads) covers model families and interpretability. This command runs it:
 
 <!-- recipe -->
 ```bash

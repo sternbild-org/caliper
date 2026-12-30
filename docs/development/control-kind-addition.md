@@ -26,6 +26,7 @@ Follow these steps to add a Track 2 parameter type or `CONTROL` operation:
 4. Update the relevant modules in `sdk/python/caliper/`. These include `_controls.py`, `_controls_types.py`, `_controls_selection.py` and `_controls_interventions.py`.
 5. Update Caliper App controls in `src/runtime/live/live_controls.cpp`, `src/app/builder/app_session.cpp`, and `src/core/session/run_commands.cpp`.
 6. Update the Caliper JS `<caliper-controls>` element in `sdk/js/controls.ts` and `sdk/js/controls/run.ts`.
+7. Update Caliper C++ controls in `sdk/cpp/src/controls_state.cpp`, `sdk/cpp/include/caliper/caliper.hpp`, and `sdk/cpp/tests/test_cpp_controls.cpp`.
 
 In `src/runtime/live/live_controls.cpp`, update both `draw_param()` and the item-width loop inside `draw_run_bar()`. If `draw_run_bar()` omits a parameter type, the bar falls back to `kFieldW` and miscalculates overflow into `+N more`.
 
