@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
@@ -27,6 +28,32 @@ inline bool wait_for_child_stop(pid_t pid) {
 }
 
 namespace caliper_test {
+
+// A named pipe that a child reads. The test holds both ends, thus neither side waits to open it. The destructor
+// opens the gate, thus a child that waits there ends when a check fails.
+class Gate {
+public:
+    explicit Gate(const std::string& path) {
+        ::unlink(path.c_str());
+        if (::mkfifo(path.c_str(), 0600) == 0) fd_ = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
+    }
+    ~Gate() {
+        open();
+        ::close(fd_);
+    }
+    Gate(const Gate&) = delete;
+    Gate& operator=(const Gate&) = delete;
+    bool open() { return ::write(fd_, "\n", 1) == 1; }
+
+private:
+    int fd_ = -1;
+};
+
+// Every child of this process ended, and its owner collected its status.
+inline bool no_child() {
+    siginfo_t info{};
+    return ::waitid(P_ALL, 0, &info, WEXITED | WNOHANG | WNOWAIT) != 0 && errno == ECHILD;
+}
 
 // While it lives, a write of this process past `bytes` of a file fails, as it fails on a full disk.
 // A stream holds a small text until its close, thus the error comes there.

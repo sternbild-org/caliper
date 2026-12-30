@@ -208,6 +208,27 @@ TEST_CASE("the other side closing ends the connection") {
     CHECK(failed.load());
 }
 
+TEST_CASE("calls fail only after the disconnect handler, also a call made in it") {
+    ChannelPair pair = make_pipe_channel_pair();
+    REQUIRE(pair.error.ok());
+    JsonRpcPeer a(std::move(pair.a));
+    std::vector<std::string> order;   // written on the reader thread, read after the close handler
+    std::promise<void> closed;
+    const auto failed = [&](const char* name) {
+        return [&order, name](RpcResult r) { order.push_back(name + (" " + r.error.code)); };
+    };
+    a.on_disconnect([&](const Error& reason) {
+        a.call_async("late", json::object(), 0, failed("late"));
+        order.push_back(reason.message);
+    });
+    a.on_close([&](const Error&) { closed.set_value(); });
+    a.start();
+    a.call_async("pending", json::object(), 0, failed("pending"));
+    pair.b.reset();
+    closed.get_future().get();
+    CHECK(order == std::vector<std::string>{"The other side closed its output.", "pending rpc.closed", "late rpc.closed"});
+}
+
 TEST_CASE("a last line without a newline is read at the end of file") {
     ChannelPair pair = make_pipe_channel_pair();
     REQUIRE(pair.error.ok());

@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_host;
@@ -415,6 +416,32 @@ TEST_CASE("widget agent over ACP: the session's _meta and the label from config 
     CHECK(AcpWidgetAgent::label_from_config(json()).empty());
 }
 
+TEST_CASE("inline chat: an agent that closes its output and runs on is stopped before STOPPED shows" * doctest::test_suite("agent")) {
+    const std::string root = fresh_dir("widget-acp-close-output");
+    auto s = dashboard_workspace(root + "/ws", root + "/data");
+    {
+        AcpWidgetAgentOptions o;
+        o.argv = {CALIPER_ACP_STUB_AGENT, "--close-output"};
+        o.cwd = root + "/ws";
+        o.key_required = false;
+        AcpWidgetAgent agent(o);
+        SessionWidgetSession host(*s);
+        WidgetSurface surface(host, agent, {});
+        REQUIRE(surface.open(WidgetTarget::for_panel("curves")));
+        surface.set_text("hello");
+        surface.submit();
+        while (surface.state() == WidgetState::running) {
+            s->queue().drain();
+            surface.update();
+            std::this_thread::yield();
+        }
+        CHECK(surface.tag() == "STOPPED");
+        CHECK(surface.error().message == "The agent stopped during the turn.");
+        CHECK(caliper_test::no_child());
+    }
+    s->queue().shutdown(caliper_builder::End(caliper_builder::EndReason::shutdown, "The test closed the queue."));
+    s->close();
+}
 
 TEST_CASE("AcpClient::close_session: refused before a session and by an agent that does not offer it" * doctest::test_suite("agent")) {
     // The stub agent of the ACP tests declares no sessionCapabilities.close.
