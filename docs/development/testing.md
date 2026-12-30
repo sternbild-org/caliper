@@ -138,7 +138,7 @@ With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^b
 
 For Caliper Py, run `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers`. Omit the `-m` expression on a local macOS Metal host.
 
-For the interpretability fixtures, run `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers`. The 18 `test_*.py` suites cover probes, leases, the service and sidecar RPC. Run `pytest -q src/core/runner/tests/test_inference_entry.py` for the CPU subprocess checks of prompt isolation in `caliper.interp._entry`.
+For the interpretability fixtures, run `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers`. The `test_*.py` suites cover probes, leases, the service and sidecar RPC. Run `pytest -q src/core/runner/tests/test_inference_entry.py` for the CPU subprocess checks of prompt isolation in `caliper.interp._entry`.
 
 Run `python -m pytest tests/interface/headless` for the headless Chromium and JupyterLab screenshot harness. See `tests/support/headless/README.md`.
 
