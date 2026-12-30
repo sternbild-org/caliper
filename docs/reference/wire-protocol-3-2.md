@@ -170,7 +170,7 @@ In the piece form, the arrays of the batch travel as the RESOURCE versions of a 
 | `resources` | object | Each resource id of the piece, with the count of the version that came before the update |
 <!-- END checked wire_protocol piece-form -->
 
-The update in the piece form carries every key of its part as before, and `axes` and `items`, but no array section and no `split`. A decoder checks, after `items`, the keys `program`, `piece` (whose name must fit the part), `resources` and `arrays`, then refuses `split`, then checks the part's keys, then that an image's `form` fits its piece, then that no section of the part's arrays is present, and last the stamp.
+The update in the piece form carries every key of its part as before, and `axes` and `items`, but no array section and no `split`. After `items`, a decoder checks that `split`, if present and not null, is an object. Next, it checks `program`, `piece` (whose name must fit the part), `resources` and `arrays`, then refuses `split` if it is not null. It then checks the part's keys and checks that an image's `form` fits its piece. After that, it checks that no section of the part's arrays is present, and last it checks the stamp.
 
 The resources hold the bytes that the piece's derive half writes, and the producer writes them from its arrays without a derive pass:
 
