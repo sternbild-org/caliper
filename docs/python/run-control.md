@@ -29,7 +29,7 @@ When no control request waits, `caliper.step()` checks one `busy` flag, incremen
 3. Service pending interpretability requests if an `InterpretationService` is bound, then service pending `run.eval` requests if a `WatchEvalService` is bound.
 4. Drain queued actions one at a time in FIFO order on the training thread.
 5. Enter the pause wait on a pause request. The script holds the paused announcement until it processes the data for that step.
-6. Run due GPU derive programs after step control work completes.
+6. Compile and run due GPU programs after step control work completes, both one-pass programs and piece derive passes. Pieces without a derive half do not run.
 
 While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. In the initial state (`RUN_NONE`), parameter changes take effect immediately and actions enter the queue. The script refuses remote pause and step requests in that state. A local pause can change the state before the first checkpoint.
 
@@ -57,11 +57,17 @@ The control layer validates each new value. It sets `Param.value` in `RUN_NONE` 
 stateDiagram-v2
     [*] --> none
     none --> running : first step()
+    none --> pausing : pause() with route
     running --> pausing : Pause or pause()
+    running --> stepping : Step N
     pausing --> paused : checkpoint holds the run
+    pausing --> running : Resume or last route loss
+    pausing --> stepping : Step N
     paused --> running : Resume or last route loss
     paused --> stepping : Step N
-    stepping --> pausing : N reaches 0
+    stepping --> pausing : N reaches 0, Pause, or pause()
+    stepping --> running : Resume
+    stepping --> stepping : Step N
     paused --> [*] : caliper.stop or interrupt
     running --> finished : last managed update
     finished --> [*] : stop or app exit
@@ -77,7 +83,7 @@ stateDiagram-v2
 
 A route holds a pause when all controllers disconnect. A controller can reconnect and resume the run. The pause ends on explicit resume, loss of the last route, or `KeyboardInterrupt`. No elapsed limit applies.
 
-The viewer shows “Waiting for data before pause.” with **Stop** while data waits. Stop sends `resume` and shows “Stop requested.” until its reply, then “Stopped.” The producer reports device copy and controller waits on the terminal status stream, with “Press CTRL+C to quit”. The ring retains unfinished device copies after cancellation.
+The viewer shows “Waiting for data before pause.” with **Stop** while data waits. Stop sends `resume` and shows “Stop requested.” until its reply, then “Stopped.” On stderr, the producer reports “Waiting for data before pause.” or “Waiting for a controller.” when that wait starts. It also reports “Waiting for device copies.” when earlier device copies wait. Each terminal notice includes “Press CTRL+C to quit.” The ring retains unfinished device copies after cancellation.
 
 In managed runs launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers the `caliper.checkpoint` and `caliper.stop` actions automatically. Invoking `caliper.stop` flushes pending frames, closes the stream server cleanly, and raises `SystemExit(0)` at the next checkpoint before weights change.
 
