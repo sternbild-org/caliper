@@ -259,27 +259,7 @@ std::string Session::Impl::default_save_id(const fs::path& root, const Document&
 
 // ---- the app's commands ----------------------------------------------------
 
-CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
-    std::shared_ptr<SessionHost> h = current_host();
-    if (!h) return fail(caliper_codes::kCommandNotBound, "panel.render needs the app.");
-    blueprint::Blueprint s;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc) return no_open_blueprint();
-        s = doc->blueprint;
-        if (!ctx.invocation.preview.empty()) {
-            const Preview* p = nullptr;
-            if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
-            s = p->shadow;
-        }
-        s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
-    }
-    const std::string id = str_arg(ctx.invocation.args, cmd::PanelRenderArgs::kId);
-    if (!s.find_panel(id))
-        return fail(caliper_codes::kPanelNotFound,
-                    std::string("The ") + (ctx.invocation.preview.empty() ? "open blueprint" : "preview") +
-                        " has no panel " + id + ".",
-                    "args.id");
+PanelData Session::Impl::render_data(blueprint::Blueprint& s, const std::string& id) {
     // A resolve error goes to the host with the data, which draws it as the
     // panel's state ("Source offline", "Missing column"), as the app shows it.
     const ShownValues shown(*working, s);
@@ -288,8 +268,61 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
     // The panel as it draws now: its option references applied.
     for (blueprint::Panel& p : s.panels)
         if (p.id == id) p = panel_with_values(p, &chain);
-    return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kWidth, 800)),
-                           static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kHeight, 500)));
+    return data;
+}
+
+std::optional<Session::StagedScene> Session::staged_scene(const std::string& panel) {
+    std::shared_ptr<const Document> document;
+    {
+        std::lock_guard<std::mutex> lock(impl_->doc_mutex);
+        document = impl_->doc;
+    }
+    if (!document || !document->staged || !document->blueprint.find_panel(panel)) return std::nullopt;
+    auto s = impl_->evaluation_blueprint(document->blueprint, document->instrument_id, document->id);
+    StagedScene scene;
+    scene.document_id = document->id;
+    scene.data = impl_->render_data(s, panel);
+    scene.data.staged_orbit = document->staged_orbit(panel);
+    scene.panel = *s.find_panel(panel);
+    return scene;
+}
+
+bool Session::set_staged_orbit(std::uint64_t document_id, const std::string& panel, blueprint::SavedView orbit) {
+    std::lock_guard<std::mutex> lock(impl_->doc_mutex);
+    if (!impl_->doc || !impl_->doc->staged || impl_->doc->id != document_id) return false;
+    impl_->edit_document();
+    impl_->doc->staged_orbits[panel] = std::move(orbit);
+    return true;
+}
+
+CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
+    std::shared_ptr<SessionHost> h = current_host();
+    if (!h) return fail(caliper_codes::kCommandNotBound, "panel.render needs the app.");
+    const std::string id = str_arg(ctx.invocation.args, cmd::PanelRenderArgs::kId);
+    blueprint::Blueprint s;
+    std::optional<blueprint::SavedView> orbit;
+    {
+        std::lock_guard<std::mutex> lock(doc_mutex);
+        if (!doc) return no_open_blueprint();
+        s = doc->blueprint;
+        if (!ctx.invocation.preview.empty()) {
+            const Preview* p = nullptr;
+            if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
+            s = p->shadow;
+        } else {
+            orbit = doc->staged_orbit(id);
+        }
+        s = evaluation_blueprint(std::move(s), doc->instrument_id, doc->id);
+    }
+    if (!s.find_panel(id))
+        return fail(caliper_codes::kPanelNotFound,
+                    std::string("The ") + (ctx.invocation.preview.empty() ? "open blueprint" : "preview") +
+                        " has no panel " + id + ".",
+                    "args.id");
+    PanelData data = render_data(s, id);
+    data.staged_orbit = std::move(orbit);
+    return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kWidth, kPanelRenderWidth)),
+                           static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kHeight, kPanelRenderHeight)));
 }
 
 CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
