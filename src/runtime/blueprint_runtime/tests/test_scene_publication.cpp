@@ -876,7 +876,8 @@ TEST_CASE("RequestedProgramStatus") {
     });
     runtime.set_source(&source);
     runtime.set_instruments(&sink, nullptr);
-    auto bp = blueprint_test::one_panel("", R"(primitive = "scene")");
+    cs::Blueprint bp;
+    bp.panels.push_back({"p", cs::Primitive::scene});
     auto& piece = bp.pieces.emplace_back();
     piece.name = "field";
     auto& draw = piece.draw.emplace();
