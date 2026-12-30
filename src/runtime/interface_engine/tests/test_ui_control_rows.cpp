@@ -3,6 +3,7 @@
 #include "runtime/interface_engine/ui_frame.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_look.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 
 #include "../../../../tests/support/headless_page_ui.h"
