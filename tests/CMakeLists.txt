@@ -45,7 +45,16 @@ caliper_module_tests(workspace KEEP_MAC SOURCES
     ../src/core/workspace/tests/test_workspace_files.cpp LIBS caliper_workspace_files)
 target_include_directories(caliper_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 if(UNIX)
-    target_sources(caliper_workspace_tests PRIVATE ../src/core/workspace/tests/platform/test_workspace_files_posix.cpp)
+    target_sources(caliper_workspace_tests PRIVATE
+        ../src/core/workspace/tests/platform/test_workspace_files_posix.cpp
+        ../src/core/workspace/tests/platform/test_move_posix.cpp
+        ../src/core/workspace/platform/files_posix.cpp)
+    # The test object supplies the mover before the linker searches the workspace archive.
+    # This source property applies only in the tests directory.
+    set_property(SOURCE ../src/core/workspace/platform/files_posix.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS rename_exclusive=test_rename_exclusive)
+    target_include_directories(caliper_workspace_tests PRIVATE ${CMAKE_BINARY_DIR})
+    target_link_libraries(caliper_workspace_tests PRIVATE caliper_jobs)
 endif()
 
 # The app and the shot command share the signal handler and its frame request.
@@ -90,17 +99,6 @@ if(TARGET caliper_live_posix)
     else()
         target_sources(caliper_audio_wire_tests PRIVATE commands/platform/audio_shm_linux.cpp)
     endif()
-endif()
-
-if(UNIX)
-    # Redirect only the test build of the directory mover to a native rename double.
-    set_property(SOURCE ../src/core/workspace/platform/files_posix.cpp APPEND PROPERTY
-        COMPILE_DEFINITIONS rename_exclusive=test_rename_exclusive)
-    caliper_module_tests(workspace KEEP_MAC SOURCES
-        ../src/core/workspace/tests/platform/test_move_posix.cpp
-        ../src/core/workspace/platform/files_posix.cpp LIBS caliper_workspace_files caliper_jobs)
-    target_include_directories(caliper_workspace_tests PRIVATE
-        ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_BINARY_DIR})
 endif()
 
 # The service needs its stores but no renderer. A symbolic link loop
