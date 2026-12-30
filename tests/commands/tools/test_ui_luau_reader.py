@@ -76,7 +76,7 @@ export type Batch = {
     read source: string?,
 }
 declare draw: {
-    image: ((source: string | TensorData) -> Input)
+    image: ((source: string | readonly<TensorData>) -> Input)
         & ((values: { number }, width: number) -> Input),
     dots: (id: string, opts: Batch) -> (),
     curve: (label: string, source: string) -> (),

@@ -5,9 +5,17 @@
 #include "runtime/interface_engine/ui_piece_check.h"
 
 #include "Luau/Ast.h"
+#include "Luau/Module.h"
+#include "Luau/TypeArena.h"
+
+#include <vector>
 
 namespace caliper_ui {
 
 UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root);
+
+// Finds each key that a type of `definitions` does not declare. `module` is the result of the type check of `root`.
+std::vector<UiLintFinding> find_invalid_options(Luau::AstStatBlock* root, const Luau::Module& module,
+                                                const Luau::TypeArena& definitions);
 
 }  // namespace caliper_ui

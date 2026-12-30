@@ -354,6 +354,7 @@ CODES: dict[str, str] = {
     "piece.ui_lint_button_panel": "piece.ui_lint_button_panel",
     "piece.ui_lint_discrete_filter_table": "piece.ui_lint_discrete_filter_table",
     "piece.ui_lint_empty_panel": "piece.ui_lint_empty_panel",
+    "piece.ui_lint_invalid_options": "piece.ui_lint_invalid_options",
     "piece.ui_lint_slow_frame": "piece.ui_lint_slow_frame",
     "piece.ui_lint_stock_chart_stack": "piece.ui_lint_stock_chart_stack",
     "piece.ui_lint_text_clipped": "piece.ui_lint_text_clipped",
@@ -927,6 +928,7 @@ PIECE_UI_LINT_BAKED_DATA = "piece.ui_lint_baked_data"
 PIECE_UI_LINT_BUTTON_PANEL = "piece.ui_lint_button_panel"
 PIECE_UI_LINT_DISCRETE_FILTER_TABLE = "piece.ui_lint_discrete_filter_table"
 PIECE_UI_LINT_EMPTY_PANEL = "piece.ui_lint_empty_panel"
+PIECE_UI_LINT_INVALID_OPTIONS = "piece.ui_lint_invalid_options"
 PIECE_UI_LINT_SLOW_FRAME = "piece.ui_lint_slow_frame"
 PIECE_UI_LINT_STOCK_CHART_STACK = "piece.ui_lint_stock_chart_stack"
 PIECE_UI_LINT_TEXT_CLIPPED = "piece.ui_lint_text_clipped"

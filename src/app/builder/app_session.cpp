@@ -17,6 +17,7 @@
 #include <core/commands/command_table.h>
 #include <core/commands/journal.h>
 #include <core/commands/queue.h>
+#include <core/jobs/job_control.h>
 #include <core/workspace/workspace_files.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
@@ -639,6 +640,7 @@ struct AppSession::Impl {
     bool started = false;
     State state = State::idle;
     std::optional<cb::End> close_request;
+    std::shared_ptr<cb::JobControl> open_control;
     std::unique_ptr<cb::Session> opened;    // made on the worker, not adopted yet
     std::unique_ptr<cb::Session> session;   // adopted by the frame thread
     std::string error;
@@ -715,14 +717,14 @@ struct AppSession::Impl {
         if (hooks.log) hooks.log(event, object, detail);
     }
 
-    std::string run(const std::string& label, std::function<void()> fn) {
-        if (hooks.run_job) return hooks.run_job(label, std::move(fn));
+    std::string run(const std::string& label, HostJob job) {
+        if (hooks.run_job) return hooks.run_job(label, std::move(job));
         try {
             // The worker of a refused open takes m before it returns, thus its join comes first.
             if (open_worker.joinable()) open_worker.join();
             // The worker reports its return under m. Publish its handle first.
             std::lock_guard<std::mutex> lock(m);
-            open_worker = std::thread(std::move(fn));
+            open_worker = std::thread(std::move(job));
         } catch (const std::system_error&) {
             return "The job could not start a worker thread.";
         }
@@ -742,10 +744,11 @@ struct AppSession::Impl {
                 failure_reported = false;
             }
             if (state != State::idle) return;
+            open_control = std::make_shared<cb::JobControl>();
             state = State::opening;
             ++in_flight;
         }
-        std::string refusal = run("workspace", [this] {
+        std::string refusal = run("workspace", {open_control, [this](cb::JobControl* control) {
             InFlightGuard guard{this};
             const auto t0 = Clock::now();
             // Release the previous workspace lock before opening even the same folder again.
@@ -775,7 +778,7 @@ struct AppSession::Impl {
             so.on_state_problem = [this](const cb::Error& e) { queue_activity_log("session", e.code, e.message); };
             so.permissions_file = opt.permissions_file;
             so.protected_files = opt.protected_files;
-            cb::Session::Open o = cb::Session::open(caliper_ui::luau_checks(), opt.workspace, std::move(so));
+            cb::Session::Open o = cb::Session::open(caliper_ui::luau_checks(), opt.workspace, std::move(so), control);
             const bool recovered_document = o.session && o.session->displayed_open_blueprint().has_value();
             std::lock_guard<std::mutex> lock(m);
             open_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
@@ -787,7 +790,8 @@ struct AppSession::Impl {
                 error = o.error.message.empty() ? o.error.code : o.error.message;
                 if (state == State::opening) state = State::failed;
             }
-        });
+            return o.error.code == caliper_codes::kCommandCancelled ? cb::EndReason::cancelled : cb::EndReason::normal;
+        }});
         if (!refusal.empty()) {
             InFlightGuard guard{this};
             std::lock_guard<std::mutex> lock(m);
@@ -1313,6 +1317,7 @@ struct AppSession::Impl {
         {
             std::lock_guard<std::mutex> lock(m);
             if (!started || state == State::closed) return;
+            if (state == State::opening) open_control->cancel();
             state = State::closed;
             s = session.get();
             cv.notify_all();
@@ -1529,8 +1534,10 @@ void AppSession::begin_close(cb::End end) {
     im.close_request = std::move(end);
     if (im.state == Impl::State::ready) {
         im.submit_close();
+    } else if (im.state == Impl::State::opening) {
+        im.open_control->cancel();
     } else if (im.state == Impl::State::idle || im.state == Impl::State::failed) {
-        // No queue exists. An open in progress takes this step at adoption.
+        // No queue exists to stop the workers.
         auto stop = std::move(im.hooks.stop_workers);
         lock.unlock();
         if (stop) stop();
