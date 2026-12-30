@@ -68,6 +68,8 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 | `tools/` | Build, package, CI, check, and generator scripts in purpose folders, with no loose root files | Product code uses none of it |
 | `registry/` | The TOML source of product names, codes, limits, versions, demos and environment variables | It is the only source of generated constants |
 
+Product code cannot include files from `tests/`, `tools/` or `examples/` at the repository root. This rule does not cover `tests/` folders inside modules. Module tests can use the shared fixtures in the root `tests/` folder. Tests of examples go in that folder or in the folder of the example.
+
 [Test Structure](testing.md#test-structure) gives the folders of module tests, of tests that span modules and of shared fixtures. [Test Suite Design](testing.md#test-suite-design) gives the kinds of tests and their rules.
 
 Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. The `PUBLIC_HEADER` property of each CMake target defines the public interface of its module. The include check reads this property. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`.

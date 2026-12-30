@@ -103,7 +103,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
 | Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
 | Stand-in command server request | `CommandServer` | The HTTP answer | The queue answers each command. A follow ends when the socket becomes readable. |
-| Stop pipe of the stand-in host | The process, through `src/core/session/platform/api_stand_in_posix.cpp` | The exit of the process. A signal handler can still write on another thread after the main loop ends, thus no thread closes the pipe. | None |
+| Stop pipe of the stand-in host | The process, through `tests/support/builder/platform/builder_host_posix.cpp` | The exit of the process. A signal handler can still write on another thread after the main loop ends, thus no thread closes the pipe. | None |
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
@@ -144,7 +144,7 @@ The Python sender examines blocked output one time for each write interval. It t
 
 At a workspace change and at quit, the frame thread submits `session.close`. It draws frames and drains replies until the session ends. The table gives the subsequent calls.
 
-<!-- by hand: The cleanup calls in src/app/application, api_stand_in_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
+<!-- by hand: The cleanup calls in src/app/application, tests/support/builder/platform/builder_host_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
 | Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
