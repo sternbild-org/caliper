@@ -34,16 +34,12 @@
 // through promises: main() requests the adapter, the adapter callback requests
 // the device, and the device callback builds everything, connects and starts
 // the frame loop. No Asyncify is needed.
-#include "draw_parity.h"
 #include "fonts.h"
-#include "gfx_selftest.h"
-#include "scene_parity.h"
-#include "scene_selftest.h"
 #include "gpu/shaders/generated/programs_webgpu.h"
+#include "module_gpu.h"
 #include "net_source.h"
 #include "protocol/net/json.h"
 #include "page_style.h"
-#include "points_parity.h"
 #include "source_poll.h"
 #include "web_input.h"
 #include "web_programs.h"
@@ -57,7 +53,6 @@
 #include "caliper/live_net.h"   // CALIPER_NET_BYE_NORMAL
 #include "caliper/live_views.h"
 #include "runtime/embed/embed_core.h"
-#include "gpu/colormaps/colormap_keys.h"   // derive_keys, for the test of the keys this build derives
 #include "runtime/live/live_scene.h"         // a scene view's facts
 #include "runtime/live/live_views_scene.h"
 #include "runtime/live/live_points.h"        // the points check reads the view's scene, camera and payload
@@ -157,12 +152,6 @@ struct Page {
     uint64_t check_next = 10;             // the frame of the next check
     double last_publish = 0.0;            // when the counters were last published (ms)
 
-    std::string selftest;                 // the graphics layer's self-test: "" or its report
-    std::string scene_selftest;           // the last scene row: "" or its report
-    std::string draw_parity;              // the pixel comparison's draw: "" or its report
-    std::string scene_parity;             // the scene comparison's draw: "" or its report
-    std::string points_parity;            // points@1 initial and replacement payloads: "" or its report
-
     bool ready = false;                   // the first snapshot was applied
     bool destroyed = false;
 
@@ -240,11 +229,6 @@ void publish() {
     if (gb)
         for (const auto& m : gb->device_errors()) gerr += (gerr.empty() ? "" : " | ") + m;
     put("gfxErrors", gerr.c_str());
-    put("gfxSelftest", g.selftest.c_str());
-    put("sceneSelftest", g.scene_selftest.c_str());
-    put("drawParity", g.draw_parity.c_str());
-    put("sceneParity", g.scene_parity.c_str());
-    put("pointsParity", g.points_parity.c_str());
     put("programs", g.programs ? g.programs->status_json().c_str() : "[]");
     if (g.ui_piece) {
         put("ui", g.ui_piece->stats_json().c_str());
@@ -767,33 +751,6 @@ void on_event(const caliper_live_views::LiveEvent& e) {
     if (std::strcmp(e.type, "hover") != 0) g.publish_soon = true;
 }
 
-// The self-test's pictures, for the browser tests' captures:
-// Module.caliperGfxImages = {name: {w, h, data: Uint8Array}}.
-void publish_selftest_images() {
-    for (const auto& im : caliper_web::gfx_selftest_images())
-        EM_ASM({
-            var m = Module["caliperGfxImages"] = Module["caliperGfxImages"] || {};
-            m[UTF8ToString($0)] = ({"w": $1, "h": $2, "data": HEAPU8.slice($3, $3 + $4)});
-        }, im.name.c_str(), im.w, im.h, im.rgba.data(), (int)im.rgba.size());
-}
-
-// The pixel comparison's results, for the browser test:
-// Module.caliperDrawParity = {id: {code, message, where, line, column, draws, instances,
-// color: Uint8Array, ids: Uint8Array}}; draws and instances are the runtime's draw counts of the
-// frame read back (DrawStatus).
-void publish_parity() {
-    EM_ASM({ Module["caliperDrawParity"] = {}; });
-    for (const caliper_web::ParityResult& r : caliper_web::draw_parity_results())
-        EM_ASM({
-            Module["caliperDrawParity"][UTF8ToString($0)] = ({
-                "code": UTF8ToString($1), "message": UTF8ToString($2), "where": UTF8ToString($3),
-                "line": $4, "column": $5, "draws": $10, "instances": $11,
-                "color": HEAPU8.slice($6, $6 + $7), "ids": HEAPU8.slice($8, $8 + $9)});
-        }, r.id.c_str(), r.code.c_str(), r.message.c_str(), r.where.c_str(), (int)r.line, (int)r.column,
-           r.color.data(), (int)r.color.size(), r.ids.data(), (int)r.ids.size(), (double)r.draws,
-           (double)r.instances);
-}
-
 // The draw halves of pieces: the finished browser checks and the refusals that WebGPU reported,
 // then each scene view whose name is a program's panel gets that panel's feed.
 void pump_programs() {
@@ -966,38 +923,6 @@ void draw_page_ui(float w, float h, float scale) {
 
 void frame() {
     const double t0 = emscripten_get_now();
-    if (caliper_web::gfx_selftest_running() && g.renderer && g.renderer->gfx() &&
-        caliper_web::gfx_selftest_poll(*g.renderer->gfx(), &g.selftest)) {
-        publish_selftest_images();
-        publish();
-    }
-    if (caliper_web::scene_selftest_running() && g.renderer && g.renderer->gfx() &&
-        caliper_web::scene_selftest_poll(*g.renderer->gfx(), &g.scene_selftest)) {
-        const std::vector<uint8_t>& px = caliper_web::scene_selftest_pixels();
-        EM_ASM({ Module["caliperScenePixels"] = HEAPU8.slice($0, $0 + $1); }, px.data(), (int)px.size());
-        publish();
-    }
-
-    if (caliper_web::points_parity_running() && g.renderer && g.renderer->gfx() &&
-        caliper_web::points_parity_poll(*g.renderer->gfx(), &g.points_parity))
-        publish();
-
-    if (caliper_web::draw_parity_running() && g.renderer && g.renderer->gfx() &&
-        caliper_web::draw_parity_poll(*g.renderer->gfx(), g.renderer->gfx()->device_errors(), &g.draw_parity)) {
-        publish_parity();
-        publish();
-    }
-    // The scene comparison's targets and facts: Module.caliperSceneParity = {facts, color, ids}.
-    if (caliper_web::scene_parity_running() && g.renderer && g.renderer->gfx() &&
-        caliper_web::scene_parity_poll(*g.renderer->gfx(), &g.scene_parity)) {
-        const caliper_web::SceneParityResult& r = caliper_web::scene_parity_result();
-        EM_ASM({
-            Module["caliperSceneParity"] = ({"facts": UTF8ToString($0), "color": HEAPU8.slice($1, $1 + $2),
-                                             "ids": HEAPU8.slice($3, $3 + $4)});
-        }, r.facts.c_str(), r.color.data(), (int)r.color.size(), r.ids.data(), (int)r.ids.size());
-        publish();
-    }
-
     if (g.net && caliper_web::poll_source(g.core, *g.net, g.poll) > 0 && !g.ready) {
         g.ready = true;   // the first snapshot is drawn this frame
         EM_ASM({
@@ -1263,6 +1188,8 @@ void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUString
 
 }  // namespace
 
+caliper_web::ModuleGpu caliper_web::module_gpu() { return {g.renderer ? g.renderer->gfx() : nullptr, g.device}; }
+
 // ---- calls from JavaScript --------------------------------------------------------
 extern "C" {
 
@@ -1321,123 +1248,6 @@ EMSCRIPTEN_KEEPALIVE int caliper_views_set_link(const char* axis, const char* it
             caliper_live_views::set_link(g.core, v->name.c_str(), axis, items))
             ++n;
     return n > 0 ? 1 : 0;
-}
-
-// Starts the graphics layer's self-test (gfx_selftest.h); its report comes in
-// caliperStats.gfxSelftest. 1 when it started.
-EMSCRIPTEN_KEEPALIVE int caliper_views_gfx_selftest() {
-    if (!g.renderer || !g.renderer->gfx()) {
-        g.selftest = "fail not started: the renderer is not up";
-        publish();
-        return 0;
-    }
-    std::string why;
-    if (!caliper_web::gfx_selftest_start(*g.renderer->gfx(), &why)) {
-        g.selftest = "fail not started: " + why;
-        publish();
-        return 0;
-    }
-    g.selftest.clear();
-    publish();
-    return 1;
-}
-
-// Starts the scene row of fixture `name` (scene_selftest.h); its report comes in
-// caliperStats.sceneSelftest and its picture in Module.caliperScenePixels (256 x 256 RGBA8).
-// caliperStats.sceneFixtures names the fixtures. 1 when it started.
-EMSCRIPTEN_KEEPALIVE int caliper_views_scene_selftest(const char* name) {
-    put("sceneFixtures", caliper_web::scene_selftest_names().c_str());
-    if (!g.renderer || !g.renderer->gfx()) {
-        g.scene_selftest = "fail not started: the renderer is not up";
-        publish();
-        return 0;
-    }
-    std::string why;
-    if (!caliper_web::scene_selftest_start(*g.renderer->gfx(), caliper_gfx::shaders::kWebgpuPrograms,
-                                           name ? name : "", &why)) {
-        g.scene_selftest = "fail not started: " + why;
-        publish();
-        return 0;
-    }
-    g.scene_selftest.clear();
-    publish();
-    return 1;
-}
-
-// Starts the browser's side of the scene comparison (scene_parity.h) from its config JSON: the
-// fixture, the switch of the shapes and the points to pick at. The report comes in
-// caliperStats.sceneParity and the targets and facts in Module.caliperSceneParity. 1 when it started.
-EMSCRIPTEN_KEEPALIVE int caliper_views_scene_parity(const char* config) {
-    if (!g.renderer || !g.renderer->gfx()) {
-        g.scene_parity = "fail not started: the renderer is not up";
-        publish();
-        return 0;
-    }
-    std::string why;
-    if (!caliper_web::scene_parity_start(*g.renderer->gfx(), caliper_gfx::shaders::kWebgpuPrograms,
-                                         config ? config : "", &why)) {
-        g.scene_parity = "fail not started: " + why;
-        publish();
-        return 0;
-    }
-    g.scene_parity.clear();
-    publish();
-    return 1;
-}
-
-// Starts the browser's side of the pixel comparison (draw_parity.h) on the fixture that the app's
-// side wrote: `frames` (n bytes of length-prefixed PROGRAM and RESOURCE frames) and `plan` (its
-// JSON). The report comes in caliperStats.drawParity and the targets in Module.caliperDrawParity.
-// 1 when it started.
-EMSCRIPTEN_KEEPALIVE int caliper_views_draw_parity(const uint8_t* frames, int n, const char* plan) {
-    if (!g.renderer || !g.renderer->gfx() || !g.device || n < 0) {
-        g.draw_parity = "fail not started: the renderer is not up";
-        publish();
-        return 0;
-    }
-    std::string why;
-    if (!caliper_web::draw_parity_start(*g.renderer->gfx(), g.device, frames, size_t(n), plan ? plan : "", &why)) {
-        g.draw_parity = "fail not started: " + why;
-        publish();
-        return 0;
-    }
-    g.draw_parity.clear();
-    publish();
-    return 1;
-}
-
-// Starts the comparison of initial and replacement points@1 payloads
-// (points_parity.h); its report comes in caliperStats.pointsParity. 1 when it started.
-EMSCRIPTEN_KEEPALIVE int caliper_views_points_parity() {
-    if (!g.renderer || !g.renderer->gfx()) {
-        g.points_parity = "fail not started: the renderer is not up";
-        publish();
-        return 0;
-    }
-    std::string why;
-    if (!caliper_web::points_parity_start(*g.renderer->gfx(), caliper_gfx::shaders::kWebgpuPrograms, &why)) {
-        caliper_web::points_parity_stop();
-        g.points_parity = "fail not started: " + why;
-        publish();
-        return 0;
-    }
-    g.points_parity.clear();
-    publish();
-    return 1;
-}
-
-// The colormap keys that this build derives at run time for the range (vmin, vmax), from its own
-// CPU reference (src/gpu/colormaps/colormap_keys.h), as the scene views derive them: the browser test
-// compares them with the case file that the native tool writes. Module.caliperColormapKeys =
-// Uint32Array [flip, key[0], ..., key[256]]. Returns 1.
-EMSCRIPTEN_KEEPALIVE int caliper_views_colormap_keys(float vmin, float vmax) {
-    const caliper_gfx::cmap::Keys k = caliper_gfx::cmap::derive_keys(vmin, vmax);
-    uint32_t out[1 + caliper_gfx::cmap::kKeyCount];
-    out[0] = k.flip;
-    std::memcpy(out + 1, k.key, sizeof k.key);
-    EM_ASM({ Module["caliperColormapKeys"] = new Uint32Array(HEAPU8.slice($0, $0 + 4 * $1).buffer); }, out,
-           (int)(1 + caliper_gfx::cmap::kKeyCount));
-    return 1;
 }
 
 // Ends this instance: BYE to the producer, no more frames, every view, GPU
@@ -1646,10 +1456,6 @@ EMSCRIPTEN_KEEPALIVE void caliper_views_destroy() {
     }
     g.programs.reset();                             // the feeds, after the scene views that read them
     caliper_host::services_set_renderer(nullptr);   // drops the bridge before its renderer
-    caliper_web::scene_selftest_stop();             // its scene view, before the backend
-    caliper_web::draw_parity_stop();                // its runtimes and targets, before the backend
-    caliper_web::scene_parity_stop();               // its scene view, before the backend
-    caliper_web::points_parity_stop();              // its scenes, before the backend
     delete g.renderer;                              // shutdown(): textures, ImGui backend, surface
     g.renderer = nullptr;
     g.net.reset();

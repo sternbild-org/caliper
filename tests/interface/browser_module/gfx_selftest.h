@@ -26,7 +26,6 @@ bool gfx_selftest_start(caliper_gfx::Backend& b, std::string* why);
 // "ok" or "fail", then key=value facts separated by spaces (see gfx_selftest.cpp).
 bool gfx_selftest_poll(caliper_gfx::Backend& b, std::string* report);
 
-bool gfx_selftest_running();
 const std::vector<SelftestImage>& gfx_selftest_images();
 
 }  // namespace caliper_web

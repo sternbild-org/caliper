@@ -4,7 +4,7 @@
 #include "scene_selftest.h"
 
 #include "protocol/caliper_codes.gen.h"
-#include "../../../tests/support/scene/batch_kind_rows.h"
+#include "../../support/scene/batch_kind_rows.h"
 #include "compute/gfx/webgpu_backend.h"
 #include "runtime/draw/draw_runtime.h"
 
@@ -119,7 +119,6 @@ bool scene_selftest_poll(caliper_gfx::Backend& b, std::string* report) {
     return true;
 }
 
-bool scene_selftest_running() { return run().running; }
 const std::vector<uint8_t>& scene_selftest_pixels() { return run().pixels; }
 
 void scene_selftest_stop() {

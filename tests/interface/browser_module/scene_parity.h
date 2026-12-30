@@ -33,7 +33,6 @@ bool scene_parity_start(caliper_gfx::Backend& b, const caliper_gfx::ProgramDesc*
 // Called every frame while it runs. True once the readbacks and the picks are in, with the report:
 // "ok" or "fail", the fixture's name, then the frame's counts.
 bool scene_parity_poll(caliper_gfx::Backend& b, std::string* report);
-bool scene_parity_running();
 const SceneParityResult& scene_parity_result();
 // Releases the scene view; before the backend goes.
 void scene_parity_stop();

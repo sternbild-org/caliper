@@ -1,6 +1,6 @@
 // batch_kind_fixtures.h: one scene per primitive of a scene, as wire protocol 3.2 messages, for the
 // scene view's rows on Metal (tests/interface/gfx/platform/gfx_scene_view_mac.cpp) and the browser module's scene
-// self-test on WebGPU (web/wasm/src/scene_selftest.cpp), which draw each at 256 x 256 and compare it
+// self-test on WebGPU (tests/interface/browser_module/scene_selftest.cpp), which draw each at 256 x 256 and compare it
 // with saved references under the image parity rules. It depends on no
 // test framework.
 //

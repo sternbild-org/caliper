@@ -287,7 +287,6 @@ Expect expected() {
 
 }  // namespace
 
-bool gfx_selftest_running() { return S.running; }
 const std::vector<SelftestImage>& gfx_selftest_images() { return g_images; }
 
 bool gfx_selftest_start(gfx::Backend& b, std::string* why) {
