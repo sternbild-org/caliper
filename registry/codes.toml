@@ -230,7 +230,7 @@ copies = []
 [prefixes.parity]
 title = "WebAssembly Draw Parity"
 summary = "The WebAssembly parity harness emits these codes for render target, frame submission, and pixel readback errors."
-source = "web/wasm/src/draw_parity.cpp"
+source = "tests/interface/browser_module/draw_parity.cpp"
 status = "active"
 copies = []
 
@@ -3180,36 +3180,36 @@ copies = [
 
 [entries."panel.render_failed"]
 summary = "Caliper App fails to render the target panel offscreen or encode the PNG output."
-source = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp"
+source = "src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp"
 status = "active"
 copies = [
-    { file = "src/runtime/blueprint_runtime/blueprint_offscreen.cpp", pattern = '\bcaliper_codes::kPanelRenderFailed\b' },
+    { file = "src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp", pattern = '\bcaliper_codes::kPanelRenderFailed\b' },
 ]
 
 # --- parity.* ---
 
 [entries."parity.frame"]
 summary = "The draw parity harness fails to submit a WebGPU frame."
-source = "web/wasm/src/draw_parity.cpp"
+source = "tests/interface/browser_module/draw_parity.cpp"
 status = "active"
 copies = [
-    { file = "web/wasm/src/draw_parity.cpp", pattern = '\bcaliper_codes::kParityFrame\b' },
+    { file = "tests/interface/browser_module/draw_parity.cpp", pattern = '\bcaliper_codes::kParityFrame\b' },
 ]
 
 [entries."parity.readback"]
 summary = "The draw parity harness fails to read pixels back from a render target."
-source = "web/wasm/src/draw_parity.cpp"
+source = "tests/interface/browser_module/draw_parity.cpp"
 status = "active"
 copies = [
-    { file = "web/wasm/src/draw_parity.cpp", pattern = '\bcaliper_codes::kParityReadback\b' },
+    { file = "tests/interface/browser_module/draw_parity.cpp", pattern = '\bcaliper_codes::kParityReadback\b' },
 ]
 
 [entries."parity.target"]
 summary = "The draw parity harness fails to create an offscreen color, ID, or depth render target."
-source = "web/wasm/src/draw_parity.cpp"
+source = "tests/interface/browser_module/draw_parity.cpp"
 status = "active"
 copies = [
-    { file = "web/wasm/src/draw_parity.cpp", pattern = '\bcaliper_codes::kParityTarget\b' },
+    { file = "tests/interface/browser_module/draw_parity.cpp", pattern = '\bcaliper_codes::kParityTarget\b' },
 ]
 
 # --- permissions.* ---
@@ -3768,7 +3768,7 @@ source = "src/compute/programs/pieces.h"
 status = "active"
 copies = [
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kProgramBrowserRefused\b' },
-    { file = "web/wasm/src/scene_selftest.cpp", pattern = '\bcaliper_codes::kProgramBrowserRefused\b' },
+    { file = "tests/interface/browser_module/scene_selftest.cpp", pattern = '\bcaliper_codes::kProgramBrowserRefused\b' },
 ]
 
 [entries."program.camera_conflict"]

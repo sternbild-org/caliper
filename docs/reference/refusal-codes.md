@@ -41,7 +41,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `loader.*` | Data Loaders | `src/core/loaders/loader.cpp` | Workspace data loaders emit these codes for recipes, readers, path safety, pickle refusal, and Python scripts. |
 | `mcp.*` | Caliper MCP Server | `src/agent/mcp/app_client.cpp` | Caliper MCP emits these codes for CLI options, API files, resource lookup, and app bridge failures. |
 | `panel.*` | Blueprint Panels | `src/core/session/blueprint_edit.cpp` | The session layer, blueprint runtime, and Caliper Web emit these codes for panel edits, lookup, and render failures. |
-| `parity.*` | WebAssembly Draw Parity | `web/wasm/src/draw_parity.cpp` | The WebAssembly parity harness emits these codes for render target, frame submission, and pixel readback errors. |
+| `parity.*` | WebAssembly Draw Parity | `tests/interface/browser_module/draw_parity.cpp` | The WebAssembly parity harness emits these codes for render target, frame submission, and pixel readback errors. |
 | `permissions.*` | Agent Permissions Storage | `src/core/commands/permissions.cpp` | The permissions layer emits these codes for principal checks, rule eligibility, file locks, and persistence errors. |
 | `piece.*` | Programmable Pieces | `src/compute/programs/pieces.h` | Piece validators and commands emit these codes for manifest rules, paths, imports, hashes, and workspace storage. |
 | `preview.*` | Blueprint Edit Previews | `src/core/session/session_preview.cpp` | The session layer emits these codes for edit preview lifecycle, scope limits, origin rules, and memory caps. |
@@ -601,17 +601,17 @@ Codes under `panel.*` originate from `src/core/session/blueprint_edit.cpp`.
 | `panel.id_immutable` | `src/core/session/blueprint_edit.cpp` | A `panel.patch` request tries to change the immutable `id` of a panel. |
 | `panel.not_closable` | `src/core/session/blueprint_edit.cpp` | Caliper App or Caliper Web refuses panel removal because `closable` is `false`. |
 | `panel.not_found` | `src/core/session/blueprint_edit.cpp` | No panel with the requested ID exists in the open blueprint. |
-| `panel.render_failed` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Caliper App fails to render the target panel offscreen or encode the PNG output. |
+| `panel.render_failed` | `src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp` | Caliper App fails to render the target panel offscreen or encode the PNG output. |
 
 ### WebAssembly Draw Parity
 
-Codes under `parity.*` originate from `web/wasm/src/draw_parity.cpp`.
+Codes under `parity.*` originate from `tests/interface/browser_module/draw_parity.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `parity.frame` | `web/wasm/src/draw_parity.cpp` | The draw parity harness fails to submit a WebGPU frame. |
-| `parity.readback` | `web/wasm/src/draw_parity.cpp` | The draw parity harness fails to read pixels back from a render target. |
-| `parity.target` | `web/wasm/src/draw_parity.cpp` | The draw parity harness fails to create an offscreen color, ID, or depth render target. |
+| `parity.frame` | `tests/interface/browser_module/draw_parity.cpp` | The draw parity harness fails to submit a WebGPU frame. |
+| `parity.readback` | `tests/interface/browser_module/draw_parity.cpp` | The draw parity harness fails to read pixels back from a render target. |
+| `parity.target` | `tests/interface/browser_module/draw_parity.cpp` | The draw parity harness fails to create an offscreen color, ID, or depth render target. |
 
 ### Agent Permissions Storage
 

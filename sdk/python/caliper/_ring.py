@@ -281,12 +281,12 @@ class SnapshotRing:
 
     # -- snapshots -------------------------------------------------------------------
     def _take_stream(self, name, device, now, make, args) -> bool:
-        from . import _publisher
+        from ._route_registry import ROUTES
         backend = _device.backend(device)
         stream = backend.current_stream(device)
         with backend.stream(stream):
             work = _StreamWrite(stream, backend.Event(), args)
-            _publisher.track_stream(work)
+            ROUTES.publisher().track_stream(work)
             try:
                 plan = make(*args)
                 return plan is not None and self.take(name, plan, now, _stream=work)
@@ -577,6 +577,9 @@ class Publisher:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._stop = False
+
+    def set_rings(self, rings: list[SnapshotRing]) -> None:
+        self.rings = rings
 
     def track_stream(self, work: _StreamWrite) -> None:
         self._stream.append(work)

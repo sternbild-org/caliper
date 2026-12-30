@@ -160,7 +160,7 @@ inline constexpr char kAttachUrlPrefix[] = "live_attach_url: ";
 class Attachment {
 public:
     enum class Event {
-        Attached,   // the script admitted this viewer, or attach_url() succeeded
+        Attached,   // the script admitted this viewer or the producer of a stream link answered
         Refused,    // the script refused the attach, and refusal() states why
         Ended,      // the script exited or died; its last frames stay drawn
         Detached,   // detach(): views released, the script's attached() is false

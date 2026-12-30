@@ -132,7 +132,6 @@
     "caliper_blueprint_runtime_gpu": [],
     "caliper_blueprint_runtime_gpu_exemplars": [],
     "caliper_blueprint_runtime_gpu_gallery": [],
-    "caliper_blueprint_runtime_gpu_long": [],
     "caliper_browser_run_again_acceptance": [
       "acceptance"
     ],

@@ -41,6 +41,13 @@ function(caliper_test_needs_torch_dlls target)
     endif()
 endfunction()
 
+caliper_module_tests(workspace KEEP_MAC SOURCES
+    ../src/core/workspace/tests/test_workspace_files.cpp LIBS caliper_workspace_files)
+target_include_directories(caliper_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+if(UNIX)
+    target_sources(caliper_workspace_tests PRIVATE ../src/core/workspace/tests/platform/test_workspace_files_posix.cpp)
+endif()
+
 # The app and the shot command share the signal handler and its frame request.
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
     ../src/app/shell/stop_request.cpp LIBS caliper_app_paths caliper_signal_handler)
@@ -1493,6 +1500,25 @@ endif()
 
 add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_demo_feature_guidance.cpp
+    ../src/app/pages/tests/test_host_status_items.cpp
+    ../src/app/pages/tests/test_landing_event_log.cpp
+    ../src/app/pages/tests/test_landing_command_editor.cpp
+    ../src/app/pages/tests/test_landing_navigation.cpp
+    ../src/app/pages/tests/test_landing_observations.cpp
+    ../src/app/pages/tests/test_landing_recent_model.cpp
+    ../src/app/pages/tests/test_landing_demo_model.cpp
+    ../src/app/pages/tests/test_landing_instrument_model.cpp
+    ../src/app/pages/tests/test_landing_session_model.cpp
+    ../src/app/pages/tests/test_landing_project_form.cpp
+    ../src/app/pages/tests/test_landing_controls.cpp
+    ../src/app/pages/tests/test_landing_projects_view.cpp
+    ../src/app/pages/tests/test_landing_demo_view.cpp
+    ../src/app/pages/tests/test_landing_instruments_view.cpp
+    ../src/app/pages/tests/test_landing_sessions_view.cpp
+    ../src/app/pages/tests/test_landing_project_form_view.cpp
+    ../src/app/pages/tests/test_landing_run_preview.cpp
+    ../src/app/pages/tests/test_landing_status_view.cpp
+    ../src/app/pages/tests/test_landing_screen.cpp
     ../src/app/pages/tests/test_landing_filter.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp

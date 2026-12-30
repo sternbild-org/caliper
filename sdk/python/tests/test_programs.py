@@ -40,7 +40,7 @@ needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and calip
 
 NATIVE_DEVICES = [
     pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
-    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
+    pytest.param("cuda", marks=(pytest.mark.gpu(device="cuda"), pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
 ]
 
 
@@ -688,7 +688,7 @@ def test_the_runtime_loads_only_at_the_first_program():
             "h = caliper.watch(net, opt)\n"
             "a = 'caliper._producer' in sys.modules or caliper._programs.loaded()\n"
             "h.remove(); caliper.close()\n"
-            "s = caliper._server\n"
+            "s = caliper._ROUTES.server()\n"
             "s is not None and s.close()\n"
             "print(a)\n")
     env = dict(os.environ, CALIPER_SESSION="0", CALIPER_NETIO="0", CALIPER_AGENT_OFFLINE="1")
@@ -1964,7 +1964,7 @@ def cuda_training(native_device, monkeypatch):
     P._CAD.reset()
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 def test_a_cuda_program_reads_the_weight_its_gradient_and_a_layer_output_of_the_default_allocator(cuda_training):
     net, optimizer, step, shown = cuda_training
@@ -1991,7 +1991,7 @@ def test_a_cuda_program_reads_the_weight_its_gradient_and_a_layer_output_of_the_
     assert torch.cuda.memory.get_allocator_backend() == backend
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 def test_the_driver_copies_nothing_for_an_input_of_a_cuda_program(native_run):
     from torch.profiler import ProfilerActivity, profile
@@ -2008,7 +2008,7 @@ def test_the_driver_copies_nothing_for_an_input_of_a_cuda_program(native_run):
     assert len([name for name in names if name.startswith("Memcpy")]) == 1, names
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 def test_training_gives_the_same_weights_and_keeps_its_cuda_state_with_a_program_in_each_step(cuda_training):
     import ctypes
@@ -2052,7 +2052,7 @@ def test_training_gives_the_same_weights_and_keeps_its_cuda_state_with_a_program
     assert cuda_state() == state
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 @pytest.mark.parametrize("paused", [False, True], ids=["step", "paused"])
 def test_a_program_skips_its_pass_while_cuda_records_a_graph(native_run, paused):
@@ -2069,7 +2069,7 @@ def test_a_program_skips_its_pass_while_cuda_records_a_graph(native_run, paused)
     torch.testing.assert_close(shown[-1].cpu(), torch.arange(1, 17, dtype=torch.float32))
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 def test_a_graph_capture_stays_whole_while_the_program_thread_removes_a_program(native_run, cuda_capture):
     from caliper._net_programs import ProgramsPort
@@ -2083,7 +2083,7 @@ def test_a_graph_capture_stays_whole_while_the_program_thread_removes_a_program(
     assert not P._PROGS
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 def test_a_cuda_view_at_an_odd_address_is_refused(native_run):
     model, shown = native_run
@@ -2098,7 +2098,7 @@ def test_a_cuda_view_at_an_odd_address_is_refused(native_run):
     assert not shown
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @CUDA_ONLY
 def test_a_cuda_fault_stops_every_program_and_names_the_one_that_ran(native_run, capfd):
     _model, shown = native_run
@@ -2142,7 +2142,7 @@ if sys.platform == "linux":
     assert out.returncode == 0, out.stderr
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")
 def test_an_absent_compiler_is_named_and_the_training_continues():
     # No such version exists, thus neither the package nor the system has the library.

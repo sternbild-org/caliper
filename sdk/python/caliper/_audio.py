@@ -22,6 +22,7 @@ import numpy as np
 
 from . import _env_gen, _wire
 from ._net_ring import NetRing, ViewState, _run_step
+from ._route_registry import ROUTES
 from ._ring import LOCK, rate_interval
 
 __all__ = ["audio", "audio_enabled", "AudioLatest", "AudioViewState"]
@@ -296,8 +297,7 @@ def audio(name: str, samples, sample_rate: int, *, rate: float | None = None) ->
 
     pcm, stats_list, stats_arr = _stage_pcm(is_torch, src, frames, channels)
 
-    import caliper
-    routes = tuple(caliper._routes)
+    routes = tuple(ROUTES.current())
     net_routes = [r for r in routes if not r.closed and isinstance(getattr(r, "ring", None), NetRing)]
     if not net_routes:
         return False

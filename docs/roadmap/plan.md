@@ -13,16 +13,16 @@ These rules give the plan one fixed form:
 - **Reasons.** An item of this page states its result and the check that proves it. A number on this page is a measurement with its date or an estimate with that label. [Limits, Behaviors and Permissions](../development/code-conventions.md#limits-behaviors-and-permissions) gives the rule for every limit and rule of the repository.
 - **Other work.** Pull requests, tasks and ideas are not plan entries. A pull request or a task links to the entry that it serves, and an idea goes to a GitHub issue.
 - **Done.** Done When is a demo that the project owner judges on the real model, or a check that fails visibly when the result is missing.
-- **Mac and Linux.** From the close of [Watch](#watch), an item is done only when it works on the Mac and on Linux. A test of a behavior runs on both systems, or its difference stands in the declared list of system differences. A new gap between the two systems is a bug. The Done When of each later entry follows this rule.
+- **Mac, Linux and Windows.** From the close of [Watch](#watch), an item is done only when it works on the Mac, on Linux and on Windows. A test of a behavior runs on each of the three systems, or its difference stands in the declared list of system differences. A new gap between two systems is a bug. The Done When of each later entry follows this rule.
 - **Gate and demo.** [Testing](../development/testing.md#local-real-model-gate) says when the real-model suites run on `main` and which pull requests of an entry run them. Each entry ends with a demo that the project owner judges.
 
 ## Current Trajectory
 
-The current trajectory is MNIST Bench on Mac and Linux. It takes steps 1, 2, 4 and 6 to 9 of the [user walk](direction.md#user-walk) to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on Mac and Linux. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other seven entries take the steps of the walk on that structure. Steps 3 and 5 belong to the later trajectory [Research Flow](#later-trajectories).
+The current trajectory is MNIST Bench on Mac, Linux and Windows. It takes steps 1, 2, 4 and 6 to 9 of the [user walk](direction.md#user-walk) to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on the three systems. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other seven entries take the steps of the walk on that structure. Steps 3 and 5 belong to the later trajectory [Research Flow](#later-trajectories).
 
 Two rules set the reach of the walk entries:
 
-- **Machines.** The Done When of each walk entry holds on a Mac with Apple Silicon and on a DGX Spark, a Linux machine on arm64 with CUDA. Caliper App runs on both machines.
+- **Machines.** The Done When of each walk entry holds on a Mac with Apple Silicon and on a DGX Spark, a Linux machine on arm64 with CUDA. Caliper App runs on both machines. From the close of Watch, the Done When also holds on a Windows machine. This rule names that machine when the project has it.
 - **Browser.** Caliper Web does steps 2, 4 and 6 to 9 of the user walk, with the same commands and the same state as Caliper App. Three parts stay in Caliper App only: the start of a session on the own machine (install, open of a model or a workspace from disk, attach), the [Builder Pane](../builder/builder-pane.md) with the [Node Editor](../builder/node-editor.md), and the settings.
 
 The table is the full list of the entries in the order of the work, with the state of each entry. The later trajectories Research Flow and General 3D Scene follow in this order. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
@@ -36,16 +36,16 @@ The table is the full list of the entries in the order of the work, with the sta
 | 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | The rest of Enforced Boundaries, One Command Path | No estimate before its first item lands. |
 | 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries | 5 weeks |
 | 6 | [Standard Formats and Tools](#standard-formats-and-tools) | Not started | One Place per Fact. Of One Command Path, the items Generated Command Surfaces, Registered Limits, Errors to the Caller and Checked Input. | Watch, Show to an Audience, Control from Any Window | No estimate before its inventory lands. |
-| 7 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 5 weeks |
-| 8 | [Show to an Audience](#show-to-an-audience) | Not started | Watch | Control from Any Window | 5 weeks |
+| 7 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window. The Windows part runs beside the later entries. | 5 weeks for the Mac and Linux part. No estimate for the Windows part before its read. |
+| 8 | [Show to an Audience](#show-to-an-audience) | Not started | The Mac and Linux part of Watch | Control from Any Window | 5 weeks |
 | 9 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept. The Follow switch of the app window and the Collaborate level need Show to an Audience. | Watch, Show to an Audience, One Name per Concept | 3 weeks |
 | 10 | [Remote Run](#remote-run) | Not started | Show to an Audience and Control from Any Window | One Name per Concept | 2 weeks |
 | 11 | [Run History](#run-history) | Not started | Show to an Audience and Remote Run | One Name per Concept | 2 weeks |
 | 12 | [Hosted Sessions](#hosted-sessions) | Not started | Remote Run and Run History | One Name per Concept | 2 weeks |
 | 13 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts with Control from Any Window. | The entries from Control from Any Window to Hosted Sessions | 3 weeks |
-| 14 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
+| 14 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week for Mac and Linux. No estimate for Windows before the read of Watch. |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries and One Command Path take 14 weeks in sequence, and about 13 weeks with the overlap (estimate). One Reference and the first group of One Name per Concept take 2 weeks. The seven entries of the walk take 20 weeks in sequence, and about 19 weeks with the overlap (estimate). Thus the trajectory takes about 34 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory.
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries and One Command Path take 14 weeks in sequence, and about 13 weeks with the overlap (estimate). One Reference and the first group of One Name per Concept take 2 weeks. The seven entries of the walk take 20 weeks in sequence, and about 19 weeks with the overlap (estimate). Thus the trajectory takes about 34 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory. The Windows part of Watch and the Windows release have no estimate before the Windows read, and these sums do not hold them.
 
 ### One Reference
 
@@ -376,9 +376,9 @@ The file `live_panel_store.cpp` also writes the switches and requests of Numeric
 | Scene Inbox | `live_net_scene_inbox` (done) | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
 | Snapshot Slots | `live_net_snapshot_slots` (done) | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
 | Series Inbox | `live_net_series_inbox` (done) | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
-| Control Exchange | `live_net_control_exchange` | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
+| Control Exchange | `live_net_control_exchange` (done) | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
 | Network View Publication | `live_net_publication` (done) | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
-| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
+| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` (done) | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
 
 The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
 
@@ -386,7 +386,7 @@ Network View Publication assigns a number in the same locked operation that publ
 
 The panel payloads, Panel Link, Scene Host and Scene Panel keep their display state. The WebSocket components keep the transport.
 
-**`src/runtime/blueprint_runtime/blueprint_offscreen.cpp`**
+**`src/runtime/blueprint_runtime/blueprint_offscreen.h`**
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
 
@@ -401,7 +401,7 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
 | Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
 | Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
-| Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
+| Panel Renderer | `offscreen_panel_renderer` (done) | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
 | Offscreen Canvas | `blueprint_offscreen_canvas` (done) | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.
@@ -476,23 +476,22 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Run Control Calls | `_control_calls.py`, `test_control_calls.py` (done) | None | Caller. `step` has the training thread. | Move |
-| Route Registry | `_route_registry.py`, `test_route_registry.py` | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
-| Process End | `_process_end.py`, `test_process_end.py` | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
-| Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` | None. It writes two records of the network ring today. The row ends two copies of the dispatch loop. | Caller | Owner First |
-| Final Reads | `_final_reads.py`, `test_final_reads.py` | None. It writes a record of the network ring today. | Training | Owner First |
-| Stream Calls | `_stream_calls.py`, `test_stream_calls.py` | None | Caller | Move |
-| Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` | None. It writes the update marks of a data view today. | Caller | Owner First |
-| Window Calls | `_window_calls.py`, `test_window_calls.py` | Loaded native module. It writes the frame time of the window today. | Main | Owner First |
-| Route Calls | `_route_calls.py`, `test_route_calls.py` | None. It writes the route state today. | Caller | Owner First |
-| Server Calls | `_server_calls.py`, `test_server_calls.py` | None | Caller | Move |
-| Package Interface | `__init__.py`, `test_import.py` | None | Caller | Center |
+| Route Registry | `_route_registry.py`, `test_route_registry.py` (done) | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
+| Process End | `_process_end.py`, `test_process_end.py` (done) | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
+| Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` (done) | None. It writes two records of the network ring today. The row moves both dispatch loops into one module. The loops stay separate, because they differ in what a viewer receives. | Caller | Owner First |
+| Final Reads | `_final_reads.py`, `test_final_reads.py` (done) | None. It writes a record of the network ring today. | Training | Owner First |
+| Stream Calls | `_stream_calls.py`, `test_stream_calls.py` (done) | None | Caller | Move |
+| Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` (done) | None. It writes the update marks of a data view today. | Caller | Owner First |
+| Window Calls | `_window_calls.py`, `test_window_calls.py` (done) | Loaded native module. It writes the frame time of the window today. | Main | Owner First |
+| Route Calls | `_route_calls.py`, `test_route_calls.py` (done) | None. It writes the route state today. | Caller | Owner First |
+| Server Calls | `_server_calls.py`, `test_server_calls.py` (done) | None | Caller | Move |
+| Package Interface | `__init__.py`, `test_import.py` (done) | None | Caller | Center |
 
 The list `__all__` had 53 names on 23 December 2026, and each name stays importable from `caliper`. The route state gets one owner. The other modules of the package read and change that state only through the operations of Route Registry.
 
-No new module takes a name that the package binds as a variable, such as `_routes` or `_window`. Python binds a module as an attribute of its package, thus such a module replaces the variable. Three more conditions hold for these rows:
+No new module takes a name that the package binds as a variable, such as `_routes` or `_window`. Python binds a module as an attribute of its package, thus such a module replaces the variable. Two more conditions hold for these rows:
 
 - **Module Names.** The file builds the names of two other modules from `__name__`. In a moved file this gives a wrong name with no error, thus the moved code uses `__package__`.
-- **Readback Check.** A test in `test_dataview.py` refuses calls that read a value back from the device. It finds the functions of `__init__.py` by their names, and it passes when it finds none. The row that moves these functions changes the test to read the new module and to fail when it finds no function.
 - **Route Uses.** Some modules reach the package through a variable, and a lookup does not find these uses. Thus the proof of Route Registry also has a word search for each old name.
 
 **`src/app/builder/save_prompt.h`**
@@ -514,25 +513,25 @@ The test of the Save prompt gives an answer and reads the action with no window.
 |---|---|---|---|---|
 | Landing Filter | `landing_filter` (done) | None | Any | Move |
 | Demo Feature Guidance | `demo_feature_guidance` (done) | None | Any | Move |
-| Host Status Items | `host_status_items` | Two providers for shared status facts | Frame | Move |
-| Landing Event Log | `landing_event_log` | Bounded event history and entry kinds | Frame | Move |
-| Landing Command Editor | `landing_command_editor` | Command text, focus request, active state and input ID | Frame | Owner First |
-| Landing Navigation | `landing_navigation` | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
-| Landing Observations | `landing_observations` | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
-| Recent Project List | `landing_recent_model` | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
-| Demo List | `landing_demo_model` | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
-| Installed Instrument List | `landing_instrument_model` | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
-| Session Selection and Attach | `landing_session_model` | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
-| Project Form and Folder Request | `landing_project_form` | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
-| Landing Controls | `landing_controls` | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
-| Projects View | `landing_projects_view` | Width of the project buttons from the previous draw | Frame | Owner First |
-| Demo View | `landing_demo_view` | None. It writes selection, requests and frame observations today. | Frame | Owner First |
-| Installed Instruments View | `landing_instruments_view` | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
-| Sessions View | `landing_sessions_view` | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
-| Project Form View | `landing_project_form_view` | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
-| Run Preview View | `landing_run_preview` | None. It writes activation and Enter state today. | Frame | Owner First |
-| Landing Status View | `landing_status_view` | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
-| Landing Screen | `landing_screen` | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
+| Host Status Items | `host_status_items` (done) | Two providers for shared status facts | Frame | Move |
+| Landing Event Log | `landing_event_log` (done) | Bounded event history and entry kinds | Frame | Move |
+| Landing Command Editor | `landing_command_editor` (done) | Command text, focus request, active state and input ID | Frame | Owner First |
+| Landing Navigation | `landing_navigation` (done) | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
+| Landing Observations | `landing_observations` (done) | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
+| Recent Project List | `landing_recent_model` (done) | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
+| Demo List | `landing_demo_model` (done) | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
+| Installed Instrument List | `landing_instrument_model` (done) | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
+| Session Selection and Attach | `landing_session_model` (done) | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
+| Project Form and Folder Request | `landing_project_form` (done) | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
+| Landing Controls | `landing_controls` (done) | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
+| Projects View | `landing_projects_view` (done) | Width of the project buttons from the previous draw | Frame | Owner First |
+| Demo View | `landing_demo_view` (done) | None. It writes selection, requests and frame observations today. | Frame | Owner First |
+| Installed Instruments View | `landing_instruments_view` (done) | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
+| Sessions View | `landing_sessions_view` (done) | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
+| Project Form View | `landing_project_form_view` (done) | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
+| Run Preview View | `landing_run_preview` (done) | None. It writes activation and Enter state today. | Frame | Owner First |
+| Landing Status View | `landing_status_view` (done) | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
+| Landing Screen | `landing_screen` (done) | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
 
 The split follows Platform Conditions. The views report input to Landing Navigation and frame data to Landing Observations. The lists and the form take frame inputs and return values or requests.
 
@@ -1029,11 +1028,13 @@ The MNIST demo has five instruments: Class Separation, Decision Boundary, Digit 
 
 The entry closes with full parity of Caliper App on the Mac and on Linux: each behavior of the app on the Mac works on Linux. On 29 December 2026, a read compared the 85 behaviors that this entry needs. Of these, 53 were on `main`, 11 were there in part and 21 were absent. A register of the Linux desktop app held 31 gaps on the same day, and drafts exist for most of them. A difference that stays comes only from the system, such as the installer and the GPU backend. One declared list names each such difference with its reason, and a check reads that list.
 
-The entry ends with the first form of a presentation tool for teaching. Caliper App shows live demos and animations of a running model through a whole presentation, on the screen of the presenter and in a browser. The browser is on the same machine, or on a second machine through the [SSH tunnel](../python/network-streaming.md) of today, and the server still answers only on its own machine. Pages over a network without a tunnel belong to [Show to an Audience](#show-to-an-audience).
+The entry also closes with full parity of Caliper App on Windows: each behavior of the app on the Mac works on Windows. Until now, the core build in CI was the only Windows work of this plan. The Windows part starts when the project has its Windows machine, on the word of the project owner. Until then the `windows` check of CI passes as today, and no item of this entry orders Windows work. Items 9 to 11 of the Pull Requests list are the Windows part. It has no read of its gaps and thus no estimate. It covers each behavior that is on `main` at its time, also the behaviors of the entries that run beside it. Thus Watch is a long entry, and its close is the point from which each change works on the three systems before it lands.
 
-- **A Person Can.** A person watches Class Separation, Stroke Evidence and Spatial Robustness update live during training, in Caliper App and in Caliper Web, with no freeze and no partial draw. The person finds the same features on a Mac and on a Linux machine. The person presents the running model on a screen and in a browser, on the same machine or through the SSH tunnel of today.
+The entry ends with the first form of a presentation tool for teaching. Caliper App shows live demos and animations of a running model through a whole presentation, on the screen of the presenter and in a browser. The browser is on the same machine, or on a second machine through the [SSH tunnel](../python/network-streaming.md) of today, and the server still answers only on its own machine. Pages over a network without a tunnel belong to [Show to an Audience](#show-to-an-audience). The tool has the same form on the Mac, on Linux and on Windows.
+
+- **A Person Can.** A person watches Class Separation, Stroke Evidence and Spatial Robustness update live during training, in Caliper App and in Caliper Web, with no freeze and no partial draw. The person finds the same features on a Mac, on a Linux machine and on a Windows machine. The person presents the running model on a screen and in a browser, on the same machine or through the SSH tunnel of today.
 - **Source.** User walk, step 2.
-- **Done When.** The project owner watches the three instruments through a full MNIST training run and sees no freeze and no partial draw. The check holds in Caliper App and in Caliper Web, on the Mac and on the DGX Spark. The real-model acceptance suites of the three instruments pass on both machines. Each behavior of Caliper App on the Mac works on Linux or stands in the declared list of system differences. The project owner judges the first form of the presentation tool for teaching: the desktop app with live demos and animations that hold, on a screen of the person and in a browser, on the same machine or through the SSH tunnel of today.
+- **Done When.** The project owner watches the three instruments through a full MNIST training run and sees no freeze and no partial draw. The check holds in Caliper App and in Caliper Web, on the Mac, on the DGX Spark and on the Windows machine. The real-model acceptance suites of the three instruments pass on each machine. Each behavior of Caliper App on the Mac works on Linux and on Windows, or stands in the declared list of system differences. The project owner judges the first form of the presentation tool for teaching on each of the three systems: the desktop app with live demos and animations that hold, on a screen of the person and in a browser, on the same machine or through the SSH tunnel of today.
 - **Pull Requests.**
     1. **Live Session on Linux.** The Live page opens the MNIST demo on the selected session, and Caliper App opens its browser window as it does on the Mac. The display uses the GPU of the live stream, and a session with a late start keeps its identity.
     2. **Desktop Behaviors on Linux.** The menus, the function keys, the folder chooser, the action that shows a folder in the file manager and the pointer position at a press act as on the Mac. The app checks for a desktop session before it opens a window.
@@ -1041,8 +1042,11 @@ The entry ends with the first form of a presentation tool for teaching. Caliper 
     4. **Caliper Viewer on Linux.** The separate viewer opens with its session picker and attaches to a local session or to a stream. It also writes an offscreen image and shows its statistics.
     5. **Desktop Package on Linux.** The archive has the contents and the local help of the Mac package. A test installs, upgrades, repairs and removes the app on a clean account. The public release of the archive belongs to [Open a Running Model](#open-a-running-model).
     6. **Frame Records on Linux.** The frame statistics, the latency log, and the image and the CPU time of a pen frame exist on Linux. The desktop GPU acceptance suites and the live pen suite of Stroke Evidence run on both systems.
-    7. **Declared List of System Differences.** One file in `registry/` has a row for each difference, with the behavior, the two systems and the reason. The check of test reach reads the file. It fails for a test of a behavior that runs on one system only, unless a row names that behavior. A case of the check adds such a test with a row and without one.
-    8. **Presentation Run.** A suite takes the steps of a presentation on both systems: a start, a change between the instruments, a reload of the browser page, an end and a new start. It proves by the order of the events that no view clears and that no draw is partial.
+    7. **Declared List of System Differences.** One file in `registry/` has a row for each difference, with the behavior, the systems that differ and the reason. The check of test reach reads the file. It fails for a test of a behavior that runs on one system only, unless a row names that behavior. A case of the check adds such a test with a row and without one.
+    8. **Presentation Run.** A suite takes the steps of a presentation on the Mac and on Linux: a start, a change between the instruments, a reload of the browser page, an end and a new start. It proves by the order of the events that no view clears and that no draw is partial.
+    9. **Windows Read.** A read compares each behavior that this entry needs on Windows with the Mac, in the form of the Linux read of 29 December 2026. It gives the counts with their date, the list of item 10 and the estimate of the Windows part. The read needs the Windows machine. It also states the processor forms of Windows for which the parity holds.
+    10. **Caliper App on Windows.** Each result of items 1 to 6 holds on Windows: the Live page, the desktop behaviors, the system sensors, Caliper Viewer, the desktop package and the frame records. This item is a series of pull requests, and the read of item 9 gives its list. The display path of the live stream depends on the GPU of the machine and on the form of its memory. That part waits for the facts of the machine.
+    11. **Gate and Presentation Run on Windows.** The real-model acceptance suites of the three instruments and the Presentation Run of item 8 pass on the Windows machine. The declared list of system differences has its Windows rows, and the check of test reach reads them for the three systems.
 
 ### Show to an Audience
 
@@ -1148,11 +1152,11 @@ Watch and Control from Any Window give a person something to use, and they do no
 
 ### Open a Running Model
 
-Today a one-command install places Caliper App on Apple Silicon macOS, and a Linux machine with CUDA runs the producer of a session ([Installation](../introduction/installation.md)). This entry makes one release for Mac and Linux. It is the release of the install and of the MNIST demo with the entries above. Caliper builds, tests and ships on Linux on arm64, with a Caliper Py wheel. The release has no Linux build for x64. A local live session on Linux arm64 uses POSIX shared memory. The attach of a script stays as it is today, and more of it belongs to [Research Flow](#later-trajectories).
+Today a one-command install places Caliper App on Apple Silicon macOS, and a Linux machine with CUDA runs the producer of a session ([Installation](../introduction/installation.md)). This entry makes one release for Mac, Linux and Windows. It is the release of the install and of the MNIST demo with the entries above. Caliper builds, tests and ships on Linux on arm64, with a Caliper Py wheel. The release has no Linux build for x64. The form of the Windows release waits for the Windows part of [Watch](#watch). A local live session on Linux arm64 uses POSIX shared memory. The attach of a script stays as it is today, and more of it belongs to [Research Flow](#later-trajectories).
 
-- **A Person Can.** A person installs Caliper on a clean Mac or a clean Linux machine with one command and opens the MNIST demo.
+- **A Person Can.** A person installs Caliper on a clean Mac, a clean Linux machine or a clean Windows machine with one command and opens the MNIST demo.
 - **Source.** User walk, step 1.
-- **Done When.** The Beta release installs on a clean account on a Mac and on a Linux machine. The MNIST demo then reaches live instruments with no source build.
+- **Done When.** The Beta release installs on a clean account on a Mac, on a Linux machine and on a Windows machine. The MNIST demo then reaches live instruments with no source build.
 - **Pull Requests.**
     1. **Caliper Py Wheel for Linux Arm64.** The Linux Wheel workflow builds the [wheel](../development/setup-and-build.md#linux-arm64-wheel) on a published release or a manual run. A clean container installs it without a checkout or build tools, imports the three native modules and runs MNIST with `--mode none`. The workflow keeps the wheel as a run artifact. The [Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) still builds from source.
 
@@ -1177,7 +1181,6 @@ Product benches are deferred and have no place in this order. One is named:
 
 This work has no entry and no trajectory:
 
-- Windows work beyond the current core build in CI.
 - A Linux release for x64. The real-model gate needs a machine with a GPU, and the project has no such x64 Linux machine.
 - Sharing, but for the links of [Show to an Audience](#show-to-an-audience).
 - Marketplace features.

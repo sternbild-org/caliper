@@ -266,7 +266,7 @@ status = "active"
 class = "tuning"
 value = 500
 copies = [
-    { file = "src/app/pages/landing_screen.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
+    { file = "src/app/pages/landing_event_log.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
 ]
 
 [limit.metal_stats_run_ring]
@@ -5016,12 +5016,12 @@ copies = [
 
 [limit.live_net_max_replies]
 summary = "Maximum unread CONTROL_REPLY messages retained between UI frames."
-source = "256-reply queue bound in src/runtime/live/live_net_source.mm."
+source = "256-reply queue bound in src/runtime/live/live_net_control_exchange.h."
 status = "active"
 class = "tuning"
 value = 256
 copies = [
-    { file = "src/runtime/live/live_net_source.mm", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
+    { file = "src/runtime/live/live_net_control_exchange.h", pattern = 'static constexpr size_t kMaxReplies = (?P<value>\d+);' },
 ]
 
 [limit.live_net_max_program_answers]
@@ -5451,12 +5451,12 @@ copies = [
 
 [limit.py_flush_timeout_s]
 summary = "Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots."
-source = "Public docstring default in `sdk/python/caliper/__init__.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls."
+source = "Public docstring default in `sdk/python/caliper/_route_calls.py` and `sdk/python/caliper/_ring.py` for synchronous flush calls."
 status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/__init__.py", pattern = '^def flush\(timeout: float = (?P<value>[0-9.]+)\) -> int:$' },
+    { file = "sdk/python/caliper/_route_calls.py", pattern = '^def flush\(timeout: float = (?P<value>[0-9.]+)\) -> int:$' },
     { file = "sdk/python/caliper/_ring.py", pattern = 'def flush\(self, name: str \| None = None, timeout: float = (?P<value>[0-9.]+)\) -> int:' },
 ]
 
@@ -5467,7 +5467,7 @@ status = "active"
 class = "wait"
 value = 1.0
 copies = [
-    { file = "sdk/python/caliper/__init__.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
+    { file = "sdk/python/caliper/_route_registry.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
     { file = "sdk/python/caliper/_inproc.py", pattern = 'self\.ring\.flush\(timeout=(?P<value>[0-9.]+)\)' },
 ]
 
@@ -6760,7 +6760,7 @@ copies = [
 
 [limit.cpp_default_histogram_bins]
 summary = "Default histogram bin count in the Caliper C++ sending API."
-source = "Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/__init__.py`."
+source = "Matches the 64-bin default of `caliper.histogram(bins=64)` in `sdk/python/caliper/_stream_calls.py`."
 status = "active"
 class = "tuning"
 value = 64
