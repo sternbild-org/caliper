@@ -5,6 +5,7 @@
 // the hooks.
 #include "protocol/base/load_log.h"
 #include "compute/gfx/backend_impl.h"
+#include "compute/gfx/program_factory.h"
 
 #include <algorithm>
 #include <chrono>
@@ -643,10 +644,14 @@ Sampler Backend::create_sampler(const SamplerDesc& d) {
     return Sampler{id};
 }
 
-Program Backend::create_program(const ProgramDesc& d) {
-    poll();
-    Core& c = *core_;
-    const Limits& L = c.caps.limits;
+namespace {
+
+struct DescriptorCheck {
+    std::string& error;
+    void fail(std::string message) { error = std::move(message); }
+};
+
+std::shared_ptr<ProgramInfo> check_program(const ProgramDesc& d, const Limits& L, DescriptorCheck c) {
     auto info = std::make_shared<ProgramInfo>();
     info->label = d.label ? d.label : "";
     if (d.entry_count == 0 || d.entries == nullptr) { c.fail("a program needs at least one entry point"); return {}; }
@@ -749,6 +754,17 @@ Program Backend::create_program(const ProgramDesc& d) {
         c.fail(fmt("program %s: %u dynamic uniform bindings, at most %u", info->label.c_str(), base, kMaxDynamicOffsets));
         return {};
     }
+    return info;
+}
+
+}  // namespace
+
+Program Backend::create_program(const ProgramDesc& d) {
+    poll();
+    Core& c = *core_;
+    const Limits& L = c.caps.limits;
+    auto info = check_program(d, L, {c.error});
+    if (!info) return {};
     const uint64_t id = c.programs.alloc();
     if (id == 0) { c.fail("out of program slots"); return {}; }
     c.programs.get(id)->info = info;
@@ -805,6 +821,91 @@ bool same_pipeline(const RenderPipelineDesc& a, const PipelineInfo& p) {
     return true;
 }
 
+bool check_render(const RenderPipelineDesc& d, const std::shared_ptr<const ProgramInfo>& prog,
+                  const Limits& L, PipelineInfo& info, DescriptorCheck c) {
+    if (prog->entry(d.vertex_entry, kStageVertex) == nullptr ||
+        prog->entry(d.fragment_entry, kStageFragment) == nullptr) {
+        c.fail(fmt("create_render_pipeline: program %s has no vertex entry %s or fragment entry %s",
+                   prog->label.c_str(), d.vertex_entry ? d.vertex_entry : "(none)",
+                   d.fragment_entry ? d.fragment_entry : "(none)"));
+        return false;
+    }
+    if (d.vertex_layout_count > kMaxVertexBuffers || d.vertex_layout_count > L.max_vertex_buffers) {
+        c.fail(fmt("create_render_pipeline: %u vertex buffers, the limit is %u", d.vertex_layout_count,
+                   std::min(kMaxVertexBuffers, L.max_vertex_buffers)));
+        return false;
+    }
+    uint32_t attributes = 0;
+    uint32_t locations_seen[2] = {};   // max_vertex_attributes is at most 64 here
+    for (uint32_t i = 0; i < d.vertex_layout_count; ++i) {
+        const VertexLayout& lay = d.vertex_layouts[i];
+        if (lay.stride % 4 != 0 || lay.stride > L.max_vertex_stride ||
+            (lay.step != Step::Vertex && lay.step != Step::Instance)) {
+            c.fail(fmt("create_render_pipeline: layout %u's stride %u must be a multiple of 4 up to %u", i,
+                       lay.stride, L.max_vertex_stride));
+            return false;
+        }
+        if (lay.attribute_count > kMaxAttributesPerBuffer) {
+            c.fail(fmt("create_render_pipeline: layout %u has more than 4 attributes", i));
+            return false;
+        }
+        for (uint32_t a = 0; a < lay.attribute_count; ++a) {
+            const VertexAttribute& at = lay.attributes[a];
+            const uint32_t sz = vertex_format_bytes(at.format);
+            const uint32_t limit = lay.stride ? lay.stride : L.max_vertex_stride;
+            if (sz == 0 || at.offset % std::min(4u, sz) != 0 || at.offset + sz > limit) {
+                c.fail(fmt("create_render_pipeline: attribute at location %u sits outside its element or is misaligned",
+                           at.location));
+                return false;
+            }
+            if (at.location >= L.max_vertex_attributes || at.location >= 64 ||
+                (locations_seen[at.location / 32] & (1u << (at.location % 32)))) {
+                c.fail(fmt("create_render_pipeline: location %u is past the limit or used twice", at.location));
+                return false;
+            }
+            locations_seen[at.location / 32] |= 1u << (at.location % 32);
+            info.layout_end[i] = std::max(info.layout_end[i], at.offset + sz);
+            ++attributes;
+        }
+    }
+    if (attributes > L.max_vertex_attributes) {
+        c.fail(fmt("create_render_pipeline: %u attributes, the limit is %u", attributes, L.max_vertex_attributes));
+        return false;
+    }
+    if (!valid_format(d.color_format) || is_depth_format(d.color_format) ||
+        uint32_t(d.topology) > uint32_t(Topology::PointList) || uint32_t(d.blend) > uint32_t(Blend::Additive)) {
+        c.fail("create_render_pipeline: a colour format, topology or blend mode is unknown");
+        return false;
+    }
+    if (d.blend != Blend::Opaque && !blendable(d.color_format)) {
+        c.fail("create_render_pipeline: this colour format does not blend; use Blend::Opaque");
+        return false;
+    }
+    if ((d.id_target ? 2u : 1u) > L.max_color_attachments) {
+        c.fail("create_render_pipeline: too many colour attachments");
+        return false;
+    }
+    if ((d.depth_test || d.depth_write) && !d.depth) {
+        c.fail("create_render_pipeline: a depth test or write needs depth");
+        return false;
+    }
+    if (d.constant_count != 0) {   // decision 16
+        c.fail("create_render_pipeline: override constants are refused, because Naga's MSL cannot declare "
+               "function constants; a value that varies belongs in a uniform block");
+        return false;
+    }
+
+    info.program = d.program;
+    info.layout = prog;
+    info.desc = d;
+    info.desc.vertex_entry = nullptr;
+    info.desc.fragment_entry = nullptr;
+    info.desc.label = nullptr;
+    info.vertex_entry = d.vertex_entry;
+    info.fragment_entry = d.fragment_entry;
+    return true;
+}
+
 }  // namespace
 
 Pipeline Backend::create_render_pipeline(const RenderPipelineDesc& d) {
@@ -814,79 +915,8 @@ Pipeline Backend::create_render_pipeline(const RenderPipelineDesc& d) {
     auto* ps = c.programs.get(d.program.id);
     if (ps == nullptr) { c.fail("create_render_pipeline: the program is released or unknown"); return {}; }
     std::shared_ptr<const ProgramInfo> prog = ps->info;
-    if (prog->entry(d.vertex_entry, kStageVertex) == nullptr ||
-        prog->entry(d.fragment_entry, kStageFragment) == nullptr) {
-        c.fail(fmt("create_render_pipeline: program %s has no vertex entry %s or fragment entry %s",
-                   prog->label.c_str(), d.vertex_entry ? d.vertex_entry : "(none)",
-                   d.fragment_entry ? d.fragment_entry : "(none)"));
-        return {};
-    }
-    if (d.vertex_layout_count > kMaxVertexBuffers || d.vertex_layout_count > L.max_vertex_buffers) {
-        c.fail(fmt("create_render_pipeline: %u vertex buffers, the limit is %u", d.vertex_layout_count,
-                   std::min(kMaxVertexBuffers, L.max_vertex_buffers)));
-        return {};
-    }
     PipelineInfo info;
-    uint32_t attributes = 0;
-    uint32_t locations_seen[2] = {};   // max_vertex_attributes is at most 64 here
-    for (uint32_t i = 0; i < d.vertex_layout_count; ++i) {
-        const VertexLayout& lay = d.vertex_layouts[i];
-        if (lay.stride % 4 != 0 || lay.stride > L.max_vertex_stride ||
-            (lay.step != Step::Vertex && lay.step != Step::Instance)) {
-            c.fail(fmt("create_render_pipeline: layout %u's stride %u must be a multiple of 4 up to %u", i,
-                       lay.stride, L.max_vertex_stride));
-            return {};
-        }
-        if (lay.attribute_count > kMaxAttributesPerBuffer) {
-            c.fail(fmt("create_render_pipeline: layout %u has more than 4 attributes", i));
-            return {};
-        }
-        for (uint32_t a = 0; a < lay.attribute_count; ++a) {
-            const VertexAttribute& at = lay.attributes[a];
-            const uint32_t sz = vertex_format_bytes(at.format);
-            const uint32_t limit = lay.stride ? lay.stride : L.max_vertex_stride;
-            if (sz == 0 || at.offset % std::min(4u, sz) != 0 || at.offset + sz > limit) {
-                c.fail(fmt("create_render_pipeline: attribute at location %u sits outside its element or is misaligned",
-                           at.location));
-                return {};
-            }
-            if (at.location >= L.max_vertex_attributes || at.location >= 64 ||
-                (locations_seen[at.location / 32] & (1u << (at.location % 32)))) {
-                c.fail(fmt("create_render_pipeline: location %u is past the limit or used twice", at.location));
-                return {};
-            }
-            locations_seen[at.location / 32] |= 1u << (at.location % 32);
-            info.layout_end[i] = std::max(info.layout_end[i], at.offset + sz);
-            ++attributes;
-        }
-    }
-    if (attributes > L.max_vertex_attributes) {
-        c.fail(fmt("create_render_pipeline: %u attributes, the limit is %u", attributes, L.max_vertex_attributes));
-        return {};
-    }
-    if (!valid_format(d.color_format) || is_depth_format(d.color_format) ||
-        uint32_t(d.topology) > uint32_t(Topology::PointList) || uint32_t(d.blend) > uint32_t(Blend::Additive)) {
-        c.fail("create_render_pipeline: a colour format, topology or blend mode is unknown");
-        return {};
-    }
-    if (d.blend != Blend::Opaque && !blendable(d.color_format)) {
-        c.fail("create_render_pipeline: this colour format does not blend; use Blend::Opaque");
-        return {};
-    }
-    if ((d.id_target ? 2u : 1u) > L.max_color_attachments) {
-        c.fail("create_render_pipeline: too many colour attachments");
-        return {};
-    }
-    if ((d.depth_test || d.depth_write) && !d.depth) {
-        c.fail("create_render_pipeline: a depth test or write needs depth");
-        return {};
-    }
-    if (d.constant_count != 0) {   // decision 16
-        c.fail("create_render_pipeline: override constants are refused, because Naga's MSL cannot declare "
-               "function constants; a value that varies belongs in a uniform block");
-        return {};
-    }
-
+    if (!check_render(d, prog, L, info, {c.error})) return {};
     const uint64_t h = hash_pipeline(d);
     auto range = c.pipeline_cache.equal_range(h);
     for (auto it = range.first; it != range.second; ++it) {
@@ -898,14 +928,6 @@ Pipeline Backend::create_render_pipeline(const RenderPipelineDesc& d) {
     }
     const uint64_t id = c.pipelines.alloc();
     if (id == 0) { c.fail("out of pipeline slots"); return {}; }
-    info.program = d.program;
-    info.layout = prog;
-    info.desc = d;
-    info.desc.vertex_entry = nullptr;
-    info.desc.fragment_entry = nullptr;
-    info.desc.label = nullptr;
-    info.vertex_entry = d.vertex_entry;
-    info.fragment_entry = d.fragment_entry;
     info.hash = h;
     c.pipelines.get(id)->info = std::move(info);
     std::string err;
@@ -941,6 +963,81 @@ Pipeline Backend::create_compute_pipeline(const ComputePipelineDesc& d) {
     if (!on_create_compute_pipeline(handle_slot(id), d, &err)) {
         c.pipelines.recycle(handle_slot(id));
         c.fail("create_compute_pipeline: " + err);
+        return {};
+    }
+    return Pipeline{id};
+}
+
+PreparedProgram ProgramFactory::program(const ProgramDesc& desc, std::string& error) {
+    auto info = check_program(desc, limits_, {error});
+    if (!info) return {};
+    caliper_load::Span span{"shader.create", info->label};
+    auto object = make_program(desc, &error);
+    if (!object) return {};
+    return {std::move(info), std::move(object), device_};
+}
+
+PreparedPipeline ProgramFactory::render(const RenderPipelineDesc& desc, const PreparedProgram& program,
+                                        std::string& error) {
+    if (program.device != device_ || !program.layout) { error = "unknown program"; return {}; }
+    auto info = std::make_shared<PipelineInfo>();
+    if (!check_render(desc, program.layout, limits_, *info, {error})) return {};
+    caliper_load::Span span{"pipeline.create", program.layout->label};
+    auto object = make_render(desc, program, &error);
+    if (!object) return {};
+    return {std::move(info), std::move(object)};
+}
+
+PreparedPipeline ProgramFactory::compute(const ComputePipelineDesc& desc, const PreparedProgram& program,
+                                         std::string& error) {
+    if (program.device != device_ || !program.layout || !program.layout->entry(desc.entry, kStageCompute)) {
+        error = "the program has no such compute entry";
+        return {};
+    }
+    auto info = std::make_shared<PipelineInfo>();
+    info->compute = true;
+    info->layout = program.layout;
+    info->compute_entry = desc.entry;
+    caliper_load::Span span{"pipeline.create", program.layout->label};
+    auto object = make_compute(desc, program, &error);
+    if (!object) return {};
+    return {std::move(info), std::move(object)};
+}
+
+Program Backend::adopt(const PreparedProgram& program) {
+    poll();
+    Core& c = *core_;
+    if (!program.object || !program.layout || program.device != compile_device()) {
+        c.fail("the program does not belong to this device");
+        return {};
+    }
+    const auto id = c.programs.alloc();
+    if (!id) { c.fail("out of program slots"); return {}; }
+    c.programs.get(id)->info = program.layout;
+    if (!on_adopt_program(handle_slot(id), program)) {
+        c.programs.recycle(handle_slot(id));
+        c.fail("the device refused the prepared program");
+        return {};
+    }
+    return Program{id};
+}
+
+Pipeline Backend::adopt(Program program, const PreparedPipeline& pipeline) {
+    poll();
+    Core& c = *core_;
+    auto* slot = c.programs.get(program.id);
+    if (!slot || !pipeline.object || !pipeline.layout || pipeline.layout->layout != slot->info) {
+        c.fail("the pipeline does not belong to this program");
+        return {};
+    }
+    const auto id = c.pipelines.alloc();
+    if (!id) { c.fail("out of pipeline slots"); return {}; }
+    auto& info = c.pipelines.get(id)->info;
+    info = *pipeline.layout;
+    info.program = info.desc.program = program;
+    if (!on_adopt_pipeline(handle_slot(id), program, pipeline)) {
+        c.pipelines.recycle(handle_slot(id));
+        c.fail("the device refused the prepared pipeline");
         return {};
     }
     return Pipeline{id};
