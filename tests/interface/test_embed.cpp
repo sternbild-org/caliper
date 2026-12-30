@@ -466,7 +466,9 @@ void stream_scalars(void* user, const CaliperJobControl*) {
 TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v1 "
           "rows while a jobs.v1 worker streams them") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    ScalarStream s{};  // Shutdown joins the worker before its input goes out of scope.
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* metrics = (const CaliperMetricsV1*)caliper_core_get_service(core, CALIPER_METRICS_V1);
@@ -477,12 +479,11 @@ TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v
     uint64_t run = metrics->begin_run("compass", "stream");
     if (run == 0) {   // metrics store failed to open on this box: no rows to read
         MESSAGE("metrics store not open — skipping the Compass streaming case");
-        caliper_core_shutdown(core);
         return;
     }
 
     const int N = 200;
-    ScalarStream s{metrics, run, N};
+    s = {metrics, run, N};
     uint64_t jid = jobs->submit("stream-scalars", &stream_scalars, &s);
     REQUIRE(jid != 0);
 
@@ -509,7 +510,7 @@ TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v
     CHECK(torn == false);                   // no torn / partial rows
     CHECK(rows.size() == (size_t)N);        // all streamed rows became visible
 
-    caliper_core_shutdown(core);            // joins the worker (cancel_all_and_join)
+    owner.reset();            // joins the worker (cancel_all_and_join)
 }
 
 // ===========================================================================
