@@ -80,9 +80,6 @@ public:
     bool connected() const { return welcomed_ && !closed_; }
     uint64_t messages() const { return messages_; }
     uint64_t bytes() const { return bytes_; }
-    // Snapshots are handed over with their stamps in this page's clock
-    // (live_clock.h): the producer's clock minus ours, as estimated so far.
-    int64_t clock_offset_ns() const { return clock_.offset_ns(); }
 
     // The snapshot the last take() of view `name` handed out, with host_base
     // set (valid until its next take), or null. For the colormap check.

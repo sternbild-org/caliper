@@ -4,6 +4,7 @@
 
 #include "runtime/scene/label_layout.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>

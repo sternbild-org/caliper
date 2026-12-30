@@ -2,6 +2,7 @@
 // (design/instrument-interface.md, Shared State and Commands).
 #include <doctest/doctest.h>
 
+#include <core/session/event.h>
 #include <core/session/interactive_commands.h>
 #include <core/session/history.h>
 #include <core/session/session.h>
@@ -312,6 +313,21 @@ TEST_CASE("a click on a plot annotation sends the fields of its anchor and leave
     CHECK(picks[0].origin == "ui");
     CHECK(picks[0].fields == json{{"annotation", "peak"}, {"position", {1.25, 3.0}},
                                   {"fields", {{"x", 1.25}, {"y", 3.0}}}});
+    const json schema = find_command_descriptor("events.wait")->result["properties"]["events"]["items"];
+    const json sent = event_json(picks[0]);
+    CHECK(sent["position"] == json::array({1.25, 3.0}));
+    const Error fault = validate_command_value(schema, sent, "event");
+    CHECK_MESSAGE(fault.ok(), fault.where << ": " << fault.message);
+    // The same field holds a scene point, or null for a pick without depth.
+    json other = sent;
+    for (const json& position : {json::array({0.5, 1.0, -2.0}), json(nullptr)}) {
+        other["position"] = position;
+        CHECK(validate_command_value(schema, other, "event").ok());
+    }
+    for (const json& position : {json::array({1.0}), json::array({1.0, 2.0, 3.0, 4.0})}) {
+        other["position"] = position;
+        CHECK_FALSE(validate_command_value(schema, other, "event").ok());
+    }
     CHECK(ok(*s, "selection.get", {{"panel", "bins"}})["fields"].is_null());
 
     ok(*s, "annotation.remove", {{"panel", "bins"}, {"id", "peak"}});

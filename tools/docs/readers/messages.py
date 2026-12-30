@@ -89,6 +89,7 @@ def read(name: str, root: Path) -> Table:
     if name.startswith("keys "):
         return message_keys(root, name.removeprefix("keys "))
     source = (root / HEADER).read_text(encoding="utf-8")
+    # Only declarations supply wire values. Examples in comments can also look like directives.
     header = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
     defines = {}
     for line in header.splitlines():

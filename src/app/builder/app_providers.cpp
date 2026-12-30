@@ -77,22 +77,9 @@ void AppProviders::refresh_retention(caliper_live::AppProgramHost& programs) {
     impl_->retention->resource = programs.resource_retainer(impl_->session->history());
 }
 
-void AppProviders::restore(const std::string& run) {
-    if (!impl_->session || !impl_->providers.live) return;
-    if (impl_->retention) impl_->retention->close();
-    impl_->providers.live->reset_probe();
-    impl_->session->history().select_run(run);
-    impl_->providers.live->restore();
-}
-
 std::vector<std::string> AppProviders::dim_names(const std::string& catalog_id) const {
     const Impl& im = *impl_;
     return im.providers.live ? im.providers.live->dim_names(catalog_id) : std::vector<std::string>();
-}
-
-std::shared_ptr<const MetricsRunSnapshot> AppProviders::metrics_runs() const {
-    const auto& metrics = impl_->providers.metrics;
-    return metrics ? metrics->run_snapshot() : nullptr;
 }
 
 const LiveCatalog* AppProviders::live_views() const { return impl_->providers.live.get(); }
@@ -121,9 +108,7 @@ void AppProviders::connect(AppSession&, caliper_live::Attachment&, caliper_live:
                            const std::string&) {}
 void AppProviders::detach(caliper_live::Attachment&) {}
 void AppProviders::refresh_retention(caliper_live::AppProgramHost&) {}
-void AppProviders::restore(const std::string&) {}
 std::vector<std::string> AppProviders::dim_names(const std::string&) const { return {}; }
-std::shared_ptr<const MetricsRunSnapshot> AppProviders::metrics_runs() const { return {}; }
 const LiveCatalog* AppProviders::live_views() const { return nullptr; }
 
 #endif

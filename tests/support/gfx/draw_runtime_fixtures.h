@@ -27,7 +27,7 @@ namespace cs = caliper_builder::blueprint;
 namespace ex = caliper_test_pieces;
 namespace gfx = caliper_gfx;
 
-inline cd::DrawChecks checks() { return ex::draw_checks(); }
+inline cd::DrawChecks checks() { return cd::DrawChecks::pieces(); }
 
 // The modes to test: the WGSL as it is (the browser's path), and the translation to MSL with
 // caliper-wgsl where the build has it.

@@ -350,7 +350,7 @@ python3 tools/package/build_wasm.py
 python3 tools/package/fetch_wasm.py
 ```
 
-`tools/package/build_wasm.py` requires the exact Emscripten version in `web/wasm/emscripten-version.txt` (`6.0.13`) unless you pass `--any-version`. It supports `--config Debug`, `--build-dir <dir>`, `--out <dir>`, and `--no-copy`. `tools/package/fetch_wasm.py` uses only the Python standard library. It downloads the `caliper-views` CI artifact for the current commit when `GITHUB_TOKEN` or `GH_TOKEN` is set. Otherwise, it falls back to `caliper-views.zip` from a release (`--release [TAG]`, `--commit <sha>`). Without these files, the custom elements draw with Canvas 2D TypeScript views, while CI wheel builds fail (`sdk/python/check_web_views.cmake`). **Open in browser** in Caliper App opens no page and names `python3 tools/package/build_wasm.py`. An app bundle copies the files at its build, thus build the app again after the script.
+`tools/package/build_wasm.py` requires the exact Emscripten version in `web/wasm/emscripten-version.txt` (`6.0.13`) unless you pass `--any-version`. It supports `--config Debug`, `--build-dir <dir>`, `--out <dir>`, `--no-copy`, and `--tests` for the [test build](testing.md#webassembly-views) of the module. `tools/package/fetch_wasm.py` uses only the Python standard library. It downloads the `caliper-views` CI artifact for the current commit when `GITHUB_TOKEN` or `GH_TOKEN` is set. Otherwise, it falls back to `caliper-views.zip` from a release (`--release [TAG]`, `--commit <sha>`). Without these files, the custom elements draw with Canvas 2D TypeScript views, while CI wheel builds fail (`sdk/python/check_web_views.cmake`). **Open in browser** in Caliper App opens no page and names `python3 tools/package/build_wasm.py`. An app bundle copies the files at its build, thus build the app again after the script.
 
 The Release build runs the Closure Compiler of the SDK over the JavaScript glue. On Linux arm64 this compiler runs on Java and needs Java 21 or later. The `emscripten` action of the repository installs it on a hosted Linux arm64 runner.
 
@@ -418,7 +418,7 @@ Thus `refs` also counts the other lines that hold the word in files of the same 
 python3 tools/navigation/code_lookup.py diagnose src/core/blueprint/annotation.cpp
 ```
 
-`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Only this command uses strict include checks, and the editor keeps its own settings.
+`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Both diagnostic commands use a temporary clangd configuration with strict include checks. Only `fix-includes` reports those findings. The editor keeps its own settings.
 
 ```sh
 python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.cpp
@@ -508,7 +508,7 @@ The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists
 | `python3 tools/registry/registry.py --write` | `docs/reference/limits.md` | `registry/limits.toml` |
 | `python3 tools/registry/registry.py --write` | `docs/reference/refusal-codes.md` | `registry/codes.toml` |
 | `python3 tools/registry/registry.py --write` | `docs/reference/mcp-commands.md` | `registry/commands.toml` |
-| `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md, docs/reference/ui-call-card.md` | `src/compute/programs/piece.h, src/compute/programs/pieces.h, src/protocol/caliper_codes.gen.h, src/compute/programs/piece_checks.cpp, src/core/blueprint/schema/caliper-blueprint-v4.schema.json, src/runtime/interface_engine/ui_defs.d.luau, src/runtime/interface_engine/ui_vm.cpp` |
+| `python3 tools/docs/generate_piece_reference.py --write` | `docs/reference/piece-format.md, docs/reference/ui-call-card.md` | `src/compute/programs/piece.h, src/compute/programs/pieces.h, src/protocol/caliper_codes.gen.h, src/compute/programs/piece_checks.cpp, src/core/blueprint/schema/caliper-blueprint-v4.schema.json, src/runtime/interface_engine/ui_defs.d.luau, src/runtime/interface_engine/ui_colormap.cpp` |
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 

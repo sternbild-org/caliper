@@ -355,7 +355,6 @@ inline constexpr char kLoaderTruncated[] = "loader.truncated";
 inline constexpr char kLoaderUnknownKey[] = "loader.unknown_key";
 inline constexpr char kLoaderUnsupported[] = "loader.unsupported";
 inline constexpr char kMcpAppBusy[] = "mcp.app_busy";
-inline constexpr char kMcpAppTimeout[] = "mcp.app_timeout";
 inline constexpr char kMcpAppUnreachable[] = "mcp.app_unreachable";
 inline constexpr char kMcpBadApiFile[] = "mcp.bad_api_file";
 inline constexpr char kMcpBadCommandTable[] = "mcp.bad_command_table";

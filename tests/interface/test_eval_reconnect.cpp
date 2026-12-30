@@ -3,6 +3,7 @@
 #include "embed_fixture.h"
 #include "../support/net_hub.h"
 #include "compute/live/live_clock.h"
+#include "protocol/net/ws_server.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_net_source.h"
@@ -223,7 +224,8 @@ struct Scan {
 
 }  // namespace
 
-TEST_CASE("live stream: a scan continues after a disconnect with two evaluations in flight") {
+TEST_CASE("live stream: a scan continues after a disconnect with two evaluations in flight" *
+          doctest::test_suite("gpu")) {
     Scan scan;
     if (!scan.open()) CALIPER_SKIP_NO_GPU(caliper_core_last_error(scan.core.get()));
     auto& peer = scan.peer;
@@ -261,7 +263,8 @@ TEST_CASE("live stream: a scan continues after a disconnect with two evaluations
     CHECK(scan.reconnect().empty());   // A different producer must not receive the input.
 }
 
-TEST_CASE("live stream: a request that a panel sends while the connection is down goes out on the next connection") {
+TEST_CASE("live stream: a request that a panel sends while the connection is down goes out on the next connection" *
+          doctest::test_suite("gpu")) {
     Scan scan;
     if (!scan.open()) CALIPER_SKIP_NO_GPU(caliper_core_last_error(scan.core.get()));
     const auto flight = scan.evaluate("landscape", 1, false);
@@ -285,7 +288,8 @@ TEST_CASE("live stream: a request that a panel sends while the connection is dow
     for (const auto id : {flight, after_flight, replaced, fresh}) CHECK_FALSE(scan.waits(id));
 }
 
-TEST_CASE("live stream: a request that waits for the connection ends when another producer takes the port") {
+TEST_CASE("live stream: a request that waits for the connection ends when another producer takes the port" *
+          doctest::test_suite("gpu")) {
     Scan scan;
     if (!scan.open()) CALIPER_SKIP_NO_GPU(caliper_core_last_error(scan.core.get()));
     scan.answer(scan.evaluate("scan", 1, true));

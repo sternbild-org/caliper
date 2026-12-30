@@ -15,4 +15,4 @@ caliper_builder_add_tests(catalog
         tests/test_catalog_entry.cpp
         tests/test_tensor_sample.cpp
         tests/test_catalog.cpp
-    LIBS caliper_builder_catalog)
+    LIBS caliper_builder_catalog caliper_builder_commands)

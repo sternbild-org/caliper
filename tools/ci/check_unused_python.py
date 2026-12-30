@@ -1,12 +1,18 @@
 """Report unused imports and unreachable code in tracked Python files.
 
 Run Vulture once over the checkout because modules can share imported names.
-Input errors and either type of finding fail the check.
+A stale reason for a retained constant also fails the check.
 """
 import os
 import subprocess
+from pathlib import Path
 
 from vulture import Vulture
+
+if __package__:
+    from .unused_code import problems
+else:
+    from unused_code import problems
 
 
 def main() -> int:
@@ -19,7 +25,11 @@ def main() -> int:
     findings = scan.unused_imports + scan.unreachable_code
     for item in findings:
         print(item.get_report())
-    return scan.exit_code or int(bool(findings))
+    reports = {(Path(item.filename).resolve(), item.first_lineno, item.name) for item in scan.unused_vars}
+    errors = list(problems(reports))
+    for error in errors:
+        print(error)
+    return scan.exit_code or int(bool(findings or errors))
 
 
 if __name__ == "__main__":

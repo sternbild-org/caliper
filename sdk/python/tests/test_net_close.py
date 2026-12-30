@@ -32,7 +32,7 @@ from caliper import _wire as w
 
 
 def _assert_ended(server, port):
-    assert server.closed and caliper._server is None
+    assert server.closed and caliper._ROUTES.server() is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=None).close()
     server._thread.join()
@@ -312,7 +312,7 @@ def test_no_call_reaches_the_ring_after_a_close_starts(server, monkeypatch):
     closer = threading.Thread(target=server.close)
     closer.start()
     held.wait()                              # the pump saw the close and has not ended it
-    routed = caliper._series_tap, server._route in caliper._routes
+    routed = caliper._ROUTES.series_tap(), server._route in caliper._ROUTES.current()
     caliper.series(x.mean(), name="loss")
     caliper.series(1.0, name="late")
     accepted = server.ring.series["loss"].accepted, "late" in server.ring.series

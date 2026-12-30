@@ -3,10 +3,8 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
-#include "runtime/catalog_providers/metrics_catalog.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
-#include "runtime/interface_engine/ui_imgui.h"
 
 #include <core/blueprint/control.h>
 #include <core/commands/command.h>
@@ -15,13 +13,11 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <set>
@@ -264,25 +260,6 @@ std::vector<std::string> cells_of(const cb::RunEntry& e) {
 const char* kColumnTitles[RunsPanelLayout::kColumns] = {"Id", "State", "Script", "Parent", "Step", "Detail"};
 const float kColumnShares[RunsPanelLayout::kColumns] = {0.16f, 0.12f, 0.26f, 0.14f, 0.10f, 0.22f};
 
-constexpr std::array<const char*, 5> kMetricTitles = {"Metric Run", "Id", "Tag", "Step", "Value"};
-constexpr std::array<float, kMetricTitles.size()> kMetricShares = {0.27f, 0.10f, 0.25f, 0.16f, 0.22f};
-
-std::array<std::string, kMetricTitles.size()> cells_of(const MetricsRunSnapshot::Row& row) {
-    std::array<std::string, kMetricTitles.size()> cells = {row.name, std::to_string(row.run), row.tag, {}, {}};
-    const auto single_line = [](std::string& s) {
-        std::replace_if(s.begin(), s.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }, ' ');
-    };
-    single_line(cells[0]);
-    single_line(cells[2]);
-    if (row.point) {
-        cells[3] = std::to_string(row.point->step);
-        char value[32];
-        std::snprintf(value, sizeof value, "%.6g", row.point->value);
-        cells[4] = value;
-    }
-    return cells;
-}
-
 // The card's text in lines no wider than `width`, broken at spaces, and
 // inside a word wider than a line after its last character that fits. The
 // text is not read: every character shows, in order, quotes and escapes too,
@@ -447,14 +424,9 @@ RunsPanelLayout layout_runs_panel(const RunsPanelLayoutInput& in, const RunsPane
     if (in.problem) form += m.gap + m.line;
     form += m.pad;
     const float max_h = std::max(0.0f, A.h - 2.0f * m.margin);
-    const bool has_metrics = in.metric_rows > 0;
-    const float metric_title_h = has_metrics ? m.row + m.gap : 0.0f;
-    const int slots = std::max(has_metrics ? 2 : 1,
-        static_cast<int>(std::floor((max_h - top - form - metric_title_h) / m.row)));
-    // Give each table space when both have rows, and give unused space to the other table.
-    const int hosted_fit = std::min(std::max(1, in.runs), slots - std::min(in.metric_rows, slots / 2));
-    const int metric_fit = std::min(in.metric_rows, slots - hosted_fit);
-    L.content_height = top + metric_title_h + (hosted_fit + metric_fit) * m.row + form;
+    const int slots = std::max(1, static_cast<int>(std::floor((max_h - top - form) / m.row)));
+    const int hosted_fit = std::min(std::max(1, in.runs), slots);
+    L.content_height = top + hosted_fit * m.row + form;
     const float h = std::min(L.content_height, max_h);
     float y0 = std::round(A.y + A.h * m.top_share);
     if (y0 + h > A.bottom() - m.margin) y0 = std::max(A.y + m.margin, A.bottom() - m.margin - h);
@@ -486,14 +458,6 @@ RunsPanelLayout layout_runs_panel(const RunsPanelLayoutInput& in, const RunsPane
         L.empty = {x0, y, iw, m.row};
     }
     y = L.hosted_rows.bottom();
-    if (has_metrics) {
-        y += m.gap;
-        const float metric_w = std::max(0.0f, iw - (in.metric_rows > metric_fit ? m.scrollbar : 0.0f));
-        L.metric_header = {x0, y, metric_w, m.row};
-        y += m.row;
-        L.metric_rows = {x0, y, iw, metric_fit * m.row};
-        y = L.metric_rows.bottom();
-    }
 
     // The form.
     y += 2.0f * m.gap;
@@ -570,12 +534,10 @@ void RunsPanel::refresh() {
         id_ = suggest_run_id(script_, runs_, workspace_);
 }
 
-void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
-                      std::shared_ptr<const MetricsRunSnapshot> metrics) {
+void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy) {
     if (session != session_) forget_card();
     session_ = session;
     runner_ = runner;
-    metrics_ = std::move(metrics);
     std::optional<cb::CommandResult> answer;
     if (pending_.valid() && pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         answer = pending_.get();
@@ -715,19 +677,12 @@ bool RunsPanel::can_stop(const cb::RunEntry& e) {
 
 std::vector<std::string> RunsPanel::visible_text() const {
     std::vector<std::string> out = {"Runs", "Close"};
-    if (metrics_ && metrics_->loading) { out.emplace_back("Loading"); return out; }
     for (const char* t : kColumnTitles) out.push_back(t);
-    const bool has_metrics = metrics_ && !metrics_->rows.empty();
-    if (runs_.empty()) out.push_back(has_metrics ? "No hosted runs" : "No runs");
+    if (runs_.empty()) out.push_back("No runs");
     for (const auto& e : runs_) {
         for (const auto& c : cells_of(e))
             if (!c.empty()) out.push_back(c);
         if (can_stop(e)) out.push_back("Stop");
-    }
-    if (has_metrics) {
-        out.insert(out.end(), kMetricTitles.begin(), kMetricTitles.end());
-        for (const auto& row : metrics_->rows)
-            for (const auto& cell : cells_of(row)) out.push_back(cell);
     }
     out.push_back("Start");
     for (const char* t : {"Script", "Arguments"}) out.push_back(t);
@@ -752,7 +707,6 @@ RunsPanelLayoutInput RunsPanel::layout_input(const RunsRect& area) const {
     RunsPanelLayoutInput in;
     in.area = area;
     in.runs = (int)runs_.size();
-    in.metric_rows = metrics_ ? static_cast<int>(metrics_->rows.size()) : 0;
     in.scripts = scripts_;
     in.card = card_;
     in.problem = !problem_.empty();
@@ -905,15 +859,6 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
     sternbild::item_help("Esc");
     rule(lay.title.bottom() + m.gap);
 
-    if (metrics_ && metrics_->loading) {
-        const auto gate = caliper::source_gate({{"Run metrics", "", caliper::SourceState::pending, {}}});
-        caliper_ui::draw_ui_loading_state({W.x, lay.header.y}, {W.right(), W.bottom()}, gate,
-                                          caliper_ui::sternbild_ui_look());
-        if (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) set_open(false);
-        ImGui::End();
-        return;
-    }
-
     // Hosted runs.
     for (int i = 0; i < RunsPanelLayout::kColumns; ++i)
         label({lay.column_x[i], lay.header.y, lay.column_w[i], m.row}, kColumnTitles[i], L.faint);
@@ -933,33 +878,7 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
         if (can_stop(e) && house_button(L, rows, stop, ("##runs.stop." + e.id).c_str(), "Stop", idle))
             stop_click = e.id;
     });
-    if (lay.empty.w > 0.0f) label(lay.empty, in.metric_rows > 0 ? "No hosted runs" : "No runs", L.faint);
-
-    // Instrument metrics.
-    if (in.metric_rows > 0) {
-        std::array<RunsRect, kMetricTitles.size()> columns;
-        float col_x = lay.metric_header.x;
-        for (std::size_t i = 0; i < columns.size(); ++i) {
-            const float col_w = lay.metric_header.w * kMetricShares[i];
-            columns[i] = {col_x, lay.metric_header.y, col_w, m.row};
-            label(columns[i], kMetricTitles[i], L.faint);
-            col_x += col_w;
-        }
-        draw_rows("##runs.metrics", lay.metric_rows, in.metric_rows, m.row,
-                  [&](ImDrawList* rows, int r, float row_y) {
-            rows->AddLine(ImVec2(lay.metric_header.x, row_y), ImVec2(lay.metric_header.right(), row_y), L.rule_faint);
-            const auto cells = cells_of(metrics_->rows[r]);
-            for (std::size_t i = 0; i < columns.size(); ++i) {
-                const RunsRect& col = columns[i];
-                if (col.w <= 0.0f) continue;
-                const std::string value = fit(L, cells[i], col.w - m.gap);
-                text_at(rows, L.ui, L.ui_size, ImVec2(col.x, row_y + ty), i == 0 ? L.text : L.secondary, value);
-                if (value != cells[i] && ImGui::IsWindowHovered() &&
-                    ImGui::IsMouseHoveringRect(ImVec2(col.x, row_y), ImVec2(col.right(), row_y + m.row)))
-                    ImGui::SetTooltip("%s", cells[i].c_str());
-            }
-        });
-    }
+    if (lay.empty.w > 0.0f) label(lay.empty, "No runs", L.faint);
 
     // The form.
     rule(lay.form_title.y - m.gap);

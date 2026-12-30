@@ -1176,11 +1176,6 @@ void ProgramManager::unpublish_tensor(const std::string& name) {
     impl_->published.erase(name);
 }
 
-void ProgramManager::clear_publications() {
-    std::lock_guard<std::mutex> lk(impl_->mu);
-    impl_->published.clear();
-}
-
 bool ProgramManager::is_producer_loaded() const { return g_loaded.load(std::memory_order_acquire); }
 
 const void* ProgramManager::mtl_buffer_contents_if_loaded(void* mtl_buffer) const {

@@ -129,7 +129,7 @@ def test_series_backfill_for_a_late_subscriber(server, device):
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
 def test_series_with_cuda_default(server, device):

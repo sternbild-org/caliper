@@ -13,16 +13,16 @@ These rules give the plan one fixed form:
 - **Reasons.** An item of this page states its result and the check that proves it. A number on this page is a measurement with its date or an estimate with that label. [Limits, Behaviors and Permissions](../development/code-conventions.md#limits-behaviors-and-permissions) gives the rule for every limit and rule of the repository.
 - **Other work.** Pull requests, tasks and ideas are not plan entries. A pull request or a task links to the entry that it serves, and an idea goes to a GitHub issue.
 - **Done.** Done When is a demo that the project owner judges on the real model, or a check that fails visibly when the result is missing.
-- **Mac and Linux.** From the close of [Watch](#watch), an item is done only when it works on the Mac and on Linux. A test of a behavior runs on both systems, or its difference stands in the declared list of system differences. A new gap between the two systems is a bug. The Done When of each later entry follows this rule.
+- **Mac, Linux and Windows.** From the close of [Watch](#watch), an item is done only when it works on the Mac, on Linux and on Windows. A test of a behavior runs on each of the three systems, or its difference stands in the declared list of system differences. A new gap between two systems is a bug. The Done When of each later entry follows this rule.
 - **Gate and demo.** [Testing](../development/testing.md#local-real-model-gate) says when the real-model suites run on `main` and which pull requests of an entry run them. Each entry ends with a demo that the project owner judges.
 
 ## Current Trajectory
 
-The current trajectory is MNIST Bench on Mac and Linux. It takes steps 1, 2, 4 and 6 to 9 of the [user walk](direction.md#user-walk) to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on Mac and Linux. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other seven entries take the steps of the walk on that structure. Steps 3 and 5 belong to the later trajectory [Research Flow](#later-trajectories).
+The current trajectory is MNIST Bench on Mac, Linux and Windows. It takes steps 1, 2, 4 and 6 to 9 of the [user walk](direction.md#user-walk) to a feature set that works on the MNIST demo, in Caliper App and Caliper Web, on the three systems. Its end is the Beta. One Reference, Ordered Layers, Enforced Boundaries, One Place per Fact, One Command Path, Standard Formats and Tools and One Name per Concept come from the architecture properties. The other seven entries take the steps of the walk on that structure. Steps 3 and 5 belong to the later trajectory [Research Flow](#later-trajectories).
 
 Two rules set the reach of the walk entries:
 
-- **Machines.** The Done When of each walk entry holds on a Mac with Apple Silicon and on a DGX Spark, a Linux machine on arm64 with CUDA. Caliper App runs on both machines.
+- **Machines.** The Done When of each walk entry holds on a Mac with Apple Silicon and on a DGX Spark, a Linux machine on arm64 with CUDA. Caliper App runs on both machines. From the close of Watch, the Done When also holds on a Windows machine. This rule names that machine when the project has it.
 - **Browser.** Caliper Web does steps 2, 4 and 6 to 9 of the user walk, with the same commands and the same state as Caliper App. Three parts stay in Caliper App only: the start of a session on the own machine (install, open of a model or a workspace from disk, attach), the [Builder Pane](../builder/builder-pane.md) with the [Node Editor](../builder/node-editor.md), and the settings.
 
 The table is the full list of the entries in the order of the work, with the state of each entry. The later trajectories Research Flow and General 3D Scene follow in this order. Most entries run one after the other, and the Runs Beside column names the entries that run side by side. One Name per Concept has two groups of pull requests, and its row has the place of the second group.
@@ -32,20 +32,20 @@ The table is the full list of the entries in the order of the work, with the sta
 |---|---|---|---|---|---|
 | 1 | [One Reference](#one-reference) | Done, 20 December 2026 | Nothing | | 1 week |
 | 2 | [Ordered Layers](#ordered-layers) | Done, 24 December 2026 | One Reference | | 2 weeks |
-| 3 | [Enforced Boundaries](#enforced-boundaries) | In progress | Ordered Layers | One Command Path | 7 weeks |
-| 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | The rest of Enforced Boundaries, One Command Path | No estimate before its first item lands. |
-| 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | The rest of Enforced Boundaries | 5 weeks |
+| 3 | [Enforced Boundaries](#enforced-boundaries) | Done, 30 December 2026 | Ordered Layers | One Command Path | 7 weeks |
+| 4 | [One Place per Fact](#one-place-per-fact) | In progress | One Reference | One Command Path | No estimate before its first item lands. |
+| 5 | [One Command Path](#one-command-path) | In progress | Enforced Boundaries. The work starts after the split of the main application file. | One Place per Fact | 5 weeks |
 | 6 | [Standard Formats and Tools](#standard-formats-and-tools) | Not started | One Place per Fact. Of One Command Path, the items Generated Command Surfaces, Registered Limits, Errors to the Caller and Checked Input. | Watch, Show to an Audience, Control from Any Window | No estimate before its inventory lands. |
-| 7 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window | 5 weeks |
-| 8 | [Show to an Audience](#show-to-an-audience) | Not started | Watch | Control from Any Window | 5 weeks |
+| 7 | [Watch](#watch) | In progress | One Command Path and the first group of One Name per Concept | Control from Any Window. The Windows part runs beside the later entries. | 5 weeks for the Mac and Linux part. No estimate for the Windows part before its read. |
+| 8 | [Show to an Audience](#show-to-an-audience) | Not started | The Mac and Linux part of Watch | Control from Any Window | 5 weeks |
 | 9 | [Control from Any Window](#control-from-any-window) | In progress | One Command Path and the first group of One Name per Concept. The Follow switch of the app window and the Collaborate level need Show to an Audience. | Watch, Show to an Audience, One Name per Concept | 3 weeks |
 | 10 | [Remote Run](#remote-run) | Not started | Show to an Audience and Control from Any Window | One Name per Concept | 2 weeks |
 | 11 | [Run History](#run-history) | Not started | Show to an Audience and Remote Run | One Name per Concept | 2 weeks |
 | 12 | [Hosted Sessions](#hosted-sessions) | Not started | Remote Run and Run History | One Name per Concept | 2 weeks |
 | 13 | [One Name per Concept](#one-name-per-concept) | In progress | One Command Path. The second group starts with Control from Any Window. | The entries from Control from Any Window to Hosted Sessions | 3 weeks |
-| 14 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week |
+| 14 | [Open a Running Model](#open-a-running-model) | In progress | All other entries | | 1 week for Mac and Linux. No estimate for Windows before the read of Watch. |
 
-Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries and One Command Path take 14 weeks in sequence, and about 13 weeks with the overlap (estimate). One Reference and the first group of One Name per Concept take 2 weeks. The seven entries of the walk take 20 weeks in sequence, and about 19 weeks with the overlap (estimate). Thus the trajectory takes about 34 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory.
+Each value in the Estimate column is an estimate, not a date. Ordered Layers, Enforced Boundaries and One Command Path take 14 weeks in sequence, and about 13 weeks with the overlap (estimate). One Reference and the first group of One Name per Concept take 2 weeks. The seven entries of the walk take 20 weeks in sequence, and about 19 weeks with the overlap (estimate). Thus the trajectory takes about 34 weeks from the start (estimate). One Place per Fact runs beside these entries, and it has no estimate yet. Standard Formats and Tools has no estimate before its inventory. The Windows part of Watch and the Windows release have no estimate before the Windows read, and these sums do not hold them.
 
 ### One Reference
 
@@ -70,11 +70,11 @@ The source tree moves into the eight layer folders of [System Architecture](../d
 
 ### Enforced Boundaries
 
-The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. [Source Boundaries](../development/ci.md#source-boundaries) checks the direction of each include and import. CMake checks some links.
+The tools that [System Architecture](../development/system-architecture.md#layers) names check every include, import and link, and they replace the boundary check scripts of the project. The build fails on a dependency against the layer order. [Source Boundaries](../development/ci.md#source-boundaries) checks the direction of includes, imports and native target links.
 
 [Source File Structure](../development/source-file-structure.md) states what one file is. A file holds one component, such as a type with its operations, an interface, an algorithm, a table or a script library. The main application file went first, because it combined independent areas, such as workspace selection and the live session. These areas now have separate files in `src/app/application/`. A count on 19 December 2026 found 28 product files and 23 test files with more than 2,000 lines. This count sets no limit and has no effect on the split list.
 
-GPU code for one vendor moves behind the device adapter interface of [System Architecture](../development/system-architecture.md#device-adapters). The live client, the producer, the renderer and Caliper Py use the Metal and CUDA adapters for tensor memory. The public header `sdk/instrument/include/caliper/adapters/exportable_pool.hpp` still makes its own CUDA memory calls. The [platform check](../development/ci.md#source-boundaries) identifies shared files with conditions on an OS or a GPU. Each condition moves into a platform file, a backend file or an adapter folder.
+GPU code for one vendor moves behind the device adapter interface of [System Architecture](../development/system-architecture.md#device-adapters). The live client, the producer, the renderer and Caliper Py use the Metal and CUDA adapters for tensor memory. The public header `sdk/instrument/include/caliper/adapters/exportable_pool.hpp` makes its own CUDA memory calls, because a producer compiles it into its own program and cannot call an adapter of `compute`. [Issue 292](https://github.com/sternbild-org/caliper/issues/292) records the function declarations that the header and the `cuda` adapter both hold. The [platform check](../development/ci.md#source-boundaries) identifies shared files with conditions on an OS or a GPU. Each condition moves into a platform file, a backend file or an adapter folder.
 
 Each module gets one test target, and the shared test executable `caliper_tests` goes. A coverage run over the full suite and the real-model acceptance lists the functions that never run. Each of these functions goes, or it gets a named reason to stay.
 
@@ -82,17 +82,17 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 - **Source.** Architecture properties 3, 8 and 9.
 - **Done When.** A change with a wrong include fails CI, and the boundary checks pass on every test target. Each row of the product part of the split list is on `main` with its test file. For each row, a lookup of its state finds no writer outside the component. The comment at the top of each new header, or the docstring of each new Python module, states one purpose. The headless builder builds and passes its tests with no window. The unit suites run under the sanitizers on Linux, and the Mac sanitizer job covers the Mac platform files and the Metal backend. The three unused-code checks of [Code Conventions](../development/code-conventions.md#file-shape-unused-code-and-repeated-code) run in CI and pass. The platform check runs in CI and finds no OS or GPU conditions in shared code on `main`. The device adapter suite passes for the `metal` and `host` adapters in CI and for the `cuda` adapter on the DGX Spark. A test adapter that exists only in the tests folder registers and passes the suite with no edit to a shared file.
 - **Pull Requests.**
-    1. **Application File Split.** A script splits `src/app/main.cpp` into a class header and a small set of source files by area. For example, one file holds the workspace methods and another holds the live session methods. The frame order stays the same, and a second script run on the base gives the same tree.
-    2. **Boundary Checks.** Each layer folder gets a `DEPS` file, and `checkdeps`, `import-linter`, the ESLint rule and the platform condition check run in CI. The platform check covers OS and GPU conditions outside platform folders, device adapter folders and graphics backend files. The checks have no exceptions and no comparison with a base commit.
-    3. **Upward Include Removal.** `core` gets an interface for the Luau checks that `runtime` implements, and the copy counters of Caliper Py go through the embed C interface. One pull request holds one fix.
+    1. **Application File Split.** Done. A script splits `src/app/main.cpp` into a class header and a small set of source files by area. For example, one file holds the workspace methods and another holds the live session methods. The frame order stays the same, and a second script run on the base gives the same tree.
+    2. **Boundary Checks.** Done. Each layer folder gets a `DEPS` file, and `checkdeps`, `import-linter`, the ESLint rule and the platform condition check run in CI. The platform check covers OS and GPU conditions outside platform folders, device adapter folders and graphics backend files. The checks have no exceptions and no comparison with a base commit. The link check reads the targets of the native builds and rejects a link to a later layer.
+    3. **Upward Include Removal.** Done. `core` gets an interface for the Luau checks that `runtime` implements, and the copy counters of Caliper Py go through the embed C interface. One pull request holds one fix.
     4. **Mutual Module Pairs.** Done. No two modules in the same layer include each other. `checkdeps` enforces the directions in [Module Dependencies](../development/system-architecture.md#module-dependencies) for product code and module tests.
-    5. **Narrow Targets and Module Test Targets.** Each layer target links only the layers below it, and each module gets its own test target. The work goes from the lowest layer up, with one pull request per layer. A CI job builds and tests `protocol`, `compute` and `sdk/` with no other layer. The last pull request removes `caliper_tests`.
-    6. **Device Adapter Interface.** `compute` gets the `DeviceAdapter` interface, the registry, the registry file registry/devices.toml with its generated kind tables, the `host` adapter and the conformance suite. The interface sits below the public `CaliperTensor` and its `CaliperDeviceKind`, which keep their form. The neutral description of external memory moves below the graphics layer, and the snapshot of a live view carries it in place of a Metal buffer. An inventory in this pull request lists each call that differs by vendor and the interface part that takes it.
-    7. **Metal and CUDA Adapters.** The Metal memory code and the CUDA memory code move into the adapter folders `src/compute/device/<name>/` named metal and cuda, with one adapter per pull request. The sources are the device queries, the live client, the tensor bridge, the producer, the CUDA driver table, the CUDA storage and pool, the CUDA kernels and the Vulkan slot import. The tensor bridge, the live client and the producer select an adapter by the device kind, with no condition. The memory budget of `protocol` takes its device figure as a value. Thus `protocol` includes no GPU header. The live views draw the same pixels, and the copy counters of the real-model acceptance stay the same.
-    8. **Device Kinds in Caliper Py.** One Python module maps a tensor to its device kind through the DLPack protocol and asks the native registry for the capabilities. The other modules of Caliper Py and Caliper C++ name no device kind, and a lint rule holds this.
-    9. **GPU Programs as CUDA Kernels.** On Linux with CUDA, a GPU program runs as a CUDA kernel in the CUDA context of the script. The WGSL library writes the CUDA text of each program, the adapter compiles it at run time, and the kernel reads each tensor at its own address with no copy. The Vulkan pool of the producer and the hand copies of the MNIST example go. The work has two pull requests: the CUDA output of the WGSL library with its test in host form, and then the kernels part of the CUDA adapter with the producer on it. The piece path, GPU programs and instrument building acceptance suites pass on Linux with CUDA, and a training with a program in each step gives the same weights, bit for bit, as the same training without a program.
+    5. **Narrow Targets and Module Test Targets.** Done. Each layer target links only the layers below it, and each module gets its own test target. The work goes from the lowest layer up, with one pull request per layer. A CI job builds and tests `protocol`, `compute` and `sdk/` with no other layer. The last pull request removes `caliper_tests`. The module `app/application` has no test target of its own. It holds the methods of the one application class, and these sources compile only into Caliper App.
+    6. **Device Adapter Interface.** Done. `compute` gets the `DeviceAdapter` interface, the registry, the registry file registry/devices.toml with its generated kind tables, the `host` adapter and the conformance suite. The interface sits below the public `CaliperTensor` and its `CaliperDeviceKind`, which keep their form. The neutral description of external memory moves below the graphics layer, and the snapshot of a live view carries it in place of a Metal buffer. An inventory in this pull request lists each call that differs by vendor and the interface part that takes it.
+    7. **Metal and CUDA Adapters.** Done. The Metal memory code and the CUDA memory code move into the adapter folders `src/compute/device/<name>/` named metal and cuda, with one adapter per pull request. The sources are the device queries, the live client, the tensor bridge, the producer, the CUDA driver table, the CUDA storage and pool, the CUDA kernels and the Vulkan slot import. The tensor bridge, the live client and the producer select an adapter by the device kind, with no condition. The memory budget of `protocol` takes its device figure as a value. Thus `protocol` includes no GPU header. The live views draw the same pixels, and the copy counters of the real-model acceptance stay the same.
+    8. **Device Kinds in Caliper Py.** Done. One Python module maps a tensor to its device kind through the DLPack protocol and asks the native registry for the capabilities. The other modules of Caliper Py and Caliper C++ name no device kind, and a lint rule holds this.
+    9. **GPU Programs as CUDA Kernels.** Done. On Linux with CUDA, a GPU program runs as a CUDA kernel in the CUDA context of the script. The WGSL library writes the CUDA text of each program, the adapter compiles it at run time, and the kernel reads each tensor at its own address with no copy. The Vulkan pool of the producer and the hand copies of the MNIST example go. The work has two pull requests: the CUDA output of the WGSL library with its test in host form, and then the kernels part of the CUDA adapter with the producer on it. The piece path, GPU programs and instrument building acceptance suites pass on Linux with CUDA, and a training with a program in each step gives the same weights, bit for bit, as the same training without a program.
     10. **Platform Conditions.** Done. Each shared file loses its conditions on an OS. The code for one OS moves to a file with the OS in its name in a platform folder, and CMake selects the file. One pull request holds one module, and these pull requests run side by side.
-    11. **File Splits.** Each component of the [file split list](#file-split-list) gets its own files and its own test file, as [Source File Structure](../development/source-file-structure.md) states. Three facts prove a row. The test of the component passes, the tests that exist keep their results, and a lookup of its state finds no writer outside the component. The comment at the top of each new header states the purpose of its component in one sentence. In a Python module, the docstring states it. The input under Deferred is outside this item.
+    11. **File Splits.** Done. Each component of the [file split list](#file-split-list) gets its own files and its own test file, as [Source File Structure](../development/source-file-structure.md) states. Three facts prove a row. The test of the component passes, the tests that exist keep their results, and a lookup of its state finds no writer outside the component. The comment at the top of each new header states the purpose of its component in one sentence. In a Python module, the docstring states it. The input under Deferred is outside this item. The inputs under [Reads That Follow an Item](#reads-that-follow-an-item) are also outside it, because a read cannot come before the change of its file.
 
         The work in one input has a fixed order. First, the components move that own their state already or have no state. Then each set of fields with more than one writer becomes a type with operations, and its component moves. Last, the center that remains divides over the new types. No commit moves a function to another file while the function still writes the fields of its former class.
 
@@ -100,22 +100,21 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 28 December 2026 the list has 51 inputs. Twelve inputs are done, 23 have a component table, 11 wait for a read and five stay whole. The component tables hold 235 rows.
+        On 30 December 2026 the list has 51 inputs. The 35 inputs of this item are done, and their component tables hold 234 rows. Five inputs stay whole, and 11 inputs follow an item of a later entry.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
         - **Thread Role.** The helper exists in `src/protocol/base/thread_role.h`. It binds an object to the thread of its first call. In the Clang builds, Clang Thread Safety Analysis checks at compile time that the caller holds the role, and the helper refuses a later call from another thread at run time. The vector surface is its first owner. A surface runs on the frame thread or on a worker.
-        - **Include Check.** A style file in `tools/` lets clang-format sort the include lines and change no other line. The check reads each added file from its first day. It reads all other files after one commit that sorts their includes, and that commit lands when no branch waits.
-        - **Include Rules of clang-tidy.** A run on `main` measures the findings of `misc-include-cleaner`, `misc-header-include-cycle`, `google-build-namespaces` and `misc-use-internal-linkage`. The four checks run in CI after that measurement.
+        - **Include Tools.** The include check with clang-format and four checks of clang-tidy are item 8 of [Standard Formats and Tools](#standard-formats-and-tools).
         - **Import Rules of Ruff.** The first Python row adds the import rules of Ruff. They also read each added file first, and all other files after one sort commit.
 
-    12. **Python and Web Boundaries.** The import cycle between `caliper` and `caliper.interp` goes. `web/src` splits, and its public part, Caliper JS, moves into `sdk/`.
-    13. **Tools Folders.** Each file in `tools/` sits in a purpose folder, with no loose file at the root of `tools/`. [Module Map](../development/module-map.md#caliper-py-interpretability-and-tools) lists these folders. `tools/docs/check_doc_references.py` checks each tool path in the docs, and the suites in `tests/commands/tools/` test the scripts in CI.
-    14. **Workflow and Build Values.** Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
-    15. **Sanitizers on Linux.** The unit suites of the headless layers run under ASan and TSan on Linux runners, and the required checks `asan` and `tsan` include their results. The Mac sanitizer job keeps the Mac platform files and the Metal backend.
+    12. **Python and Web Boundaries.** Done. The import cycle between `caliper` and `caliper.interp` goes. `web/src` splits, and its public part, Caliper JS, moves into `sdk/`.
+    13. **Tools Folders.** Done. Each file in `tools/` sits in a purpose folder, with no loose file at the root of `tools/`. [Module Map](../development/module-map.md#caliper-py-interpretability-and-tools) lists these folders. `tools/docs/check_doc_references.py` checks each tool path in the docs, and the suites in `tests/commands/tools/` test the scripts in CI.
+    14. **Workflow and Build Values.** Done. Each number, condition and option in the workflows, the composite actions, the CMake presets and the tools gets its reason beside it, or it goes. Examples are cache sizes, worker counts, path filters and runner versions. One pull request covers the full set because each separate review requires a complete hosted run and a merge queue run. Separate commits group the workflows and tools. The pull request lists the removed values and the reasons for the other values. Hosted checks verify the result.
+    15. **Sanitizers on Linux.** Done. The unit suites of the headless layers run under ASan and TSan on Linux runners, and the required checks `asan` and `tsan` include their results. The Mac sanitizer job keeps the Mac platform files and the Metal backend.
     16. **Reach of Checks.** Done. The [preset table](../development/ci.md#preset-selection) and [test table](../development/testing.md#ctest-selection) use the bound tables tool. The Docs check rejects a missing row. The Build report checks the jobs and local gates of each platform. The site check resolves local links across both published trees. The [external link check](../development/ci.md#documentation-checks) runs locally. Each new preset, test or link needs a check.
         The required `linux` check runs the same Caliper Py tests as `macos-release`. A failure in either pytest call fails the job.
-    17. **Unused Code.** Vulture, knip and the CMake membership check run in CI. A coverage run over the full suite and the real-model acceptance, on the Mac and on Linux, lists the functions that never run. A function goes only when the run of each platform that compiles it shows it unused. Each other function on the list gets a named reason to stay.
+    17. **Unused Code.** Done. Vulture, knip and the CMake membership check run in CI. A coverage run over the full suite and the real-model acceptance, on the Mac and on Linux, lists the functions that never run. A function goes only when the run of each platform that compiles it shows it unused. Each other function on the list gets a named reason to stay.
     18. **Checks with No Exceptions.** Done. The platform condition check rejects every OS or GPU condition in shared code. The include check applies the rules to the file that each include names. The [Migration State](../development/system-architecture.md#migration-state) section states the result.
 
 #### File Split List
@@ -203,7 +202,7 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
 | Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
 | Panel Status View | `ui_panel_status` (done) | None. The view returns the status to the panel. | Frame | Owner First |
-| Foreign Review Card | `ui_foreign_review_card` | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
+| Foreign Review Card | `ui_foreign_review_card` (done) | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
 | Browser Panel Control | `ui_browser_panel_control` (done) | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` (done) | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
 | Piece Body | `ui_piece_body` (done) | Window loan, vertex spans, span start and byte count | Piece | Owner First |
@@ -212,8 +211,8 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 | ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
 | Piece Frame | `ui_piece_frame` (done) | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
-| Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
-| Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
+| Panel Publication | `ui_panel_publication` (done) | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
+| Panel Host | `ui_panel_host` (done) | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
 
 The split follows Platform Conditions. Flow Layout decides when text wraps and tracks whether a row has an item. The sliders call `UiSliderEdits::draw_track` to store edits. Plot reads and writes separate histories for the destination context and the native worker.
 
@@ -221,7 +220,7 @@ This input shares Image Widgets with ImGui Widgets. RGBA images and source image
 
 ImGui Backend remains the center of the class. It records the last mark pick for plots, canvas marks and canvas images. The split gives ImGui Key Marks ownership of that pick. The backend sets and restores the panel bounds that Area Layout returns. Its step is Owner First because the backend adds widget records to a list that the frame clears or takes. The backend counts the bytes for each draw.
 
-Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` now writes the frame count through a pointer. Panel Publication takes this write after promotion and before the page applies the result. Panel Host moves last. Its public declarations go to `ui_panel_host.h`, and `UiSceneProvider` stays in `ui_imgui.h`.
+Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` gives Panel Publication the frame count after promotion and before the page applies the result. Panel Host declares its interface in `ui_panel_host.h`. The scene provider `UiSceneProvider` stays in `ui_imgui.h`.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 
@@ -280,28 +279,27 @@ The widget library is the center of the former `ui_vm_widgets.cpp` input. Layout
 <!-- by hand: The full source read determines the components, their owners and the order of the work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Session Control Inspection | `live_control_inspection` | None. Each call returns its own control snapshot. | Any | Move |
-| Run Reclamation | `live_run_reclamation` | One cleanup claim and the identities for removal of session records, controls and views | Caller | Owner First |
-| Live Stream Discovery | `live_stream_discovery` | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
-| Run Discovery | `discovery` | One data root string per thread | Caller | Owner First |
+| Run Reclamation | `live_run_reclamation` (done) | One claim on the session folder for each call. It removes the token, socket and record files of a dead session. | Caller | Owner First |
+| Live Stream Discovery | `live_stream_discovery` (done) | Host identity and open records for one scan. The owner operation removes stale stream records. | Caller | Owner First |
+| Run Discovery | `discovery` (done) | One data root string per thread | Caller | Owner First |
 
-The split follows Platform Conditions. Session Control Inspection returns a snapshot for each call. The cleanup operation checks the identity of the control before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
+The split follows Platform Conditions. The cleanup operation reads the lock of the token file again under the folder lock before removal. Live Stream Discovery removes stale stream records independently of session cleanup.
 
-The scan for runs stays in `discovery`. Its step is Owner First because the scan writes two runtime vectors and the C interface writes the shared live error. Each runtime owner takes the scan result and updates its own vector. The error owner supplies operations to set, clear and read the error. The remaining interface then forms the center.
+The scan for runs stays in `discovery`. Each runtime owner takes the scan result and updates its own vector. The owner of the live error supplies operations to set, clear and read the error, and the C interface uses them.
 
 **`src/compute/live/shared_source.h`**
 
 <!-- by hand: The rows follow the reader's ownership and dependency order. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| View Segment Check | `live_view_segment_check` | None | Any | Move |
-| Reader Control | `live_reader_control` | Session and producer identity, control mapping, admission, mode, borrowed stream adapter, viewer PID and heartbeat | Reader | Owner First |
-| View Mapping | `live_view_mapping` | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
-| Shared Source | `shared_source` | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
+| View Segment Check | `live_view_segment_check` (done) | None | Any | Move |
+| Reader Control | `live_reader_control` (done) | Session and producer identity, control mapping, admission, mode, borrowed stream adapter and heartbeat | Reader | Owner First |
+| View Mapping | `live_view_mapping` (done) | View metadata, checked layout, segment mapping, local and shared slot claims and draw counters | Reader | Owner First |
+| Shared Source | `shared_source` (done) | Last table generation, mapped views, device handle and borrowed adapter | Reader | Center |
 
 The split follows Platform Conditions. Reader means the frame thread in the embed core or the caller thread in a standalone reader. The open operation stays in `live_run.cpp`. After admission, View Segment Check compares the table entry with the mapped header.
 
-A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the matching heartbeat. The last admission clears the matching viewer PID before it releases the lock.
+A Linux stream read retains its mapping, claim and admission until destruction, even after the read completes or the source closes. If the drain fails, they remain until process exit. Detach clears the heartbeat of an admitted viewer. The end of the last admission ends the connection, and the producer then clears the claims and the viewer PID.
 
 **`src/runtime/live/ui_scene_host.cpp`**
 
@@ -314,7 +312,7 @@ This input is in the runtime layer, in the module `live`.
 | Content Digest | `scene_digest` (done) | None | Any | Move |
 | Viewport Overlays | `viewport_overlays` (done) | None | Frame | Move |
 | Viewport Projection | `viewport_projection` (done) | None | Any | Move |
-| Source Texture Cache | `source_texture_cache` | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
+| Source Texture Cache | `source_texture_cache` (done) | Textures, retired textures, byte budget and colormap pipeline | Frame | Owner First |
 | Staged Marks | `staged_marks` (done) | Marks of a viewport with their digests and paths. The row ends two copies of the source digest and the bounds. | Frame | Owner First |
 | Viewport Picks | `viewport_picks` (done) | Click pick, hover pick and their requests | Frame | Owner First |
 | Key Masks | `viewport_key_masks` (done) | Masks and highlights. The row ends a build switch that changes the fields of a type. | Frame | Owner First |
@@ -354,14 +352,14 @@ This input is in the runtime layer, in the module `live`.
 | Event Details | `live_panel_events` (done) | Item under the pointer, last hover report and its time. The panels also write them today. | Frame | Owner First |
 | Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
-| Panel Chrome | `live_panel_chrome` | Placement and geometry report. The row ends the repeated transfer of the placement in `live_panel_store.cpp` and a second copy of the tile rules in `embed_views.cpp`. | Frame | Owner First |
-| Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
-| Image and Heatmap Panel | `live_images` | Image zoom and cell selection | Frame | Owner First |
-| Scene Panel | `live_scene_panel` | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
+| Panel Chrome | `live_panel_chrome` (done) | Placement and geometry report. The panel store transfers the placement on replacement. Tensor windows and live panels share one tile cursor. | Frame | Owner First |
+| Numeric Plots | `live_plots` (done) | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
+| Image and Heatmap Panel | `live_images` (done) | Image zoom and cell selection | Frame | Owner First |
+| Scene Panel | `live_scene_panel` (done) | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
 | Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
 | Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
 
-The file `live_panel_store.cpp` also writes the switches and requests of Numeric Plots. These writes become operations of that component. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
+The panel store in `live_panel_store.cpp` calls operations of `Plots` to set the switches and request a draw. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
 **`src/runtime/live/live_net_source.mm`**
 
@@ -370,16 +368,16 @@ The file `live_panel_store.cpp` also writes the switches and requests of Numeric
 |---|---|---|---|---|
 | Control Values | `live_net_control_decode` (done) | None | Any | Move |
 | Selection Mapping | `live_net_selection_map` (done) | None | Any | Move |
-| Outbound Requests | `live_net_outbox` | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
+| Outbound Requests | `live_net_outbox` (done) | Queue of outgoing requests and shared control and program request ID | Frame enqueues. Network drains. The queue has a lock and the ID is atomic. | Owner First |
 | Linked Selections | `live_net_selection_state` (done) | Received selections, their version and the published item axes | Network and Frame, guarded | Owner First |
-| Program Mailbox | `live_net_program_mailbox` | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
+| Program Mailbox | `live_net_program_mailbox` (done) | Server program flag, attachment epoch, its renewal state and queued program answers | Network and Frame, guarded. The process epoch counter is atomic. | Owner First |
 | Resource Inbox | `live_net_resource_inbox` (done) | Server resource flag, partial resource versions, refusal count and complete resources in first arrival order | Network for parts. Network and Frame, guarded, for complete resources. | Owner First |
 | Scene Inbox | `live_net_scene_inbox` (done) | Split scene updates, scene program resources that await their update, and batches with reset and stop state | Network for assembly. Network and Frame, guarded, for batches. | Owner First |
 | Snapshot Slots | `live_net_snapshot_slots` (done) | Slot storage and metadata, current and previous claims, published slot, last loss, producer sequence, drop count and network event context | Network fills and publishes. Frame claims. The handoff is guarded. | Owner First |
 | Series Inbox | `live_net_series_inbox` (done) | Pending deltas, their end and stamp, and the value and step rings with their extent | Network queues. Frame drains and updates the rings. The handoff is guarded. | Owner First |
-| Control Exchange | `live_net_control_exchange` | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
+| Control Exchange | `live_net_control_exchange` (done) | Control values and version, freshness of intervention points, unanswered requests, terminal reservations and replies | Frame submits and drains. Network receives and resumes. The shared state is guarded. | Owner First |
 | Network View Publication | `live_net_publication` (done) | View identities, offers and replies, view lists and generations, probe and cadence data, and the publication sequence of each view | Network publishes. Frame takes a copy of the list. The handoff uses the source lock. | Owner First |
-| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
+| Network Source | `live_net_source.h`, `live_net_source.mm`, `test_live_net_source.cpp` (done) | Connection and worker lifetime, attachment, diagnostics, subscription routes and IDs, shared capabilities and dispatch order | Network owns the connection. Frame accepts or stops the source. Shared state is guarded or atomic. | Center |
 
 The split follows Metal and CUDA Adapters. Outbound Requests supplies one request ID sequence for controls and programs. Network Source keeps a separate sequence for subscription requests.
 
@@ -387,7 +385,7 @@ Network View Publication assigns a number in the same locked operation that publ
 
 The panel payloads, Panel Link, Scene Host and Scene Panel keep their display state. The WebSocket components keep the transport.
 
-**`src/runtime/blueprint_runtime/blueprint_offscreen.cpp`**
+**`src/runtime/blueprint_runtime/blueprint_offscreen.h`**
 
 This input is in the runtime layer, in the module `blueprint_runtime`. In the app, the caller is the frame thread.
 
@@ -402,7 +400,7 @@ This input is in the runtime layer, in the module `blueprint_runtime`. In the ap
 | Check Result | `blueprint_check_result` (done) | Result record and its merge. The row ends two copies of the text findings. | Caller | Owner First |
 | Gesture Replay | `blueprint_replay` (done) | Values, runtime and pointer of the replay | Caller | Owner First |
 | Panel and Control Check | `blueprint_check` (done) | Placed rectangles and slow frame times | Caller | Owner First |
-| Panel Renderer | `offscreen_panel_renderer` | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
+| Panel Renderer | `offscreen_panel_renderer` (done) | Inputs of the renderer. `base64_encode` of `src/protocol/net/sha1.h` replaces a second encoder. | Caller | Move |
 | Offscreen Canvas | `blueprint_offscreen_canvas` (done) | UI contexts, canvas and textures. The row ends a mutable `thread_local` variable at file level. | Caller | Center |
 
 The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-command-path), because that item changes `blueprint_page.cpp`.
@@ -412,12 +410,12 @@ The row Entity Scene Draw follows Frame Snapshot of [One Command Path](#one-comm
 <!-- by hand: The source read establishes the component boundaries, state owners and order of work. -->
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Vulkan Capture Request | `vulkan_capture_request_linux` | State and failure reason of one window capture request | Frame | Owner First |
-| Vulkan Frame Readback | `vulkan_frame_readback_linux` | Mapped transfer buffer, pixel extent and serial of the copy | Renderer thread | Owner First |
-| Vulkan Display Binding | `vulkan_display_binding_linux` | Device and context pair, active and window display references, dispatch lock and scoped bindings | Renderer thread, with guarded shared dispatch | Owner First |
-| Vulkan UI Textures | `vulkan_ui_textures_linux` | Descriptor and texture maps, image claims and last-use serials, graphics, tensor and slot renderer references | Renderer thread | Owner First |
-| Vulkan Frame Submission | `vulkan_frame_submission_linux` | Targets, rebuild flag, acquired image index, frame resources and submission and completion serials | Renderer thread | Owner First |
-| Linux Vulkan Renderer | `linux_vulkan.h`, `platform/linux_vulkan.cpp`, `test_linux_vulkan.cpp` | Renderer attachment, borrowed window and ImGui context, ImGui and GLFW backend state, retained window graphics reference, frame waits, draw provider and renderer failure | Renderer thread | Center |
+| Vulkan Capture Request | `vulkan_capture_request_linux` (done) | State and failure reason of one window capture request | Frame | Owner First |
+| Vulkan Frame Readback | `vulkan_frame_readback_linux` (done) | Mapped transfer buffer, pixel extent and serial of the copy | Renderer thread | Owner First |
+| Vulkan Display Binding | `vulkan_display_binding_linux` (done) | Device and context pair, active and window display references, dispatch lock and scoped bindings | Renderer thread, with guarded shared dispatch | Owner First |
+| Vulkan UI Textures | `vulkan_ui_textures_linux` (done) | Descriptor and texture maps, image claims and last-use serials, graphics, tensor and slot renderer references | Renderer thread | Owner First |
+| Vulkan Frame Submission | `vulkan_frame_submission_linux` (done) | Targets, rebuild flag, acquired image index, frame resources and submission and completion serials | Renderer thread | Owner First |
+| Linux Vulkan Renderer | `linux_vulkan.h`, `platform/linux_vulkan.cpp`, `test_linux_vulkan.cpp` (done) | Renderer attachment, borrowed window and ImGui context, ImGui and GLFW backend state, retained window graphics reference, frame waits, draw provider and renderer failure | Renderer thread | Center |
 
 The split follows Platform Conditions. The renderer thread is the desktop frame thread or the thread that owns the offscreen canvas. The five new components are private to `src/runtime/renderer/platform/`. Their tests use the same root names in the renderer test folder. The Linux and Windows factories stay separate.
 
@@ -477,23 +475,22 @@ This input is the package module of Caliper Py. After its rows it is the interfa
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
 | Run Control Calls | `_control_calls.py`, `test_control_calls.py` (done) | None | Caller. `step` has the training thread. | Move |
-| Route Registry | `_route_registry.py`, `test_route_registry.py` | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
-| Process End | `_process_end.py`, `test_process_end.py` | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
-| Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` | None. It writes two records of the network ring today. The row ends two copies of the dispatch loop. | Caller | Owner First |
-| Final Reads | `_final_reads.py`, `test_final_reads.py` | None. It writes a record of the network ring today. | Training | Owner First |
-| Stream Calls | `_stream_calls.py`, `test_stream_calls.py` | None | Caller | Move |
-| Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` | None. It writes the update marks of a data view today. | Caller | Owner First |
-| Window Calls | `_window_calls.py`, `test_window_calls.py` | Loaded native module. It writes the frame time of the window today. | Main | Owner First |
-| Route Calls | `_route_calls.py`, `test_route_calls.py` | None. It writes the route state today. | Caller | Owner First |
-| Server Calls | `_server_calls.py`, `test_server_calls.py` | None | Caller | Move |
-| Package Interface | `__init__.py`, `test_import.py` | None | Caller | Center |
+| Route Registry | `_route_registry.py`, `test_route_registry.py` (done) | Routes, window, session, network server, series tap and publisher | Any. Each write holds the lock. | Owner First |
+| Process End | `_process_end.py`, `test_process_end.py` (done) | Handler of `SIGTERM`. It writes a flag of the network server today. | Main | Owner First |
+| Snapshot Dispatch | `_snapshot_dispatch.py`, `test_snapshot_dispatch.py` (done) | None. It writes two records of the network ring today. The row moves both dispatch loops into one module. The loops stay separate, because they differ in what a viewer receives. | Caller | Owner First |
+| Final Reads | `_final_reads.py`, `test_final_reads.py` (done) | None. It writes a record of the network ring today. | Training | Owner First |
+| Stream Calls | `_stream_calls.py`, `test_stream_calls.py` (done) | None | Caller | Move |
+| Data View Calls | `_data_view_calls.py`, `test_data_view_calls.py` (done) | None. It writes the update marks of a data view today. | Caller | Owner First |
+| Window Calls | `_window_calls.py`, `test_window_calls.py` (done) | Loaded native module. It writes the frame time of the window today. | Main | Owner First |
+| Route Calls | `_route_calls.py`, `test_route_calls.py` (done) | None. It writes the route state today. | Caller | Owner First |
+| Server Calls | `_server_calls.py`, `test_server_calls.py` (done) | None | Caller | Move |
+| Package Interface | `__init__.py`, `test_import.py` (done) | None | Caller | Center |
 
 The list `__all__` had 53 names on 23 December 2026, and each name stays importable from `caliper`. The route state gets one owner. The other modules of the package read and change that state only through the operations of Route Registry.
 
-No new module takes a name that the package binds as a variable, such as `_routes` or `_window`. Python binds a module as an attribute of its package, thus such a module replaces the variable. Three more conditions hold for these rows:
+No new module takes a name that the package binds as a variable, such as `_routes` or `_window`. Python binds a module as an attribute of its package, thus such a module replaces the variable. Two more conditions hold for these rows:
 
 - **Module Names.** The file builds the names of two other modules from `__name__`. In a moved file this gives a wrong name with no error, thus the moved code uses `__package__`.
-- **Readback Check.** A test in `test_dataview.py` refuses calls that read a value back from the device. It finds the functions of `__init__.py` by their names, and it passes when it finds none. The row that moves these functions changes the test to read the new module and to fail when it finds no function.
 - **Route Uses.** Some modules reach the package through a variable, and a lookup does not find these uses. Thus the proof of Route Registry also has a word search for each old name.
 
 **`src/app/builder/save_prompt.h`**
@@ -515,25 +512,25 @@ The test of the Save prompt gives an answer and reads the action with no window.
 |---|---|---|---|---|
 | Landing Filter | `landing_filter` (done) | None | Any | Move |
 | Demo Feature Guidance | `demo_feature_guidance` (done) | None | Any | Move |
-| Host Status Items | `host_status_items` | Two providers for shared status facts | Frame | Move |
-| Landing Event Log | `landing_event_log` | Bounded event history and entry kinds | Frame | Move |
-| Landing Command Editor | `landing_command_editor` | Command text, focus request, active state and input ID | Frame | Owner First |
-| Landing Navigation | `landing_navigation` | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
-| Landing Observations | `landing_observations` | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
-| Recent Project List | `landing_recent_model` | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
-| Demo List | `landing_demo_model` | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
-| Installed Instrument List | `landing_instrument_model` | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
-| Session Selection and Attach | `landing_session_model` | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
-| Project Form and Folder Request | `landing_project_form` | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
-| Landing Controls | `landing_controls` | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
-| Projects View | `landing_projects_view` | Width of the project buttons from the previous draw | Frame | Owner First |
-| Demo View | `landing_demo_view` | None. It writes selection, requests and frame observations today. | Frame | Owner First |
-| Installed Instruments View | `landing_instruments_view` | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
-| Sessions View | `landing_sessions_view` | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
-| Project Form View | `landing_project_form_view` | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
-| Run Preview View | `landing_run_preview` | None. It writes activation and Enter state today. | Frame | Owner First |
-| Landing Status View | `landing_status_view` | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
-| Landing Screen | `landing_screen` | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
+| Host Status Items | `host_status_items` (done) | Two providers for shared status facts | Frame | Move |
+| Landing Event Log | `landing_event_log` (done) | Bounded event history and entry kinds | Frame | Move |
+| Landing Command Editor | `landing_command_editor` (done) | Command text, focus request, active state and input ID | Frame | Owner First |
+| Landing Navigation | `landing_navigation` (done) | Section, Enter, step and scroll requests, and requests for Sessions, Live and run actions | Frame | Owner First |
+| Landing Observations | `landing_observations` (done) | Item rectangles, row status and inspector text for the current frame | Frame | Owner First |
+| Recent Project List | `landing_recent_model` (done) | Recent row cache, revision, open project, matches, selection and project requests | Frame | Owner First |
+| Demo List | `landing_demo_model` (done) | Matched rows and IDs, selection and requests to launch, update or install | Frame | Owner First |
+| Installed Instrument List | `landing_instrument_model` (done) | Rows, project count, sort order, selection and requests to launch or restart | Frame | Owner First |
+| Session Selection and Attach | `landing_session_model` (done) | Selected session, field text and focus, scroll request, attach requests and pending attach state | Frame | Owner First |
+| Project Form and Folder Request | `landing_project_form` (done) | Form values and refusal, open requests, chooser mode and answer | Frame | Owner First |
+| Landing Controls | `landing_controls` (done) | None. The resize callback writes text owned by other rows today. | Frame | Owner First |
+| Projects View | `landing_projects_view` (done) | Width of the project buttons from the previous draw | Frame | Owner First |
+| Demo View | `landing_demo_view` (done) | None. It writes selection, requests and frame observations today. | Frame | Owner First |
+| Installed Instruments View | `landing_instruments_view` (done) | None. It writes sort, selection, requests and frame observations today. | Frame | Owner First |
+| Sessions View | `landing_sessions_view` (done) | None. It writes selection, input, attach state and the request to show Live today. | Frame | Owner First |
+| Project Form View | `landing_project_form_view` (done) | None. It writes form and chooser state and the request to open a project today. | Frame | Owner First |
+| Run Preview View | `landing_run_preview` (done) | None. It writes activation and Enter state today. | Frame | Owner First |
+| Landing Status View | `landing_status_view` (done) | Event Log window state, status text, measured facts width and cached physical memory | Frame | Owner First |
+| Landing Screen | `landing_screen` (done) | Previous frame number, content bounds, live input, callbacks and action order | Frame | Center |
 
 The split follows Platform Conditions. The views report input to Landing Navigation and frame data to Landing Observations. The lists and the form take frame inputs and return values or requests.
 
@@ -553,9 +550,9 @@ The screen gives the form its start folder. The form returns a request to open a
 | WebSocket Output | `ws_output` (done) | Output buffers, fragment position, byte and message counts, discarded bytes and send receipts | Caller | Owner First |
 | HTTP Exchange | `ws_exchange` (done) | Partial header and body, request, key, status and excess bytes | Caller | Owner First |
 | WebSocket Reader | `ws_reader` (done) | Partial frame, mask position, control payload and message fragments | Caller | Owner First |
-| WebSocket Connection | `ws_connection` | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
-| WebSocket Client | `ws_client` | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
-| WebSocket Server | `ws_server` | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
+| WebSocket Connection | `ws_connection` (done) | Socket, phase, deadlines, input receipt, close record and event order | Caller | Owner First |
+| WebSocket Client | `ws_client` (done) | One connection, options, poll object and pending events | Caller. Another thread can call `wake`. | Owner First |
+| WebSocket Server | `ws_server` (done) | Listener, connections, next ID, options, poll object, shutdown request and pending events | Caller. Another thread can call `wake` or `abort_shutdown`. | Center |
 
 The client and server each have a header. Callers include the header of each endpoint that they use. Both headers include `ws.h`, which keeps the common values, options and events.
 
@@ -902,7 +899,7 @@ Source Fault Text stays in `test_blueprint_page_layout.cpp` because the two file
 
 ##### Reads That Follow an Item
 
-A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
+A read describes one state of a file. Thus the full read of each input comes after the item in its row, and its result then becomes a component table. The split then follows by the rules of [File Splits](#enforced-boundaries). The entry of that item is done only when the rows of the input are on `main`. The file `blueprint_runtime.cpp` had a full read, but the read repeats because Frame Snapshot changes the file.
 
 <!-- by hand: Each prerequisite identifies the change that must precede the full read of the input. -->
 | Input | Read Follows |
@@ -921,7 +918,7 @@ A read describes one state of a file. Thus the full read of each input comes aft
 
 [Control from Any Window](#control-from-any-window) is an entry of its own. The other items are items of [One Command Path](#one-command-path).
 
-The read of `approval_cards.cpp` also decides the layer of the card model.
+The split of `approval_cards.cpp` belongs to Control from Any Window. Its read also decides the layer of the card model.
 
 ##### Files That Stay Whole
 
@@ -1023,6 +1020,8 @@ The fields of this entry are:
     5. **Docs Readers of C and C++ Headers.** Closed on 29 December 2026 with the word Keep. A trial compared the readers of `tools/docs` with a standard parser, tree-sitter, on 97 headers. Both gave the same 2,520 facts. The parser also found 12 rows that the project readers left out, and their correction is a separate pull request. The parser needed a recovery from a parse error in 26 headers, and the rules of each page still needed project code, thus the trial found no clear reduction of code. A page takes a fact from a declared source when one exists, such as a schema, the registry or the message definitions. When such a source arrives, the header reader for that fact goes. A reader that stays is compared with a different source where one exists. The tables that a tool writes into a page stay, because the app bundle and the repository show a page as text.
     6. **Product Text and Term Rules.** Product text stays in the code that shows it. A message catalog, such as gettext or Fluent, serves translation, and translation has no line in the user walk. The scan for retired terms on pages moves to a prose linter, such as Vale, if its trial reports each fault of the present scan. The scan of text in code stays, because a prose linter reads only the comments of a source file.
     7. **Pins and Build Settings.** Each configure, build and test setting of a workflow or of a recipe is a CMake preset. The workflow or the recipe names the preset. Each pinned version gets a row in the inventory with the tool that updates it. Dependabot stays for its three kinds of pins. A pin of an archive with a hash stays manual until an updater can write the hash, and its row says so.
+    8. **Include Tools.** A style file in `tools/` lets clang-format sort the include lines and change no other line. The check reads each added file from its first day. It reads all other files after one commit that sorts their includes, and that commit lands when no branch waits. The checks `misc-include-cleaner`, `misc-header-include-cycle`, `google-build-namespaces` and `misc-use-internal-linkage` of clang-tidy run in CI after their findings are gone.
+        A measurement on 30 December 2026 read 2,500 native files. The include lines move in 935 files, and 1,182 files change when the empty lines between the groups count too. On Linux, clang-tidy 19 reports 21,883 places for the first check, one for the second, 29 for the third and 63 for the fourth. Version 18 does not have the fourth check.
 
 ### Watch
 
@@ -1030,11 +1029,13 @@ The MNIST demo has five instruments: Class Separation, Decision Boundary, Digit 
 
 The entry closes with full parity of Caliper App on the Mac and on Linux: each behavior of the app on the Mac works on Linux. On 29 December 2026, a read compared the 85 behaviors that this entry needs. Of these, 53 were on `main`, 11 were there in part and 21 were absent. A register of the Linux desktop app held 31 gaps on the same day, and drafts exist for most of them. A difference that stays comes only from the system, such as the installer and the GPU backend. One declared list names each such difference with its reason, and a check reads that list.
 
-The entry ends with the first form of a presentation tool for teaching. Caliper App shows live demos and animations of a running model through a whole presentation, on the screen of the presenter and in a browser. The browser is on the same machine, or on a second machine through the [SSH tunnel](../python/network-streaming.md) of today, and the server still answers only on its own machine. Pages over a network without a tunnel belong to [Show to an Audience](#show-to-an-audience).
+The entry also closes with full parity of Caliper App on Windows: each behavior of the app on the Mac works on Windows. Until now, the core build in CI was the only Windows work of this plan. The Windows part starts when the project has its Windows machine, on the word of the project owner. Until then the `windows` check of CI passes as today, and no item of this entry orders Windows work. Items 9 to 11 of the Pull Requests list are the Windows part. It has no read of its gaps and thus no estimate. It covers each behavior that is on `main` at its time, also the behaviors of the entries that run beside it. Thus Watch is a long entry, and its close is the point from which each change works on the three systems before it lands.
 
-- **A Person Can.** A person watches Class Separation, Stroke Evidence and Spatial Robustness update live during training, in Caliper App and in Caliper Web, with no freeze and no partial draw. The person finds the same features on a Mac and on a Linux machine. The person presents the running model on a screen and in a browser, on the same machine or through the SSH tunnel of today.
+The entry ends with the first form of a presentation tool for teaching. Caliper App shows live demos and animations of a running model through a whole presentation, on the screen of the presenter and in a browser. The browser is on the same machine, or on a second machine through the [SSH tunnel](../python/network-streaming.md) of today, and the server still answers only on its own machine. Pages over a network without a tunnel belong to [Show to an Audience](#show-to-an-audience). The tool has the same form on the Mac, on Linux and on Windows.
+
+- **A Person Can.** A person watches Class Separation, Stroke Evidence and Spatial Robustness update live during training, in Caliper App and in Caliper Web, with no freeze and no partial draw. The person finds the same features on a Mac, on a Linux machine and on a Windows machine. The person presents the running model on a screen and in a browser, on the same machine or through the SSH tunnel of today.
 - **Source.** User walk, step 2.
-- **Done When.** The project owner watches the three instruments through a full MNIST training run and sees no freeze and no partial draw. The check holds in Caliper App and in Caliper Web, on the Mac and on the DGX Spark. The real-model acceptance suites of the three instruments pass on both machines. Each behavior of Caliper App on the Mac works on Linux or stands in the declared list of system differences. The project owner judges the first form of the presentation tool for teaching: the desktop app with live demos and animations that hold, on a screen of the person and in a browser, on the same machine or through the SSH tunnel of today.
+- **Done When.** The project owner watches the three instruments through a full MNIST training run and sees no freeze and no partial draw. The check holds in Caliper App and in Caliper Web, on the Mac, on the DGX Spark and on the Windows machine. The real-model acceptance suites of the three instruments pass on each machine. Each behavior of Caliper App on the Mac works on Linux and on Windows, or stands in the declared list of system differences. The project owner judges the first form of the presentation tool for teaching on each of the three systems: the desktop app with live demos and animations that hold, on a screen of the person and in a browser, on the same machine or through the SSH tunnel of today.
 - **Pull Requests.**
     1. **Live Session on Linux.** The Live page opens the MNIST demo on the selected session, and Caliper App opens its browser window as it does on the Mac. The display uses the GPU of the live stream, and a session with a late start keeps its identity.
     2. **Desktop Behaviors on Linux.** The menus, the function keys, the folder chooser, the action that shows a folder in the file manager and the pointer position at a press act as on the Mac. The app checks for a desktop session before it opens a window.
@@ -1042,8 +1043,11 @@ The entry ends with the first form of a presentation tool for teaching. Caliper 
     4. **Caliper Viewer on Linux.** The separate viewer opens with its session picker and attaches to a local session or to a stream. It also writes an offscreen image and shows its statistics.
     5. **Desktop Package on Linux.** The archive has the contents and the local help of the Mac package. A test installs, upgrades, repairs and removes the app on a clean account. The public release of the archive belongs to [Open a Running Model](#open-a-running-model).
     6. **Frame Records on Linux.** The frame statistics, the latency log, and the image and the CPU time of a pen frame exist on Linux. The desktop GPU acceptance suites and the live pen suite of Stroke Evidence run on both systems.
-    7. **Declared List of System Differences.** One file in `registry/` has a row for each difference, with the behavior, the two systems and the reason. The check of test reach reads the file. It fails for a test of a behavior that runs on one system only, unless a row names that behavior. A case of the check adds such a test with a row and without one.
-    8. **Presentation Run.** A suite takes the steps of a presentation on both systems: a start, a change between the instruments, a reload of the browser page, an end and a new start. It proves by the order of the events that no view clears and that no draw is partial.
+    7. **Declared List of System Differences.** One file in `registry/` has a row for each difference, with the behavior, the systems that differ and the reason. The check of test reach reads the file. It fails for a test of a behavior that runs on one system only, unless a row names that behavior. A case of the check adds such a test with a row and without one.
+    8. **Presentation Run.** A suite takes the steps of a presentation on the Mac and on Linux: a start, a change between the instruments, a reload of the browser page, an end and a new start. It proves by the order of the events that no view clears and that no draw is partial.
+    9. **Windows Read.** A read compares each behavior that this entry needs on Windows with the Mac, in the form of the Linux read of 29 December 2026. It gives the counts with their date, the list of item 10 and the estimate of the Windows part. The read needs the Windows machine. It also states the processor forms of Windows for which the parity holds.
+    10. **Caliper App on Windows.** Each result of items 1 to 6 holds on Windows: the Live page, the desktop behaviors, the system sensors, Caliper Viewer, the desktop package and the frame records. This item is a series of pull requests, and the read of item 9 gives its list. The display path of the live stream depends on the GPU of the machine and on the form of its memory. That part waits for the facts of the machine.
+    11. **Gate and Presentation Run on Windows.** The real-model acceptance suites of the three instruments and the Presentation Run of item 8 pass on the Windows machine. The declared list of system differences has its Windows rows, and the check of test reach reads them for the three systems.
 
 ### Show to an Audience
 
@@ -1116,7 +1120,7 @@ A person records a run of a demo, and replays and scrubs it with no model at wor
 
 ### Hosted Sessions
 
-A person with no install starts a session on a hosted machine from a browser. The session container of [Remote Run](#remote-run) is the session, and the links of [Show to an Audience](#show-to-an-audience) are its permissions. This entry adds the sign-in and the start by the person. Until the release, a hosted session runs only the built-in demos and the recorded runs of [Run History](#run-history). A hosted session with a script of a person belongs to [Research Flow](#later-trajectories).
+A person with no install starts a session on a hosted machine from a browser. The session container of [Remote Run](#remote-run) is the session, and the links of [Show to an Audience](#show-to-an-audience) are its permissions. This entry adds the sign-in and the start by the person. Until the release, a hosted session runs only the built-in demos and the recorded runs of [Run History](#run-history). A hosted session with a script of a person belongs to [Research Flow](#later-trajectories). A hosted session runs on a DGX Spark, a Linux machine on arm64 with CUDA and unified memory. A Linux machine on x64 with a discrete card is outside this plan ([issue 306](https://github.com/sternbild-org/caliper/issues/306)).
 
 - **A Person Can.** A person signs in from a browser and starts a built-in demo or a recorded run on a hosted machine. The person then shows it to an audience with a link.
 - **Source.** User walk, step 9.
@@ -1149,11 +1153,11 @@ Watch and Control from Any Window give a person something to use, and they do no
 
 ### Open a Running Model
 
-Today a one-command install places Caliper App on Apple Silicon macOS, and a Linux machine with CUDA runs the producer of a session ([Installation](../introduction/installation.md)). This entry makes one release for Mac and Linux. It is the release of the install and of the MNIST demo with the entries above. Caliper builds, tests and ships on Linux on arm64, with a Caliper Py wheel. The release has no Linux build for x64. A local live session on Linux arm64 uses POSIX shared memory. The attach of a script stays as it is today, and more of it belongs to [Research Flow](#later-trajectories).
+Today a one-command install places Caliper App on Apple Silicon macOS, and a Linux machine with CUDA runs the producer of a session ([Installation](../introduction/installation.md)). This entry makes one release for Mac, Linux and Windows. It is the release of the install and of the MNIST demo with the entries above. Caliper builds, tests and ships on Linux on arm64, with a Caliper Py wheel. The release has no Linux build for x64. The form of the Windows release waits for the Windows part of [Watch](#watch). A local live session on Linux arm64 uses POSIX shared memory. The attach of a script stays as it is today, and more of it belongs to [Research Flow](#later-trajectories).
 
-- **A Person Can.** A person installs Caliper on a clean Mac or a clean Linux machine with one command and opens the MNIST demo.
+- **A Person Can.** A person installs Caliper on a clean Mac, a clean Linux machine or a clean Windows machine with one command and opens the MNIST demo.
 - **Source.** User walk, step 1.
-- **Done When.** The Beta release installs on a clean account on a Mac and on a Linux machine. The MNIST demo then reaches live instruments with no source build.
+- **Done When.** The Beta release installs on a clean account on a Mac, on a Linux machine and on a Windows machine. The MNIST demo then reaches live instruments with no source build.
 - **Pull Requests.**
     1. **Caliper Py Wheel for Linux Arm64.** The Linux Wheel workflow builds the [wheel](../development/setup-and-build.md#linux-arm64-wheel) on a published release or a manual run. A clean container installs it without a checkout or build tools, imports the three native modules and runs MNIST with `--mode none`. The workflow keeps the wheel as a run artifact. The [Linux CUDA producer](../introduction/installation.md#linux-cuda-producer) still builds from source.
 
@@ -1178,7 +1182,6 @@ Product benches are deferred and have no place in this order. One is named:
 
 This work has no entry and no trajectory:
 
-- Windows work beyond the current core build in CI.
 - A Linux release for x64. The real-model gate needs a machine with a GPU, and the project has no such x64 Linux machine.
 - Sharing, but for the links of [Show to an Audience](#show-to-an-audience).
 - Marketplace features.
