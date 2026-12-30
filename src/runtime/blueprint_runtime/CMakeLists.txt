@@ -8,8 +8,9 @@
 #   caliper-blueprint-shot        a development tool, not installed: a blueprint drawn
 #                            into an offscreen canvas and written as a PNG
 #   caliper_blueprint_runtime_tests   ctest caliper_blueprint_runtime (headless) and
-#                            caliper_blueprint_runtime_gpu, caliper_blueprint_runtime_gpu_gallery,
-#                            and caliper_blueprint_runtime_gpu_exemplars (offscreen canvas)
+#                            caliper_blueprint_runtime_gpu, caliper_blueprint_runtime_gpu_gallery
+#                            and caliper_blueprint_runtime_gpu_exemplars (offscreen canvas).
+#                            macOS adds caliper_blueprint_runtime_gpu_long
 if(NOT TARGET caliper_builder_session)
     message(STATUS "caliper_blueprint_runtime: the builder session is not built; the blueprint runtime is skipped")
     return()
@@ -31,12 +32,12 @@ add_library(caliper_blueprint_runtime STATIC
     blueprint_replay.cpp
     blueprint_check.cpp
     blueprint_offscreen_canvas.cpp
-    blueprint_offscreen.cpp
+    offscreen_panel_renderer.cpp
     ${CALIPER_UI_SCENE_SOURCES})
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime
     PUBLIC caliper_builder_session libcaliper caliper_sternbild_ui caliper_ui_imgui
-    PRIVATE caliper_audio_engine)
+    PRIVATE caliper_audio_engine caliper_sender)
 set_target_properties(caliper_blueprint_runtime PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
     target_compile_options(caliper_blueprint_runtime PRIVATE -Wall -Wextra)
@@ -96,6 +97,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_replay.cpp
         tests/test_blueprint_check.cpp
         tests/test_blueprint_offscreen_canvas.cpp
+        tests/test_offscreen_panel_renderer.cpp
         tests/test_panel_render.cpp
         tests/test_blueprint_shot.cpp
         tests/test_blueprint_pixels.cpp
@@ -172,9 +174,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_gallery")
     set_tests_properties(caliper_blueprint_runtime_gpu_exemplars PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_exemplars")
-    # The cases with bounds on reference images have the label long.
-    add_test(NAME caliper_blueprint_runtime_gpu_long COMMAND caliper_blueprint_runtime_tests --test-suite=gpu_long)
-    set_tests_properties(caliper_blueprint_runtime_gpu_long PROPERTIES
-        LABELS "builder;blueprint_runtime;long" TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
-        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_long")
+    if(APPLE)
+        # The cases with bounds on reference images have the label long. Each of them borrows the Metal device of the canvas.
+        add_test(NAME caliper_blueprint_runtime_gpu_long COMMAND caliper_blueprint_runtime_tests --test-suite=gpu_long)
+        set_tests_properties(caliper_blueprint_runtime_gpu_long PROPERTIES
+            LABELS "builder;blueprint_runtime;long" TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+            "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_long")
+    endif()
 endif()

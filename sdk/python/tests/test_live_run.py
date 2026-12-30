@@ -821,7 +821,7 @@ def _finish(reader, expected):
         assert cpu == h == gpu
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe, demand):
     import caliper
 
@@ -888,7 +888,7 @@ def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe
         assert t.segment("history").claims() == (-1, -1)
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_a_graph_capture_stays_whole_while_the_publisher_asks_for_a_copy(
         cuda_session, cuda_device, demand, cuda_capture, held_question):
     import caliper
@@ -912,7 +912,7 @@ def _cuda_producer(pipe, ordinal):
     pipe.recv()  # wait for SIGKILL with the reader event pending
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
     import multiprocessing
 
@@ -947,7 +947,7 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
         parent.close()
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_device, cpu_reader, posix_exe):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -1015,7 +1015,7 @@ def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_
     np.testing.assert_array_equal(host_floats(series, "slot_offsets", 0, 1), [2])
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_close_keeps_the_last_frame_for_the_reader(cuda_session, cuda_device, demand, cpu_reader):
     import caliper
     demand()
@@ -1044,7 +1044,7 @@ def test_cuda_close_keeps_the_last_frame_for_the_reader(cuda_session, cuda_devic
     np.testing.assert_array_equal(payload, np.full(16, 3.0, dtype=np.float32))
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device, demand, cpu_reader):
     import caliper
     from caliper import _ring
@@ -1076,7 +1076,7 @@ def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device
     assert frame is not None and frame[0][0] == 1
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_reentrant_flush_before_copy(cuda_session, cuda_device, demand):
     from torch.utils._python_dispatch import TorchDispatchMode
 
@@ -1108,7 +1108,7 @@ def test_cuda_reentrant_flush_before_copy(cuda_session, cuda_device, demand):
     np.testing.assert_array_equal(host_floats(seg, "slot_offsets", seg.published()[0], x.numel()), 1)
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.parametrize("action", ["replace", "close", "write_error", "record_error", "query_error"])
 def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, demand, action, posix_exe):
     import weakref
@@ -1195,7 +1195,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, demand
         assert t.segment("retire").published()[1] == 1
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
     import caliper
     from caliper._convert import plan_show
@@ -1222,7 +1222,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
     assert "rollback" not in ring.views()
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.parametrize("netio", ["0", "1"])
 def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, monkeypatch, demand, netio):
     import caliper
@@ -1299,7 +1299,7 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
         dv.REGISTRY.clear()
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_slots_do_not_need_the_network_module(cuda_session, cuda_device, cpu_reader, monkeypatch):
     import caliper
 
@@ -1317,7 +1317,7 @@ def test_cuda_slots_do_not_need_the_network_module(cuda_session, cuda_device, cp
     np.testing.assert_array_equal(payload, np.arange(6, dtype=np.float32))
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 def test_cuda_points_classes_fit_the_slot_metadata(cuda_session, cuda_device, cpu_reader):
     import caliper
 

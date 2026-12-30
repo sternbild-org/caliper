@@ -8,6 +8,36 @@ The start screen uses `landing_filter` to match command terms against project, d
 
 The demo inspector and the demo launcher use `demo_feature_guidance` for the setup instructions.
 
+`host_status_items` supplies the renderer, device and optional host facts for each page.
+
+`landing_event_log` keeps the recent events and identifies the newest event for the status bar.
+
+`landing_command_editor` edits the command text and keeps the input focus for the start screen.
+
+`landing_navigation` holds the current section and the navigation requests that the frame must process.
+
+`landing_observations` records item rectangles, row status and inspector text for each frame.
+
+`landing_recent_model` keeps the recent rows, visible projects, selection and project requests.
+
+`landing_demo_model` matches built-in demos and keeps requests for the end of the frame.
+
+`landing_instrument_model` sorts the installed instruments and keeps the selection, launch and restart requests.
+
+`landing_project_form` keeps the new project fields and the result of one folder request.
+
+`landing_controls` draws shared controls and records their visible or full bounds. Each view supplies its own text and actions.
+
+`landing_projects_view` draws recent projects and places the featured demo and run. It retains the width of the buttons for the next frame.
+
+`landing_demo_view` draws the demo table, featured card and inspector. It reports actions to the model and sends activation to the screen.
+
+`landing_instruments_view` draws installed instruments and the inspector. The view updates the list after a sort and reports actions to the model or host.
+
+`landing_project_form_view` draws the project form and the folder dialog. It returns the selected project folder to the screen.
+
+`landing_run_preview` shows the current or recent run. It reports workspace and live page requests to navigation.
+
 The shell in `src/app/shell/` handles desktop settings, demo workspaces, stream attachment and `caliper shot`. The pages in `src/app/pages/` show the start screen, workspace tabs and instruments. The platform services in `src/app/platform/` supply the desktop menu, folder picker and browser launch.
 
 The builder interface in `src/app/builder/` connects the window to the headless [builder modules](#headless-builder-modules). The side chat separates conversation state, agent discovery, display and layout. The display reads conversation data and sends changes through the actions interface. The Caliper API server in `src/app/api/` sends commands through the session gateway.
@@ -48,7 +78,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer`, `caliper_tensor_extent` | Metal, Vulkan and WebGPU renderers, native backend selection in `renderer_factory.h` and tensor spans in `tensor_extent.h` |
-| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
+| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports, the source texture cache and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
@@ -71,6 +101,10 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters and actions before the network thread publishes them to the frame thread.
 
+`live_net_outbox` passes frame requests to the network thread. Controls and programs share one request ID sequence.
+
+`live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
+
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
@@ -85,11 +119,11 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_publication` publishes view identities, offers, replies and sequence numbers. The frame keeps its list until the next update.
 
-The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
+The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` publishes a local session and `src/compute/live/shared_source.cpp` reads it. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
-In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
+In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The frame uses `live_panel_chrome.cpp` for window placement, headers and the geometry report. The target `caliper_live_panels_tests` checks the panel components.
 
-The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
+For images and heatmaps, `live_images.cpp` maps the visible cells and the selection to source coordinates. The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
@@ -641,7 +675,7 @@ The elements share the run bar, views and WebAssembly interface.
 Caliper Web in `web/src/` uses these modules for the viewer and instrument pages.
 The socket and the audio player both read the audio option through `sdk/js/client/audio.ts`.
 
-`sdk/js/build.mjs` builds the element, notebook and replay bundles.
+`sdk/js/build.mjs` builds the element, notebook and replay bundles and the [private Caliper JS package](caliper-js-package.md).
 `web/build.mjs` copies those bundles and builds the viewer and instrument pages.
 `tools/package/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.

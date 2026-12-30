@@ -1,7 +1,7 @@
 #include "app/pages/page_capture.h"
 #include "app/pages/instrument_page.h"
 
-#include "app/pages/landing_screen.h"   // host_status_items
+#include "app/pages/host_status_items.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/instrument_host/host_services.h"

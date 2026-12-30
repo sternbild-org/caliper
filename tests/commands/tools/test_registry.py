@@ -3256,6 +3256,32 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         self.assertEqual(code, 1)
         self.assertIn("retired word 'applet' (-> 'instrument') in docs/applet.md: line 1", stderr)
 
+    def test_retired_package_split_keeps_the_same_export(self):
+        self._write(self.root, "pkg/__init__.py", "def view_reply(): pass\n__all__ = ['view_reply']\n")
+        base = self._commit_base()
+        self._write(self.root, "pkg/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 0, error)
+
+    def test_retired_package_rejects_a_new_definition_and_export(self):
+        base = self._commit_base()
+        self._write(self.root, "pkg/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1, error)
+        self.assertIn("pkg/reply.py", error)
+        self.assertIn("pkg/__init__.py", error)
+
+    def test_retired_package_rejects_a_second_export(self):
+        self._write(self.root, "pkg/sub/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/sub/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        base = self._commit_base()
+        self._write(self.root, "pkg/__init__.py", "from .sub import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1, error)
+        self.assertIn("pkg/__init__.py", error)
+
     def _limit_table(self, summary="A live view."):
         self._write(self.root, "registry/limits.toml",
                     f'[limit.sample_size]\nstatus = "active"\nsummary = "{summary}"\nvalue = 1\n')

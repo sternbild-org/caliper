@@ -1,15 +1,17 @@
-// The panel renderer draws from resolved data and returns the image as PNG.
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
+// The panel renderer draws a panel or checks a blueprint on an offscreen canvas.
+#include "runtime/blueprint_runtime/offscreen_panel_renderer.h"
 
 #include "core/command_keys.gen.h"
 #include "core/source_gate.h"
 #include "core/stores/export_service.h"
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/net/sha1.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_check.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen_canvas.h"
 #include "runtime/blueprint_runtime/blueprint_probe_data.h"
+#include "runtime/blueprint_runtime/blueprint_runtime.h"
 
 #include <imgui_internal.h>
 
@@ -96,14 +98,6 @@ PanelPng OffscreenPanelRenderer::render_panel(const blueprint::Blueprint& s, con
     return out;
 }
 
-caliper_builder::CommandOutput panel_render_output(const PanelPng& png) {
-    if (!png.ok())
-        return caliper_builder::CommandOutput::fail(caliper_builder::Error(caliper_codes::kPanelRenderFailed, png.error));
-    return caliper_builder::CommandOutput::ok({{cmd::Png::kPngBase64, blueprint_base64(png.png)},
-                                               {cmd::Png::kWidth, png.width},
-                                               {cmd::Png::kHeight, png.height}});
-}
-
 BlueprintCheckResult OffscreenPanelRenderer::check_blueprint(
     const blueprint::Blueprint& s, const std::vector<caliper_builder::PanelData>& panel_data,
     int width, int height, const caliper_builder::BlueprintCheckOptions& options) {
@@ -143,6 +137,18 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint(
     return out;
 }
 
+void OffscreenPanelRenderer::set_instrument_state(caliper_builder::ValueStore* values,
+                                                 caliper_builder::StepHistorySource* history,
+                                                 caliper_builder::DataSources* sources) {
+    values_ = values;
+    history_ = history;
+    sources_ = sources;
+}
+
+void OffscreenPanelRenderer::set_workspace(std::string workspace) {
+    workspace_ = std::move(workspace);
+}
+
 BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     const blueprint::Blueprint& s,
     const std::vector<caliper_builder::PanelData>& panel_data,
@@ -150,6 +156,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     int height,
     const caliper_builder::BlueprintCheckOptions& options) {
     BlueprintCheckResult out;
+    // Match the layout bounds of blueprint.check in registry/commands.toml.
     const int target_w = std::clamp(width, 320, 4096);
     const int target_h = std::clamp(height, 240, 4096);
     if (s.panels.empty() && s.controls.empty()) return out;
@@ -172,31 +179,16 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
     return check.run(*canvas_, live_host, panel_data, options, open_scene_layer, workspace_, limits_, why);
 }
 
+caliper_builder::CommandOutput panel_render_output(const PanelPng& png) {
+    if (!png.ok())
+        return caliper_builder::CommandOutput::fail(caliper_builder::Error(caliper_codes::kPanelRenderFailed, png.error));
+    return caliper_builder::CommandOutput::ok({{cmd::Png::kPngBase64, blueprint_base64(png.png)},
+                                               {cmd::Png::kWidth, png.width},
+                                               {cmd::Png::kHeight, png.height}});
+}
+
 std::string blueprint_base64(const std::string& bytes) {
-    static const char* const k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve((bytes.size() + 2) / 3 * 4);
-    size_t i = 0;
-    for (; i + 3 <= bytes.size(); i += 3) {
-        const uint32_t v = (uint32_t)(uint8_t)bytes[i] << 16 | (uint32_t)(uint8_t)bytes[i + 1] << 8 | (uint8_t)bytes[i + 2];
-        out += k[v >> 18];
-        out += k[(v >> 12) & 63];
-        out += k[(v >> 6) & 63];
-        out += k[v & 63];
-    }
-    if (i + 1 == bytes.size()) {
-        const uint32_t v = (uint32_t)(uint8_t)bytes[i] << 16;
-        out += k[v >> 18];
-        out += k[(v >> 12) & 63];
-        out += "==";
-    } else if (i + 2 == bytes.size()) {
-        const uint32_t v = (uint32_t)(uint8_t)bytes[i] << 16 | (uint32_t)(uint8_t)bytes[i + 1] << 8;
-        out += k[v >> 18];
-        out += k[(v >> 12) & 63];
-        out += k[(v >> 6) & 63];
-        out += '=';
-    }
-    return out;
+    return caliper_net::base64_encode(bytes.data(), bytes.size());
 }
 
 }  // namespace caliper_host

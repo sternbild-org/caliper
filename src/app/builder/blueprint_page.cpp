@@ -32,7 +32,7 @@
 #include "runtime/loading/view_loading.h"
 #include "runtime/loading/workspace_loading.h"
 #include "app/pages/instrument_page.h"      // JobsTray
-#include "app/pages/landing_screen.h"   // host_status_items
+#include "app/pages/host_status_items.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"

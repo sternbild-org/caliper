@@ -9,6 +9,7 @@
 #include "app/builder/blueprint_page.h"
 #include "app/builder/chat_pane.h"
 #include "app/builder/save_prompt.h"
+#include "app/pages/host_status_items.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
 #include "app/pages/workspace_restore.h"
