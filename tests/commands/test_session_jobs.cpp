@@ -9,6 +9,7 @@
 #include "core/end.h"
 #include "core/events_gen.h"
 #include "core/jobs/job_system.h"
+#include "core/loaders/loader.h"
 #include "core/session/event.h"
 #include "core/session/events.h"
 #include "core/session/frame_snapshot.h"
@@ -558,4 +559,28 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     std::unique_ptr<caliper_api::PendingCommand> late = gateway->submit(r);
     REQUIRE(late->ready());
     CHECK(json::parse(late->envelope())["error"]["code"] == "command.shutdown");
+}
+
+TEST_CASE("a failed workspace open names the loader file in the Event Log and the script result") {
+    TempDir t("large-loader");
+    const auto file = t.str("ws/loaders/large.loader.toml");
+    write_text(file, std::string(cb::kMaxLoaderText + 1, 'x'));
+    auto opt = options(t.str("ws"));
+    opt.script = t.str("script.jsonl");
+    opt.results = t.str("results.jsonl");
+    write_text(opt.script, "");
+    FrameLoop loop;
+    loop.run(opt);
+    REQUIRE_FALSE(loop.open_wait());
+    loop.wait_until([&] { return !loop.session.script_running(); });
+    loop.finish();
+
+    const auto lines = loop.lines();
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front()[0] == "workspace not opened");
+    const auto& detail = lines.front()[2];
+    CHECK(detail.find("The file is larger than its limit.") != std::string::npos);
+    CHECK(detail.find(fs::canonical(file).u8string()) != std::string::npos);
+    const auto result = json::parse(read_text(opt.results));
+    CHECK(result.at("error").get<std::string>().find(detail) != std::string::npos);
 }

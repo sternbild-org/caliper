@@ -644,6 +644,7 @@ struct AppSession::Impl {
     std::unique_ptr<cb::Session> opened;    // made on the worker, not adopted yet
     std::unique_ptr<cb::Session> session;   // adopted by the frame thread
     std::string error;
+    std::string error_where;   // File or location for the local report and script.
     bool restored = false;
     double open_ms = 0.0;
     bool failure_reported = false;
@@ -741,6 +742,7 @@ struct AppSession::Impl {
             if (action && state == State::failed) {
                 state = State::idle;
                 error.clear();
+                error_where.clear();
                 failure_reported = false;
             }
             if (state != State::idle) return;
@@ -788,6 +790,7 @@ struct AppSession::Impl {
                 if (state == State::opening) state = State::opened;
             } else {
                 error = o.error.message.empty() ? o.error.code : o.error.message;
+                error_where = std::move(o.error.where);
                 if (state == State::opening) state = State::failed;
             }
             return o.error.code == caliper_codes::kCommandCancelled ? cb::EndReason::cancelled : cb::EndReason::normal;
@@ -816,6 +819,7 @@ struct AppSession::Impl {
             } else if (state == State::failed && !failure_reported) {
                 failure_reported = true;
                 why = error;
+                if (!error_where.empty()) why += " (" + error_where + ")";
             }
         }
         if (!why.empty()) {

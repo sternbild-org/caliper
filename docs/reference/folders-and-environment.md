@@ -59,6 +59,8 @@ Caliper writes an ownership marker in each staging folder it creates. When a ses
 
 ## Workspace Session Folder
 
+If a file prevents the workspace from opening, the Event Log and the command script result include the path that the loader reports.
+
 The builder writes the open document, undo and redo stacks, and stacked previews to `session/state.json` under the workspace. The document includes its ID, path, saved text, and working text. The files in `session/blobs/` hold large texts. Each filename is the SHA-256 digest of its contents. Steps that use the same text share one file.
 
 One session owns the workspace checkpoint. A second session receives `session.state_owned`. Commands return as soon as their edits apply. One background writer saves the blobs, then replaces the manifest with an atomic rename. If more edits arrive during a write, the next checkpoint includes them all. The writer removes unused blobs after it commits the manifest.
