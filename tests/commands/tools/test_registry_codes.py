@@ -580,6 +580,18 @@ copies = [
                 finally:
                     target.unlink()
 
+    def test_scanner_checks_js_sources_without_their_package_copies(self):
+        source = "sdk/js/entry/protocol.ts"
+        literal = '"blueprint.bad_binding"'
+        self._write(self.root, source, f"export const BAD = {literal};\n")
+        self._write(self.root, "sdk/js/dist/protocol.js", f"var BAD = {literal};\n")
+        self._write(self.root, "sdk/js/dist/codes.gen.d.ts", f"export declare const BAD = {literal};\n")
+
+        scanned = dict(registry_codes._scan_code_literals(self.root))
+        self.assertEqual(scanned[source], ["blueprint.bad_binding"])
+        self.assertNotIn("sdk/js/dist/protocol.js", scanned)
+        self.assertNotIn("sdk/js/dist/codes.gen.d.ts", scanned)
+
     def test_scanner_exemptions_comments_tests_extensions_commands_and_false_positives(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "codes"])
         self.assertEqual(code, 0, stderr)
