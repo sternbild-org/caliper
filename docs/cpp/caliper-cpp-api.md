@@ -4,7 +4,7 @@ Caliper C++ provides two C++17 CMake targets (`Caliper::Caliper` and `Caliper::E
 
 The reference pages cover every public call and option struct:
 
-- [View and Data Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `offer`, `update_source`, `set_data_view`, and `publish`.
+- [View and Data Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `audio`, `offer`, `update_source`, `set_data_view`, and `publish`.
 - [Session and Transport Calls](transport-calls.md): `Session`, `default_session`, `open_local`, `serve`, `connect`, and status queries.
 - [Run Control Calls](run-control-calls.md): `step`, `pause`, `resume`, `param`, `action`, `items`, and handle classes.
 - [Scene Calls](scene-calls.md): `Scene` geometry batches, cameras, transforms, class tables, and clears.
@@ -14,7 +14,7 @@ The reference pages cover every public call and option struct:
 
 ## Package Constants
 
-The table lists the series and default constants from `namespace caliper` in `<caliper/caliper.hpp>`.
+The first table lists the series and default constants from `namespace caliper` in `<caliper/caliper.hpp>`.
 
 <!-- BEGIN checked interfaces constants -->
 | Constant | Value | Purpose |
@@ -26,6 +26,19 @@ The table lists the series and default constants from `namespace caliper` in `<c
 | `kDefaultHistogramBins` | `64` | Default bucket count for `histogram()` |
 | `kDefaultWaitConnectedMs` | `10000` | Default timeout in milliseconds for `Session::wait_connected()` |
 <!-- END checked interfaces constants -->
+
+The second table lists the audio limits and the maximum name length from `namespace caliper` in `<caliper/caliper.hpp>`.
+
+<!-- BEGIN generated interfaces constants kAudio kViewName -->
+| Constant | Value |
+|---|---|
+| `kAudioMinSampleRateHz` | `8000` |
+| `kAudioMaxSampleRateHz` | `192000` |
+| `kAudioMaxChannels` | `2` |
+| `kAudioMaxFrames` | `16760832` |
+| `kAudioMaxBytes` | `67043328` |
+| `kViewNameMaxBytes` | `63` |
+<!-- END generated interfaces constants kAudio kViewName -->
 
 ## Element Types and Devices
 
