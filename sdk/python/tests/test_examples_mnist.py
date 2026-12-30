@@ -255,7 +255,7 @@ def _run_cuda_mnist(case):
             mnist.main(args)
         assert done.value.code == 0
 
-    assert caliper._server is None
+    assert caliper._ROUTES.server() is None
     assert not caliper._CTL.actions
     assert all(_publish._resolve(name) is None for name in names)
     assert published == set(_PROBE_INPUTS)

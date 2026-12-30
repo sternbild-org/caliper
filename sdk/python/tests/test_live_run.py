@@ -433,7 +433,7 @@ def wait_for_publication():
     import caliper
 
     idle = threading.Event()
-    wake = caliper._publisher._wake
+    wake = caliper._ROUTES.publisher()._wake
     clear = wake.clear
 
     def published():
@@ -786,7 +786,7 @@ def _publish_points(t, device, rows, value):
     assert seg.slot_meta(idx)["seq"] == seq
     info = seg.info()
     info["mapping"] = _mapping(os.getpid(), info["host_ptr"])  # the test can run in another process
-    slot = caliper._session_route.ring._views["points"].slots[idx]
+    slot = caliper._ROUTES.session().ring._views["points"].slots[idx]
     for tensor, key in ((slot.payload, "slot_offsets"), (slot.aux, "aux_offsets"), (slot.stats, "stats_offsets")):
         assert tensor.device == device
         assert tensor.data_ptr() == info["host_ptr"] + info[key][idx]
@@ -956,7 +956,7 @@ def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_
     assert cpu_reader("points") is None and t.attached()
     x = torch.arange(8, dtype=torch.float32, device=cuda_device).reshape(4, 2)
     labels = torch.arange(4, dtype=torch.float32, device="cpu")
-    ring = caliper._session_route.ring
+    ring = caliper._ROUTES.session().ring
     stream = torch.cuda.Stream(device=cuda_device)
     stream.wait_stream(torch.cuda.current_stream(cuda_device))
 
@@ -1082,7 +1082,7 @@ def test_cuda_reentrant_flush_before_copy(cuda_session, cuda_device, demand):
 
     import caliper
     demand()
-    ring = caliper._session_route.ring
+    ring = caliper._ROUTES.session().ring
     x = torch.ones((4, 4), device=cuda_device)
 
     class FlushBeforeCopy(TorchDispatchMode):
@@ -1117,7 +1117,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, demand
     from caliper._convert import plan_show
 
     t = cuda_session
-    ring = caliper._session_route.ring
+    ring = caliper._ROUTES.session().ring
     x = torch.ones((4, 4), device=cuda_device)
     stream = torch.cuda.Stream(device=cuda_device)
     stream.wait_stream(torch.cuda.current_stream(cuda_device))
@@ -1187,7 +1187,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, demand
         assert alias() is not None and not work.done and work.inputs[0] is x
         assert old.published()[1] == 1
     wait_for_publication()
-    assert work.done and work not in caliper._publisher._stream
+    assert work.done and work not in caliper._ROUTES.publisher()._stream
     assert old.published()[1] == 1
     if retiring:
         assert alias() is None
@@ -1214,7 +1214,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
 
     monkeypatch.setattr(t, "alloc", fail_stats)
     with _ring.LOCK, pytest.raises(RuntimeError, match="injected slot allocation error"):
-        ring = caliper._session_route.ring
+        ring = caliper._ROUTES.session().ring
         ring._take_stream("rollback", cuda_device, time.perf_counter(), plan_show,
                         (torch.zeros((2, 2), device=cuda_device), 0))
     assert t.segment("rollback") is None
@@ -1271,7 +1271,7 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
 
             monkeypatch.setattr(t, "_supports_stream", refuse)
             wait_for_publication()
-            assert not caliper._session_route.ring.has_pending()
+            assert not caliper._ROUTES.session().ring.has_pending()
             before = seg.published()
             x.add_(100)
             newer = await c.expect(w.Snapshot, pump=update_once,

@@ -155,7 +155,7 @@ def test_off_by_default_returns_false_without_routes(isolated_env, monkeypatch, 
     assert caliper.audio("clip", mono, 16000) is False
     assert caliper.audio("clip_stereo", stereo, 48000, rate=10.0) is False
     assert caliper.audio("clip_nan", with_nan, 16000) is False
-    assert len(caliper._routes) == 0
+    assert len(caliper._ROUTES.current()) == 0
 
 
 def test_off_by_default_server_omits_audio_capability(isolated_env, monkeypatch):
@@ -302,7 +302,7 @@ def test_condition3_real_accelerator_zero_sync_when_off(isolated_env, monkeypatc
     monkeypatch.setattr(torch.Tensor, "to", _boom)
 
     assert caliper.audio("accel_clip", t, 16000) is False
-    assert len(caliper._routes) == 0
+    assert len(caliper._ROUTES.current()) == 0
 
 
 def test_condition3_numpy_publishes_without_importing_torch(tmp_path):
@@ -480,7 +480,7 @@ def test_rate_limit_and_no_route_when_enabled(isolated_env, monkeypatch):
 
     # Without serve() or connect(), returns False without opening local shared memory.
     assert caliper.audio("no_route", pcm, 16000) is False
-    assert len(caliper._routes) == 0
+    assert len(caliper._ROUTES.current()) == 0
 
     class Clock:
         """The time module with a perf_counter that the test sets, thus the rate limit is checked
