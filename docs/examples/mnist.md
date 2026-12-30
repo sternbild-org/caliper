@@ -35,7 +35,9 @@ MNIST ships in Caliper App under `examples/mnist/`.
 On Home, select **Projects**, then **Launch MNIST**.
 Caliper opens Class Separation, and no run starts. The run bar shows **Run Not Started**.
 Select **Run** in the page bar to start the stock training script. The run bar then shows the state of the run, and the views fill with live data.
+
 If the script fails, the run bar and the views without data show **Run Failed**. The run bar of Caliper App gives the last line of the script output and the location of the output log in the workspace. The views and Caliper Web say how the script ended instead of that line. Correct the cause, and then select **Run Again**.
+
 When the `examples` Python feature is absent, Caliper offers its installation through `caliper setup examples`.
 
 Home shows one question for each instrument. The instrument shows its question and a short instruction while it waits for data.
@@ -213,7 +215,7 @@ The count of wrong grid points uses the 775 points from the paper. The extra shi
 
 The circles show the random draws across all vertical shifts. If the step numbers differ, the landscape gives the draw step separately. During training, the evaluation can use weights before a model update. The draws use weights after the update, even when the step numbers agree.
 
-Scores And Measures scans the nine shifts at minus one, zero, and plus one pixel on each axis. Top-1 change follows [Azulay and Weiss, JMLR 2019](https://jmlr.org/papers/volume20/19-519/19-519.pdf). It compares the original digit with the digit shifted one pixel down. Classification consistency follows [Zhang, ICML 2019, Section 4.2](https://proceedings.mlr.press/v97/zhang19a/zhang19a.pdf). It averages equal predictions across all 81 ordered pairs of the nine shifts. The scan label shows the model steps that supplied its scores. These measures do not reproduce the papers' ImageNet benchmarks.
+Scores And Measures scans the nine shifts at minus one, zero, and plus one pixel on each axis. Top-1 change follows [Azulay and Weiss, JMLR 2019](https://jmlr.org/papers/volume20/19-519/19-519.pdf) and compares the original digit with the digit shifted one pixel down. Classification consistency follows [Zhang, ICML 2019, Section 4.2](https://proceedings.mlr.press/v97/zhang19a/zhang19a.pdf) and averages equal predictions across all 81 ordered pairs of the nine shifts. The scan label shows the model steps that supplied its scores. These measures do not reproduce the papers' ImageNet benchmarks.
 
 When the run pauses or finishes, the Grid line measures all 512 probe digits against the paper's 775-point grid. A digit counts as correct only if every grid point is correct. The panel keeps the last complete result while a pass runs. The accuracy chart shows natural, random, and worst-of-10 accuracy over training from the first step of the run. It also does so when the instrument opens during training or after the run. The chart marks the completed grid result at its model step.
 
