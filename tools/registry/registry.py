@@ -28,6 +28,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Any
 
 if __package__:
@@ -2250,6 +2251,31 @@ def _interface_strings(suffix: str, rel_file: str, text: str) -> list[str]:
     return [lit for lit in literals if _is_user_facing_literal(lit)]
 
 
+def _package_reexports(text: str) -> set[int]:
+    """A package split needs an explicit import for the API reference. __all__ already counts the export."""
+    from tools.docs.check_api_reference import module_all
+
+    try:
+        tree = ast.parse(text)
+        exports = set(module_all(tree))
+    except (SyntaxError, TypeError, ValueError):
+        return set()  # Count every use if the file or its export list cannot be read.
+
+    # AST columns count UTF-8 bytes. The name scan counts characters from the start of the file.
+    lines = text.encode("utf-8").splitlines(keepends=True)
+    offsets = list(accumulate((len(line.decode("utf-8")) for line in lines), initial=0))
+    positions = set()
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.level != 1 or not node.module:
+            continue
+        for alias in node.names:
+            if alias.asname is None and alias.name in exports:
+                row = alias.lineno - 1
+                prefix = lines[row][:alias.col_offset].decode("utf-8")
+                positions.add(offsets[row] + len(prefix))
+    return positions
+
+
 @dataclass
 class _RetiredHit:
     """The uses of one retired entry in one file."""
@@ -2276,10 +2302,11 @@ def _scan_retired_texts(
 
     uses: dict[str, dict[str, _RetiredHit]] = {entry_id: {} for entry_id in retired}
     for rel_file, text in files:
-        suffix = pathlib.PurePosixPath(rel_file).suffix
+        path = pathlib.PurePosixPath(rel_file)
         prose_lines: list[tuple[int, str]] | None = None
         interface: list[str] | None = None
         line_starts: list[int] | None = None
+        reexports: set[int] | None = None
         folded: str | None = None
         for entry_id, rx, texts, quick, case_sensitive in rules:
             if case_sensitive:
@@ -2295,6 +2322,10 @@ def _scan_retired_texts(
                 positions: dict[str, list[int]] = {}
                 for name in present:
                     starts = _retired_name_positions(text, name, case_sensitive=case_sensitive)
+                    if starts and path.name == "__init__.py" and retired[entry_id].get("renaming"):
+                        if reexports is None:
+                            reexports = _package_reexports(text)
+                        starts = [pos for pos in starts if pos not in reexports]
                     if starts:
                         positions[name] = starts
                 if positions:
@@ -2312,7 +2343,7 @@ def _scan_retired_texts(
                         f"{', '.join(repr(name) for name in sorted(positions))} at line "
                         f"{_format_line_list(line_numbers)}",
                     )
-            elif suffix in NAMES_RETIRED_MARKDOWN_SUFFIXES:
+            elif path.suffix in NAMES_RETIRED_MARKDOWN_SUFFIXES:
                 if prose_lines is None:
                     prose_lines = _markdown_prose_lines(text)
                 found = [(num, len(rx.findall(line))) for num, line in prose_lines]
@@ -2324,7 +2355,7 @@ def _scan_retired_texts(
                     )
             else:
                 if interface is None:
-                    interface = _interface_strings(suffix, rel_file, text)
+                    interface = _interface_strings(path.suffix, rel_file, text)
                 found_counts = [len(rx.findall(lit)) for lit in interface]
                 strings = sum(1 for count in found_counts if count)
                 if strings:
