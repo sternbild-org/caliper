@@ -53,9 +53,9 @@ class WorkflowConditionsTest(unittest.TestCase):
 
 
 class ReportUploadTest(unittest.TestCase):
-    """An upload can fail after each test passed. Only an artifact that a package or the site needs can fail a check."""
+    """Only uploads that supply a required check, a package or the site can fail a check."""
 
-    def test_only_the_files_of_the_views_job_can_fail_a_check_at_their_upload(self):
+    def test_only_views_and_source_lists_can_fail_a_check_at_upload(self):
         def uploads(steps):
             """Count the uploads that can fail a job."""
             count = 0
@@ -76,7 +76,8 @@ class ReportUploadTest(unittest.TestCase):
                 needs = jobs[name].get("needs", [])
                 behind += {needs} if isinstance(needs, str) else needs
             found.update((name, count) for name in behind if (count := uploads(jobs[name].get("steps", []))))
-        self.assertEqual(found, {"views": 1})
+        # The wheel and site need the views. Boundaries needs the source list of each platform.
+        self.assertEqual(found, {"views": 1, "sources": 1})
 
 
 class DocsCheckTest(unittest.TestCase):

@@ -11,7 +11,7 @@ Build checks the disk image on each push that starts it, even after a successful
 <!-- BEGIN checked build workflows -->
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
+| `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries), [test design](testing.md#design-checks) and [unused code](#unused-code). |
 | `Build` | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender, the CPU build and Caliper Py. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
 | `Docs` | `.github/workflows/docs.yml` | Pull requests, merge groups and manual runs | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. The check `docs` gives the result, also for a change that touches [no docs input](#documentation-checks). |
 | `Identity` | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
@@ -23,20 +23,19 @@ Build checks the disk image on each push that starts it, even after a successful
 | `Sanitizers` | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
 | `Shaders` | `.github/workflows/shaders.yml` | Pull requests, merge groups and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/`, `src/compute/wgsl/src/pack.rs` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | `Site` | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
-| `Unused Code` | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | `Browser views` | `.github/workflows/web.yml` | Each pull request and merge group with a change outside docs and the site, pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel in the queue, on a fallback push or on request. |
 | `WGSL Library` | `.github/workflows/wgsl.yml` | Pull requests, merge groups and pushes to `main` that change `src/compute/wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 <!-- END checked build workflows -->
 
-A new revision cancels earlier checks of the same pull request except in Boundaries and Layout. Independent manual and push runs keep separate results. Deploy Pages cancels a previous deployment when a new run starts. Release serializes uploads for each tag.
+A new revision cancels earlier checks of the same pull request except in Layout. Independent manual and push runs keep separate results. Deploy Pages cancels a previous deployment when a new run starts. Release serializes uploads for each tag.
 
 ## Workflow Selection and Merging
 
 GitHub checks identity, layout, boundaries, unused code, native scope and docs scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and the checks of Docs because links cross both sites.
 
-All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on drafts with native changes. Unused Code and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job needs inventories from the same run. A merge group checks the combined revision.
+All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on drafts with native changes. Boundaries and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job needs inventories from the same run. A merge group checks the combined revision.
 
-Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. The push filters still select fallback jobs. Unused Code calls the same checker directly on reviews, merge groups and fallback pushes.
+Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. The push filters still select fallback jobs. The `unused-scope` job of Boundaries calls the same checker directly on reviews, merge groups and fallback pushes.
 
 Interpretability, Shaders and WGSL Library use the push paths of each workflow for the merge group. GitHub has no path filter for `merge_group`. Thus the scope job compares the group base with the combined tree. The comparison includes both paths of a rename. Docs uses the same comparison for merge groups and for pull requests. The wheel job takes the views from its own run after the browser checks pass.
 
@@ -84,7 +83,10 @@ The [local real-model gate](testing.md#local-real-model-gate) of Testing runs ou
 
 The `macos-long` job uploads the parity metrics. On failure it also uploads the available captures.
 
-An upload fails a required check only if a package or the site needs the artifact. The action `.github/actions/upload-report` does each other upload. If the upload fails, the job gets a warning and keeps the result of its tests. The `reach` job then fails and names the absent inventory. Only the `views` job fails if the upload of its WebAssembly files fails, because the wheel and Deploy Pages use these files.
+A failed upload can fail a required check when a package, the site or the check needs the artifact.
+The wheel and Deploy Pages need the WebAssembly files from `views`. The `boundaries` job needs each platform list from `sources`.
+The action `.github/actions/upload-report` gives a warning for other reports and keeps the result of the tests.
+The `reach` job fails if an inventory is absent and names that inventory.
 
 ## Reach of Checks
 
@@ -101,9 +103,9 @@ The reader takes the preset names from `CMakePresets.json` and the job names fro
 | `build preset release` | Build / macos-long, Build / macos-release, Build / windows |
 | `build preset release-notorch` | Build / sender, WGSL Library / build |
 | `configure preset debug` | Build / macos-debug |
-| `configure preset native` | Build / linux, Build / macos-debug, Build / macos-long, Build / macos-release, Build / sender, Build / windows, Unused Code / sources, WGSL Library / build |
-| `configure preset release` | Build / linux, Build / macos-long, Build / macos-release, Build / sender, Build / windows, Unused Code / sources, WGSL Library / build |
-| `configure preset release-notorch` | Build / linux, Build / sender, Unused Code / sources, WGSL Library / build |
+| `configure preset native` | Boundaries / sources, Build / linux, Build / macos-debug, Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
+| `configure preset release` | Boundaries / sources, Build / linux, Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
+| `configure preset release-notorch` | Boundaries / sources, Build / linux, Build / sender, WGSL Library / build |
 | `test preset diagnostics` | Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
 | `test preset release` | Build / macos-long, Build / macos-release, Build / windows |
 | `test preset release-notorch` | Build / sender, WGSL Library / build |
@@ -279,13 +281,15 @@ python -m pytest -n auto --dist worksteal tests/commands/interp -m "not local_mo
 ## Unused Code
 
 The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
-Each `sources` job uses `native-sources` and reads the CMake File API after configuration with `release-notorch`. The macOS job also configures the separate WebAssembly project with the shared Emscripten action. The `membership` job combines the three OS lists because each build selects different platform files.
+Each `sources` job uses `native-sources` and reads the CMake File API after configuration with `release-notorch`. The macOS job also configures the separate WebAssembly project with the shared Emscripten action. The required `boundaries` job combines the three OS lists because each build selects different platform files.
 
 The Linux configuration includes the CUDA tests. A second configuration covers the targets without Vulkan and Secret Service. Windows enables the builder to include its child process code. These jobs need no GPU because they inspect target membership without a build.
 
 The `unused-scope` job uses the scope checker of [Workflow Selection and Merging](#workflow-selection-and-merging) for pull requests, merge groups and fallback pushes to `main`.
-A docs-only change skips the `sources` and `membership` jobs, and thus it uses no macOS or Windows runner.
-The `unused` job runs Vulture and Knip for every change because the documentation folders also contain Python files.
+The required job checks the result of each dependency before it checks the code.
+Only pushes run the queue check. Only an explicit docs-only result permits a skip of `sources` and the CMake check.
+A failed scope check or platform job fails `boundaries`.
+The same job runs Vulture and Knip for each change because the documentation folders also contain Python files.
 
 Each native translation unit under `src/` must belong to a target.
 Headers can belong to a target directly, through a compile definition or through includes from a target source.
@@ -294,8 +298,8 @@ The device target names the CUDA source because the Windows build embeds its pre
 
 Vulture checks tracked Python files for unused imports and unreachable code.
 The check selects these two categories because a callback or a test fixture can require an argument that the function never reads.
-CI does not identify unused Python functions.
-Maintainers compare coverage reports from macOS and Linux, then check callers, public interfaces and callbacks by hand before they remove a function.
+The same run checks each [reason](code-conventions.md#file-shape-unused-code-and-repeated-code) against the module and the Vulture report.
+A missing constant or a stale reason fails the check. A new report of an unused function does not fail CI.
 
 Knip reads the root workspace and both packages.
 It starts at the Caliper JS bundles, the Caliper Web pages and the tests of both packages.
@@ -429,7 +433,7 @@ The third step runs the `canvas2d` project with WebGPU off and two workers. It i
 
 On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads the GitHub Actions runs with the event `merge_group` and the full commit ID of the push. Then it reads the jobs of these runs. One group must have a successful result for each of the ten [required checks](#workflow-selection-and-merging).
 
-A change of only docs and the site skips `windows`, `linux` and `views`. The tool accepts these skipped checks only if the `macos-release` job of the same group skipped too. The `macos` check accepts that skip only after an explicit result of the scope job. An optional job does not change the decision. For example, `reach` starts after the required checks of Build and can end after the merge. The `wheel` job and Unused Code can also fail or end later.
+A change of only docs and the site skips `windows`, `linux` and `views`. The tool accepts these skipped checks only if the `macos-release` job of the same group skipped too. The `macos` check accepts that skip only after an explicit result of the scope job. An optional job does not change the decision. For example, `reach` starts after the required checks of Build and can end after the merge. The `wheel` job can also fail or end later.
 
 If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the runs or their jobs. A pull request, a manual run and an earlier commit cannot supply a queue result.
 
