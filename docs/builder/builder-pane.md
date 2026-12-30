@@ -9,7 +9,7 @@ The pane is not on the live page, and Caliper Web shows a blueprint without it.
 There are three ways to the pane:
 
 - **A new instrument.** In a project, click **New Instrument** or **+** at the end of the tabs. On macOS, **File > New Instrument** also has the F3 shortcut. The new blueprint opens in build mode. The new blueprint is called Untitled. Give it a name in Properties, or when you first save it. When `instrument.save` gets no id, it derives the workspace id from the title: its letters and digits in lower case, with one `-` for every other run of characters, or the id `dashboard` when untitled. For example, "Run 42" gives `run-42`.
-- **Files dropped on the window.** A drop imports the files into the workspace. On the blueprint page, the pane opens in build mode with the new sources selected. On the landing screen, the open blueprint opens in build mode, or a new Untitled instrument opens when no blueprint is open. On the live page, a new Untitled instrument opens, and Sources lists the files beside the live sources. If the open blueprint has unsaved changes, the files go into it, so nothing unsaved is replaced. A library instrument's page says in Activity that a blueprint must be open.
+- **Files dropped on the window.** A drop imports the files into the workspace. On the blueprint page, the pane opens in build mode with the new sources selected. On the landing screen, the open blueprint opens in build mode, or a new Untitled instrument opens when no blueprint is open. On the live page, a new Untitled instrument opens, and Sources lists the files beside the live sources. If the open blueprint has unsaved changes, the files go into it, so nothing unsaved is replaced. A library instrument's page says in the Event Log that a blueprint must be open.
 - **An open blueprint.** Click **Build** in the page bar to turn build mode on or off. An instrument written as a blueprint found outside the workspace is drawn from its file and has no Build.
 
 Click **Save** or press ⌘S to save the blueprint in `instruments/<id>/`. The instrument then has a tab in the project's workspace.
@@ -30,9 +30,9 @@ A drop, the launches of Caliper API and `app.launch`, and the open blueprint's o
 
 At startup the app can reopen a recent project or demo, show the landing screen or attach to a run with `--url`. When the builder opens a workspace, it restores the open blueprint, its unsaved edits, and both history stacks. Undo and Redo use the same groups as before.
 
-Each stacked preview keeps its edits and scope. The preview can open before its run attaches. Its panels read live data when their providers attach. If the saved edits no longer apply, Activity identifies the discarded preview.
+Each stacked preview keeps its edits and scope. The preview can open before its run attaches. Its panels read live data when their providers attach. If the saved edits no longer apply, the Event Log identifies the discarded preview.
 
-An edit takes effect immediately. A background writer saves the current state. A normal quit, workspace close, or `SIGTERM` lets the writer finish. After a sudden stop, the builder restores the last complete checkpoint. If a write fails, Activity reports the error. The edit stays in memory for the next write.
+An edit takes effect immediately. A background writer saves the current state. A normal quit, workspace close, or `SIGTERM` lets the writer finish. After a sudden stop, the builder restores the last complete checkpoint. If a write fails, the Event Log reports the error. The edit stays in memory for the next write.
 
 If another program changed the saved blueprint, the builder keeps the working copy and marks it unsaved. The next save uses the usual overwrite review. A restart ends open agent turns and clears live run values.
 
