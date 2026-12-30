@@ -36,13 +36,14 @@ A pure UI piece declares its name, version, optional parameters, and `[ui]` tabl
 --8<-- "examples/luau/loss_inspector/1/piece.toml"
 ```
 
+<!-- fragment: Supply the blueprint, metrics source, ema_alpha state, and the actual hash of the workspace piece. -->
 ```toml
 # Blueprint panel and program binding
 [[panel]]
 id = "loss_ui"
 title = "Loss Inspector"
 primitive = "ui"
-bind = { loss = "metrics:train/loss" }
+bind = { loss = "metrics.loss" }
 
 [[program]]
 id = "loss_inspector_1"
