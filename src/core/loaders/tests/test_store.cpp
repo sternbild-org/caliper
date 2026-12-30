@@ -1,6 +1,7 @@
 // Tests of LoaderStore: the end-to-end path from dropped files to catalog
 // sources and back after reopening, saving and removing loaders, grants,
 // failed runs, name clashes, and every reader through a run.
+#include "support/builder/loader_records.h"
 #include "support/scoped_env.h"
 #include <core/loaders/paths.h>
 #include <core/loaders/store.h>
@@ -623,4 +624,197 @@ TEST_CASE("query cursor paging and total_rows past 100,000 rows") {
     CHECK(empty.total_rows == 0);
     CHECK_FALSE(empty.truncated);
     CHECK_FALSE(empty.next_cursor.has_value());
+}
+
+namespace {
+
+constexpr char kScanMarker[] = "/loader-outputs/scan_python/run-1/marker.txt";
+
+std::string scan_workspace(const std::string& name) {
+    const std::string ws = fresh_dir(name);
+    write_text(ws + "/scan.csv", "x\n1\n2\n");
+    write_bytes(ws + "/scan.npy", make_npy("{'descr': '<f4', 'fortran_order': False, 'shape': (2, 2), }",
+                                            raw(std::vector<float>{1, 2, 3, 4})));
+    write_text(ws + "/loaders/scan_table.loader.toml",
+               "caliper_loader = 0\n[loader]\nid = 'scan_table'\n[input]\npath = 'scan.csv'\n"
+               "[[output]]\nname = 'scan_table'\nmode = 'table'\n");
+    write_text(ws + "/loaders/scan_tensor.loader.toml",
+               "caliper_loader = 0\n[loader]\nid = 'scan_tensor'\n[input]\npath = 'scan.npy'\n"
+               "[[output]]\nname = 'scan_tensor'\n[[output.transform]]\nop = 'reduce'\naxis = 1\nfn = 'sum'\n");
+    write_text(ws + "/loaders/scan_python.loader.toml",
+               "caliper_loader = 0\n[loader]\nid = 'scan_python'\n[input]\npath = 'scan.csv'\nreader = 'python'\n"
+               "[reader]\nscript = 'scan.py'\n[[output]]\nname = 'scan_python'\ntable = 'values'\n");
+    TestStore store = open_store(ws);
+    REQUIRE(store->get("scan_python").error.ok());
+    REQUIRE(store->sources().size() == 2);
+    write_text(ws + kScanMarker, "x");
+    return ws;
+}
+
+void check_scan_outputs(TestStore& store) {
+    const std::string& ws = store->workspace();
+    CHECK(read_bytes(ws + kScanMarker) == std::vector<uint8_t>{'x'});
+    CHECK(store->list().size() == 3);
+    CHECK(store->get("scan_python").error.ok());
+    CHECK(store->get("scan_table").error.ok());
+    CHECK(store->get("scan_tensor").error.ok());
+    CHECK(store->sources().size() == 2);
+    CHECK(store->describe("table:scan_table").source.rows == 2);
+    CHECK(store->query("SELECT x FROM scan_table ORDER BY x").rows == json::parse("[[1], [2]]"));
+    CHECK(fs::is_regular_file(fs::path(ws) / "tensors/scan_tensor.npy"));
+    const TensorResult values = store->load_tensor("tensor:scan_tensor");
+    CHECK_MESSAGE(values.error.ok(), values.error.message);
+    if (values.error) return;
+    REQUIRE(values.tensor.shape() == std::vector<int64_t>{2});
+    CHECK(values.tensor.element(0) == 3);
+    CHECK(values.tensor.element(1) == 7);
+}
+
+void change_scan_database(const std::string& ws, const std::string& sql) {
+    std::unique_ptr<detail::Db> db;
+    detail::DbOptions options;
+    options.allowed_directories = {ws};
+    REQUIRE(detail::Db::open(ws + "/workspace.duckdb", options, &db).ok());
+    Error e = db->execute(sql);
+    REQUIRE_MESSAGE(e.ok(), e.message);
+}
+
+void check_scan_error(const Error& error, const fs::path& path) {
+    CHECK(error.code == "loader.io");
+    CHECK(fs::u8path(error.where) == path);
+    CHECK_FALSE(error.message.empty());
+}
+
+}  // namespace
+
+TEST_CASE("a failed loader folder scan preserves the index and outputs") {
+    const std::string ws = scan_workspace("scan_folder");
+    const fs::path loaders = fs::path(ws) / "loaders";
+    const fs::path saved = fs::path(ws) / "saved-loaders";
+    auto block_scan = [&] {
+        fs::rename(loaders, saved);
+        write_text(loaders.string(), "file");
+        REQUIRE(fs::is_regular_file(loaders));
+    };
+
+    SUBCASE("open") {
+        SUBCASE("sync") { REQUIRE(fs::exists(fs::path(ws) / "workspace.duckdb")); }
+        SUBCASE("rebuild after loss of the database") { REQUIRE(fs::remove(fs::path(ws) / "workspace.duckdb")); }
+        block_scan();
+        {
+            StoreOpen opened = LoaderStore::open(ws);
+            check_scan_error(opened.error, loaders);
+            CHECK_FALSE(opened.store);
+        }
+        fs::remove(loaders);
+        fs::rename(saved, loaders);
+        TestStore store = open_store(ws);
+        check_scan_outputs(store);
+    }
+
+    SUBCASE("rebuild") {
+        TestStore store = open_store(ws);
+        const auto records = store->list();
+        const auto sources = store->sources();
+        block_scan();
+        check_scan_error(store.writer.rebuild(), loaders);
+        check_scan_outputs(store);
+
+        // A failed scan must also preserve the run status and the storage of each output.
+        const auto kept_records = store->list();
+        const auto kept_sources = store->sources();
+        REQUIRE(kept_records.size() == records.size());
+        REQUIRE(kept_sources.size() == sources.size());
+        for (std::size_t i = 0; i < records.size(); ++i)
+            caliper_test::check_loader_row(kept_records[i], records[i]);
+        for (std::size_t i = 0; i < sources.size(); ++i)
+            caliper_test::check_loader_row(kept_sources[i], sources[i]);
+    }
+}
+
+TEST_CASE("a missing loaders folder gives an empty list") {
+    const std::string ws = fresh_dir("scan_missing");
+    TestStore store = open_store(ws);
+    REQUIRE(fs::remove(fs::path(ws) / "loaders"));
+    REQUIRE(store.writer.rebuild().ok());
+    CHECK(store->list().empty());
+    CHECK(store->sources().empty());
+}
+
+TEST_CASE("a recipe read failure stops the rebuild before any removal") {
+    const std::string ws = scan_workspace("scan_recipe");
+    TestStore store = open_store(ws);
+    std::string id;
+    SUBCASE("indexed loader") { id = "scan_python"; }
+    SUBCASE("a name outside the index with kept outputs") { id = "old name"; }
+    const std::string recipe = ws + "/loaders/" + id + ".loader.toml";
+    const std::string kept = ws + "/loader-outputs/" + id + "/run-1/marker.txt";
+    write_text(kept, "x");
+    write_text(recipe, std::string(kMaxLoaderText + 1, ' '));
+    const Error error = store.writer.rebuild();
+    CHECK(error.code == "loader.too_large");
+    CHECK(fs::u8path(error.where) == fs::path(recipe));
+    CHECK(read_bytes(kept) == std::vector<uint8_t>{'x'});
+    check_scan_outputs(store);
+}
+
+TEST_CASE("sync reads the recipes before it removes a missing loader") {
+    const std::string ws = scan_workspace("scan_sync_recipe");
+    const fs::path loaders = fs::path(ws) / "loaders";
+    fs::rename(loaders / "scan_tensor.loader.toml", loaders / "saved");
+    const fs::path recipe = loaders / "extra.loader.toml";
+    write_text(recipe.string(), std::string(kMaxLoaderText + 1, ' '));
+    {
+        StoreOpen opened = LoaderStore::open(ws);
+        CHECK_FALSE(opened.store);
+        CHECK(opened.error.code == "loader.too_large");
+        CHECK(fs::u8path(opened.error.where) == recipe);
+    }
+    fs::remove(recipe);
+    fs::rename(loaders / "saved", loaders / "scan_tensor.loader.toml");
+    TestStore store = open_store(ws);
+    check_scan_outputs(store);
+}
+
+TEST_CASE("a failed schema query stops the open before the store rebuilds the index") {
+    const std::string ws = scan_workspace("scan_schema");
+    write_text(ws + "/scan.csv", "x\n9\n");
+    // DuckDB resolves count(*) as count_star(). Fail the schema probe on reopen.
+    change_scan_database(ws, "CREATE MACRO count_star() AS error('schema read failed')");
+    {
+        StoreOpen opened = LoaderStore::open(ws);
+        CHECK_FALSE(opened.store);
+        check_scan_error(opened.error, fs::path(ws) / "workspace.duckdb");
+        CHECK(opened.error.message.find("schema read failed") != std::string::npos);
+    }
+    change_scan_database(ws, "DROP MACRO count_star");
+    TestStore store = open_store(ws);
+    check_scan_outputs(store);
+}
+
+TEST_CASE("a failed derived tensor query keeps the files of the rebuilt sources") {
+    const std::string ws = scan_workspace("scan_derived");
+    // The column accepts Boolean inserts, but DuckDB cannot use a union as a WHERE condition.
+    change_scan_database(ws, "ALTER TABLE caliper.sources ALTER derived TYPE UNION(flag BOOLEAN, other VARCHAR)");
+    TestStore store = open_store(ws);
+    REQUIRE(store->query("SELECT id FROM caliper.sources WHERE kind = 'table'").error.ok());
+    REQUIRE_FALSE(store->query("SELECT id FROM caliper.sources WHERE derived").error.ok());
+    check_scan_error(store.writer.rebuild(), fs::path(ws) / "workspace.duckdb");
+    check_scan_outputs(store);
+}
+
+TEST_CASE("an incomplete list of sources cannot remove a loader or replace its outputs") {
+    const std::string ws = scan_workspace("scan_sources");
+    change_scan_database(ws, "ALTER TABLE caliper.sources RENAME warnings TO old_warnings");
+    {
+        TestStore store = open_store(ws);
+        Error e;
+        SUBCASE("rebuild") { e = store.writer.rebuild(); }
+        SUBCASE("remove") { e = store.writer.remove("scan_tensor"); }
+        SUBCASE("run") { e = store.writer.run("scan_tensor").error; }
+        check_scan_error(e, fs::path(ws) / "workspace.duckdb");
+    }
+    change_scan_database(ws, "ALTER TABLE caliper.sources RENAME old_warnings TO warnings");
+    TestStore store = open_store(ws);
+    check_scan_outputs(store);
 }

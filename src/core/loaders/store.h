@@ -156,10 +156,10 @@ public:
     };
     std::vector<ImportItem> import_files(const std::vector<std::string>& paths, bool grant_outside = true);
 
-    // Recreates the database rows from the workspace files: drops the
-    // relations loaders made, empties both tables, reads every loader file and
-    // runs each loader, reading a Python loader's kept outputs instead of
-    // running its script. A loader that fails keeps its row with the error.
+    // Reads the loader files before it drops relations or clears either
+    // table. Then it runs each loader. For a Python loader it reads the
+    // kept outputs and never runs the script. A failed loader keeps its
+    // row with the error. Only a complete source list permits cleanup.
     Error rebuild();
 
     struct LoaderGet {
