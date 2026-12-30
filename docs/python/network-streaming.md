@@ -80,7 +80,7 @@ Individual view rates and viewer `max_rate` settings throttle subscriptions down
 
 ## Remote CUDA Streams
 
-A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to macOS over an SSH tunnel. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
+A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to Caliper App or Caliper Web over an SSH tunnel. Caliper App attaches on macOS and on Linux with Vulkan and CUDA. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
 
 <!-- recipe -->
 ```sh
