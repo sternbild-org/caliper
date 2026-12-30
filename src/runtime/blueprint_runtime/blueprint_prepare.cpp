@@ -983,6 +983,7 @@ PreparedPanel prepare_panel(const blueprint::Blueprint& s, const blueprint::Pane
     p.id = panel.id;
     p.title = blueprint_panel_title(s, panel);
     p.primitive = panel.primitive;
+    p.text_columns = d.text_columns;
     const blueprint::Options& o = panel.options;
     p.x_label = o.x_label.value_or("");
     p.y_label = o.y_label.value_or("");

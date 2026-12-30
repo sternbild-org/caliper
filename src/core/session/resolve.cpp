@@ -23,6 +23,12 @@
 
 namespace caliper_builder {
 
+bool text_column_binding(const blueprint::Blueprint& bp, const std::string& binding) {
+    // As in bound text validation, an exact source name takes precedence.
+    const auto dot = binding.find('.');
+    return dot != std::string::npos && dot + 1 < binding.size() && !bp.find_source(binding);
+}
+
 namespace {
 
 using nlohmann::json;
@@ -36,6 +42,21 @@ Binding split_binding(const std::string& b) {
     const auto dot = b.find('.');
     if (dot == std::string::npos) return {b, {}};
     return {b.substr(0, dot), b.substr(dot + 1)};
+}
+
+// Generation depends on binding order. Both the probe and the resolver start
+// with the distinct text column keys, then append the panel or entity slots.
+std::vector<std::string> text_columns(const blueprint::Blueprint& bp, const blueprint::Panel& panel) {
+    std::set<std::string> columns;
+    const auto add = [&](const blueprint::BoundText& text) {
+        for (const auto& [name, field] : text.fields)
+            if (const auto* binding = std::get_if<std::string>(&field); binding && text_column_binding(bp, *binding))
+                columns.insert(*binding);
+    };
+    if (panel.options.bound_text) add(*panel.options.bound_text);
+    for (const auto& annotation : panel.annotations)
+        if (annotation.text) add(*annotation.text);
+    return {columns.begin(), columns.end()};
 }
 
 enum class RootKind { tensor, table, sql, served_tensor, served_table, unavailable };
@@ -309,9 +330,9 @@ std::uint64_t scene_generation(const blueprint::Panel& panel, const DataSources*
 // A panel's generation from its served sources' mix, the cursor and the
 // versions of the references it reads; 0 when it reads neither.
 std::uint64_t panel_mix(bool served, std::uint64_t generation, bool history, const ChainContext* ctx,
-                        std::uint64_t references) {
-    if (!served && references == 0) return 0;
-    const std::uint64_t g = served ? mix_cursor(generation, history, ctx) : 0;
+                        std::uint64_t references, bool has_columns) {
+    // Even a static table can supply a different cell at a held cursor.
+    const auto g = mix_cursor(generation, (served && history) || has_columns, ctx);
     return references ? mix_generation(g, references) : g;
 }
 
@@ -385,11 +406,30 @@ public:
         }
         out.primitive = panel->primitive;
         const ChainContext* ctx = chain_given_ ? &chain_ : nullptr;
+        const bool scene = panel->primitive == blueprint::Primitive::scene;
+        if (scene) out.generation = scene_generation(*panel, sources_);
+        // Read these roots before slot projection. A private cursor can reuse the same
+        // table, including its optional step column, even if the live panel omits step.
+        auto bindings = text_columns(blueprint_, *panel);
+        for (const auto& binding : bindings) {
+            const Binding parts = split_binding(binding);
+            SlotData data;
+            data.binding = binding;
+            data.source = parts.source;
+            data.column = parts.column;
+            bool served = false;
+            if (Error err = fill(*panel, data, &served, &out.text_columns[binding])) {
+                out.error = std::move(err);
+                if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
+                return out;
+            }
+            if (served) out.generation = mix_generation(out.generation, data.generation);
+        }
         // A scene panel draws a live scene of the attached script, which the
         // app's live views hold, and the entities that it builds from the
         // blueprint's sources (design/instrument-interface.md, Scene Entities).
-        if (panel->primitive == blueprint::Primitive::scene) {
-            resolve_entities(*panel, out);
+        if (scene) {
+            resolve_entities(*panel, out, std::move(bindings));
             return out;
         }
         if (panel->primitive == blueprint::Primitive::ui && panel->bind.empty()) {
@@ -413,9 +453,9 @@ public:
                 if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
                 return out;
             }
-        bool served = false;
         bool history = false;
-        std::uint64_t generation = 0;
+        bool served = out.generation != 0;
+        std::uint64_t generation = out.generation;
         for (const BoundSlot& b : bound) {
             SlotData data;
             data.slot = b.slot;
@@ -458,10 +498,9 @@ public:
             out.slots.push_back(std::move(data));
         }
         if (out.error) out.slots.clear();
-        std::vector<std::string> bindings;
         for (const BoundSlot& b : bound) bindings.push_back(b.binding);
         out.generation = panel_mix(served, held_.generation(generation), history, ctx,
-                                   reference_versions(blueprint_, *panel, bindings, ctx, sources_));
+                                   reference_versions(blueprint_, *panel, bindings, ctx, sources_), !out.text_columns.empty());
         return out;
     }
 
@@ -518,7 +557,7 @@ private:
     // Resolution): a source id gives one slot for each geometry array of the
     // source, a table gives one slot for each binding. An entity's error
     // does not stop the panel or the other entities.
-    void resolve_entities(const blueprint::Panel& panel, PanelData& out) {
+    void resolve_entities(const blueprint::Panel& panel, PanelData& out, std::vector<std::string> bindings) {
         const ChainContext* ctx = chain_given_ ? &chain_ : nullptr;
         std::map<std::size_t, Error> errors;
         const auto bound = entity_bindings(panel, ctx, &errors);
@@ -526,9 +565,9 @@ private:
             if (!errors.count(i))
                 if (Error err = note_binding(panel, b.slot, b.binding)) errors[i] = err;
         out.entities.resize(panel.entities.size());
-        std::uint64_t generation = scene_generation(panel, sources_);
-        bool served = generation != 0;
+        std::uint64_t generation = out.generation;
         bool history = false;
+        bool served = generation != 0;
         for (std::size_t i = 0; i < panel.entities.size(); ++i) out.entities[i].path = panel.entities[i].path;
         for (const auto& [i, b] : bound) {
             EntityData& e = out.entities[i];
@@ -595,10 +634,9 @@ private:
             if (out.entities[i].error.where.empty()) out.entities[i].error.where = panel.entities[i].path;
         }
         limit_panel_arrays(panel, out);
-        std::vector<std::string> bindings;
         for (const auto& [i, b] : bound) bindings.push_back(b.binding);
         out.generation = panel_mix(served, generation, history, ctx,
-                                   reference_versions(blueprint_, panel, bindings, ctx, sources_));
+                                   reference_versions(blueprint_, panel, bindings, ctx, sources_), !out.text_columns.empty());
     }
 
     // The arrays of one panel (design/instrument-interface.md, Entity
@@ -649,11 +687,15 @@ private:
         return s && keeps_no_history(blueprint_, *s);
     }
 
-    Error fill(const blueprint::Panel& panel, SlotData& data, bool* served) {
+    Error fill(const blueprint::Panel& panel, SlotData& data, bool* served, json* last = nullptr) {
         Chain chain = chain_of(data.source);
         if (chain.error) return chain.error;
         *served = is_served(chain.kind);
         if (chain.kind == RootKind::tensor || chain.kind == RootKind::served_tensor) {
+            if (last) {
+                data.generation = served_generation(chain);
+                return {};
+            }
             ChainValue v;
             if (Error err = value_of(chain, &v, &data.generation, panel.primitive == blueprint::Primitive::ui))
                 return err;
@@ -696,24 +738,21 @@ private:
         // While the cursor is held, a table with a step column shows its rows
         // up to the cursor (design/instrument-interface.md, Latest at the
         // Cursor: a series shows the points up to the cursor).
-        QueryResult held;
-        if (chain_.history && !chain_.cursor_live) {
-            std::optional<std::size_t> step_column;
+        std::optional<std::size_t> step_column;
+        if ((chain_.history || last) && !chain_.cursor_live)
             for (std::size_t c = 0; c < q->columns.size(); ++c)
                 if (q->columns[c].name == "step") step_column = c;
-            if (step_column) {
-                held.columns = q->columns;
-                held.truncated = q->truncated;
-                held.rows = json::array();
-                for (const auto& row : q->rows) {
-                    const json cell = row.is_array() && *step_column < row.size() ? row[*step_column] : json();
-                    if (cell.is_number() && cell.get<double>() > static_cast<double>(chain_.cursor_step)) continue;
-                    held.rows.push_back(row);
-                }
-                q = &held;
-                data.step = chain_.cursor_step;
-                data.snapshot_step = data.step;
-            }
+        const auto after_cursor = [&](const json& row) {
+            if (!step_column || !row.is_array() || *step_column >= row.size()) return false;
+            const auto& step = row[*step_column];
+            if (step.is_number_unsigned())
+                return chain_.cursor_step < 0 || step.get<std::uint64_t>() > static_cast<std::uint64_t>(chain_.cursor_step);
+            if (step.is_number_integer()) return step.get<std::int64_t>() > chain_.cursor_step;
+            return step.is_number_float() && step.get<double>() > static_cast<double>(chain_.cursor_step);
+        };
+        if (step_column) {
+            data.step = chain_.cursor_step;
+            data.snapshot_step = data.step;
         }
         auto column_index = [&](const std::string& name, std::size_t* out) -> Error {
             for (std::size_t c = 0; c < q->columns.size(); ++c)
@@ -729,10 +768,18 @@ private:
         if (!data.column.empty()) {
             std::size_t c = 0;
             if (Error err = column_index(data.column, &c)) return err;
+            if (last) {
+                // The last visible row decides, even when only an earlier row has a number.
+                const auto row = std::find_if_not(q->rows.rbegin(), q->rows.rend(), after_cursor);
+                if (row != q->rows.rend() && row->is_array() && c < row->size() && (*row)[c].is_number())
+                    *last = (*row)[c];
+                return {};
+            }
             data.kind = SlotData::Kind::column;
             data.columns = {q->columns[c]};
             data.values = json::array();
-            for (const auto& row : q->rows) data.values.push_back(row.is_array() && c < row.size() ? row[c] : json());
+            for (const auto& row : q->rows)
+                if (!after_cursor(row)) data.values.push_back(row.is_array() && c < row.size() ? row[c] : json());
             return {};
         }
         data.kind = SlotData::Kind::table;
@@ -749,6 +796,7 @@ private:
         for (std::size_t c : picked) data.columns.push_back(q->columns[c]);
         data.values = json::array();
         for (const auto& row : q->rows) {
+            if (after_cursor(row)) continue;
             json kept = json::array();
             for (std::size_t c : picked) kept.push_back(row.is_array() && c < row.size() ? row[c] : json());
             data.values.push_back(std::move(kept));
@@ -1232,7 +1280,8 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
                                const ChainContext* chain) {
     const blueprint::Panel* panel = s.find_panel(panel_id);
     if (!panel) return 0;
-    std::vector<std::string> bindings;
+    auto bindings = text_columns(s, *panel);
+    const bool has_columns = !bindings.empty();
     const bool scene = panel->primitive == blueprint::Primitive::scene;
     if (scene) {
         for (const auto& [i, b] : entity_bindings(*panel, chain, nullptr)) {
@@ -1243,8 +1292,8 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
         for (const BoundSlot& b : panel_bindings(*panel, chain, nullptr)) bindings.push_back(b.binding);
     }
     std::uint64_t generation = scene ? scene_generation(*panel, &sources) : 0;
-    bool served = generation != 0;
     bool history = false;
+    bool served = generation != 0;
     HeldEvaluations held;
     for (const std::string& b : bindings) {
         const Chain c = chain_of(s, split_binding(b).source, &sources);
@@ -1256,7 +1305,7 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
         generation = mix_generation(generation, root_generation(s, c, sources));
     }
     return panel_mix(served, held.generation(generation), history, chain,
-                     reference_versions(s, *panel, bindings, chain, &sources));
+                     reference_versions(s, *panel, bindings, chain, &sources), has_columns);
 }
 
 PanelData resolve_panel(const blueprint::Blueprint& s, std::string_view panel_id, LoaderStore& store,

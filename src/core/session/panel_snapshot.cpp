@@ -342,6 +342,7 @@ json panel_snapshot_json(const PanelData& d, const PanelAudioSources& audio_sour
               {"slots", std::move(slots)},
               {"entities", std::move(entities)}};
     if (d.error) o["error"] = error_json(d.error);
+    if (!d.text_columns.empty()) o["text_columns"] = d.text_columns;
     if (!audio.empty()) o["audio_sources"] = std::move(audio);
     return o;
 }
@@ -398,6 +399,13 @@ PanelSnapshotDecode panel_from_snapshot_json(const json& value) {
             }
             d.sources.push_back(std::move(b));
         }
+    if (const auto columns = value.find("text_columns"); columns != value.end()) {
+        if (!columns->is_object()) r.fail(path + ".text_columns", "not an object");
+        for (auto it = columns->begin(); r.why.empty() && it != columns->end(); ++it) {
+            if (!it->is_null() && !it->is_number()) r.fail(path + ".text_columns." + it.key(), "not a number or null");
+            else d.text_columns.emplace(it.key(), *it);
+        }
+    }
     if (r.why.empty()) r.slots(value, path, &d.slots);
     if (r.why.empty() && d.primitive == blueprint::Primitive::ui)
         r.audio_sources(value, path, &out.audio_sources);

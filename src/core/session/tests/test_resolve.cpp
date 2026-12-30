@@ -1149,6 +1149,58 @@ bind = { value = "chosen" }
     CHECK(second.slots[0].generation == first.slots[0].generation);              // the slot generation did not
 }
 
+TEST_CASE("text column generations include transform references in text and scene panels") {
+    StoreOpen opened = LoaderStore::open(fresh_dir("resolve-text-column-generation"));
+    REQUIRE(opened.error.ok());
+    const auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+[[state]]
+id = "pick"
+type = "integer"
+default = 0
+min = 0
+max = 1
+[[source]]
+id = "chosen"
+catalog = "live:act"
+transform = [{ op = "slice", axis = 0, index = { state = "pick" } }]
+)" + panel_text("readout", "text", "") + R"(
+options = { format = "Value {v}", fields = { v = "chosen.value" } }
+)" + panel_text("world", "scene", R"(scene = "live:model")") + R"(
+[[panel.annotation]]
+id = "label"
+kind = "label"
+at = [0.0, 0.0, 0.0]
+text = "Value {v}"
+fields = { v = "chosen.value" }
+)");
+    REQUIRE(parsed.ok());
+    const auto& bp = parsed.blueprint;
+    auto live = std::make_shared<LiveFake>();
+    live->put(row(10));
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
+
+    for (const char* panel : {"readout", "world"}) {
+        INFO(panel);
+        ValueStore values;
+        values.reset(bp);
+        const ChainContext ctx{&values, nullptr, 0, true};
+        const auto generation = [&] {
+            const auto data = resolve_panel(bp, panel, *opened.store, {}, &sources, &ctx);
+            REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+            REQUIRE(data.text_columns.count("chosen.value") == 1);
+            CHECK(data.generation == panel_generation(bp, panel, sources, &ctx));
+            return data.generation;
+        };
+        const auto first = generation();
+        const auto again = generation();
+        CHECK(again == first);
+        REQUIRE(values.set_state("pick", 1, "test", CommandOrigin::ui, nullptr).ok());
+        const auto changed = generation();
+        CHECK(changed != first);
+    }
+}
+
 // A keyed scores request replies in eval.reply.<key>; every place that knows an evaluation source by its
 // name (caliper::is_on_demand_catalog) treats that view as it treats eval.reply. This is a guard, not a
 // proof of new behavior: it passes before keys too, because the predicate matches the prefix live:eval.,

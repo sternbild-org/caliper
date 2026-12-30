@@ -23,8 +23,10 @@ namespace caliper_host {
 // a panel that still uses a panel source gets those values from the live host.
 class AnnotationInput {
 public:
-    AnnotationInput(const BlueprintFrameInput& frame) : published_(&frame) {}
-    AnnotationInput(const BlueprintLiveHost& host) : live_(&host) {}
+    AnnotationInput(const BlueprintFrameInput& frame, const caliper_builder::TextColumns* columns = nullptr)
+        : published_(&frame), columns_(columns) {}
+    AnnotationInput(const BlueprintLiveHost& host, const caliper_builder::TextColumns* columns = nullptr)
+        : live_(&host), columns_(columns) {}
 
     nlohmann::json value(const caliper_builder::blueprint::Reference& ref) const;
     nlohmann::json kept(const std::string& source) const;
@@ -33,6 +35,7 @@ public:
 private:
     const BlueprintFrameInput* published_ = nullptr;
     const BlueprintLiveHost* live_ = nullptr;
+    const caliper_builder::TextColumns* columns_ = nullptr;
 };
 
 // Inside the current ImPlot plot of a 2-D panel, between BeginPlot and
