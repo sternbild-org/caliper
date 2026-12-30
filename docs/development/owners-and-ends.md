@@ -37,6 +37,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 <!-- by hand: The start and stop paths of the owners in each row determine how their workers end. The last column records the work that remains under Teardown and Stated Ends. -->
 | Worker | Owner | End Request and Observation | End From a Loss or From Time |
 |---|---|---|---|
+| Scene compiler | Native graphics backends of one device (`src/runtime/draw/scene_compiler.cpp`) | The last owner sets the stop flag under the mutex, clears the queue and wakes the worker. It joins the worker after the active call returns. | Device loss ends requests and wakes each caller. |
 | Command worker | `CommandJobs` | A stop flag under the job list mutex after the last job end, then a join of the idle thread | None |
 | Headless drain thread | `CommandQueue` | The closing state, then a join in the destructor | None |
 | Session state writer | `SessionStateWriter` (`src/core/session/session_state.cpp`) | A closed flag, one last write, then a join | None |

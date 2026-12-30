@@ -698,7 +698,7 @@ if(CALIPER_WITH_BUILDER)
     # design/programmable-graphics.md): the render graph on the graphics
     # layer, over the composer of the builder's programs library. The browser
     # module compiles the same source (web/wasm/CMakeLists.txt).
-    add_library(caliper_draw STATIC ${CALIPER_DRAW_SOURCES})
+    add_library(caliper_draw STATIC ${CALIPER_DRAW_SOURCES} src/runtime/draw/scene_compiler.cpp)
     target_include_directories(caliper_draw PUBLIC ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_programs PRIVATE caliper_ui_vm)
     # On Metal the runtime translates each composed pass with caliper-wgsl and its bounds
@@ -735,9 +735,10 @@ if(CALIPER_WITH_BUILDER)
             src/runtime/draw/tests/test_draw_text.cpp
             src/runtime/draw/tests/test_draw_host.cpp
             src/runtime/draw/tests/test_key_mask.cpp
+            src/runtime/draw/tests/test_scene_compile.cpp
         )
         target_include_directories(caliper_gfx_draw_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-        target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
+        target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_builder_commands caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
         caliper_headless_test(caliper_gfx_draw_tests)
