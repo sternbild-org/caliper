@@ -332,11 +332,20 @@ Run the commands from the repository root in a Python environment.
 | Check | Setup | Command |
 |---|---|---|
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
+| Native target links | Request `cache-v2` and `codemodel-v2` in `build/native/.cmake/api/v1/query/`. Copy `tools/boundaries/links/CMakeGraphVizOptions.cmake` to `build/native/`. Configure with `cmake --preset release-notorch -B build/native --graphviz=build/native/links.dot -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=tools/boundaries/links/project_targets.cmake`. | `python -m tools.boundaries.check links build/native` |
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
 | Acceptance calls | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `npm exec --offline --prefix tools/boundaries/web -- pyright --project tests/pyright.json` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 | Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.boundaries.check_test_design` |
+
+The link check reads the layer order from the `STRINGS` property of `CALIPER_TOP_LAYER` in the CMake cache.
+The CMake graph keeps the declared links in a cycle, where the codemodel can change the order of dependencies.
+The codemodel identifies the compiled sources of each target.
+The graph also shows dependencies from `$<TARGET_OBJECTS:...>` and `add_dependencies`, which follow the same layer order.
+The `BUILDSYSTEM_TARGETS` property identifies project targets, including interfaces without sources that the codemodel can omit.
+The check follows links through imported targets and other targets outside the layers.
+It excludes the separate CMake project in `web/wasm/`.
 
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
 The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
