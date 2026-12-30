@@ -49,10 +49,11 @@ The heatmap needs PyTorch when a viewer requests the grid. Run this command in t
 python3 web_quickstart.py
 ```
 
-The script prints two loopback links:
+`caliper.serve()` prints the viewer link without a label, and the script prints the `viewer:` and `stream:` lines:
 
 <!-- output: examples/python/web_quickstart.py. -->
 ```text
+http://127.0.0.1:<port>/?token=<token>
 viewer: http://127.0.0.1:<port>/?token=<token>
 stream: ws://127.0.0.1:<port>/v3/stream?token=<token>
 ```
