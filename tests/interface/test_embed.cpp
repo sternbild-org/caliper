@@ -744,7 +744,8 @@ TEST_CASE("embed/log: with log_fn installed, a log.v1 line reaches the sink "
 TEST_CASE("embed/log: log_fn receives each declared level, and INFO for a level outside the range") {
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
@@ -759,8 +760,6 @@ TEST_CASE("embed/log: log_fn receives each declared level, and INFO for a level 
         log->log(static_cast<CaliperLogLevel>(given), "level probe");
         CHECK(instrument_log_level() == expected);
     }
-
-    caliper_core_shutdown(core);
 }
 
 TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path unchanged)") {
