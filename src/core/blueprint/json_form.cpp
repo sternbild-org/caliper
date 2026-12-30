@@ -8,6 +8,7 @@
 #include <cmath>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 
 #include "core/blueprint/internal.h"
 #include "protocol/caliper_codes.gen.h"
@@ -1792,7 +1793,8 @@ Decoded<T> decode_item(const json& item, const std::string& path, int depth, F d
     try {
         detail::Sink sink(out.diagnostics);
         std::size_t count = 0;
-        if (!detail::check_values(item, path, depth, count, sink)) return out;
+        constexpr auto role = std::is_same_v<T, Piece> ? detail::ValueRole::piece : detail::ValueRole::other;
+        if (!detail::check_values(item, path, depth, count, sink, false, limits::kValues, role)) return out;
         T value = decode(item, path, sink);
         if (sink.errors() == 0) out.value = std::move(value);
     } catch (...) {
