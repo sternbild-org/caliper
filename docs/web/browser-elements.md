@@ -36,7 +36,7 @@ Two renderers can draw the area. Caliper's own views, compiled to WebAssembly, d
 
 The header shows the run state, such as `running` or `paused at 1200`, when the producer announces a state other than `none`. This is true with or without `run-controls`. The header disables Pause, Resume, Stop, and Step when control is unavailable, a connection is not ready or drops, or the stream ends. It also disables those buttons when the run finishes or reaches no checkpoint. The tooltip shows the reason in those cases, and the header also disables them while a Stop request waits for a reply.
 
-A linked selection draws the selected points over the other points, which are dimmed. In a heatmap or image, it marks the rows or columns of a selected item with a band, an outline and a bar at the edge of the image. In a series, it puts markers on the selected steps.
+A linked selection draws the selected points over the other points, which are dimmed. In a heatmap or image, it marks the rows or columns of a selected item. Those marks are a band, an outline and a bar at the edge of the image. In a series, it puts markers on the selected steps.
 
 The header has three toggles: `log` for a series or a histogram, `follow` for a series, and `rotate` for 3-D points. `rotate` is off until the user presses it. It turns the view slowly about its vertical axis, and any drag in the view stops it.
 
