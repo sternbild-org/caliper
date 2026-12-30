@@ -25,6 +25,7 @@
 #include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/scene/camera_defaults.h"
+#include "runtime/draw/scene_compiler.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
 #include "core/stores/export_service.h"     // export_encode_png
 #include "runtime/loading/loading_run.h"
@@ -86,20 +87,19 @@ constexpr const char* kBrowserNote = "the browser also shows the unsaved changes
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
 // scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
 // the given layer, or on the device of an offscreen canvas of its own.
-class PanelRenderOffscreen final : public PanelRenderSeam {
+class PanelRenderOffscreen final : public PanelRenderSeam,
+                                   public std::enable_shared_from_this<PanelRenderOffscreen> {
 public:
     PanelRenderOffscreen(std::function<cb::Session*()> session, SceneLayer scene_layer)
         : session_(std::move(session)), scene_layer_(std::move(scene_layer)) {}
     cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                    int height) override {
-        cb::Session* s = session_ ? session_() : nullptr;
-        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->open_history() : nullptr,
-                                       s ? &s->data_sources() : nullptr);
-        renderer_.set_workspace(s ? s->workspace() : std::string());
-        const cb::blueprint::Panel* p = blueprint.find_panel(data.panel);
-        if (p && p->primitive == cb::blueprint::Primitive::scene && !p->entities.empty())
-            return render_entities(*p, data, width, height);
-        return panel_render_output(renderer_.render_panel(blueprint, data, width, height));
+        return exact([blueprint, data, width, height](PanelRenderOffscreen& owner) {
+            const auto* panel = blueprint.find_panel(data.panel);
+            if (panel && panel->primitive == cb::blueprint::Primitive::scene && !panel->entities.empty())
+                return owner.render_entities(*panel, data, width, height);
+            return panel_render_output(owner.renderer_.render_panel(blueprint, data, width, height));
+        });
     }
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
                                       int width, int height) override {
@@ -107,14 +107,61 @@ public:
     }
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
                                       int width, int height, const cb::BlueprintCheckOptions& options) override {
-        cb::Session* s = session_ ? session_() : nullptr;
-        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->open_history() : nullptr,
-                                       s ? &s->data_sources() : nullptr);
-        renderer_.set_workspace(s ? s->workspace() : std::string());
-        return blueprint_check_output(renderer_.check_blueprint(blueprint, panels, width, height, options));
+        // The replay options normally borrow the unresolved blueprint from the handler.
+        auto raw = options.raw_blueprint ? std::make_shared<cb::blueprint::Blueprint>(*options.raw_blueprint) : nullptr;
+        return exact([blueprint, panels, width, height, options, raw](PanelRenderOffscreen& owner) {
+            auto check = options;
+            check.raw_blueprint = raw.get();
+            return blueprint_check_output(owner.renderer_.check_blueprint(blueprint, panels, width, height, check));
+        });
     }
 
 private:
+    using Draw = std::function<cb::CommandOutput(PanelRenderOffscreen&)>;
+
+    cb::CommandOutput exact(Draw draw) {
+        auto* session = session_ ? session_() : nullptr;
+        if (!session || !session->queue().can_suspend_read()) {
+            return render(draw, session, session ? &session->values() : nullptr,
+                          session ? &session->open_history() : nullptr);
+        }
+        // The session can move to another instrument while the worker owns a request.
+        const auto open = session->open_blueprint();
+        std::shared_ptr<cb::ValueStore> values = session->values().clone();
+        std::shared_ptr<cb::StepHistorySource> history = session->open_history().copy();
+        cb::CommandOutput out;
+        out.read = std::make_shared<cb::CommandOutput::Read>();
+        auto programs = std::make_shared<caliper_draw::SceneCheck>(out.read->ready);
+        out.read->resume = [weak = weak_from_this(), session, workspace = session->workspace(),
+                            document = open ? open->document_id : 0, values, history, programs,
+                            draw = std::move(draw)]() -> std::optional<cb::CommandOutput> {
+            auto owner = weak.lock();
+            if (!owner || !owner->session_ || owner->session_() != session || session->workspace() != workspace)
+                return cb::CommandOutput::fail(cb::Error(caliper_codes::kCommandCancelled, "The workspace changed."));
+            const auto current = session->open_blueprint();
+            if ((current ? current->document_id : 0) != document)
+                return cb::CommandOutput::fail(cb::Error(caliper_codes::kCommandCancelled, "The instrument changed."));
+            caliper_draw::SceneCheck::Scope turn(*programs);
+            auto image = owner->render(draw, session, values.get(), history.get());
+            if (caliper_draw::SceneCheck::pending()) return std::nullopt;
+            return image;
+        };
+        if (auto image = out.read->resume()) return std::move(*image);
+        return out;
+    }
+
+    cb::CommandOutput render(const Draw& draw, cb::Session* session, cb::ValueStore* values,
+                             cb::StepHistorySource* history) {
+        renderer_.set_instrument_state(values, history, session ? &session->data_sources() : nullptr);
+        renderer_.set_workspace(session ? session->workspace() : std::string());
+        annotations_.values = values;
+        annotations_.history = history;
+        auto image = draw(*this);
+        annotations_ = {};
+        renderer_.set_instrument_state(nullptr, nullptr, nullptr);
+        return image;
+    }
+
     cb::CommandOutput render_entities(const cb::blueprint::Panel& panel, const cb::PanelData& data, int width,
                                       int height) {
         auto refuse = [](const std::string& why) {
@@ -127,13 +174,7 @@ private:
             scene_layer_ = canvas_->scene_layer();
         }
         if (!scene_layer_) return refuse("The renderer has no offscreen scene backend.");
-        auto annotations = [&] {
-            BlueprintLiveHost host;
-            cb::Session* s = session_ ? session_() : nullptr;
-            host.values = s ? &s->values() : nullptr;
-            host.history = s ? &s->open_history() : nullptr;
-            return host;
-        };
+        auto annotations = [&] { return annotations_; };
         const auto shot = draw_entity_scene(scene_layer_, panel, data, width, height, SceneShotMode::panel, annotations, why);
         if (shot.error != SceneShotError::none) return refuse(scene_shot_refusal(shot.error, "The scene", why));
         PanelPng png;
@@ -146,6 +187,7 @@ private:
 
     std::function<cb::Session*()> session_;
     OffscreenPanelRenderer renderer_;
+    BlueprintLiveHost annotations_;
     std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities without a given layer
     SceneLayer scene_layer_;
 };

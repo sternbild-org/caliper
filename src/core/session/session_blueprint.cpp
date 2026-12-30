@@ -533,6 +533,26 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     }
 
     CommandOutput host_out = h->check_blueprint(s_draw, resolved_panels, width, height, check_opts);
+    if (host_out.read) {
+        auto& resume = host_out.read->resume;
+        resume = [this, next = std::move(resume), s = std::move(s), lint = std::move(lint), schema_valid,
+                  checking_open, reveal, checked_doc_id, checked_toml = std::move(checked_toml),
+                  origin = ctx.invocation.origin]() mutable -> std::optional<CommandOutput> {
+            auto result = next();
+            if (!result) return std::nullopt;
+            return finish_blueprint_check(std::move(*result), s, std::move(lint), schema_valid, checking_open,
+                                          reveal, checked_doc_id, checked_toml, origin);
+        };
+        return host_out;
+    }
+    return finish_blueprint_check(std::move(host_out), s, std::move(lint), schema_valid, checking_open,
+                                  reveal, checked_doc_id, checked_toml, ctx.invocation.origin);
+}
+
+CommandOutput Session::Impl::finish_blueprint_check(CommandOutput host_out, const blueprint::Blueprint& s,
+                                                     json lint, bool schema_valid, bool checking_open, bool reveal,
+                                                     std::uint64_t checked_doc_id, const std::string& checked_toml,
+                                                     CommandOrigin origin) {
     if (host_out.error) return host_out;
 
     const json& hr = host_out.result;
@@ -688,7 +708,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
 
     bool revealed = false;
     bool now_staged = false;
-    CommandOrigin reveal_origin = ctx.invocation.origin;
+    CommandOrigin reveal_origin = origin;
     {
         std::lock_guard<std::mutex> lock(doc_mutex);
         if (checking_open && ok && reveal && doc && doc->id == checked_doc_id && doc->staged &&
