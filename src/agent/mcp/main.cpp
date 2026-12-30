@@ -26,8 +26,12 @@ const std::string& usage_text() {
     return text;
 }
 
-int usage_error(const std::string& message) {
-    std::fprintf(stderr, "caliper-mcp: %s\n%s", message.c_str(), usage_text().c_str());
+int usage_error(std::string message) {
+    // An unknown argument can contain line breaks. Keep the error on one line.
+    for (char& c : message) {
+        if (c == '\r' || c == '\n') c = ' ';
+    }
+    std::fprintf(stderr, "caliper-mcp: %s\ncaliper-mcp: Run 'caliper-mcp --help' for usage.\n", message.c_str());
     return 2;
 }
 

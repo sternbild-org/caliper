@@ -77,7 +77,7 @@ if(BUILD_TESTS)
         # The loopback client, the fake API and the child process are POSIX
         # only for now.
         list(APPEND _mcp_test_sources tests/fake_http.cpp tests/test_http.cpp tests/test_loopback_http.cpp
-             tests/test_app_client.cpp tests/test_process.cpp)
+             tests/test_app_client.cpp tests/test_process.cpp tests/test_usage.cpp)
     endif()
     # The process fixtures use pipes and child processes without an ACP peer.
     caliper_builder_add_tests(mcp SOURCES ${_mcp_test_sources} LIBS caliper_builder_mcp caliper_subprocess)
