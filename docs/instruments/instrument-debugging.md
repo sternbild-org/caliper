@@ -81,11 +81,15 @@ When the loader turns an instrument away, the diagnostic is on the **landing scr
 
 The same rows name the fault for instruments that crashed and were quarantined. The Event Log shows each `launch failed` and `QUARANTINED` event with the instrument's name. If an instrument does not appear at all, run `caliper check` on its folder. It lists every manifest there, with the status and reason that Caliper App gives, and opens no window ([Instrument Commands](../reference/instrument-commands.md#caliper-check)).
 
-A background job that faults or throws prints one line on the stderr of its host, for example `[jobs] job #3 "train" failed: SIGSEGV (invalid memory access)`. The instrument host inherits the app's stderr on macOS and Linux with Vulkan. The jobs tray marks the job `FAILED` with the reason until you press `clear finished`. The Event Log records a `job failed` row. If an entry point of the instrument submitted the job, the loader also quarantines the instrument. The status then reads `crashed in background job "train": <reason>` (see [`caliper.jobs.v1`](services/caliper-jobs-v1.md)).
+A background job that faults or throws prints one line on the stderr of its host, for example `[jobs] job #3 "train" failed: SIGSEGV (invalid memory access)`. The instrument host inherits the app's stderr on macOS and Linux with Vulkan. If an entry point of the instrument submitted the job, the loader also quarantines the instrument. The status then reads `crashed in background job "train": <reason>` (see [`caliper.jobs.v1`](services/caliper-jobs-v1.md)).
+
+The jobs tray marks a reported failure `FAILED` with its reason until you press `clear finished`. In an instrument process, if the instrument host exits before it reports the failure, an announced job shows `instrument process disconnected`. If the instrument host exits before it announces the job, the tray omits it while the Inspector keeps the reason. The Event Log records a `job failed` row for each tray failure.
 
 When a fault interrupts UI code in in-process Caliper App or `caliper shot`, Caliper unwinds open UI calls and prints what it closed. An example is `[ui] unwound after an instrument fault: Missing End() x2, ImPlot: missing EndPlot()`. On macOS and Linux with Vulkan, host exit destroys the instrument UI contexts instead.
 
-**In-process restart.** On Windows, a C++ exception permits an in-process restart. Select the instrument and click **Restart** in the Inspector. The app releases the old instance and launches a fresh one. Restart reuses the loaded library, so it runs the same code. To run a rebuilt library, quit and start the app again. Do the same after any signal, when the Inspector says `restart Caliper to reload`. On macOS and Linux with Vulkan, Restart always starts a new process and loads the current library from disk.
+**In-process restart.** On Windows and Linux builds without Vulkan, a C++ exception permits an in-process restart. Select the instrument and click **Restart** in the Inspector. The app releases the old instance and launches a fresh one.
+
+In-process Restart reuses the loaded library, thus it runs the same code. To run a rebuilt library, quit and start the app again. Do the same after any signal, when the Inspector says `restart Caliper to reload`. On macOS and Linux with Vulkan, Restart always starts a new process and loads the current library from disk.
 
 ## Data Location
 
@@ -107,7 +111,7 @@ A window that runs at 2 fps while the instrument does nothing has a frame-thread
 
 **The frame watchdog.** An in-process host times the `on_frame` call of the instrument. When it exceeds about 250 ms for three consecutive frames, the status bar shows `slow: long work belongs in background jobs`. The flag stays until you relaunch the instrument (see [Trust Model](trust-model.md#frame-watchdog)).
 
-The watchdog times only `on_frame`. A stall in rendering, in presenting, or in contention with another thread does not raise it. On macOS, use the instrument host debugger and the app's Stop control instead.
+The watchdog times only `on_frame`. A stall in rendering, in presenting, or in contention with another thread does not raise it. On macOS and Linux with Vulkan, use the instrument host debugger and the app's Stop control instead.
 
 **The probe ladder.** Add temporary timers and log the result through `caliper.log.v1`. Go down one rung at a time, because a timer on a lower rung cannot see time spent on a higher one:
 
