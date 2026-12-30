@@ -21,7 +21,7 @@ import torch
 import caliper
 from caliper import _adapter, _net_ring
 from caliper import _programs as P
-from caliper import _programs_step
+from caliper import _programs_step, _snapshot_dispatch
 from caliper._programs_cadence import _every_ok
 from caliper._programs_types import _Program
 
@@ -179,7 +179,7 @@ def program_harness(monkeypatch):
             return prog
 
         ring_clock = _RingClock(sim)
-        monkeypatch.setattr(caliper, "time", ring_clock)
+        monkeypatch.setattr(_snapshot_dispatch, "time", ring_clock)
         monkeypatch.setattr(_net_ring, "time", ring_clock)
         monkeypatch.setattr(P, "_clock", sim.clock)
         monkeypatch.setattr(_adapter, "time", types.SimpleNamespace(sleep=sim.sleep))
