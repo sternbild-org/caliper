@@ -43,6 +43,11 @@ function(adapter_tests target registry)
 endfunction()
 adapter_tests(caliper_device_tests caliper_device)
 adapter_tests(${device_target} ${device_target})
+if(CALIPER_SANITIZER_PLATFORM_ONLY AND TEST caliper_device_metal)
+    # The Mac sanitizer jobs require a Metal device. A missing device must fail the GPU step.
+    set_property(TEST caliper_device_metal APPEND PROPERTY LABELS gpu)
+    set_property(TEST caliper_device_metal APPEND PROPERTY ENVIRONMENT "CALIPER_REQUIRE_GPU=1")
+endif()
 # The host adapter keeps its storage in a platform file.
 caliper_headless_test(caliper_device_tests KEEP_MAC TESTS caliper_device_host)
 caliper_headless_test(${device_target} TESTS caliper_device_test_adapter)

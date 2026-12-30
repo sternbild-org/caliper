@@ -92,7 +92,7 @@ if(TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend)
 endif()
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
-caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
+caliper_module_tests(layout KEEP_MAC SOURCES src/runtime/ui/tests/test_dock_layout.cpp
     src/runtime/ui/tests/test_work_area.cpp src/runtime/ui/tests/test_sternbild_fonts.cpp
     src/runtime/ui/tests/test_window_bars.cpp tests/interface/test_ui_recovery.cpp
     LIBS caliper_host_lib caliper::sdk_testing caliper_sternbild_ui nlohmann_json::nlohmann_json
