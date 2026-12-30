@@ -46,7 +46,7 @@ CALIPER_EMBED_EXIT_AFTER=1 \
   <work>/embed_host-build/embed_host ai.caliperapp.hello-world
 ```
 
-The binary prints the embed library version and routes core and instrument logs to `stderr`. It pumps frames at about 60 Hz for `CALIPER_EMBED_EXIT_AFTER` seconds (default `1`). It then reads back the final 1280 by 800 frame and counts pixels above channel value `80`. It exits with code `0` when the instrument drew pixels, and `1` on any refusal or blank frame.
+The binary prints the embed library version and routes core and instrument logs to `stderr`. It pumps frames at about 60 Hz for `CALIPER_EMBED_EXIT_AFTER` seconds (default `1`). It then reads back the final 1280 by 800 frame and counts pixels that have a red, green, or blue channel above `80`. It does not check the alpha channel. It exits with code `0` when the instrument drew pixels, and `1` on any refusal or blank frame.
 
 <!-- BEGIN generated registry env CALIPER_EMBED -->
 | Variable | Effect |
@@ -62,11 +62,11 @@ For `CALIPER_EMBED_OFFSCREEN`, “non-zero” means any nonempty string except t
 
 The Caliper C++ view part has no CPU or OpenGL fallback renderer. If Metal or Vulkan cannot start a GPU device, `caliper_core_attach_canvas()` returns `0`. `caliper_core_last_error(core)` then names the backend and reason ([Renderer Refusals](../reference/refusal-messages.md#renderer-refusals)). With default renderer selection, `CALIPER_RENDERER=gl` causes `caliper_core_create()` to return `NULL`. An explicit supported renderer takes precedence.
 
-The CTest target `caliper_embed_install` (`tests/install/embed_install/run.cmake`, label `embed`) installs `--component embed` into an isolated folder. On macOS, it checks exported symbols. It then builds `examples/embed_host` outside the tree and runs it offscreen on `ai.caliperapp.hello-world`:
+On macOS and Windows, the CTest target `caliper_embed_install` (`tests/install/embed_install/run.cmake`, label `embed`) installs `--component embed` into an isolated folder. CMake does not define `caliper_embed` (`--component embed`), `examples/embed_host`, or `caliper_embed_install` on Linux. On macOS, the test checks exported symbols. It then builds `examples/embed_host` outside the tree and runs it offscreen on `ai.caliperapp.hello-world`:
 
 <!-- recipe -->
 ```sh
 ctest --test-dir cmake-build-release -R caliper_embed_install --output-on-failure
 ```
 
-On a machine without a GPU, `caliper_embed_install` reports Skipped unless `CALIPER_REQUIRE_GPU=1` turns that skip into a failure. Set `CALIPER_EMBED_PROBE_DIR` to control the work folder path.
+On a machine without a GPU, `caliper_embed_install` reports Skipped unless the environment variable `CALIPER_REQUIRE_GPU=1` turns that skip into a failure. To set the work folder path, pass `-DCALIPER_EMBED_PROBE_DIR=<path>` when you configure CMake. `CALIPER_EMBED_PROBE_DIR` is a CMake cache variable, not an environment variable.
