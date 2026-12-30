@@ -41,10 +41,16 @@ The folder holds these items:
 | `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. The name starts with the process ID of the app. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
 | `imgui.ini` | The saved window layout. Delete it to return to the default layouts. |
 | `settings.json` | Caliper App preferences. Edit `interface_size` to change the desktop interface size. See [Settings Access](../agents/inline-chat-setup.md#settings-access). |
+| Caliper AI settings file | Provider settings for Caliper AI: preset, base URL, model, and effort. The file never stores a key. See [App Settings](../agents/inline-prompt.md#app-settings). |
+| `side-chat.json` | Side chat preferences: chosen agent, custom command, local agents, and pane state. The file never stores a key. See [Side Chat Access](../agents/side-chat.md#side-chat-access). |
+| `model-capabilities.json` | Cached probe answers and user overrides for model capabilities. Caliper App and Caliper AI share this file through `--cache-dir`. See [Model Checks](../agents/inline-chat-startup.md#model-checks). |
+| `first-launch.json` | Saved skip choices for the Caliper CLI and Python steps of first-launch setup in a packaged install. See [First-Launch Setup](../introduction/installation.md#first-launch-setup). |
 | `recent-projects.json` | The recent projects of the landing screen: the path and the last-opened time of each project folder. Removal from the list leaves the folders. See [Landing Screen](../instruments/hello-world.md#projects). |
 | `metrics.duckdb`, `data.duckdb`, `artifacts.duckdb` | The stores behind [`metrics.v1`](../instruments/services/caliper-metrics-v1.md), [`data.v1`](../instruments/services/caliper-data-v1.md) and [`artifacts.v1`](../instruments/services/caliper-artifacts-v1.md). |
 | `artifacts/` | The content-addressed files of `artifacts.v1`. |
 | `workspace/` | The builder's default workspace: its loaders, blueprints, saved blueprint-based instruments, the command journal `journal/commands.jsonl` and `workspace.duckdb`. The app creates it when the builder first needs it. `--workspace` or `CALIPER_WORKSPACE` names another folder in its place. See [Workspace](cli.md#workspace). |
+| `demos/` | Writable demo workspaces under `<id>/workspace/`, installed external demos under `<id>/`, and `last-demo` for workspace restore. See [Demo Setup](../introduction/installation.md#demo-setup). |
+| `load-durations/` | Load stage durations for each workspace and instrument. Caliper App writes one JSON file per pair. |
 | `bin/`, `python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and `.uv-cache/`, and it keeps the user items above. `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
 
 A managed run ends when its app ends, also after a crash of the app. The next time that Caliper App opens a workspace, it removes the link files and the `api-agent-` files of an app that has ended. The name of each file holds the process ID of that app. If the system gave this ID to another process, the file stays until a later start. The tokens in these files give no right after the app ends.
@@ -292,7 +298,7 @@ Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, 
 
 ## Startup Log Lines
 
-The `caliper` executable writes these to stderr and, for the renderer, to the Event Log.
+The `caliper` executable writes these lines to stderr. It also writes the `[renderer]` and `[autolaunch]` lines to the Event Log.
 
 <!-- by hand: No declaration maps each startup message to its trigger, destination and effect. -->
 | Line | Meaning |
