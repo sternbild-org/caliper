@@ -21,7 +21,6 @@
     {
       "name": "sdk",
       "configurePreset": "sdk",
-      "configuration": "$env{CMAKE_BUILD_TYPE}",
       "execution": { "noTestsAction": "error" },
       "output": { "outputOnFailure": true }
     }
