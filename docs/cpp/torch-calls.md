@@ -62,7 +62,11 @@ For [Linux CUDA snapshots](zero-copy-tensors.md#linux-cuda-snapshots), call the 
 
 A view call that writes a CUDA slot rejects CUDA graph capture because a replay can outlive the slot. `from_torch()` and `publish()` accept a tensor during capture.
 
-For a CUDA slot, the adapter keeps an immutable device copy for a late network subscriber. A new subscription can select different axes from that observation. A subscription that is active during the call reads that copy on the caller thread. A subscription that arrives later receives its first snapshot after the GPU completes the copy, and the session continues to handle controls in the meantime. An idle network incurs no host copy for a direct snapshot. The adapter also records the caller stream on the source allocation, and thus a later `resize_()` of the source cannot change the snapshot. The device copy adds storage for the source and any device labels. Every other call copies the tensor to host memory on the caller thread before it returns.
+For a CUDA slot, the adapter keeps an immutable device copy for a late network subscriber. A new subscription can select different axes from that observation. A subscription that is active during the call reads that copy on the caller thread. A subscription that arrives later receives its first snapshot after the GPU completes the copy, and the session continues to handle controls in the meantime. An idle network incurs no host copy for a direct snapshot.
+
+The adapter also records the caller stream on the source allocation, and thus a later `resize_()` of the source cannot change the snapshot. The device copy adds storage for the source and any device labels.
+
+`publish()` wraps CPU, MPS, and CUDA tensors through `from_torch()` with no host copy. `audio()` returns `false` with no host copy when audio is off. `show()`, `points()`, and `histogram()` return `false` with no host copy when the rate check rejects them before conversion. Outside the CUDA slot path, accepted view calls and `series()` copy the tensor to host memory on the caller thread before they return.
 
 ## `watch` and `WatchOptions`
 
@@ -99,7 +103,7 @@ Throws `std::invalid_argument` if `opts.every < 1` or if a `std::shared_ptr` mod
 
 When you pass an optimizer, `watch()` enables GPU programs and registers `torch::mps::commit()` on macOS. If `scene` is enabled and the selection contains modules, it registers the `model` scene for those modules. It calls `serve()` when no server or hub link is active. For a positive finite rate in group 0, it requests a log-scale `lr` parameter over `[start_lr / 1000, max(start_lr * 10, 2.0)]`. Registration requires a positive lower bound and a finite upper bound.
 
-At the end of `backward()`, an autograd callback publishes the `loss` series and calls `Session::step()`. It then scales every optimizer group if `lr` changed and publishes the `lr` series. When watched, it also updates `model` 3-D box colors at up to 10 Hz. Do not call `Session::step()` manually alongside an optimizer watch.
+At the end of `backward()`, an autograd callback publishes the `loss` series and runs the checkpoint of `Session::step()`. It then scales every optimizer group if `lr` changed and publishes the `lr` series. It updates the 3-D box colors of `model` once after the first activations, even when unwatched. When watched, it then updates those colors at up to 10 Hz. The next step begins when the callback ends, thus `loss`, `lr`, and `model` keep the same step. Do not call `Session::step()` manually alongside an optimizer watch.
 
 ## `WatchHandle`
 
