@@ -4,7 +4,8 @@
 //   1. a dispatch of cs_fill over the left half of a 16 x 16 RGBA8 storage texture, its parameters
 //      a uniform in the frame's arena at offset 0;
 //   2. the same over the right half with other parameters, at the arena's second slice;
-//   3. a copy of an 8 x 8 RGBA8 image from a buffer with 256-byte rows into a texture;
+//   3. a copy of an 8 x 8 RGBA8 image from a buffer with 256-byte rows into a texture. One region
+//      of the image is wrong, and a write of this region after the frame corrects it;
 //   4. one draw list on a 64 x 64 target with an RG32Uint ID target and a Depth32Float depth
 //      buffer: an indexed quad (u32 indices from a byte offset, with a base vertex) and an
 //      instanced draw of four squares fed by five vertex streams (a vertex-step corner stream,
@@ -349,7 +350,10 @@ bool gfx_selftest_start(gfx::Backend& b, std::string* why) {
     for (uint32_t y = 0; y < CH; ++y)
         for (uint32_t x = 0; x < CW; ++x)
             for (uint32_t c = 0; c < 4; ++c) copy_bytes[size_t(y) * kCopyPitch + x * 4 + c] = copy_byte(x, y, c);
-    S.copy_src = make_buffer(b, copy_bytes.data(), copy_bytes.size(), gfx::kCopySrc, "selftest.copy");
+    constexpr uint32_t RX = 2, RY = 3, RW = 5, RH = 4;   // the region
+    std::vector<uint8_t> wrong = copy_bytes;
+    for (uint32_t y = RY; y < RY + RH; ++y) std::memset(&wrong[size_t(y) * kCopyPitch + RX * 4], 0, RW * 4);
+    S.copy_src = make_buffer(b, wrong.data(), wrong.size(), gfx::kCopySrc, "selftest.copy");
     if (!S.verts || !S.idx || !S.corners || !S.centers || !S.half || !S.zs || !S.colors || !S.copy_src)
         return fail("buffers");
 
@@ -457,6 +461,8 @@ bool gfx_selftest_start(gfx::Backend& b, std::string* why) {
     blended.draw(r3);
     f.render(std::move(blended));
     if (!b.submit(std::move(f))) return fail("submit");
+    if (!b.write_texture(S.copy, RX, RY, RW, RH, &copy_bytes[size_t(RY) * kCopyPitch + RX * 4], kCopyPitch))
+        return fail("the write of a region");
 
     // A draw that samples the colour target it renders into: the core refuses the frame.
     S.sample_prog = b.create_program(kSample);

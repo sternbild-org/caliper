@@ -141,6 +141,12 @@ The next frame waits on the GPU for the last value of each image that it draws. 
 
 If the stream of a texture stops before its signal, the frames that draw this texture do not finish. The Windows path has the same property.
 
+### Pages of the Font Atlas
+
+Dear ImGui asks its renderer for each page of the font atlas and for each new glyph. The desktop renderer for Linux answers through the graphics layer. The upload has a submission of its own, and the frame that draws the glyph follows it on the same queue. Thus no upload waits on the CPU.
+
+The Vulkan backend of Dear ImGui waits for the whole queue after each upload. This queue can hold an update that waits for the model. Thus the renderer gives that backend no texture request. Each other renderer with Vulkan still uses the uploads of that backend.
+
 ### Memory of Released Textures
 
 CUDA waits for each stream of its context when it frees a shared event, image or buffer, and the model cannot start new work in this time. Thus the renderer does not free the objects of a released texture at once. The next texture of the same width and height takes them, with a new descriptor. An instrument that makes a texture of the same size for each result never waits at a release.
