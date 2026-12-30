@@ -266,8 +266,6 @@ bool points_parity_poll(gfx::Backend& b, std::string* report) {
     return true;
 }
 
-bool points_parity_running() { return run().running; }
-
 void points_parity_stop() {
     Run& r = run();
     for (auto& cp : r.cases) {

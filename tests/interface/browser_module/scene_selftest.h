@@ -21,7 +21,6 @@ bool scene_selftest_start(caliper_gfx::Backend& b, const caliper_gfx::ProgramDes
 // "refused", or "fail", the fixture name, key=value facts, and JSON error details.
 bool scene_selftest_poll(caliper_gfx::Backend& b, std::string* report);
 
-bool scene_selftest_running();
 // The row's picture, tightly packed RGBA8, top row first.
 const std::vector<uint8_t>& scene_selftest_pixels();
 // Releases the row's scene view; before the backend goes.

@@ -15,6 +15,7 @@ import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE }
 import { decode, encode } from '../../sdk/js/protocol/codec.js';
 import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
 import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
+import { testModule } from '../../tests/interface/browser_module/files.js';
 import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../tests/support/browser/producer.js';
 import { decodePng, drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
@@ -346,8 +347,8 @@ test('points draw as quads with their palette colors', async ({ page, producer }
 
 test('the graphics layer draws an indexed quad and instanced draws, dispatches and copies, and reads every target back exactly', async ({ page }, info) => {
   test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
-  // The module alone on a blank page: no stream, only the self-test (web/wasm/src/gfx_selftest.cpp).
-  const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  // The module alone on a blank page: no stream, only the self-test (tests/interface/browser_module/gfx_selftest.cpp).
+  const site = await serve(WEB, testModule(info));
   const consoleErrors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(m.text()); });
   try {
@@ -407,6 +408,17 @@ test('the graphics layer draws an indexed quad and instanced draws, dispatches a
   }
 });
 
+// The exports that draw comparisons and self-tests on the module's backend belong to its test build only.
+test('the module that ships has no export of its tests', ({}, info) => {
+  const exports = (glue: string) => new Set(fs.readFileSync(glue, 'utf8').match(/_caliper_views_\w+/g));
+  const ships = exports(path.join(WASM, 'caliper-views.js')), tests = exports(testModule(info)('/caliper-views.js')!);
+  expect(ships).toContain('_caliper_views_destroy');
+  expect([...ships].filter((name) => !tests.has(name)), 'the test build has each export of the module').toEqual([]);
+  expect([...tests].filter((name) => !ships.has(name)).sort()).toEqual(['_caliper_views_colormap_keys',
+    '_caliper_views_draw_parity', '_caliper_views_gfx_selftest', '_caliper_views_points_parity',
+    '_caliper_views_scene_parity', '_caliper_views_scene_selftest']);
+});
+
 // The colormap's keys as the module derives them at run time, from the WebAssembly build of the CPU
 // reference, against the case file that the native tool writes (CALIPER_COLORMAP_CASES), from
 // which the browser rows take their keys and expected colours: the module's scene views use the
@@ -416,7 +428,7 @@ test('the WebAssembly views derive the same colormap keys as the native case fil
   const CASES = process.env[CALIPER_COLORMAP_CASES];
   test.skip(!CASES, `needs ${CALIPER_COLORMAP_CASES}, the file that caliper_colormap_cases writes`);
   const cases = readColormapCases(CASES!);
-  const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  const site = await serve(WEB, testModule(info));
   try {
     await page.goto(site.origin);
     // Each range as the bits of its two ends, so that every float reaches the module exactly.
