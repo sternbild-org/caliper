@@ -105,6 +105,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
 
+`live_net_control_exchange` checks which controls a viewer can submit and delivers replies to the frame thread in the order they arrive.
+
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
@@ -129,6 +131,12 @@ In `src/compute/producer/`, `producer_declarations.inc` checks program and piece
 
 The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
 On Windows, `src/compute/device/platform/handle_win.h` defines the owner of a shared handle. Vulkan export functions stay in `src/compute/gfx/platform/vulkan_win32.cpp`.
+
+The Linux Vulkan renderer uses `vulkan_capture_request_linux` to track a window capture and report the reason for a failure. The frame thread owns the request.
+
+The Linux Vulkan renderer uses `vulkan_frame_readback_linux` to store the last copy of a frame and its submission serial.
+
+The Linux Vulkan renderer uses `vulkan_display_binding_linux` to bind a display and restore the previous device and ImGui context.
 
 The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.
 
@@ -457,6 +465,10 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
 
+`ui_panel_publication` keeps the visible frame and a candidate with its input and effects. A linked placement records the count after promotion.
+
+`ui_panel_host` owns the piece, input router and private contexts of a panel. It selects a status view, a live worker or a synchronous draw.
+
 `ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
 
 `ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
@@ -468,6 +480,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_browser_panel_control` draws the Stop or Restart button and checks the display frame for a press. The panel controls the script.
 
 `ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
+
+`ui_foreign_review_card` draws the approval control on the frame thread. The panel receives the decision and the widget record.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
@@ -607,6 +621,26 @@ In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` 
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 
+The package interface in `sdk/python/caliper/__init__.py` exports the public names. It loads scenes, audio and native attributes on demand and registers the exit callbacks.
+
+The module `sdk/python/caliper/_route_registry.py` owns the active routes, window, session, server, series tap and publisher. Writers hold the shared lock in `_ring.py`. Readers can use the current tuple without the lock.
+
+The module `sdk/python/caliper/_process_end.py` handles SIGTERM and the exit callbacks. The network server owns the flags that select the close reason.
+
+The module `sdk/python/caliper/_snapshot_dispatch.py` dispatches direct calls and offered sources. A missing local plan ends a direct call. An offered source can still reach the next network route.
+
+The module `sdk/python/caliper/_final_reads.py` reads the final value of each selected source before a run pauses or ends. The network ring owns the step records.
+
+The module `sdk/python/caliper/_data_view_calls.py` supplies the public data view calls and the call constructors. Each entry in `_dataview.py` owns its update marks.
+
+The module `sdk/python/caliper/_window_calls.py` loads the native module on demand and supplies the window and offscreen calls. The window records the time of each frame.
+
+The module `sdk/python/caliper/_route_calls.py` opens sessions and supplies the calls that act on all routes. It releases routes under the shared lock and closes them after release.
+
+The module `sdk/python/caliper/_server_calls.py` supplies the public widget, listener and connection calls. Each call loads its implementation on demand.
+
+The module `sdk/python/caliper/_stream_calls.py` sends snapshots and series values to the active routes. It also supplies the model watch call.
+
 The module `sdk/python/caliper/_control_calls.py` supplies the public run controls. The package exports the calls. The control state stays in `_controls.py`.
 
 Python modules in `sdk/python/caliper/` split protocol and runtime logic into focused files beside `__init__.py`, `live.py`, and `loader_host.py`. The wire codec splits across `_wire.py`, `_wire_frame.py`, `_wire_messages.py`, `_wire_controls.py`, `_wire_dataview.py`, `_wire_programs.py`, `_wire_recordings.py`, and `_wire_scenes.py`. Controls and interventions split across `_controls.py`, `_controls_types.py`, `_controls_interventions.py`, `_controls_selection.py`, `_intervention_protocol.py`, `_interpret_protocol.py`, and `_ablate.py`. GPU program management splits across `_programs.py`, `_programs_types.py`, `_programs_cadence.py`, `_step_pattern.py`, `_programs_outputs.py`, `_programs_pieces.py`, and `_programs_step.py`. Model hooks and managed runs live in `_watch.py`, `_watch_run.py`, `_managed.py`, and `_adapter.py`. Network and local routes split across `_net.py`, `_net_native.py`, `_net_ring.py`, `_net_controls.py`, `_net_dataview.py`, `_net_programs.py`, `_net_scene.py`, `_ring.py`, `_dataview.py`, `_scene.py`, `_scene_pieces.py`, `_inproc.py`, `_widget.py`, `_assets.py`, `_colors_gen.py`, and `_convert.py`.
@@ -669,7 +703,7 @@ The elements share the run bar, views and WebAssembly interface.
 Caliper Web in `web/src/` uses these modules for the viewer and instrument pages.
 The socket and the audio player both read the audio option through `sdk/js/client/audio.ts`.
 
-`sdk/js/build.mjs` builds the element, notebook and replay bundles.
+`sdk/js/build.mjs` builds the element, notebook and replay bundles and the [private Caliper JS package](caliper-js-package.md).
 `web/build.mjs` copies those bundles and builds the viewer and instrument pages.
 `tools/package/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.
@@ -714,7 +748,7 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `theme` | The palette of Caliper's site and app (site/index.html, sternbild\_theme.h), derived from the v2 design tokens generated into render/palette.gen.ts. | `sdk/js/views/theme.ts` |  |
 <!-- END generated module_map sdk/js/views -->
 
-The WebAssembly project in `web/wasm/CMakeLists.txt` uses the Emscripten version in `web/wasm/emscripten-version.txt`. The `caliper-views` executable links the live views in `caliper_view_layer` and the instrument page in `caliper_page_runtime`. The page uses the same blueprint runtime as the app. The `caliper_blueprint_reader` target reads piece manifests. The `caliper_wire` target uses the codecs from `src/protocol/net/`.
+The WebAssembly project in `web/wasm/CMakeLists.txt` uses the Emscripten version in `web/wasm/emscripten-version.txt`. The `caliper-views` executable links the live views in `caliper_view_layer` and the instrument page in `caliper_page_runtime`. The page uses the same blueprint runtime as the app. The `caliper-views-tests` executable links the same objects with the tests in `tests/interface/browser_module/`, and no package holds it. The `caliper_blueprint_reader` target reads piece manifests. The `caliper_wire` target uses the codecs from `src/protocol/net/`.
 
 The command `python3 tools/package/build_wasm.py` installs `caliper-views-loader.js`, `caliper-views.js` and `caliper-views.wasm` in `sdk/python/caliper/_web/`. The command `python3 tools/package/fetch_wasm.py` downloads the files from CI. [Setup and Build](setup-and-build.md) gives the build steps.
 

@@ -136,12 +136,15 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_piece_context_scope.cpp
     ${_engine}/ui_panel_loading.cpp
     ${_engine}/ui_piece_frame.cpp
+    ${_engine}/ui_panel_publication.cpp
+    ${_engine}/ui_panel_host.cpp
     ${_engine}/ui_imgui_key_marks.cpp
     ${_engine}/ui_text_layout.cpp
     ${_engine}/ui_piece_body.cpp
     ${_engine}/ui_image_texture_pool.cpp
     ${_engine}/ui_browser_panel_control.cpp
     ${_engine}/ui_panel_status.cpp
+    ${_engine}/ui_foreign_review_card.cpp
     ${_engine}/ui_source_image_rgba.cpp
     ${_engine}/ui_imgui_controls.cpp
     ${_engine}/ui_imgui_images.cpp

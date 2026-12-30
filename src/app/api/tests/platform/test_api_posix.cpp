@@ -511,48 +511,79 @@ TEST_CASE("api: /v3/stream, and /v0/stream as its alias, is wire protocol v3 wit
     CHECK(http(app.port(), "GET", "/v3/other", bearer()).status == 404);
 }
 
-TEST_CASE("api: a call the frame thread does not answer times out, and waiting calls are bounded") {
+namespace {
+
+// Only the test thread calls take(). A later capture can expire before this thread takes any request.
+caliper_api::Options frame_options() {
     caliper_api::Options o;
+    o.port = 0;
+    o.token = kToken;
+    o.info_json = "{}";
+    return o;
+}
+
+int send_request(uint16_t port, const std::string& request) {
+    const int fd = open_socket(port);
+    REQUIRE(fd != -1);
+    const std::string bytes = request + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
+    REQUIRE(::send(fd, bytes.data(), bytes.size(), 0) == (ssize_t)bytes.size());
+    return fd;
+}
+
+Response answer(int fd) {
+    const Response r = parse_response(read_all(fd));
+    ::close(fd);
+    return r;
+}
+
+// A response or a close before admission also ends the wait.
+void queued(caliper_api::Server& server, int fd, size_t count) {
+    while (server.stats().pending < count && !sock_readable(fd)) std::this_thread::yield();
+    REQUIRE(server.stats().pending == count);
+}
+
+}  // namespace
+
+TEST_CASE("api: two lists fill the queue and unanswered captures expire") {
+    auto o = frame_options();
     o.frame_timeout_ms = 300;
     o.max_pending = 2;
-    FakeApp app(o);
-    app.frames_on.store(false);
-    const uint16_t port = app.port();
-    // Two calls wait; the third is refused at once.
-    const int a = open_socket(port), b = open_socket(port);
-    const std::string get = "GET /v0/instruments HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
-    const auto sent = std::chrono::steady_clock::now();
-    ::send(a, get.data(), (int)get.size(), 0);
-    ::send(b, get.data(), (int)get.size(), 0);
-    // Wait until the server holds both calls. An answer or a close before that ends the wait.
-    while (app.server->stats().pending < 2 && !sock_readable(a) && !sock_readable(b))
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    REQUIRE_MESSAGE(app.server->stats().pending == 2, "a call was answered or closed before both were held");
+    caliper_api::Server server(o);
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    const int a = send_request(port, "GET /v0/instruments");
+    queued(server, a, 1);
+    const int b = send_request(port, "GET /v0/instruments");
+    queued(server, b, 2);
     Response busy = http(port, "GET", "/v0/instruments", bearer());
     CHECK(busy.status == 503);
     CHECK(busy.headers["retry-after"] == "1");
-    CHECK(http(port, "GET", "/v0/info", bearer()).status == 200);   // info needs no frame
-    const Response ra = parse_response(read_all(a)), rb = parse_response(read_all(b));
-    ::close(a);
-    ::close(b);
+    CHECK(http(port, "GET", "/v0/info", bearer()).status == 200);
+    for (const auto& call : server.take()) server.reply(call.ticket, 200, R"({"instruments":[]})");
+    CHECK(answer(a).status == 200);
+    CHECK(answer(b).status == 200);
+
+    const auto sent = std::chrono::steady_clock::now();
+    const int first = send_request(port, "GET /v0/capture.png");
+    const int second = send_request(port, "GET /v0/capture.png");
+    CHECK(answer(first).status == 504);
+    CHECK(answer(second).status == 504);
     const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - sent).count();
-    CHECK(ra.status == 504);
-    CHECK(rb.status == 504);
-    // A call's deadline is frame_timeout_ms after the server gets it, in whole
-    // milliseconds of monotonic_ms(), thus at most 1 ms early. The 504 status
-    // proves that the deadline fired, thus no upper time bound.
+    // The server uses whole milliseconds of monotonic_ms(), thus the deadline can be at most 1 ms early.
     CHECK(waited >= (o.frame_timeout_ms - 1) / 1000.0);
-    // A late answer is dropped, and the next call is served.
-    app.frames_on.store(true);
-    CHECK(http(port, "GET", "/v0/instruments", bearer()).status == 200);
-    const caliper_api::Stats st = app.server->stats();
-    CHECK(st.timeouts == 2);
-    CHECK(st.busy == 1);
+    CHECK(server.take().empty());
+    const int next = send_request(port, "GET /v0/instruments");
+    queued(server, next, 1);
+    for (const auto& call : server.take()) server.reply(call.ticket, 200, R"({"instruments":[]})");
+    CHECK(answer(next).status == 200);
+    CHECK(server.stats().timeouts == 2);
+    CHECK(server.stats().busy == 1);
 }
 
 TEST_CASE("api: the frame deadline does not end a capture whose pixels the app already gave") {
     std::promise<void> encoding, release;
-    caliper_api::Options o;
+    auto o = frame_options();
     o.frame_timeout_ms = 1000;
     o.encode_png = [&](const uint8_t*, uint32_t, uint32_t, std::string* out) {
         encoding.set_value();
@@ -560,39 +591,27 @@ TEST_CASE("api: the frame deadline does not end a capture whose pixels the app a
         *out = "PNG held";
         return true;
     };
-    FakeApp app(o);
-    const uint16_t port = app.port();
-    const auto send_get = [&](const std::string& path) {
-        const int fd = open_socket(port);
-        const std::string get =
-            "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
-        ::send(fd, get.data(), (int)get.size(), 0);
-        return fd;
-    };
-    // The frame thread answers the capture, and the encoder holds the pixels.
-    const int capture = send_get("/v0/capture.png");
-    auto held = encoding.get_future();
-    while (held.wait_for(std::chrono::milliseconds(2)) != std::future_status::ready && !sock_readable(capture)) {}
-    const bool taken = held.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-    if (!taken) release.set_value();
-    REQUIRE_MESSAGE(taken, "the capture ended before the app gave its pixels");
-    // A later call that no frame takes. Its 504 proves that the server checked the deadlines after both passed.
-    app.frames_on.store(false);
-    const int later = send_get("/v0/instruments");
-    const Response unanswered = parse_response(read_all(later));
-    ::close(later);
+    caliper_api::Server server(std::move(o));
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    const int capture = send_request(port, "GET /v0/capture.png");
+    queued(server, capture, 1);
+    const auto taken = server.take();
+    REQUIRE(taken.size() == 1);
+    server.reply_capture(taken.front().ticket, 2, 2, std::vector<uint8_t>(16, 7));
+    encoding.get_future().wait();
+    // The later capture expires while the encoder holds the first image.
+    const Response unanswered = http(port, "GET", "/v0/capture.png", bearer());
     release.set_value();
-    const Response r = parse_response(read_all(capture));
-    ::close(capture);
+    const Response r = answer(capture);
     CHECK(unanswered.status == 504);
     CHECK_MESSAGE(r.status == 200, r.body);
-    CHECK(app.server->stats().timeouts == 1);
+    CHECK(server.stats().timeouts == 1);
 }
 
 TEST_CASE("api: the frame deadline does not end a capture that a frame took") {
-    caliper_api::Options o;
-    o.token = kToken;
-    o.info_json = "{}";
+    auto o = frame_options();
     o.frame_timeout_ms = 1000;
     o.encode_png = [](const uint8_t*, uint32_t, uint32_t, std::string* out) {
         *out = "PNG late";
@@ -602,26 +621,15 @@ TEST_CASE("api: the frame deadline does not end a capture that a frame took") {
     std::string err;
     REQUIRE_MESSAGE(server.start(&err), err);
     const uint16_t port = server.port();
-    const auto send_get = [&](const std::string& path) {
-        const int fd = open_socket(port);
-        const std::string get =
-            "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
-        ::send(fd, get.data(), (int)get.size(), 0);
-        return fd;
-    };
-    // This thread is the frame thread. It takes the capture, and the GPU still draws the pixels.
-    const int capture = send_get("/v0/capture.png");
-    std::vector<caliper_api::Call> taken;
-    while ((taken = server.take()).empty() && !sock_readable(capture))
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    REQUIRE_MESSAGE(taken.size() == 1, "the capture ended before a frame took it");
-    // A later call that no frame takes. Its 504 proves that the server checked the deadlines after both passed.
-    const int later = send_get("/v0/instruments");
-    const Response unanswered = parse_response(read_all(later));
-    ::close(later);
+    // This thread takes the capture and the GPU still draws its pixels.
+    const int capture = send_request(port, "GET /v0/capture.png");
+    queued(server, capture, 1);
+    const auto taken = server.take();
+    REQUIRE(taken.size() == 1);
+    // The later capture expires before the first image reaches the encoder.
+    const Response unanswered = http(port, "GET", "/v0/capture.png", bearer());
     server.reply_capture(taken.front().ticket, 2, 2, std::vector<uint8_t>(16, 7));
-    const Response r = parse_response(read_all(capture));
-    ::close(capture);
+    const Response r = answer(capture);
     CHECK(unanswered.status == 504);
     CHECK_MESSAGE(r.status == 200, r.body);
     CHECK(server.stats().timeouts == 1);
@@ -1674,31 +1682,156 @@ TEST_CASE("api: a held command blocks neither the stream nor API v0, and held co
     CHECK(app.server->stats().commands_held == 0);
 }
 
-TEST_CASE("api: a command waits for the frame thread like every call, and stopping answers held commands") {
-    caliper_api::Options o;
+TEST_CASE("api: a command and an approval lookup wait for the frame and stop answers a held command") {
+    auto o = frame_options();
     o.frame_timeout_ms = 300;
-    auto app = std::make_unique<FakeApp>(o);
-    const uint16_t port = app->port();
+    caliper_api::Server server(o);
     auto gw = std::make_shared<FakeGateway>();
-    gw->release->store(false);
-    app->server->set_command_gateway(gw);
-    // The frame thread takes nothing: 504 after frame_timeout_ms, never submitted.
-    app->frames_on.store(false);
-    CHECK(post_command(port, "blueprint.get", "{}").status == 504);
-    CHECK(http(port, "GET", "/v0/approvals/ap-1", bearer()).status == 504);
+    server.set_command_gateway(gw);
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    const int command = send_command(port, "blueprint.get", "{}", {});
+    queued(server, command, 1);
+    const int lookup = send_request(port, "GET /v0/approvals/ap-1");
+    queued(server, lookup, 2);
+    // The later capture proves that the hub checked both waits before the frame took them.
+    CHECK(http(port, "GET", "/v0/capture.png", bearer()).status == 504);
     CHECK(gw->submitted() == 0);
-    // Taken and held past frame_timeout_ms; the server's stop answers it with 503.
-    app->frames_on.store(true);
+    CHECK(gw->lookups.empty());
+    server.take();
+    const Response result = answer(command);
+    const Response approval = answer(lookup);
+    CHECK(result.status == 200);
+    CHECK(result.body.find("blueprint.get") != std::string::npos);
+    CHECK(approval.status == 200);
+    CHECK(approval.body.find("ap-1") != std::string::npos);
+
+    gw->release->store(false);
     const int a = send_command(port, "loader.delete", "{\"id\":\"x\"}", "X-Caliper-Origin: mcp\r\n");
-    REQUIRE_MESSAGE(wait_until([&] { return app->server->stats().commands_held == 1; }, [&] { return sock_readable(a); }),
-                    "the command was answered or closed before it was held");
-    std::this_thread::sleep_for(std::chrono::milliseconds(400));
-    CHECK(app->server->stats().commands_held == 1);
-    app.reset();
-    const Response r = parse_response(read_all(a));
-    ::close(a);
+    queued(server, a, 1);
+    server.take();
+    REQUIRE(server.stats().commands_held == 1);
+    CHECK(http(port, "GET", "/v0/capture.png", bearer()).status == 504);
+    CHECK(server.stats().commands_held == 1);
+    server.stop();
+    const Response r = answer(a);
     CHECK(r.status == 503);
     CHECK(r.body.find("closing") != std::string::npos);
+}
+
+TEST_CASE("api: a late frame answers commands launches and lists") {
+    auto o = frame_options();
+    // Zero puts the deadline at admission. Only a capture or page snapshot can expire on the next tick.
+    o.frame_timeout_ms = 0;
+    caliper_api::Server server(o);
+    auto gw = std::make_shared<FakeGateway>();
+    server.set_command_gateway(gw);
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    int fd = -1;
+    std::string expected;
+    SUBCASE("command") {
+        fd = send_command(port, "catalog.list", "{}", {});
+        expected = "catalog.list";
+    }
+    SUBCASE("launch") {
+        fd = send_request(port, "POST /v0/instruments/ai.caliperapp.hello-world/launch");
+        expected = "app.launch";
+    }
+    SUBCASE("list") {
+        fd = send_request(port, "GET /v0/instruments");
+        expected = R"({"instruments":[]})";
+    }
+    queued(server, fd, 1);
+    REQUIRE(post_command(port, "page.snapshot", "{}").status == 504);
+    CHECK(gw->submitted() == 0);
+    const auto calls = server.take();
+    for (const auto& call : calls) server.reply(call.ticket, 200, R"({"instruments":[]})");
+    const Response r = answer(fd);
+    REQUIRE(r.status == 200);
+    CHECK(r.body.find(expected) != std::string::npos);
+    CHECK(server.stats().timeouts == 1);
+    CHECK(server.stats().pending == 0);
+}
+
+TEST_CASE("api: stop answers a request that still waits for the frame") {
+    caliper_api::Server server(frame_options());
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const int fd = send_request(server.port(), "GET /v0/instruments");
+    queued(server, fd, 1);
+    server.stop();
+    const Response r = answer(fd);
+    CHECK(r.status == 503);
+    CHECK(r.body.find("closing") != std::string::npos);
+}
+
+TEST_CASE("api: eight disconnected clients release the frame queue without execution") {
+    const auto o = frame_options();
+    caliper_api::Server server(o);
+    auto gw = std::make_shared<FakeGateway>();
+    server.set_command_gateway(gw);
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const uint16_t port = server.port();
+    std::vector<int> clients;
+    // Fill both queues up to their shared limit.
+    REQUIRE(o.max_pending == 8);
+    while (clients.size() < o.max_pending) {
+        const int fd = clients.size() % 2 ? send_command(port, "catalog.list", "{}", {})
+                                          : send_request(port, "GET /v0/instruments");
+        clients.push_back(fd);
+        queued(server, fd, clients.size());
+    }
+    Response busy = http(port, "GET", "/v0/instruments", bearer());
+    CHECK(busy.status == 503);
+    CHECK(busy.headers["retry-after"] == "1");
+    for (int fd : clients) ::close(fd);
+    while (server.stats().pending) std::this_thread::yield();
+    // Let the hub finish the tick that removed the request before we read its counters.
+    REQUIRE(http(port, "GET", "/v0/info", bearer()).status == 200);
+    CHECK(server.stats().timeouts == 0);
+    const int next = send_command(port, "blueprint.get", "{}", {});
+    queued(server, next, 1);
+    CHECK(server.take().empty());
+    CHECK(answer(next).status == 200);
+    REQUIRE(gw->submitted() == 1);
+    CHECK(gw->requests.front().name == "blueprint.get");
+}
+
+TEST_CASE("api: a held command keeps its place after its client disconnects") {
+    caliper_api::Server server(frame_options());
+    auto gw = std::make_shared<FakeGateway>();
+    gw->release->store(false);
+    server.set_command_gateway(gw);
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const auto port = server.port();
+    const int command = send_command(port, "blueprint.new", "{}", {});
+    queued(server, command, 1);
+    server.take();
+    REQUIRE(server.stats().commands_held == 1);
+
+    // Only the first PendingCommand keeps this release flag alive.
+    std::weak_ptr<std::atomic<bool>> release = gw->release;
+    gw->release = std::make_shared<std::atomic<bool>>(false);
+    const int reader = send_command(port, "events.wait", "{}", {});
+    queued(server, reader, 2);
+    server.take();
+    REQUIRE(server.stats().commands_held == 2);
+    ::close(command);
+    ::close(reader);
+    while (server.stats().commands_held == 2) std::this_thread::yield();
+    // Let the hub finish the tick that released the reader.
+    REQUIRE(http(port, "GET", "/v0/info", bearer()).status == 200);
+    CHECK(server.stats().commands_held == 1);
+    const auto flag = release.lock();
+    REQUIRE(flag != nullptr);
+    flag->store(true);
+    server.take();
+    CHECK(server.stats().commands_held == 0);
 }
 
 // ---- the window's captures (api/window_captures.h) --------------------------------------
@@ -1792,21 +1925,12 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
 }
 
 TEST_CASE("api: a capture that no frame draws ends at the frame deadline") {
-    caliper_api::Options o;
-    o.token = kToken;
-    o.info_json = "{}";
+    auto o = frame_options();
     o.frame_timeout_ms = 1000;
     caliper_api::Server server(std::move(o));
     std::string err;
     REQUIRE_MESSAGE(server.start(&err), err);
     const uint16_t port = server.port();
-    const auto send_get = [&](const std::string& path) {
-        const int fd = open_socket(port);
-        const std::string get =
-            "GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n" + bearer() + "\r\n";
-        ::send(fd, get.data(), (int)get.size(), 0);
-        return fd;
-    };
     // The window gets no drawable, thus the request stays armed on each frame.
     ScriptedRenderer r;
     r.next = caliper_host::HostRenderer::WindowCapture::Armed;
@@ -1822,15 +1946,15 @@ TEST_CASE("api: a capture that no frame draws ends at the frame deadline") {
             server.reply_capture(t, w, h, std::move(rgba));
         };
         for (const uint64_t t : caps.after_frame(r, done, fail)) server.return_capture(t);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::yield();
     };
-    const int capture = send_get("/v0/capture.png");
+    const int capture = send_request(port, "GET /v0/capture.png");
     while (caps.pending() == 0 && !sock_readable(capture)) frame();
     REQUIRE_MESSAGE(caps.pending() == 1, "the capture ended before a frame took it");
-    // The app never answers these calls. After the first 504 the deadline of the capture has passed, and the
+    // The window never draws the later captures either. After the first 504 the deadline of the capture has passed, and the
     // second 504 proves that the server checked the deadlines again.
     for (int i = 0; i < 2; ++i) {
-        const int later = send_get("/v0/instruments");
+        const int later = send_request(port, "GET /v0/capture.png");
         while (!sock_readable(later)) frame();
         const Response unanswered = parse_response(read_all(later));
         ::close(later);

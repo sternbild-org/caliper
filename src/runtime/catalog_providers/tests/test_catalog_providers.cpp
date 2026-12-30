@@ -749,7 +749,8 @@ struct OffscreenCore {
 
 }  // namespace
 
-TEST_CASE("catalog/live: update() reads the typed live views of a core, as the app's attachment feeds them") {
+TEST_CASE("catalog/live: update() reads the typed live views of a core, as the app's attachment feeds them" *
+          doctest::test_suite("gpu")) {
     OffscreenCore c;
     if (!c.gpu) CALIPER_SKIP_NO_GPU("no offscreen canvas for the embed core");
     std::vector<float> heat(4 * 6);

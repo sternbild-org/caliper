@@ -117,7 +117,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     std::optional<ChatDraft> draft;   // a handoff that came before the chat was made
     caliper_builder::Session* session = nullptr;   // the app's, as of the last frame
     // The permissions file's notice as of its change serial, which no two
-    // sessions share (Session::permission_change_serial()).
+    // sessions share (FramePermissions::serial).
     std::uint64_t notice_serial = 0;
     std::shared_ptr<const ChatNoticeLines> notice;
     AppSession* app = nullptr;                      // the app's session, as of the last frame

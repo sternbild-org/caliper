@@ -248,7 +248,7 @@ On macOS, the File menu has **Open Project** (F2) and **Attach Session** (F4). T
 
 A script that calls `caliper.show()` in Caliper Py opens a live session on macOS Metal. Click **Attach Session** to list sessions in `~/Library/Application Support/Caliper/live/` and `caliper.serve()` streams, newest first ([Caliper Viewer Attachment](../python/script-attachment.md)).
 
-<!-- by hand: LandingScreen::draw_sessions in src/app/pages/landing_screen.cpp selects the columns and formats the fields of each session entry. -->
+<!-- by hand: LandingSessionsView::draw_sessions in src/app/pages/landing_sessions_view.cpp selects the columns and formats the fields of each session entry. -->
 | Column | Contents |
 |---|---|
 | **Script** | Script name |

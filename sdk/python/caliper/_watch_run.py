@@ -137,7 +137,7 @@ class RunHooks:
         self._lut: dict = {}             # device -> the colormap table of the boxes
         self._torch = torch
         with pkg.LOCK:
-            pkg._auto_tried = True      # the server carries the views, not the shared memory
+            pkg._ROUTES.set_auto_tried(True)      # the server carries the views, not the shared memory
         _net_programs.enable()          # announces programs and interventions
         self._caps = True
         try:

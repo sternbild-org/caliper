@@ -292,7 +292,8 @@ private:
     CommandResult dispatch_denial(const std::string& id);
     struct Entry {
         CommandDescriptor descriptor;
-        CommandHandler handler;
+        CommandHandler handler;  // Empty for the history commands, which run() answers itself.
+        bool bound() const;
     };
     struct Parked {
         std::string approval;

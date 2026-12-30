@@ -1,6 +1,6 @@
 // batch_kind_fixtures.h: one scene per primitive of a scene, as wire protocol 3.2 messages, for the
 // scene view's rows on Metal (tests/interface/gfx/platform/gfx_scene_view_mac.cpp) and the browser module's scene
-// self-test on WebGPU (web/wasm/src/scene_selftest.cpp), which draw each at 256 x 256 and compare it
+// self-test on WebGPU (tests/interface/browser_module/scene_selftest.cpp), which draw each at 256 x 256 and compare it
 // with saved references under the image parity rules. It depends on no
 // test framework.
 //
@@ -89,10 +89,6 @@ inline uint32_t RGBA(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 255) { ret
 
 // Column-major 4 x 4 matrices.
 inline std::vector<float> translate(float x, float y, float z) { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1}; }
-inline std::vector<float> rotate_z(float angle, float x = 0, float y = 0, float z = 0) {
-    const float c = std::cos(angle), s = std::sin(angle);
-    return {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y, z, 1};
-}
 // A pose whose camera frame (x right, y down, z forward) looks along `forward` from `eye`, with
 // world +z up: the columns are right, down and forward.
 inline std::vector<float> look_from(const float eye[3], const float forward[3]) {
@@ -117,23 +113,6 @@ inline Json classes_json(const std::vector<std::pair<int, uint32_t>>& entries, c
         a.push(e);
     }
     return a;
-}
-
-inline Json stats_from(const std::vector<float>& rows, uint32_t dims, double vmin = 0, double vmax = 0) {
-    double lo[3] = {INFINITY, INFINITY, INFINITY}, hi[3] = {-INFINITY, -INFINITY, -INFINITY};
-    for (size_t i = 0; i + dims - 1 < rows.size(); i += dims)
-        for (uint32_t k = 0; k < dims; ++k) {
-            lo[k] = std::fmin(lo[k], rows[i + k]);
-            hi[k] = std::fmax(hi[k], rows[i + k]);
-        }
-    Json s = Json::array();
-    s.push(Json(vmin));
-    s.push(Json(vmax));
-    for (uint32_t k = 0; k < 3; ++k) {
-        s.push(Json(k < dims ? lo[k] : 0.0));
-        s.push(Json(k < dims ? hi[k] : 0.0));
-    }
-    return s;
 }
 
 // A floor of segments, a square with a cross, at z = 0 from -s to s.

@@ -36,7 +36,6 @@ bool draw_parity_start(caliper_gfx::Backend& b, WGPUDevice device, const std::ui
 // Called every frame while it runs. True once every readback is in, with the report: "ok" or
 // "fail", then one entry for each program, "<id>=drawn" or "<id>=<code>".
 bool draw_parity_poll(caliper_gfx::Backend& b, const std::vector<std::string>& device_errors, std::string* report);
-bool draw_parity_running();
 const std::vector<ParityResult>& draw_parity_results();
 // Releases the runtimes and the targets; before the backend goes.
 void draw_parity_stop();

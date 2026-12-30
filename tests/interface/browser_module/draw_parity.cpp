@@ -2,7 +2,7 @@
 #include "draw_parity.h"
 
 #include "protocol/caliper_codes.gen.h"
-#include "../../../tests/interface/draw_parity/parity_draw.h"
+#include "../draw_parity/parity_draw.h"
 #include "program_frames.h"
 #include "web_programs.h"
 
@@ -173,8 +173,6 @@ bool draw_parity_poll(caliper_gfx::Backend& b, const std::vector<std::string>& d
     r.running = false;
     return true;
 }
-
-bool draw_parity_running() { return run().running; }
 
 const std::vector<ParityResult>& draw_parity_results() { return run().results; }
 

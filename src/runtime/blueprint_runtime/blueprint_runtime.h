@@ -32,6 +32,7 @@
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/scene_layer.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 
 #include <core/commands/command.h>
 #include <core/session/frame_snapshot.h>

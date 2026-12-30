@@ -185,3 +185,58 @@ TEST_CASE("AppClient streams responses past silence limit and reports mcp.timeou
     const json closed = call.get();
     CHECK(json::parse(closed.at("content").at(0).at("text").get<std::string>()).at("error").at("code") == "mcp.cancelled");
 }
+
+TEST_CASE("AppClient waits past the silence limit for a command or the instrument list") {
+    ScopedEnv silence("CALIPER_MCP_SILENCE_MS");
+    silence.set("100");  // One transport poll. The later info timeout releases the first reply.
+    const CommandDescriptor* info = find_command("app.info");
+    REQUIRE(info);
+    bool list = false;
+    SUBCASE("command") {}
+    SUBCASE("list") { list = true; }
+    const auto* call = find_command(list ? "app.instruments" : "catalog.list");
+    REQUIRE(call);
+    const json result = test::sample_for_schema(call->result);
+    const json body = list ? result : json{{"id", "first"}, {"ok", true}, {"result", result}};
+    std::promise<void> received, release;
+    FakeHttpServer server;
+    REQUIRE(server.start([&](const FakeRequest& request, FakeConnection& c) {
+        if (request.target == "/v0/info") {
+            c.wait_closed();
+            return;
+        }
+        received.set_value();
+        release.get_future().wait();
+        c.write(test::http_response(200, "application/json", body.dump()));
+    }));
+    AppClientOptions opts;
+    opts.endpoint = ApiEndpoint{server.port(), "abcdefghijklmnopqrstuvwxyz012345"};
+    AppClient client(opts, {});
+    auto pending = std::async(std::launch::async, [&] { return client.call(*call, json::object()); });
+    received.get_future().wait();
+    const json stalled = client.call(*info, json::object());
+    release.set_value();
+    const json reply = pending.get();
+    REQUIRE(stalled.at("isError") == true);
+    CHECK(json::parse(stalled.at("content").at(0).at("text").get<std::string>()).at("error").at("code") == "mcp.timeout");
+    REQUIRE(reply.at("isError") == false);
+    CHECK(reply.at("structuredContent") == result);
+}
+
+TEST_CASE("AppClient reports a capture timeout for a 504 from the PNG endpoint") {
+    FakeHttpServer server;
+    REQUIRE(server.start([](const FakeRequest& request, FakeConnection& c) {
+        const int status = request.target == "/v0/capture.png" ? 504 : 404;
+        c.write(test::http_response(status, "application/json", R"({"error":"no frame"})"));
+    }));
+    AppClientOptions opts;
+    opts.endpoint = ApiEndpoint{server.port(), "abcdefghijklmnopqrstuvwxyz012345"};
+    AppClient client(opts, {});
+    const auto* capture = find_command("capture.frame");
+    REQUIRE(capture);
+    const json reply = client.call(*capture, json::object());
+    REQUIRE(reply.at("isError") == true);
+    const json error = json::parse(reply.at("content").at(0).at("text").get<std::string>()).at("error");
+    CHECK(error.at("code") == "capture.timeout");
+    CHECK(error.at("where") == "GET /v0/capture.png");
+}

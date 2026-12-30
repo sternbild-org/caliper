@@ -93,7 +93,6 @@ public:
 
     cb::CatalogDescribeResult describe(const std::string& id) override {
         std::lock_guard<std::mutex> lock(mu_);
-        ++describe_calls_[id];
         ++total_describe_calls_;
         cb::CatalogDescribeResult out;
         const auto it = entries_.find(id);
@@ -112,17 +111,6 @@ public:
         return rev_;
     }
 
-    void bump_revision() {
-        std::lock_guard<std::mutex> lock(mu_);
-        ++rev_;
-    }
-
-    int describe_count(const std::string& id) const {
-        std::lock_guard<std::mutex> lock(mu_);
-        const auto it = describe_calls_.find(id);
-        return it == describe_calls_.end() ? 0 : it->second;
-    }
-
     int total_describe_calls() const {
         std::lock_guard<std::mutex> lock(mu_);
         return total_describe_calls_;
@@ -130,14 +118,12 @@ public:
 
     void reset_describe_counts() {
         std::lock_guard<std::mutex> lock(mu_);
-        describe_calls_.clear();
         total_describe_calls_ = 0;
     }
 
 private:
     mutable std::mutex mu_;
     std::map<std::string, cb::CatalogEntry> entries_;
-    std::map<std::string, int> describe_calls_;
     int total_describe_calls_ = 0;
     std::uint64_t rev_ = 1;
 };

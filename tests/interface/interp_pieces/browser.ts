@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Expect } from '@playwright/test';
 import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../support/browser/util.js';
+import { testModule } from '../browser_module/files.js';
 import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, waitForBlueprintDraw, type MockApp } from '../../../web/test/blueprint-mock.js';
 import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../../web/test/color.js';
 
@@ -56,12 +57,9 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     `interpretation pieces preserve native colors and picks in the browser${variant ? ` (${variant})` : ''}`, { tag: '@long' }, async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'Piece draws require WebGPU.');
     const fixture = path.join(process.env.CALIPER_INTERP_PIECES_OUT ?? path.join(REPO, 'cmake-build-release/tests/interp_pieces/out'), variant);
-    const wasm = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk/python/caliper/_web');
-    const files = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
     const hasFixture = fs.existsSync(path.join(fixture, 'frames.bin'));
-    const hasViews = files.every((f) => fs.existsSync(path.join(wasm, f)));
     if (!hasFixture) appSideMissing(info, `no native fixture in ${fixture}: caliper_interp_piece_gpu writes it on Metal`);
-    if (!hasViews) appSideMissing(info, `needs the WebAssembly views in ${wasm}`);
+    const module = testModule(info);
     test.setTimeout(0);
     const plan = JSON.parse(fs.readFileSync(path.join(fixture, 'plan.json'), 'utf8'));
     const picks = JSON.parse(fs.readFileSync(path.join(fixture, 'picks.json'), 'utf8'));
@@ -101,7 +99,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
       expect(new Set(picks.graph_dense.map(([x, y]: number[]) => `${x},${y}`)).size).toBe(rasterCount);
     }
     page.on('console', (message) => console.log(`browser: ${message.text()}`));
-    const site = await serve(WEB, (name) => files.includes(name.slice(1)) ? path.join(wasm, name.slice(1)) : null);
+    const site = await serve(WEB, module);
     const metrics: { programs: Record<string, unknown> } = { programs: {} };
     try {
       await page.goto(site.origin);

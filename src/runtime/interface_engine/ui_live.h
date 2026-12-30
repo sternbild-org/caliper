@@ -4,6 +4,7 @@
 
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
@@ -13,6 +14,7 @@
 namespace caliper_ui {
 
 class LiveWorker;
+class UiPanelPublication;
 // All members except the generation belong to the display thread.
 class UiLivePanel {
 public:
@@ -47,7 +49,7 @@ public:
         friend class UiLivePanel;
         friend class LiveWorker;
         LiveWorker* panel = nullptr;
-        std::uint64_t* frame_count = nullptr;
+        UiPanelPublication* publication = nullptr;
         UiPieceReplay::Anchor anchor;
         enum class Fallback { none, current, previous };
         Fallback fallback = Fallback::none;

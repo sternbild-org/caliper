@@ -1271,16 +1271,6 @@ TEST_CASE("builder pane: an approved agent edit, a ⌘K Accept and a hand edit s
     CHECK(title().empty());
 }
 
-TEST_CASE("builder pane: a new blueprint's id from its title") {
-    auto none = [](const std::string&) { return false; };
-    CHECK(pane_new_blueprint_id("Run 42", none) == "run-42");
-    CHECK(pane_new_blueprint_id("  Loss & accuracy!  ", none) == "loss-accuracy");
-    CHECK(pane_new_blueprint_id("", none) == "dashboard");
-    CHECK(pane_new_blueprint_id("42 runs", none) == "d-42-runs");
-    CHECK(pane_new_blueprint_id("Untitled", [](const std::string& id) { return id == "untitled"; }) == "untitled-2");
-    CHECK(pane_valid_id(pane_new_blueprint_id(std::string(200, 'x'), none)));
-}
-
 namespace {
 
 // A workspace piece as piece.update leaves it: pieces/<name>/1/ with its

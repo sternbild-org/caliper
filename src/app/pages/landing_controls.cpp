@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
 
@@ -31,6 +32,22 @@ std::string upper(std::string s) {
 constexpr float kHeadingTracking = 0.16f;
 
 }  // namespace
+
+// std::string-backed InputText: the resize callback from imgui_stdlib.cpp,
+// which is not compiled into the imgui target.
+int grow_string(ImGuiInputTextCallbackData* data) {
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        auto* s = static_cast<std::string*>(data->UserData);
+        s->resize(static_cast<size_t>(data->BufTextLen));
+        data->Buf = s->data();
+    }
+    return 0;
+}
+
+bool any_popup_open() {
+    return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
+                                           ImGuiPopupFlags_AnyPopupLevel);
+}
 
 std::string title_case_word(std::string s) {
     if (!s.empty()) s[0] = (char)std::toupper((unsigned char)s[0]);

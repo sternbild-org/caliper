@@ -188,7 +188,8 @@ bool Attachment::attach_with(caliper_host::HostRenderer* renderer, const std::fu
     window_ns_ = now_ns();
     activity_ = begin_viewer_activity("caliper: attached to a live session");
     refresh_status(/*reset_window=*/true);
-    unanswered_ = status_.pending && !caliper_live_stream(core_);
+    // A hub can answer before it has a producer for this session.
+    unanswered_ = status_.pending;
     if (!unanswered_) events_.push_back(Event::Attached);
     return true;
 }
@@ -206,13 +207,13 @@ int Attachment::poll() {
     const bool reset = t - window_ns_ >= kStatsNs;
     if (reset) window_ns_ = t;
     refresh_status(reset);
+    const auto* net = dynamic_cast<const NetSource*>(caliper_live_stream(core_));
     if (unanswered_ && !status_.pending) {
         unanswered_ = false;
-        events_.push_back(Event::Attached);
+        if (!net || status_.alive) events_.push_back(Event::Attached);
     }
     // A lost connection can resume. Only the source can distinguish
     // reconnection from a producer end.
-    const auto* net = dynamic_cast<const NetSource*>(caliper_live_stream(core_));
     const bool ended = net ? net->attachment_state() == NetSource::AttachmentState::ended : !status_.alive;
     if (ended && !ended_) {
         ended_ = true;

@@ -3,10 +3,16 @@
 #include "../../../../../tests/support/headless_landing_ui.h"
 #include "../../../../../tests/support/test_temp.h"
 #include "app/pages/landing_screen.h"
+#include "app/pages/tests/recent_support.h"
 #include "runtime/live/live_attach.h"
+#include "runtime/ui/control_press.h"
+
+#include <caliper/live.h>
+#include <caliper/live_net.h>
 
 #include <chrono>
 #include <fstream>
+#include <memory>
 
 #include <unistd.h>
 
@@ -68,4 +74,57 @@ TEST_CASE("landing screen: while a row attaches, its button cancels and a double
     ui.frame(draw);
     CHECK(landing.item_rect("session:attach", std::array<float, 4>{}.data()));
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("Landing dispatches the selected local session before the link once in the same frame") {
+    TempDir data("attach-order");
+    CaliperLiveClientDesc desc{};
+    desc.struct_size = sizeof desc;
+    desc.data_dir = data.path.c_str();
+    desc.session = "local";
+    std::unique_ptr<CaliperLiveClient, decltype(&caliper_live_client_close)> client(
+        caliper_live_client_open(&desc), caliper_live_client_close);
+    REQUIRE(client != nullptr);
+
+    caliper_live::SessionList list(data.path.string());
+    HeadlessLandingUi ui;
+    LandingScreen landing;
+    landing.show_section(LandingScreen::Section::sessions);
+    const std::string link = "ws://localhost" CALIPER_NET_PATH "?session=" + data.path.filename().string();
+    std::vector<std::string> calls;
+    LandingScreen::Context ctx;
+    ctx.sessions = &list;
+    ctx.attach = [&](const std::string& session) {
+        CHECK((session == desc.session));
+        calls.push_back("session");
+    };
+    ctx.attach_url = [&](const std::string& request) {
+        CHECK((request == link));
+        calls.push_back("link");
+    };
+    const auto draw = [&] { landing.draw(ctx); };
+    ui.frame(draw);
+    caliper_ui::ControlPress press;
+    press.offer("session:link");
+    ui.frame(draw);
+    REQUIRE(press.finish());
+    ui.type(link.c_str(), draw);
+
+    // Give Enter to the row and leave the text in the inactive field.
+    float row[4];
+    REQUIRE(landing.item_rect("session-row:local", row));
+    ui.click_center(row, draw);
+    REQUIRE_FALSE(ImGui::IsAnyItemActive());
+    REQUIRE(calls.empty());
+
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+    press.offer("session:attach-link");
+    ui.frame(draw);
+    REQUIRE(press.finish());
+    REQUIRE(calls == std::vector<std::string>{"session", "link"});
+
+    calls.clear();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+    ui.frame(draw);
+    CHECK(calls.empty());
 }

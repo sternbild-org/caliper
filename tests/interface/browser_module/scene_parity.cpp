@@ -1,8 +1,8 @@
 // scene_parity.cpp: the browser's side of the scene comparison (scene_parity.h).
 #include "scene_parity.h"
 
-#include "../../../tests/interface/draw_parity/scene_parity.h"
-#include "../../../tests/support/scene/batch_kind_rows.h"
+#include "../draw_parity/scene_parity.h"
+#include "../../support/scene/batch_kind_rows.h"
 
 #include <memory>
 
@@ -115,8 +115,6 @@ bool scene_parity_poll(caliper_gfx::Backend& b, std::string* report) {
               r.facts["pieces"].dump() + " shapes by pieces, " + std::to_string(r.picks.size()) + " picks";
     return true;
 }
-
-bool scene_parity_running() { return run().running; }
 
 const SceneParityResult& scene_parity_result() { return run().result; }
 

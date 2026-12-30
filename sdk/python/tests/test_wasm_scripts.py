@@ -77,7 +77,8 @@ def test_install_replaces_each_file_whole(tmp_path):
 
 def tools(root: Path, version: str) -> Path:
     """Stand-ins: emcc prints a version, emcmake runs its arguments, cmake
-    writes the three files into the build folder on --build, ninja exists."""
+    writes the three files into the build folder on --build, or into its folder tests
+    for the target of the test build, ninja exists."""
     bin_ = root / "bin"
     bin_.mkdir()
     loader = good_files("built")["caliper-views-loader.js"].decode()
@@ -88,9 +89,11 @@ def tools(root: Path, version: str) -> Path:
         "ninja": "exit 0\n",
         "cmake": f"""
 if [ "$1" = "--build" ]; then
-  printf '%s' '{loader}' > "$2/caliper-views-loader.js"
-  printf '%s' '{glue}' > "$2/caliper-views.js"
-  printf '\\000asm\\001\\000\\000\\000built' > "$2/caliper-views.wasm"
+  out="$2"; what=built
+  if [ "$3 $4" = "--target caliper-views-tests" ]; then out="$2/tests"; what=tests; mkdir -p "$out"; fi
+  printf '%s' '{loader}' > "$out/caliper-views-loader.js"
+  printf '%s' '{glue}' > "$out/caliper-views.js"
+  printf '\\000asm\\001\\000\\000\\000%s' "$what" > "$out/caliper-views.wasm"
   exit 0
 fi
 while [ $# -gt 0 ]; do if [ "$1" = "-B" ]; then mkdir -p "$2"; fi; shift; done
@@ -104,12 +107,12 @@ echo "$PWD" > /dev/null
     return bin_
 
 
-def run_build_wasm(tmp_path: Path, path: str, *args: str, emsdk: str | None = None):
+def run_build_wasm(tmp_path: Path, path: str, *args: str, emsdk: str | None = None, script: Path = BUILD_WASM):
     env = {k: v for k, v in os.environ.items() if k not in ("EMSDK", "EM_CONFIG")}
     env["PATH"] = path
     if emsdk is not None:
         env["EMSDK"] = emsdk
-    return subprocess.run([sys.executable, str(BUILD_WASM), "--build-dir", str(tmp_path / "build"), *args],
+    return subprocess.run([sys.executable, str(script), "--build-dir", str(tmp_path / "build"), *args],
                           capture_output=True, text=True, env=env)
 
 
@@ -160,6 +163,26 @@ def test_build_wasm_takes_emscripten_from_emsdk(tmp_path):
     assert r.returncode == 0, r.stderr
     r = run_build_wasm(tmp_path, "/usr/bin:/bin", "--no-copy", emsdk=str(tmp_path / "nowhere"))
     assert r.returncode == 2 and "holds no activated Emscripten" in r.stderr
+
+
+@posix_only
+def test_build_wasm_keeps_the_test_build_out_of_the_package(tmp_path):
+    # In a tree of its own, because --tests writes into the tree of the script.
+    tree = tmp_path / "tree"
+    for file in (BUILD_WASM, SCRIPTS / "wasm_views.py", wasm_views.PIN_FILE):
+        copy = tree / file.relative_to(REPO)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(file.read_bytes())
+    bin_, script, tests = tools(tmp_path, PIN), tree / BUILD_WASM.relative_to(REPO), tree / wasm_views.TESTS.relative_to(REPO)
+    out = tmp_path / "out"
+    r = run_build_wasm(tmp_path, f"{bin_}:/usr/bin:/bin", "--out", str(out), script=script)
+    assert r.returncode == 0, r.stderr
+    assert not tests.exists()
+    r = run_build_wasm(tmp_path, f"{bin_}:/usr/bin:/bin", "--out", str(out), "--tests", script=script)
+    assert r.returncode == 0, r.stderr
+    for folder, tag in ((out, b"built"), (tests, b"tests")):
+        assert sorted(p.name for p in folder.iterdir()) == sorted(wasm_views.FILES)
+        assert (folder / "caliper-views.wasm").read_bytes().endswith(tag)
 
 
 # ---- fetch_wasm.py -------------------------------------------------------------

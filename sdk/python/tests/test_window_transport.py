@@ -8,7 +8,7 @@ import caliper
 import numpy as np
 import pytest
 import torch
-from caliper import _ring
+from caliper import _ring, _snapshot_dispatch
 from window_wait import wait_drawn
 
 from conftest import live_views_or_skip, reference_heatmap, requires_mps
@@ -167,7 +167,7 @@ class _Clock:
 def test_default_rate_is_60hz(win, monkeypatch):
     x = torch.rand(64, 64)
     clock = _Clock()
-    monkeypatch.setattr(caliper, "time", clock)
+    monkeypatch.setattr(_snapshot_dispatch, "time", clock)
     taken = 0
     full0 = win.ring.counters["ring_full"]
     for _ in range(500):                         # 500 calls, 1 ms apart: 0.5 s
