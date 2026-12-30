@@ -118,16 +118,18 @@
 // THREADS. The hub's thread answers every request and never waits for the
 // app. A request that reads or changes the app's state is a Call that the
 // frame thread takes at the start of a frame (take()) and answers with
-// reply(), or with reply_capture() for a capture when its pixels are ready. A
-// call not answered within frame_timeout_ms gets 504, but a capture that a
-// frame has or drew ends with its pixels or its failure. At most max_pending
-// calls wait at once (503 beyond). A capture's PNG is encoded on a worker
-// thread, so neither the frame loop nor the stream waits for the encoder.
-// A command request waits for the frame thread the same way: take() hands it
-// to the gateway on the frame thread, and from then on it is held, without a
-// thread of its own, until the command layer answers it; take() and the hub's
-// thread look for its answer without waiting. At most max_commands command
-// requests are held or waiting at once (503 beyond).
+// reply(), or with reply_capture() for a capture when its pixels are ready.
+// Only a capture that no frame draws or a page.snapshot that no frame takes
+// gets 504 after frame_timeout_ms. Other calls wait until the app answers,
+// the app stops or the client disconnects. At most max_pending calls wait
+// for a frame at once (503 beyond). A worker encodes the PNG off the frame
+// and hub threads.
+// take() hands each command to the gateway on the frame thread. A disconnect
+// drops queued work and releases a held capture, events.wait or page.snapshot.
+// Each other held command keeps its place until the command layer answers,
+// even if the client leaves while the workspace opens. Only the answer is
+// lost. Both take() and the hub thread check for answers without a wait.
+// At most max_commands command requests are held or queued at once (503 beyond).
 // Host-internal C++17 on net/; no graphics dependency.
 // ============================================================================
 #include "protocol/caliper_versions.gen.h"
@@ -339,7 +341,7 @@ struct Options {
     // Not empty: the app cannot read its frame back, and GET /v0/capture.png
     // answers 501 with this reason without asking the frame thread.
     std::string capture_unavailable;
-    int frame_timeout_ms = 5000;       // a call waits this long for the frame thread (504)
+    int frame_timeout_ms = 5000;       // frame deadline for capture and page.snapshot (504)
     size_t max_pending = 8;            // calls waiting for the frame thread at once (503)
     // The command layer (set_command_gateway()).
     size_t max_commands = 32;                // command requests held or waiting at once (503)
@@ -428,6 +430,8 @@ public:
     // the log (the page came back to the app, the page closed, quit); its
     // tokens are then 401 on every endpoint. stop() ends it too.
     void end_session(const std::string& why);
+    // The `why` of a session that ends because the app stops the server.
+    static constexpr const char* kStopped = "the app stopped its API";
     // True while a browser access token is valid.
     bool session_open() const;
     // The connection of the live browser session, or "" for none.
@@ -442,8 +446,7 @@ public:
     // The calls waiting for the frame thread, oldest first. Cheap when none
     // wait: call it once per frame.
     std::vector<Call> take();
-    // Answers an Instruments call with a JSON body. A call that has timed out
-    // meanwhile is dropped.
+    // Answers an Instruments call with a JSON body unless its client left.
     void reply(uint64_t ticket, int status, std::string json);
     // Answers a Capture call with the frame: w x h tightly packed RGBA8, which
     // the encoder thread turns into the PNG.
@@ -453,8 +456,6 @@ public:
     void return_capture(uint64_t ticket);
     // Answers an Audio call with raw little-endian float32 PCM and metadata headers.
     void reply_audio(uint64_t ticket, AudioClip clip);
-    // Installs or replaces a direct audio clip lookup handler (thread-safe).
-    void set_audio_lookup(AudioLookup lookup);
     // take() also hands the command requests and approval lookups that wait
     // to the command gateway, and answers the commands it has answered; it
     // returns only the calls above.
@@ -507,7 +508,6 @@ private:
     const std::string api_connection_;
     const std::string viewer_connection_;
     std::shared_ptr<CommandGateway> gateway_;
-    AudioLookup audio_lookup_;
     std::unique_ptr<Impl> impl_;
 };
 

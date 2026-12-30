@@ -104,6 +104,7 @@ struct CommandContext {
 struct CommandOutput {
     nlohmann::json result = nlohmann::json::object();
     Error error;
+    std::string approval;  // with command.needs_approval: the ID of the card that waits
     UndoRecord undo;
     bool no_effect = false;
     std::vector<CommandInvocation> follow_ups;
@@ -291,7 +292,8 @@ private:
     CommandResult dispatch_denial(const std::string& id);
     struct Entry {
         CommandDescriptor descriptor;
-        CommandHandler handler;
+        CommandHandler handler;  // Empty for the history commands, which run() answers itself.
+        bool bound() const;
     };
     struct Parked {
         std::string approval;

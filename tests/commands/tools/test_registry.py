@@ -8,6 +8,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -2893,6 +2894,20 @@ copies = []
                 if expected is not None:
                     self.assertIn(expected, stderr)
 
+    def test_names_check_reads_docs_without_table_readers(self):
+        code, _, error = self._run_main(["--root", str(self.root), "--write", "names"])
+        self.assertEqual(code, 0, error)
+        check = ["--root", str(self.root), "--check", "names"]
+        with patch.dict(sys.modules, {"tools.docs": None, "tools.docs.bound_tables": None}):
+            self._write(self.root, "docs/guide.md", "Open the applet.\n")
+            code, _, error = self._run_main(check)
+            self.assertEqual(code, 1)
+            self.assertIn("retired word 'applet' (-> 'instrument') in docs/guide.md: line 1", error)
+
+            self._write(self.root, "docs/guide.md", "Open the instrument.\n")
+            code, _, error = self._run_main(check)
+            self.assertEqual(code, 0, error)
+
     def test_retired_names_and_structured_separators_fail_check(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
         self.assertEqual(code, 0, stderr)
@@ -3240,6 +3255,32 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
         self.assertEqual(code, 1)
         self.assertIn("retired word 'applet' (-> 'instrument') in docs/applet.md: line 1", stderr)
+
+    def test_retired_package_split_keeps_the_same_export(self):
+        self._write(self.root, "pkg/__init__.py", "def view_reply(): pass\n__all__ = ['view_reply']\n")
+        base = self._commit_base()
+        self._write(self.root, "pkg/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 0, error)
+
+    def test_retired_package_rejects_a_new_definition_and_export(self):
+        base = self._commit_base()
+        self._write(self.root, "pkg/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1, error)
+        self.assertIn("pkg/reply.py", error)
+        self.assertIn("pkg/__init__.py", error)
+
+    def test_retired_package_rejects_a_second_export(self):
+        self._write(self.root, "pkg/sub/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/sub/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        base = self._commit_base()
+        self._write(self.root, "pkg/__init__.py", "from .sub import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1, error)
+        self.assertIn("pkg/__init__.py", error)
 
     def _limit_table(self, summary="A live view."):
         self._write(self.root, "registry/limits.toml",

@@ -4,6 +4,7 @@
 #include "app/builder/app_session.h"
 
 #if CALIPER_WITH_BUILDER
+#include "protocol/base/write_file.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "core/names_gen.h"
@@ -90,17 +91,14 @@ bool write_chat_settings(const std::string& path, const ChatPaneSettings& s, std
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
     const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << j.dump(2) << "\n";
-        if (!out) {
-            if (why) *why = "cannot write " + tmp;
-            return false;
-        }
+    if (!caliper::write_complete_file(tmp, j.dump(2) + "\n")) {
+        if (why) *why = "cannot write " + tmp;
+        return false;
     }
     fs::rename(tmp, path, ec);
     if (ec) {
         if (why) *why = "cannot replace " + path + ": " + ec.message();
+        fs::remove(tmp, ec);
         return false;
     }
     return true;
@@ -119,7 +117,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     std::optional<ChatDraft> draft;   // a handoff that came before the chat was made
     caliper_builder::Session* session = nullptr;   // the app's, as of the last frame
     // The permissions file's notice as of its change serial, which no two
-    // sessions share (Session::permission_change_serial()).
+    // sessions share (FramePermissions::serial).
     std::uint64_t notice_serial = 0;
     std::shared_ptr<const ChatNoticeLines> notice;
     AppSession* app = nullptr;                      // the app's session, as of the last frame

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import threading
 import tomllib
 from pathlib import Path
@@ -37,10 +38,13 @@ CUDA = has_cuda_slots and torch.cuda.is_available()
 needs_device = pytest.mark.skipif(not (MPS or CUDA), reason="needs MPS or Linux CUDA")
 needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
 
+CUDA_DEVICE = pytest.param("cuda", marks=(
+    pytest.mark.gpu(device="cuda"), pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")))
+
 
 @pytest.fixture(params=[
     pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
-    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
+    CUDA_DEVICE,
 ])
 def device(request):
     from caliper import _producer
@@ -439,8 +443,7 @@ def _resources(ctl, name):
     return [f for _l, f, _c in ctl.posts if f.type == P.RESOURCE_TYPE and f.meta["resource"] == name]
 
 
-@pytest.mark.gpu
-@pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")
+@pytest.mark.parametrize("device", [CUDA_DEVICE], indirect=True)
 def test_cuda_network_install_waits_for_the_model_thread(attached):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -595,6 +598,14 @@ def test_u8_and_u16_tensors_bind_in_place_and_a_texture_and_narrow_buffer_carry_
         assert (ids.meta["element"], ids.meta["elements"], ids.meta["count"]) == ("u16", 5, 3)
         assert np.frombuffer(bytes(ids.section(w.SECTION_RESOURCE).data), np.uint16)[:5].tolist() == \
             list(range(1000, 1005))
+        # The help of Runtime.resource names each value of its tuple, in the order of the tuple.
+        runtime, handle = P._STATE["rt"], P._PROGS["typed"].handle
+        named = re.search(r"\bas \(([^)]*)\)", type(runtime).resource.__doc__).group(1).split(", ")
+        assert named == ["bytes", "count", "stride", "width", "height", "elements"]
+        published = {name: dict(zip(named, runtime.resource(handle, name), strict=True)) for name in ("out", "tex", "ids")}
+        assert {name: (len(r["bytes"]), r["count"], r["stride"], r["width"], r["height"], r["elements"])
+                for name, r in published.items()} == {
+            "out": (256, 16, 16, 0, 0, None), "tex": (8, 2, 4, 3, 2, None), "ids": (12, 3, 4, 0, 0, 5)}
     finally:
         P.remove("typed")
     # A tensor of a dtype that the input does not name is refused with piece.bad_binding.

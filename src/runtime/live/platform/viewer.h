@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compute/live/live_source.h"
+#include "compute/live/discovery.h"
 
 #include <cstdint>
 #include <vector>

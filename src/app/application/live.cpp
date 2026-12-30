@@ -3,6 +3,7 @@
 #include "app/application/application.h"
 #include "app/alive/alive_host.h"
 #include "app/builder/chat_pane.h"
+#include "app/pages/host_status_items.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/page_capture.h"
 #include "app/platform/desktop.h"
@@ -101,7 +102,7 @@ void CaliperApp::detach_live() {
     }
 }
 
-// ---- Live page (F4 Attach to process) ---------------------------------
+// ---- Live page --------------------------------------------------------
 
 // An attach while a session is attached: the attached one again shows
 // its live page; another replaces it, the attached one detached first
@@ -425,7 +426,7 @@ void CaliperApp::leave_live_page() {
 void CaliperApp::set_live_title() {
     std::string detail = live_script_ + " (pid " + std::to_string(live_pid_) + ")";
     if (live_.attached() && !live_.status().alive && !live_.status().pending)
-        detail += live_.status().lost ? " - session lost" : " - session ended";
+        detail += std::string(" - ") + caliper_live::ended_session_words(live_.status().lost);
     glfwSetWindowTitle(window_, app_window_title(detail).c_str());
 }
 
@@ -595,7 +596,7 @@ void CaliperApp::note_control_lines() {
     if (!rc) return;
     // A completed line can include a current, pending or accepted text value.
     for (const std::string& line : rc->take_log())
-        caliper_host::StderrLine() << "[live] " << live_display_text(line, "control update (private)");
+        caliper_host::StderrLine() << "[live] " << live_display_text(line, caliper_live::RunControls::kPrivateLine);
 }
 
 // The picks and selections a person makes in the live views outside a
@@ -640,7 +641,7 @@ void CaliperApp::note_live_events() {
                 refused = true;
                 break;
             case Event::Ended:
-                what = live_.status().lost ? "session lost" : "session ended";
+                what = caliper_live::ended_session_words(live_.status().lost);
                 landing_.log(what, live_script_,
                              live_.status().lost ? "The script (" + pid + ") stopped unexpectedly. Its last frames stay."
                                                  : pid + " exited; last frames kept");

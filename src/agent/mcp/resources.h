@@ -99,9 +99,6 @@ public:
     // does not serve or a path that is refused.
     ResourceContent read(const std::string& uri) const;
 
-    bool has_docs() const { return !docs_root_.empty(); }
-    bool has_sdk() const { return !sdk_root_.empty(); }
-
 private:
     void scan(const std::string& root, const char* prefix, const std::vector<std::string>& extensions,
               std::vector<ResourceEntry>* out, bool* truncated) const;

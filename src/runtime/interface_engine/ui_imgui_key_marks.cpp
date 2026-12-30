@@ -41,11 +41,6 @@ void ImGuiKeyMarks::finish_key_mask_frame(bool commit) {
     key_mask_frame_active_ = false;
 }
 
-void ImGuiKeyMarks::commit_key_mask_frame() {
-    defer_key_mask_commit = false;
-    finish_key_mask_frame(true);
-}
-
 bool ImGuiKeyMarks::release_key_mask_frame() {
     defer_key_mask_commit = false;
     return std::exchange(key_mask_frame_active_, false);

@@ -3106,8 +3106,8 @@ def piece_show(*, name: str, version: int | None = None, from_: Literal['library
 
 
 def piece_save(*, name: str, version: int | None = None, dry_run: bool | None = None) -> Request[PieceSaveResult]:
-    """Extracts an inline piece from the active blueprint into a versioned workspace piece."""
-    return Request("piece.save", _args({"name": name}, {"version": version, "dry_run": dry_run}, {}), "never", False)
+    """Extracts an inline piece into the workspace or returns an approval ID at once."""
+    return Request("piece.save", _args({"name": name}, {"version": version, "dry_run": dry_run}, {}), "never", True)
 
 
 def piece_copy(*, name: str, version: int | None = None, from_: Literal['library', 'workspace', 'inline'] | None = None, as_: str | None = None) -> Request[PieceCopyResult]:
@@ -3116,8 +3116,8 @@ def piece_copy(*, name: str, version: int | None = None, from_: Literal['library
 
 
 def piece_update(*, piece: Piece, base_version: int | None = None) -> Request[PieceUpdateResult]:
-    """Writes a new checked version of a workspace piece and optionally updates blueprint pins."""
-    return Request("piece.update", _args({"piece": piece}, {"base_version": base_version}, {}), "never", False)
+    """Writes a new version of a workspace piece or returns an approval ID at once."""
+    return Request("piece.update", _args({"piece": piece}, {"base_version": base_version}, {}), "never", True)
 
 
 def piece_remove(*, name: str, version: int, from_: Literal['library', 'workspace', 'inline'] | None = None) -> Request[Job[PieceRemoveResult]]:

@@ -31,8 +31,8 @@ What is translated:
   OpenAI-compatible endpoint uses), text as `content`, each tool call with an
   index and an id (one is made when Ollama sends none), then the finish reason
   (`length` when the output limit or the end of the context was reached, even
-  after a call, else `tool_calls` after a call, else `stop`) and the usage (`prompt_eval_count`, `eval_count`). A reply without
-  streaming becomes one chat completion.
+  after a call, else `tool_calls` after a call, else `stop`) and the usage (`prompt_eval_count`, `eval_count`). The
+  turn loop and the probe both stream, thus each request asks for a stream.
 - **Errors.** Ollama's `{"error": "..."}` keeps its status and becomes the chat
   completions API's error object, so the OpenAI client raises the same
   exceptions and the provider's checks of the message (tools, images) still
@@ -152,7 +152,7 @@ def native_request(body: dict, *, num_ctx: int, keep_alive: str) -> dict:
     # available context size") instead of cutting its front; shift: false keeps it from dropping the front of the
     # context when a reply reaches its end, so the reply stops with done_reason "length" instead.
     out: dict = {"model": body.get("model"), "messages": native_messages(body.get("messages")),
-                 "stream": bool(body.get("stream")), "options": options, "keep_alive": keep_alive,
+                 "stream": True, "options": options, "keep_alive": keep_alive,
                  "truncate": False, "shift": False}
     tools = [{"type": "function", "function": {k: v for k, v in (t.get("function") or {}).items()
                                                if k in ("name", "description", "parameters")}}
@@ -274,19 +274,6 @@ class _SseStream(httpx2.AsyncByteStream):
         await self._upstream.aclose()
 
 
-def _completion(doc: dict, model: str) -> dict:
-    r = _Reply(model)
-    message = doc.get("message") or {}
-    out: dict = {"role": "assistant", "content": message.get("content") or ""}
-    if message.get("thinking"):
-        out["reasoning"] = message["thinking"]
-    calls = [d["tool_calls"][0] for d in r.deltas({"tool_calls": message.get("tool_calls")}) if "tool_calls" in d]
-    if calls:
-        out["tool_calls"] = [{k: v for k, v in c.items() if k != "index"} for c in calls]
-    return {"id": r.id, "object": "chat.completion", "created": r.created, "model": model,
-            "choices": [{"index": 0, "message": out, "finish_reason": r.finish(doc)}], "usage": r.usage(doc)}
-
-
 # ---- the transport --------------------------------------------------------------------------------
 
 
@@ -325,18 +312,8 @@ class OllamaNativeTransport(httpx2.AsyncBaseTransport):
             except (ValueError, AttributeError):
                 message = raw.decode("utf-8", "replace") or f"HTTP {upstream.status_code}"
             return httpx2.Response(upstream.status_code, json=_error_body(message), request=request)
-        if native["stream"]:
-            return httpx2.Response(200, headers={"content-type": "text/event-stream"},
-                                   stream=_SseStream(upstream, model), request=request)
-        raw = await upstream.aread()
-        await upstream.aclose()
-        try:
-            doc = json.loads(raw)
-        except ValueError:
-            return httpx2.Response(502, json=_error_body("The model server's reply is not JSON."), request=request)
-        if "error" in doc:
-            return httpx2.Response(500, json=_error_body(doc["error"]), request=request)
-        return httpx2.Response(200, json=_completion(doc, model), request=request)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                               stream=_SseStream(upstream, model), request=request)
 
     async def aclose(self) -> None:
         await self._inner.aclose()

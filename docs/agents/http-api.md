@@ -110,7 +110,7 @@ http://127.0.0.1:<port>/v0/blueprint?token=<launch code>&instrument=<id>
 
 When the app runs with `CALIPER_AUDIO=1`, the link ends with `&audio=1`, and the page can play the sound of the instrument.
 
-The link carries a single-use launch code, never your session token, the token from `api.json` or the viewer token. The page exchanges the code once for the [browser session](#browser-session), which acts as you do in the app. Before starting the HTTP interface, the app refuses in a build without Caliper Web or for an invalid workspace instrument id. A valid id starts with a lowercase letter followed by at most 63 lowercase letters, digits, `_`, or `-`. If the browser fails to launch, the code ends at once, and an HTTP interface started only for this request stops again.
+The link carries a single-use launch code, never your session token, the token from `api.json` or the viewer token. The page exchanges the code once for the [browser session](#browser-session), which acts as you do in the app. Before starting the HTTP interface, the app refuses in a build without Caliper Web or the WebAssembly views, and for an invalid workspace instrument id. A valid id starts with a lowercase letter followed by at most 63 lowercase letters, digits, `_`, or `-`. If the browser fails to launch, the code ends at once, and an HTTP interface started only for this request stops again.
 
 The code is dead after its exchange, after 60 seconds, and when a new link replaces it. The app hands the link to the browser in its own process through Launch Services, thus the code is on no command line that other programs can read. Open in browser runs on macOS only, because the other systems open a link from a command line. A program on this machine that reads the link before the page uses it, for example from a browser history, can exchange the code first. Your page then exchanges the same code a second time, which the app refuses, and that second exchange ends the session that the first one opened. Your page shows Access refused. After the exchange or the 60 seconds, the link opens nothing.
 
@@ -282,7 +282,7 @@ The image excludes the loading cover of the page and the focus frame of a panel.
 
 The result of `capture.frame` includes `unsettled`. This list gives the IDs of panels that await data or show their last complete result. The list and the image refer to the same frame. The command does not wait for these panels. The PNG endpoint returns only the image.
 
-A capture answers 504 if no frame draws within 5 seconds.
+The PNG endpoint returns 504 if no frame draws the capture within 5 seconds. Once a frame draws it, the server waits for the pixels.
 
 ### Wire Protocol Stream
 
@@ -401,7 +401,7 @@ Returns the state of a pending or decided approval `{id}`. `state` takes one of 
 - `decided` after a decision, while the registry retains the response. Only `approval.result` returns command output.
 - `unknown` for an unknown or evicted id.
 
-A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
+A pending approval also reports the command `name`, `origin`, and `review`. For a blueprint edit under review, `review` holds `{"diff", "warnings"}`: the unified diff of canonical blueprint text and validator warnings. For a `piece.update` that moves a pin, `diff` also holds the unified diffs of the piece files, and `warnings` holds the warnings of the piece checks. For `piece.save`, `warnings` holds these warnings too. For a pending `run.start`, only the browser session that sent the request receives `{"interpreter": {"path", "source"}}`. Other requests for that review receive null.
 
 <!-- output: GET /v0/approvals/{id} -->
 ```json
@@ -498,7 +498,7 @@ While the app window shows the pad of Stroke Evidence, an answer to the browser 
 
 A page sends the pen input of the person with `stroke.input`. The command names the page in `window` and gives each gesture a number that grows. The session keeps the order of all pen input, and the pad of the app window paints it in its next draw. For each page, `ink.taken` then gives the newest gesture and the number of its points in the ink. The page paints its other points over the ink. Thus the person sees each point at once, and no point shows two times. When the app window closes a gesture, its later points change nothing.
 
-With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version of its instrument at the app cursor. A change of another instrument does not end the wait. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A client that sends the field `completed` of its last answer as `known_completed` also gets an answer after each later command. When the command changed nothing on the page, that answer has the new number and no frame part. In the same way, a client of the browser session that sends `known_tabs` or `known_ink` also gets an answer when the project or the ink changed. A request with `cursor_step` or for a saved instrument that no window shows returns at once.
+If no frame takes `page.snapshot` within 5 seconds, the server returns 504. With `follow: true` and a nonempty `known_frame`, the request then waits for a different frame version of its instrument at the app cursor. A change of another instrument does not end the wait. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A client that sends the field `completed` of its last answer as `known_completed` also gets an answer after each later command. When the command changed nothing on the page, that answer has the new number and no frame part. In the same way, a client of the browser session that sends `known_tabs` or `known_ink` also gets an answer when the project or the ink changed. A request with `cursor_step` or for a saved instrument that no window shows returns at once.
 
 A client of the browser session can show an instrument that the app window does not show. The page of Caliper Web does not use this. The client gives its page an ID in the argument `window` and names the instrument in `instrument`. Then the session keeps the steps of this instrument and publishes its page with each frame. Playback continues while such a page shows an instrument, also when the app window shows another page of the app. Two pages with one instrument share its values and its cursor.
 
@@ -518,14 +518,16 @@ The app frame thread compares versions and resolves panels when their data chang
 
 ## Threads and Limits
 
-Requests that read or change app state wait for the app frame thread, which processes them between frames. These requests are instrument list, launch, capture, command execution, and approval lookups. The frame limit applies before command acceptance, except for [event requests](run-control-and-events.md#events). After acceptance, the request waits for execution or the [approval ID](#post-v0commandsname).
+Commands, launches, instrument lists, audio clips and approval lookups wait until the frame thread takes the request. The server sets no time limit for this wait except for [`page.snapshot`](#page-snapshot) and [PNG capture](#get-v0capturepng). If a client needs a time limit, it must end the call itself. The queue holds eight requests. The ninth request gets 503 with `Retry-After: 1`.
+
+After the frame thread takes a command, the request waits for the result or the [approval ID](#post-v0commandsname).
 
 The API applies these limits to calls and requests.
 
 <!-- BEGIN checked registry settings api -->
 | Setting | Value | Application |
 |---|---|---|
-| Frame timeout ms | 5000 | Wait for the frame thread to accept the call. |
+| Frame timeout ms | 5000 | Wait for a frame to draw the PNG capture or take `page.snapshot`. |
 | Launch code life ms | 60000 | Exchange the launch code once within this interval. |
 | Max command body | 1048576 | Count the bytes of the JSON request body. |
 | Max json depth | 64 | Check the depth of the command JSON. |
@@ -562,7 +564,7 @@ The hub has a separate limit for all TCP connections. It counts HTTP requests an
 <!-- by hand: The request handlers have no declaration that maps each limit to a reply or a connection action. -->
 | Limit | Response Beyond Limit |
 |---|---|
-| Wait time for frame thread | 504. A slow launch may still complete |
+| Frame deadline for PNG capture and `page.snapshot` | 504 |
 | Concurrent requests queued for frame thread | 503 with `Retry-After: 1` |
 | Request header size | 431 |
 | Command body size | 413 from header without body read |
@@ -574,7 +576,9 @@ The hub has a separate limit for all TCP connections. It counts HTTP requests an
 
 A held command waits until the command layer replies with the result or the reason for refusal.
 
-The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes. When the client closes its connection during this wait, the request ends and its place is free again. A client that closes only its sending side during this wait ends the request also. Each connection carries one request, thus Caliper drops bytes that arrive during this wait.
+A request with `follow: true` for `events.wait` or `page.snapshot` can wait for a result until the session closes. Keep both sides of the connection open until the answer arrives. Each connection carries one request, and Caliper ignores extra bytes during the wait.
+
+If the client disconnects or closes only its sending side, the server removes the request from the queue. A command that the frame thread already took runs to completion, but the server drops its answer.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, each held command receives its result or `command.shutdown`, and each other pending request receives 503.
 
@@ -604,7 +608,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 | 426 | `GET` on `/v3/stream` or `/v0/stream` was not a WebSocket upgrade. |
 | 501 | The renderer lacks window capture support, or the command uses `Transfer-Encoding`. |
 | 503 | Frame thread queue full, held command limit reached, or app shutdown in progress. |
-| 504 | The frame thread did not accept the request within the frame wait limit. |
+| 504 | No frame drew the PNG capture or took `page.snapshot` before the deadline. |
 
 ## Worked Examples
 

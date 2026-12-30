@@ -2,6 +2,7 @@
 #pragma once
 
 #include "compute/gfx/vulkan_device.h"
+#include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
 
 #include <algorithm>
 #include <limits>
@@ -213,7 +214,8 @@ private:
 public:
     // Copy the same composited pixels to the host and, on a write-only
     // surface, to the acquired image. The pass never needs a second draw.
-    void finish(VkCommandBuffer cmd, const Target& target, const Target* window, VkBuffer readback) const {
+    void finish(VkCommandBuffer cmd, const Target& target, const Target* window,
+                const VulkanFrameReadback* readback) const {
         VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.image = target.image;
@@ -221,7 +223,7 @@ public:
         barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        if (readback) {
+        if (readback && readback->buffer()) {
             barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
             barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
             vk.vkCmdPipelineBarrier(cmd, stage, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -229,12 +231,7 @@ public:
             VkBufferImageCopy region{};
             region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
             region.imageExtent = {extent.width, extent.height, 1};
-            vk.vkCmdCopyImageToBuffer(cmd, target.image, barrier.newLayout, readback, 1, &region);
-            VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-            host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-            vk.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                                    0, 1, &host, 0, nullptr, 0, nullptr);
+            readback->record_copy(vk, cmd, target.image, barrier.newLayout, region);
             if (!window) return;
             stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
             if (window != &target) {

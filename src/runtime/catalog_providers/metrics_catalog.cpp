@@ -8,6 +8,7 @@
 #include <chrono>
 #include <exception>
 #include <unordered_map>
+#include <vector>
 
 namespace caliper_host {
 
@@ -55,18 +56,8 @@ void MetricsCatalog::refresh_now() {
         }
         const std::vector<RunInfo> run_list = store_.runs();
         const std::vector<ScalarSeriesInfo> all = store_.scalar_series();
-        auto snapshot = std::make_shared<MetricsRunSnapshot>();
-        snapshot->rows.reserve(std::max(run_list.size(), all.size()));
         std::unordered_map<std::uint64_t, const RunInfo*> runs;
-        for (auto r = run_list.rbegin(); r != run_list.rend(); ++r) {
-            runs.emplace(r->id, &*r);
-            const auto first = std::lower_bound(all.begin(), all.end(), r->id,
-                [](const ScalarSeriesInfo& s, std::uint64_t id) { return s.run < id; });
-            auto s = first;
-            for (; s != all.end() && s->run == r->id; ++s)
-                snapshot->rows.push_back({r->id, r->name, s->tag, MetricsRunSnapshot::Point{s->last_step, s->last_value}});
-            if (s == first) snapshot->rows.push_back({r->id, r->name, {}, std::nullopt});
-        }
+        for (const auto& run : run_list) runs.emplace(run.id, &run);
 
         std::map<std::string, Series> next;
         {
@@ -112,17 +103,11 @@ void MetricsCatalog::refresh_now() {
             }
             if (!same_ids) ++revision_;
             series_ = std::move(next);
-            runs_ = std::move(snapshot);
             seen_ = rev;
         }
     } catch (const std::exception&) {
         // A failed refresh keeps the last summary; the next one tries again.
     }
-}
-
-std::shared_ptr<const MetricsRunSnapshot> MetricsCatalog::run_snapshot() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return runs_;
 }
 
 bool MetricsCatalog::find(const std::string& id, Series* out) const {

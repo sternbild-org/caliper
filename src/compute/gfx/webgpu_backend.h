@@ -93,16 +93,10 @@ public:
     void release_retired();
     size_t retired_view_count() const { return retired_views_.size(); }
 
-    // Destroys every buffer currently held in the spare reuse pool.
-    void shrink_spare_pool();
-
     // What the backend holds, for the module's counters: live layer buffers, and released buffers
     // kept for reuse (at most spare_pool_limit_ bytes and kSparePoolCount buffers).
     size_t live_buffer_count() const;
     size_t spare_buffer_count() const { return spare_.size(); }
-    uint64_t spare_bytes() const { return spare_bytes_; }
-    uint64_t spare_pool_limit() const { return spare_pool_limit_; }
-    uint64_t arena_capacity() const { return arena_cap_; }
 
     // WebGPU reports the validation of a shader module or pipeline asynchronously, so a hook
     // cannot refuse it at once. Each such error lands here when the browser reports it.
@@ -124,8 +118,8 @@ protected:
     bool on_create_bind_group(uint32_t slot, const BindGroupDesc& d, std::string* error) override;
     void on_destroy(uint64_t handle) override;
     void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool in_use) override;
-    bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool in_use,
-                          std::string* error) override;
+    bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                          uint32_t row_pitch, bool in_use, std::string* error) override;
     void* on_mapped(uint32_t slot) override;
     bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) override;
     bool on_import_texture(uint32_t slot, const ExternalTexture& ext, ImportResult* r) override;

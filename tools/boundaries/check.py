@@ -1,4 +1,7 @@
-"""Reject every boundary violation. No check has a list of exceptions or a base commit."""
+"""Reject every boundary violation in the source tree or a configured native build.
+
+No check permits an exception or compares violations with a base commit.
+"""
 
 import argparse
 from importlib import import_module
@@ -18,10 +21,17 @@ def sources(root, folders):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     folder = Path(__file__).parent
-    parser.add_argument("name", choices=sorted(path.parent.name for path in folder.glob("*/check.py")))
+    commands = parser.add_subparsers(dest="name", required=True)
+    for path in sorted(folder.glob("*/check.py")):
+        name = path.parent.name
+        command = commands.add_parser(name)
+        if name == "links":
+            command.add_argument("root", metavar="build", type=Path)
+        else:
+            command.set_defaults(root=Path("."))
     args = parser.parse_args()
     tool = import_module(f"tools.boundaries.{args.name}.check")
-    errors = [f"{path}: {detail}" for path, detail in tool.scan(Path("."))]
+    errors = [f"{path}: {detail}" for path, detail in tool.scan(args.root)]
     print(f"{args.name}: {len(errors)} violations")
     if errors:
         raise SystemExit("\n".join(errors))
