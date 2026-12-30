@@ -511,6 +511,8 @@ UiPanelDrawOutput UiPanelHost::draw(
         }
         frame.begin(impl_->frame_host(), parent, viewport, body_clip, look, size, stock_plot_selection,
                     ImRect(content_min, content_max), host_child->ID);
+        if (browser)
+            impl_->context->slider_edits.live = impl_->input.sliders.dispatch(content_min, frame.script_input().cursor.step);
     }
     const auto* active_input = &frame.script_input();
     auto unwind_attempt = [&](bool keep_popup_dismissal = false) {
@@ -521,6 +523,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         browser ? frame.initial_states() : input.states);
     auto finish_piece_frame = [&](UiPieceReplay* replay = nullptr) {
         const bool visible = frame.finish(parent.imgui, replay);
+        if (!replay) impl_->context->slider_edits.discard(impl_->input.sliders);
         parent.restore();
         impl_->input.finish(*parent.imgui, *impl_->context->imgui, false);
         return visible;
@@ -707,6 +710,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (!candidate.valid() || (new_source && !cacheable)) {
+        impl_->context->slider_edits.discard(impl_->input.sliders);
         impl_->image_pool.end_frame(true, false);
         out.partial_frame = true;
         out.source_gate.unavailable = true;
@@ -751,7 +755,6 @@ UiPanelDrawOutput UiPanelHost::draw(
     out.pick_writes = std::move(res.pick_writes);
     out.hover_pick = std::move(res.hover_pick);
     out.hover_writes = std::move(res.hover_writes);
-    if (!res.cursor_writes.empty()) impl_->context->slider_edits.publish();
     out.cursor_writes = std::move(res.cursor_writes);
     out.audio_actions = std::move(res.audio_actions);
     out.commands = std::move(res.commands);

@@ -314,6 +314,7 @@ struct UiPieceInput::Host {
         bool captures_body = false;
         bool captured_on_release = false;
         bool pen = false;
+        bool slider = false;
     };
 
     struct Key {
@@ -822,11 +823,17 @@ struct UiPieceInput::Host {
 
     void route(const ImGuiInputEvent& event, Hit target) {
         switch (event.Type) {
-        case ImGuiInputEventType_MousePos:
+        case ImGuiInputEventType_MousePos: {
             pointer = {event.MousePos.PosX, event.MousePos.PosY};
             mouse_source = event.MousePos.MouseSource;
+            auto& left = buttons[ImGuiMouseButton_Left];
+            if (left.slider && left.released_frame < 0 && left.hit.state) {
+                auto& state = *left.hit.state;
+                state.input.sliders.move({pointer.x - state.display_origin.x, pointer.y - state.display_origin.y});
+            }
             move_pointer(motion_hit(pointer));
             break;
+        }
         case ImGuiInputEventType_MouseButton: {
             mouse_source = event.MouseButton.MouseSource;
             const auto index = event.MouseButton.Button;
@@ -846,6 +853,16 @@ struct UiPieceInput::Host {
                     if (state.presented_frame >= context.FrameCount - 1 && state.pen.Contains(local))
                         button.pen = button.captures_body = true;
                 }
+                // A visible slider owns its left drag even when the private
+                // context is busy. Ctrl-click still belongs to text entry.
+                if (!held && !button.pen && index == ImGuiMouseButton_Left && target.state &&
+                    (target.region == Region::body || target.region == Region::popup) &&
+                    focused && !keys[key_index(ImGuiMod_Ctrl)].down) {
+                    auto& state = *target.state;
+                    const ImVec2 local(pointer.x - state.display_origin.x, pointer.y - state.display_origin.y);
+                    button.slider = state.input.sliders.press(local, target.region == Region::popup);
+                    if (button.slider) button.captures_body = true;
+                }
                 if (button.pen || index == ImGuiMouseButton_Left) {
                     if (navigation && navigation != target.state)
                         leave_navigation(*navigation);
@@ -859,7 +876,10 @@ struct UiPieceInput::Host {
             if (auto* owner = button.hit.state) {
                 if (event.MouseButton.Down || button.captured_on_release)
                     move_pointer(button.hit);
-                if (button.hit.region != Region::outside_popup && !button.cancelled)
+                // Never send the same press or release to SliderScalar.
+                if (button.slider) {
+                    if (!event.MouseButton.Down) owner->input.sliders.release();
+                } else if (button.hit.region != Region::outside_popup && !button.cancelled)
                     send(*owner, event);
                 else if (button.hit.region == Region::outside_popup && event.MouseButton.Down &&
                     (index == ImGuiMouseButton_Left || index == ImGuiMouseButton_Right))
@@ -927,6 +947,8 @@ struct UiPieceInput::Host {
             break;
         case ImGuiInputEventType_Focus:
             focused = event.AppFocused.Focused;
+            if (!focused)
+                for (auto* state : pieces) state->input.sliders = {};
             for (auto* state : pieces)
                 if (visible(*state))
                     send(*state, event);
@@ -1470,7 +1492,7 @@ std::uint64_t UiPieceInput::dismissal() const {
 }
 
 bool UiPieceInput::pending_action() const {
-    if (state_->activate_body) return true;
+    if (state_->activate_body || sliders.pending()) return true;
     for (const auto& batch : state_->batches) {
         if (batch.blur) return true;
         for (const auto& event : batch.events)
@@ -1481,6 +1503,7 @@ bool UiPieceInput::pending_action() const {
 }
 
 void UiPieceInput::cancel_actions() {
+    sliders = {};
     // The router may already have sampled a press for the new cursor.
     if (auto* router = state_->host) {
         for (auto& press : router->buttons) {
@@ -1776,6 +1799,7 @@ void UiPieceInput::update_popup_hits(const std::vector<HitRect>& popups, UiPiece
 }
 
 void UiPieceInput::discard_hits() {
+    sliders = {};
     auto& state = *state_;
     state.presented_frame = -1;
     state.pen = {};
@@ -2072,7 +2096,7 @@ bool UiPieceInput::has_queued_action_batch() const {
     const auto& state = *state_;
     if (!state.host || !state.host->visible(state))
         return false;
-    if (state.activate_body || state.dismiss_popup)
+    if (state.activate_body || state.dismiss_popup || sliders.pending())
         return true;
     for (const auto& batch : state.batches) {
         if (batch.blur || batch.dismiss_popup || ImGui::IsMousePosValid(&batch.wheel_position))

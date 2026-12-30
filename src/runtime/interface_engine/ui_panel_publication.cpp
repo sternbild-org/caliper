@@ -175,7 +175,7 @@ UiPiecePopup UiPanelPublication::Display::project_popup(
 bool UiPanelPublication::Display::present(UiPieceReplay& frame, bool publish_input) const {
     std::vector<UiPieceInput::HitRect> popup_rects;
     const auto popup = project_popup(frame, popup_rects);
-    if (!frame.replay(host_child, content_min, body_clip, surface_clip)) {
+    if (!frame.replay(host_child, content_min, body_clip, surface_clip, host.input.sliders.motion())) {
         host.input.release();
         return false;
     }
@@ -228,6 +228,7 @@ bool UiPanelPublication::check_pending(
     if (pending_frame.valid() && (!pending_frame.belongs_to(display.parent.imgui) ||
         gate.unavailable || pending_run_changed)) {
         // A destination change or a run switch invalidates an outstanding upload.
+        display.host.context.slider_edits.discard(display.host.input.sliders);
         discard_pending(display.host.image_pool, display.browser);
         if (pending_run_changed) clear_scan();
     }
@@ -296,7 +297,7 @@ UiPanelPublication::Promotion UiPanelPublication::promote(
         pending_mask_captures.clear();
         scene_provider->set_key_spaces(nullptr);
     }
-    if (!out.cursor_writes.empty()) display.host.context.slider_edits.publish();
+    display.host.context.slider_edits.present(display.host.input.sliders, out.cursor_writes);
     clear_pending_upload(browser);
     shown_step = out.source_gate.step;
     shown_revision = pending_revision;
@@ -374,6 +375,7 @@ void UiPanelPublication::publish(const Display& display, Candidate next, bool pu
     shown_scene_sources = scene_snapshot;
     out.shown_step = shown_step;
     holding_last_good_frame = false;
+    display.host.context.slider_edits.present(display.host.input.sliders, res.cursor_writes);
     display.present(candidate, publish_input);
     if (cacheable)
         last_good_frame = std::move(candidate);

@@ -17,6 +17,7 @@
 #include "runtime/interface_engine/ui_imgui_table.h"
 #include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
+#include "runtime/interface_engine/ui_slider_drag.h"
 #include "runtime/interface_engine/ui_text_layout.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
@@ -42,24 +43,51 @@ struct ImGuiWindow;
 
 namespace caliper_ui {
 
-// The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
-// cursor. The script passes the value of the shown step until then, and a slider draws and returns the value of the
-// person.
+// Keep the logical edit until the page receives the data for its cursor.
+// The live track draws the number from the complete snapshot throughout.
 class UiSliderEdits {
 public:
-    // Draws a slider at the value of the person while the reply for its cursor is on its way.
+    std::optional<UiSliderFrame> live;
+
     template <class Value, class Draw>
     bool draw_track(ImGuiID id, Value& value, Draw draw) {
         if (const auto edit = edits.find(id); edit != edits.end()) value = static_cast<Value>(edit->second.value);
         const bool changed = draw();
-        if (changed) edits[id] = {static_cast<double>(value)};
+        // A live drag can still be refused or adjusted after this call.
+        if (changed && !(live && live->request.id == id && live->request.sequence))
+            edits[id] = {static_cast<double>(value)};
         return changed;
     }
     void publish() {
         for (auto& [id, edit] : edits) edit.published = true;
     }
+    // Only a cursor write that survived the snapshot filter can keep an
+    // edit ahead of the data. State and command results belong to the panel.
+    void present(UiSliderDrag& drag, const std::vector<UiCursorWrite>& writes) {
+        if (!writes.empty()) publish();
+        if (!live) return;
+        const auto& request = live->request;
+        if (request.sequence && !request.changed && !writes.empty() && writes.back().step) {
+            for (auto& track : live->tracks) {
+                if (track.id != request.id) continue;
+                // A step slider can return an adjusted step. A slider in
+                // other units (such as a history index) keeps its own value.
+                const double step = static_cast<double>(*writes.back().step);
+                const bool steps = track.shown == live->step && track.lo <= step && step <= track.hi;
+                track.value = steps ? step : request.value;
+                edits[track.id] = {track.value, true};
+            }
+        }
+        drag.publish(std::move(*live));
+        live.reset();
+    }
+    void discard(UiSliderDrag& drag) {
+        if (live) drag.discard(*live);
+        live.reset();
+    }
     // An edit ends with the reply for its cursor, and when something else moves the cursor.
     void next_frame(std::optional<std::int64_t> page_step) {
+        if (live) live->tracks.clear();
         for (auto it = edits.begin(); it != edits.end();) {
             auto& edit = it->second;
             if (!edit.page_step) edit.page_step = page_step;

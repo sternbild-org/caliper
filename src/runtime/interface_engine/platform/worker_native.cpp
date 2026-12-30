@@ -142,7 +142,9 @@ private:
         std::uint64_t dismissal = 0;
         std::optional<UiStagedScan> scan;
 
-        bool input_changed(const UiFrameInput& now, const caliper::SourceGate& gate) const {
+        bool input_changed(const UiFrameInput& now, const caliper::SourceGate& gate, UiSliderMotion slider) const {
+            // The handle can move before the script writes any panel input.
+            if (slider.dx != 0) return true;
             const auto& before = *sources;
             // The worker can draw the same inputs again for an animation. Its frame
             // number, progress and completion time say nothing about these pixels.
@@ -294,7 +296,6 @@ struct LiveWorker::Generation {
             if (!activation.name.empty()) press.offer(activation.name);
             result = vm.frame(input, backend);
             press.finish(activation);
-            if (!result.cursor_writes.empty()) context->slider_edits.publish();
             if (result.ok() && !service.stop) {
                 content = backend.finish_body();
                 output.area_links = backend.finalize_areas();
@@ -495,6 +496,7 @@ void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport
     images_.begin_frame();
     bindings_.clear();
     input_.begin(*parent.imgui, piece);
+    context.slider_edits.live = input_.sliders.dispatch(min, job.input.cursor.step);
     dismissal_ = input_.dismissal();
     job.service.prepare(piece, images_.source_texture_bank(), provider_ ? provider_->key_mask_readback_bytes() : 0);
     piece.IO.DisplaySize = viewport.Size;
@@ -553,6 +555,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
         input.bound_sources.insert(input.bound_sources.end(), sources.begin(), sources.end());
     }
     auto reject = [&] {
+        job.context->slider_edits.discard(input_.sliders);
         finish_masks(false);
         images_.end_frame(true, false);
         input_.finish(display, *job.context->imgui, false);
@@ -693,6 +696,7 @@ void LiveWorker::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPan
 }
 
 void LiveWorker::discard() {
+    if (candidate_.sources) worker_->context->slider_edits.discard(input_.sliders);
     finish_masks(false);
     candidate_ = {};
     uploads_ = {};
@@ -739,6 +743,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
     if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
+    worker_->context->slider_edits.present(input_.sliders, candidate_.output.cursor_writes);
     if (scan_.active()) candidate_.scan.emplace(std::move(scan_));
     shown_ = std::move(candidate_);
     candidate_ = {};
@@ -813,8 +818,10 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
         panel->promote(anchor.origin, anchor.surface, now, out);
         if (publication) publication->set_frame_count(out.frames);
     }
+    const auto slider = panel->input_.sliders.motion();
+    anchor.move_slider(slider);
     const auto gate = caliper::source_gate(now.bound_sources, cursor_step(now));
-    out.input_changed = mark_previous || panel->shown_.input_changed(now, gate);
+    out.input_changed = mark_previous || panel->shown_.input_changed(now, gate, slider);
     // A new draw can publish pixels that still belong to the previous evaluation.
     if (mark_previous) {
         if (!publish) {
@@ -1150,8 +1157,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         }
         if (placement->uploaded) out.loading = out.running = false;
     } else if (!hidden && !out.error_card && shown_.pixels.valid()) {
-        if (shown_.pixels.replay(anchor, min, clip, surface)) {
-            out.input_changed = shown_.input_changed(input, window_gate);
+        const auto slider = input_.sliders.motion();
+        if (shown_.pixels.replay(anchor, min, clip, surface, slider)) {
+            out.input_changed = shown_.input_changed(input, window_gate, slider);
             out.kept_last_good_frame = !out.published;
             if (!stopped) {
                 project(shown_.pixels, min, surface, true);
