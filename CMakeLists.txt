@@ -740,6 +740,7 @@ if(CALIPER_WITH_BUILDER)
         target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
+        caliper_headless_test(caliper_gfx_draw_tests)
     endif()
     # The blueprint kind in the loader (src/runtime/instrument_host/instrument_blueprint.h): with the
     # builder, caliper_host_lib validates a blueprint-based instrument's blueprint with
@@ -1334,6 +1335,7 @@ if(TARGET caliper_builder_session)
         endif()
         add_test(NAME caliper_app_session COMMAND caliper_app_session_tests "--test-case-exclude=*hidden app*")
         set_tests_properties(caliper_app_session PROPERTIES LABELS "builder" TIMEOUT 0 RUN_SERIAL TRUE)
+        caliper_headless_test(caliper_app_session_tests KEEP_PROGRAM TESTS caliper_app_session)
         # The whole route of an outside agent against the hidden app: Caliper
         # API's command endpoints build, open, render and capture a dashboard,
         # and caliper-mcp calls a command tool (tests/interface/test_app_route.cpp).

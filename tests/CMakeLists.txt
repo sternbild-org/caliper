@@ -430,6 +430,7 @@ target_link_libraries(caliper_login_shell_tests PRIVATE caliper_test_support cal
 set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=long)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
+caliper_headless_test(caliper_login_shell_tests KEEP_MAC TESTS caliper_login_shell)
 
 # The Linux stack test redirects the output of the process-wide signal handler. The Mac test
 # samples a child, and the child program belongs to the builder tests.
@@ -475,7 +476,8 @@ if(APPLE)
     target_link_libraries(caliper_python_native_tests PRIVATE
         caliper_test_support caliper_test_run_marker caliper::sdk glfw imgui)
     add_test(NAME caliper_python_native_tests COMMAND caliper_python_native_tests)
-    caliper_headless_test(caliper_python_native_tests)
+    # Only the Mac builds this binding, thus no Linux job has the entry.
+    caliper_headless_test(caliper_python_native_tests KEEP_MAC)
 
     add_executable(caliper_mouse_latency_tests interface/test_mouse_latency_mac.mm)
     target_link_libraries(caliper_mouse_latency_tests PRIVATE caliper_background caliper_mouse_latency libcaliper imgui_backends glfw)
@@ -976,6 +978,8 @@ set_tests_properties(caliper_export_tests PROPERTIES ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_export_tests")
 set_tests_properties(caliper_export_tests PROPERTIES LABELS "export" TIMEOUT 0
     SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+# The Metal cases exist on the Mac only. Each other case needs no device.
+caliper_headless_test(caliper_export_tests KEEP_MAC)
 
 # ---------------------------------------------------------------------------
 # caliper_torch_tests — the instrument-side torch adapter (adapters/torch.hpp).
@@ -1025,9 +1029,8 @@ endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
 # caliper_embed_tests — the embed C ABI (caliper/embed.h) battery (R4 L2a).
 # Links libcaliper (the embeddable core) and drives it as an embedder would:
 # offscreen core -> load the hello_world fixture -> pump -> read_pixels -> shutdown,
-# plus the refusal gates. Needs a live GPU for the pixel cases (skips like the
-# gfx suite when none is present: counted, exit 77 -> ctest "Skipped"); the
-# gate cases are GPU-free.
+# plus the refusal gates, which need no GPU. The pixel cases need one. They are in the suite gpu,
+# which the entry caliper_embed_tests_gpu runs (exit 77 with no device -> ctest "Skipped").
 # ---------------------------------------------------------------------------
 # install/embed_c_check.c compiles the embed headers as C and checks the version macros.
 add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_check.c)
@@ -1074,16 +1077,20 @@ if(CALIPER_WITH_TORCH)
 else()
     target_compile_definitions(caliper_embed_tests PRIVATE CALIPER_TESTS_NO_TORCH_INSTRUMENTS=1)
 endif()
-add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests)
+# A core opens its device when a canvas attaches. Only the cases that attach one need a GPU.
+add_test(NAME caliper_embed_tests COMMAND caliper_embed_tests --test-suite-exclude=gpu)
+add_test(NAME caliper_embed_tests_gpu COMMAND caliper_embed_tests --test-suite=gpu)
 # The stores this binary opens go to a work folder, never the user's app-data.
-set_tests_properties(caliper_embed_tests PROPERTIES ENVIRONMENT
+set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests")
-set_tests_properties(caliper_embed_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+set_tests_properties(caliper_embed_tests_gpu PROPERTIES LABELS gpu TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu
+    ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_embed_tests_gpu")
+caliper_headless_test(caliper_embed_tests KEEP_PROGRAM)
 
 include(commands/native_examples.cmake)
 
 # The proxies of an instrument process exchange the child protocol and a real Arrow stream with the
-# services of an embed core. The core selects a renderer, thus the entry holds the GPU lock.
+# services of an embed core. No case attaches a canvas, thus no case opens a device.
 if(TARGET caliper_process_services)
     add_executable(caliper_instrument_process_tests commands/test_service_proxies.cpp interface/platform/stderr_posix.cpp)
     target_link_libraries(caliper_instrument_process_tests PRIVATE
@@ -1092,9 +1099,9 @@ if(TARGET caliper_process_services)
         ${apache_arrow_SOURCE_DIR}/cpp/src ${apache_arrow_BINARY_DIR}/src)
     set_target_properties(caliper_instrument_process_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_instrument_process_tests COMMAND caliper_instrument_process_tests)
-    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 SKIP_RETURN_CODE 77
-        RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_instrument_process_tests PROPERTIES LABELS module TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_instrument_process_tests")
+    caliper_headless_test(caliper_instrument_process_tests)
 endif()
 
 # A host program can end with a live core. The test starts one and reads its exit code.
@@ -1523,8 +1530,10 @@ foreach(target IN ITEMS caliper_demo_workspace_tests caliper_pages_tests)
         TIMEOUT 0
         RESOURCE_LOCK gpu
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
-    caliper_headless_test(${target})
 endforeach()
+caliper_headless_test(caliper_demo_workspace_tests)
+# One case lists stream files in the form that only the Mac writes.
+caliper_headless_test(caliper_pages_tests KEEP_MAC)
 # The page cases belong to one module. The demo commands also exercise the shell.
 set_property(TEST caliper_pages_tests APPEND PROPERTY LABELS module)
 
