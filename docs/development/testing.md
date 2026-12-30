@@ -767,6 +767,8 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 `caliper_instrument_process_tests` checks the service proxies of an instrument process on macOS and Linux. The proxies must give the same runs, Arrow data, artifacts, log lines and jobs as the direct service tables. A child that exits must release its pending query.
 
+On Linux with CUDA and Vulkan, `caliper_instrument_surface_tests` starts the instrument process and reads each pixel of its shared images. A test instrument shows a CUDA tensor and an imported allocation there.
+
 `caliper_live_posix_tests` starts a separate producer and uses the shared-memory reader on macOS and Linux.
 It checks discovery, slot claims, view replacement, detach and cleanup after producer death.
 A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
