@@ -100,7 +100,8 @@ TEST_CASE("embed/gate: one core per process; create-destroy cycles twice") {
 
 TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // No canvas yet: frame is a no-op that records an honest error.
@@ -114,8 +115,6 @@ TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
     ev.type = CALIPER_EVENT_MOUSE_MOVE;
     ev.x = 10.0f; ev.y = 10.0f;
     caliper_core_event(core, &ev);
-
-    caliper_core_shutdown(core);
 }
 
 TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown" *
