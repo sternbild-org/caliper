@@ -1,5 +1,7 @@
 #include "core/session/tests/review_fixture.h"
 
+#include <functional>
+
 TEST_CASE("an agent's blueprint edit waits for the person's review with its diff, and the person decides") {
     Fixture f("review-decide");
     CHECK(f.s->review().agent);
@@ -188,4 +190,134 @@ TEST_CASE("an approval after the open blueprint changed applies only the change 
     ok(*f.s, "blueprint.new", json::object(), kUi);
     CHECK(f.s->registry().approve(d.approval).error.code == "history.conflict");
     CHECK(f.s->open_blueprint()->blueprint.sources.empty());
+}
+
+namespace {
+
+// A host that serves camera.set alone and answers the orbit that it gets.
+struct CameraHost : SessionHost {
+    static CommandOutput none() { return CommandOutput::fail(Error("command.not_available", "This host serves camera.set.")); }
+    CommandOutput app_info() override { return none(); }
+    CommandOutput app_instruments() override { return none(); }
+    CommandOutput app_launch(const std::string&) override { return none(); }
+    CommandOutput render_panel(const blueprint::Blueprint&, const PanelData&, int, int) override { return none(); }
+    CommandOutput capture_frame() override { return none(); }
+    CommandOutput camera_command(const std::string&, const json& args) override {
+        return CommandOutput::ok({{"orbit", args.at("orbit")}});
+    }
+};
+
+// Each file of the workspace that a person saves, by its path. The app keeps its own records in the folders `journal`
+// and `session` and in the database workspace.duckdb.
+std::map<std::string, std::string> saved_files(const std::string& ws) {
+    std::map<std::string, std::string> out;
+    for (auto it = fs::recursive_directory_iterator(ws); it != fs::recursive_directory_iterator(); ++it) {
+        const std::string path = fs::relative(it->path(), ws).generic_string();
+        if (path == "journal" || path == "session") it.disable_recursion_pending();
+        else if (it->is_regular_file() && path.rfind("workspace.duckdb", 0) != 0) out[path] = read_text(it->path().string());
+    }
+    return out;
+}
+
+// Runs a command as an agent on one connection, which owns its requests and its jobs.
+CommandResult from_agent(Fixture& f, const std::string& name, json args, bool follow = true) {
+    CommandInvocation inv;
+    inv.name = name;
+    inv.args = std::move(args);
+    inv.origin = kMcp;
+    inv.connection = "agent";
+    CommandResult r = f.s->invoke(std::move(inv));
+    return follow ? f.s->follow_job(std::move(r)) : r;
+}
+
+// One call of a command by an agent. `refusal` is the code of a command that refuses each agent.
+struct AgentCall {
+    std::function<CommandResult(Fixture&)> run;
+    std::string refusal = {};
+};
+
+AgentCall call(const std::string& name, json args, std::string refusal = {}) {
+    return {[=](Fixture& f) { return from_agent(f, name, args); }, std::move(refusal)};
+}
+
+}  // namespace
+
+// The person decides on each change of the open blueprint and of a saved file. A command whose row in
+// registry/commands.toml asks for no review must change neither. A new command of this kind needs a call here.
+TEST_CASE("a command that needs no review changes neither the open blueprint nor a saved file") {
+    const std::map<std::string, AgentCall> calls = {
+        {"approval.cancel", {[](Fixture& f) {
+             const CommandResult asked = from_agent(f, "panel.patch", f.title_patch("Asked"));
+             REQUIRE(asked.error.code == "command.needs_approval");
+             return from_agent(f, "approval.cancel", {{"approval", asked.approval}});
+         }}},
+        {"camera.set", call("camera.set", {{"panel", "world"}, {"orbit", {{"target", {0.0, 0.0, 0.0}}, {"distance", 3.5}, {"azimuth", 40.0}, {"elevation", 25.0}}}})},
+        {"control.set", call("control.set", {{"id", "gain"}, {"value", 40}})},
+        {"cursor.set", call("cursor.set", {{"step", 2}})},
+        {"cursor.step", call("cursor.step", {{"count", -1}})},
+        {"data.import", call("data.import", {{"paths", {"data/more.csv"}}})},
+        {"job.cancel", {[](Fixture& f) {
+             const CommandResult job = from_agent(f, "data.import", {{"paths", {"data/more.csv"}}}, false);
+             REQUIRE(job.ok);
+             return from_agent(f, "job.cancel", {{"job", job.result().at("job")}});
+         }}},
+        {"piece.copy", call("piece.copy", {{"name", "points"}, {"as", "glow_points"}})},
+        {"preview.commit", call("preview.commit", {{"id", "p"}}, "preview.not_allowed")},
+        {"run.fork", call("run.fork", {{"run", "train-1"}}, "run.fork_unavailable")},
+        {"selection.set", call("selection.set", {{"panel", "world"}, {"entity", "dots"}, {"index", 1}})},
+        {"state.set", call("state.set", {{"id", "level"}, {"value", 0.75}})},
+    };
+    for (const CommandDescriptor& d : command_table()) {
+        CAPTURE(d.name);
+        const bool unreviewed = d.agents && d.effect != CommandEffect::read && !d.needs_approval;
+        CHECK((calls.count(d.name) == 1) == unreviewed);
+    }
+
+    for (const auto& entry : calls) {
+        const std::string& name = entry.first;
+        const AgentCall& agent_call = entry.second;
+        CAPTURE(name);
+        Fixture f("review-none-" + name);
+        write_text(f.ws + "/data/more.csv", "step,loss\n0,3.0\n");
+        write_safetensors_f32(f.ws + "/data/cloud.safetensors", "p", {2, 3}, {0, 0, 0, 1, 1, 1});
+        ok(*f.s, "data.import", {{"paths", {"data/cloud.safetensors"}}});
+        ok(*f.s, "source.add", {{"id", "cloud"}, {"catalog", "tensor:cloud_p"}});
+        ok(*f.s, "source.add", {{"id", "act"}, {"catalog", "live:act"}});
+        ok(*f.s, "blueprint.set_text", {{"text", f.text() + panel_text("world", "scene", "scene = \"live:model\"")}});
+        ok(*f.s, "entity.set", {{"panel", "world"}, {"entity", {{"path", "dots"}, {"draw", "points"}, {"bind", {{"positions", "cloud"}}}}}});
+        ok(*f.s, "state.create", {{"id", "level"}, {"type", "number"}, {"default", 0.25}});
+        ok(*f.s, "control.create", {{"id", "gain"}, {"kind", "slider"}, {"bind", "value"},
+                                    {"options", {{"min", 0}, {"max", 100}, {"step", 5}, {"value", 10}}}});
+        ok(*f.s, "instrument.save", {{"id", "dash"}});
+        ok(*f.s, "preview.begin", {{"id", "p"}});
+        CommandInvocation edit;
+        edit.name = "panel.patch";
+        edit.args = f.title_patch("Preview");
+        edit.origin = kAgent;
+        edit.preview = "p";
+        REQUIRE(f.s->invoke(edit).ok);
+        f.s->set_host(std::make_shared<CameraHost>());
+        for (int step : {1, 2, 3}) {
+            TensorResult value = TensorData::allocate(DType::f32, {1});
+            REQUIRE(value.error.ok());
+            *reinterpret_cast<float*>(value.tensor.mutable_data()) = float(step);
+            f.s->history().append("live:act", step, value.tensor);
+        }
+
+        const std::string text = f.text();
+        const auto files = saved_files(f.ws);
+        const CommandResult r = agent_call.run(f);
+        INFO(r.error.code << " at " << r.error.where << ": " << r.error.message);
+        if (agent_call.refusal.empty()) REQUIRE(r.ok);
+        else CHECK(r.error.code == agent_call.refusal);
+        CHECK(f.text() == text);
+        const auto after = saved_files(f.ws);
+        for (const auto& file : files) {
+            CAPTURE(file.first);
+            const auto kept = after.find(file.first);
+            REQUIRE(kept != after.end());
+            CHECK(kept->second == file.second);
+        }
+        f.s->set_host(nullptr);
+    }
 }
