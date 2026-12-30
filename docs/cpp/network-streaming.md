@@ -55,7 +55,9 @@ Each series message carries an absolute start index and a bounded chunk of retai
 
 ## Remote CUDA Streams
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions with `caliper::Session::serve()` and `caliper::Session::connect()`. In a network-only session, `update_source()` and `trigger_source()` synchronize `<caliper/torch.hpp>` CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `histogram()`, enabled `audio()`, and scene calls synchronize them on the caller thread even without viewers. Every `series()` call also synchronizes them on the caller thread without viewers, even with `rate_hz`. Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
+On Linux, CMake builds `libcaliper_cpp.so` for POSIX shared-memory sessions (`open_local()`) and headless network sessions (`caliper::Session::serve()` and `caliper::Session::connect()`). On a supported CUDA device, `open_local()` writes eligible LibTorch views into stream-ordered shared slots ([Linux CUDA Snapshots](zero-copy-tensors.md#linux-cuda-snapshots)). In a network-only session, `update_source()` and `trigger_source()` synchronize `<caliper/torch.hpp>` CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `histogram()`, enabled `audio()`, and scene calls synchronize them on the caller thread even without viewers. Every `series()` call also synchronizes them on the caller thread without viewers, even with `rate_hz`.
+
+Because the sender binds only to `127.0.0.1`, a remote Linux machine with CUDA or NVIDIA GB10 streams through an SSH tunnel. Run `ssh -L <port>:127.0.0.1:<port> <user>@<host>` on your local machine to forward the remote loopback port.
 
 <!-- recipe -->
 ```sh
