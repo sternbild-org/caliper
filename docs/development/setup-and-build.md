@@ -393,8 +393,12 @@ An editor uses the same settings with the repository root as its workspace root.
 
 The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
 
+<!-- recipe -->
 ```sh
-python3 tools/navigation/code_lookup.py refs src/protocol/base/app_paths.h 43 13
+python3 tools/navigation/code_lookup.py symbol app_data_path --language cpp
+python3 tools/navigation/code_lookup.py symbol app_data_path --language cpp \
+  | awk -F'[: ]+' '$4 == "app_data_path" { print $1, $2, $3; exit }' \
+  | { read -r file line col && python3 tools/navigation/code_lookup.py refs "$file" "$line" "$col"; }
 ```
 
 `refs` gives the declaration and each use that the server resolves. Three kinds of use stay out of the result:
@@ -423,8 +427,11 @@ python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.
 
 `unused` lists the uses outside declarations and definitions. It returns status 0 only if the server finds no use and no other line of the same language holds the word. A name that code constructs from strings and a call from another language can still escape it.
 
+<!-- recipe -->
 ```sh
-python3 tools/navigation/code_lookup.py unused src/protocol/base/app_paths.h 43 13
+python3 tools/navigation/code_lookup.py symbol app_data_path --language cpp \
+  | awk -F'[: ]+' '$4 == "app_data_path" { print $1, $2, $3; exit }' \
+  | { read -r file line col && python3 tools/navigation/code_lookup.py unused "$file" "$line" "$col"; }
 ```
 
 `rename` applies the edits of the server and prints the edit count for each file. Then a word search of all tracked files lists each line that keeps the old name as `not changed`. Check these lines. Code for another platform, untyped Python code, comments, documentation and export aliases can need an edit by hand.
