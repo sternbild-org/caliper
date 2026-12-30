@@ -67,7 +67,9 @@ The memory limit caps DuckDB's buffer manager and reserves nothing up front. A q
 | `CALIPER_DUCKDB_<STORE>_THREADS` | one store: `<STORE>` is `DATA`, `METRICS` or `ARTIFACTS` | an integer, 1 to 1024 |
 | `CALIPER_DUCKDB_<STORE>_MEMORY_LIMIT` | one store | a DuckDB size string |
 
-For each setting, the per-store variable wins, then the all-stores variable, then the computed default. An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
+In the three service stores, the per-store variable wins, then `CALIPER_DUCKDB_THREADS` or `CALIPER_DUCKDB_MEMORY_LIMIT`, then the computed default. The workspace database `workspace.duckdb` ignores the thread variables. For its memory limit, `workspace.duckdb` reads `CALIPER_DUCKDB_DATA_MEMORY_LIMIT`, then `CALIPER_DUCKDB_MEMORY_LIMIT`, then its computed default.
+
+An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
 
 <!-- output: Caliper App DuckDB thread configuration diagnostic. -->
 ```
