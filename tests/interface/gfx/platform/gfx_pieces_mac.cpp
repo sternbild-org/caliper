@@ -211,7 +211,7 @@ TEST_CASE("gfx/Metal pieces: the field draws its recorded pattern as the CPU ref
     if (!g) CALIPER_SKIP_NO_GPU("no Metal device");
     Panel panel(*g);
     const cs::Piece piece = ex::attention_field();
-    cd::DrawRuntime rt(*g, false, ex::draw_checks());
+    cd::DrawRuntime rt(*g, false, cd::DrawChecks::pieces());
     cd::Instance in;
     in.program = "head_pattern";
     in.panel = "pattern";
@@ -253,7 +253,7 @@ TEST_CASE("gfx/Metal pieces: the arcs draw instanced and additive, with an ID fo
     if (!g) CALIPER_SKIP_NO_GPU("no Metal device");
     Panel panel(*g);
     const cs::Piece piece = ex::ring_arcs();
-    cd::DrawRuntime rt(*g, false, ex::draw_checks());
+    cd::DrawRuntime rt(*g, false, cd::DrawChecks::pieces());
     cd::Instance in;
     in.program = "tower_arcs";
     in.panel = "tower";
@@ -389,7 +389,7 @@ fn backdrop() -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 1.0, 1.0);
 }
 )";
-    cd::DrawRuntime rt(*g, false, ex::draw_checks());
+    cd::DrawRuntime rt(*g, false, cd::DrawChecks::pieces());
     cd::Instance in;
     in.program = "dots";
     const cp::Verdict v = rt.install(p, in, 1);
@@ -421,7 +421,6 @@ struct FixedFeed final : cd::DrawFeed {
     std::map<std::string, std::vector<cd::DrawState>> states;
     std::uint64_t revision() const override { return rev; }
     std::vector<cd::PanelProgram> programs() const override { return list; }
-    cd::DrawChecks checks() const override { return ex::draw_checks(); }
     void frame(cd::DrawRuntime& rt, cd::FrameInputs* in) override {
         if (rt.instance().program == "tower_arcs") {
             rt.set_resource(version("heads", arcs.heads, 1));

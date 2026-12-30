@@ -7,6 +7,6 @@ publish = false
 description = "Translates one assembled WGSL program to MSL and SPIR-V with Naga, with Caliper's Metal binding map, and describes its bindings."
 
 [dependencies]
-# Pinned exactly; Cargo.lock pins the rest. Changing the version changes every generated
-# output, so regenerate them in the same commit (tools/shaders/generate.py).
+# Naga 31 fixes Metal code for loop values in the continuing block (defined.control_flow).
+# Pin the patch version because it affects generated shader text. Regenerate with tools/shaders/generate.py.
 naga = { version = "=31.0.1", default-features = false, features = ["wgsl-in", "msl-out", "spv-out"] }

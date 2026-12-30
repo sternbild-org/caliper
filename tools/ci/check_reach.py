@@ -112,6 +112,16 @@ def python_cases(args):
     return cases
 
 
+def local_python(roots):
+    """Give each marked case the local gate of its device. The gpu mark names the device, and the case ID does not."""
+    cuda = python_cases([*roots, "-m", "gpu(device='cuda')"])
+    # The Spark has one GPU. These tests check device mismatches across two.
+    multi_gpu = python_cases([*roots, "-m", "gpu(devices=2)"])
+    for case in python_cases([*roots, "-m", "gpu or window or notebook or timing"]):
+        device = "two CUDA devices" if case in multi_gpu else "DGX Spark" if case in cuda else "Mac"
+        yield case, f"Local Python ({device})"
+
+
 def browser_cases(workspace, args):
     # Playwright uses the file, source location and title to identify a case
     # across projects. Its list reporter includes the project before the first separator.
@@ -148,7 +158,8 @@ def browser_suites(steps):
             if line.lstrip().startswith("node "):
                 args = shlex.split(line, comments=True)
                 if args[:2] == ["node", "tools/package/check-js.mjs"] and "--browser" in args[2:]:
-                    for case in browser_cases("tests/install", ["--project=swiftshader", "js-scene.spec.ts"]):
+                    for entry in browser_cases("tests/install", ["--project=swiftshader", "js-scene.spec.ts"]):
+                        _, case = browser_entry(entry)
                         covered["tests/install/" + case].add(job)
                 continue
             if "npm run test:browser " not in line and "npx playwright test " not in line:
@@ -216,6 +227,7 @@ def unit_cases(suite):
             # A class also runs the tests of its mixins.
             for owner in [cls, *(classes[base] for base in bases if base in classes)]:
                 for item in owner.body:
+                    # TestLoader.testMethodPrefix defaults to "test" for both ordinary and async methods.
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                         yield f"{path}::{name}.{item.name}"
 
@@ -286,16 +298,8 @@ def other_suites(sidecar):
     for root in sorted(roots_seen):
         for case in python_cases([root]):
             covered[case]
-    local_roots = ["sdk/python/tests", "tests/acceptance", "tests/commands/interp"]
-    # The Spark has one GPU. These tests check device mismatches across two.
-    multi_gpu = python_cases([*local_roots, "-m", "gpu(devices=2)"])
-    for case in python_cases([*local_roots, "-m", "gpu or window or notebook or timing"]):
-        if case in multi_gpu:
-            covered[case].add("Local Python (two CUDA devices)")
-        elif "cuda" in case.lower():
-            covered[case].add("Local Python (DGX Spark)")
-        else:
-            covered[case].add("Local Python (Mac)")
+    for case, gate in local_python(["sdk/python/tests", "tests/acceptance", "tests/commands/interp"]):
+        covered[case].add(gate)
     for path in Path("tests/interface/headless").glob("test_*.py"):
         covered[path.as_posix()].add("Local notebook (Mac)")
 

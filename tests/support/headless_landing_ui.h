@@ -32,6 +32,8 @@ struct HeadlessLandingUi {
     }
 
     ~HeadlessLandingUi() {
+        // The faces belong to the atlas of this context. A later case on this thread must not find them.
+        sternbild::release_fonts();
         ImGui::DestroyContext(ctx);
     }
 

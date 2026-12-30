@@ -161,6 +161,7 @@ def render_probes(data: dict[str, Any]) -> str:
 
 def render_trace_defaults(data: dict[str, Any]) -> str:
     """Defaults of the trace commands for the model process."""
+    # One trace command must define both pruning thresholds for the model process.
     matches = [
         row
         for row in registry_commands.build(data)
@@ -179,6 +180,7 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
         prop = props.get(key)
         if not isinstance(prop, dict) or "default" not in prop:
             raise ValueError(f"registry/commands.toml: {command.name} args.{key} must define a default")
+        # The schema requires a number from zero through one. Python also treats booleans as integers.
         raw = prop["default"]
         if (
             isinstance(raw, bool)
@@ -193,7 +195,8 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
     lines = [f"# {registry_commands.BANNER}", ""]
     for key, value in values.items():
         lines.append(f"TRACE_{key.upper()} = {value!r}")
-    for key in ("max_n_logits", "desired_logit_prob", "batch_size"):
+    # The command arguments supply the model defaults. The node and edge limits apply to the whole trace.
+    for key in ("max_n_logits", "desired_logit_prob", "batch_size", "update_interval"):
         lines.append(f"TRACE_{key.upper()} = {props[key]['default']!r}")
     for key in ("trace_node_limit", "trace_edge_limit"):
         lines.append(f"{key.upper()} = {data['defaults'][key]!r}")

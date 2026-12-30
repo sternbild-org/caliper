@@ -414,7 +414,12 @@ bool advance_evaluation(cb::CommandInvocation& poll, const Receipt& receipt, con
 CommandState Controller::command_state(const BlueprintRuntime& runtime, const cb::CommandInvocation& poll,
                                        const Receipt& receipt, std::uint64_t generation) {
     const bool same_generation = runtime.blueprint_generation() == generation;
-    if (!receipt) return same_generation ? CommandState::current : CommandState::retired;
+    if (!receipt) {
+        // Detach ends the evaluation's attachment but can leave the same blueprint open.
+        if (!poll.evaluation_owner.empty() && runtime.run_attachment() != poll.evaluation_attachment)
+            return CommandState::retired;
+        return same_generation ? CommandState::current : CommandState::retired;
+    }
     const auto* owner = runtime.stroke_owner(poll);
     const auto& panel = poll.source_panel;
     if (!owner || (panel != owner->bindings.pad && panel != owner->bindings.evidence)) return CommandState::retired;

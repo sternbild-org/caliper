@@ -58,9 +58,9 @@ class SourceCacheTest(unittest.TestCase):
 
     def test_other_workflows_can_restore_the_same_archives_before_the_job_fallback(self):
         key, _ = keys("Build", "macos-release")
-        _, prefixes = keys("Unused Code", "sources")
+        _, prefixes = keys("Boundaries", "sources")
         self.assertEqual(prefixes, ["sources-macOS-ARM64-pins-", "sources-macOS-ARM64-",
-                                    "sources-Unused-Code-sources-macOS-ARM64-"])
+                                    "sources-Boundaries-sources-macOS-ARM64-"])
         self.assertTrue(key.startswith(prefixes[0]))
 
     def test_parallel_jobs_and_shards_save_under_distinct_keys(self):

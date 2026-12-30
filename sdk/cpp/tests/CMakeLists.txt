@@ -60,14 +60,22 @@ get_target_property(_cpp_host caliper_cpp CALIPER_CPP_HOST)
 set(_host_tests "${CMAKE_CURRENT_SOURCE_DIR}/platform")
 target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_system)
 target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
-target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
+# The Mac source checks framework links. Windows needs its own helpers. Linux needs neither.
+if(NOT _cpp_host STREQUAL "linux")
+    target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
+endif()
 if(UNIX)
-    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    # The compute-only sender build stops before tests/CMakeLists.txt. It also needs the attachment case.
     if(APPLE)
-        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_mac.cpp")
+        set(_example mac)
     else()
-        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_other.cpp")
+        set(_example other)
     endif()
+    target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    target_sources(caliper_cpp_sending_tests PRIVATE
+        "${CMAKE_SOURCE_DIR}/tests/commands/platform/test_mnist_attach_posix.cpp"
+        "${CMAKE_SOURCE_DIR}/tests/commands/platform/mnist_attach_${_cpp_host}.cpp"
+        "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_${_example}.cpp")
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
         "${_host_tests}/test_sending_data_views_posix.cpp"
         "${_host_tests}/test_sending_local_views_posix.cpp"

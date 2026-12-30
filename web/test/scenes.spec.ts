@@ -2,25 +2,20 @@
 // must report an explicit refusal for each piece that requires vertex storage. draw_parity.spec.ts compares
 // the app and browser color, ID, and depth targets for the same fixtures.
 //
-// The files come from CALIPER_WASM_DIR, else from sdk/python/caliper/_web, where tools/package/build_wasm.py
-// puts them; without them these tests are skipped.
+// The module is its test build (tests/interface/browser_module).
 
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import path from 'node:path';
-import { REPO, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
+import { testModule } from '../../tests/interface/browser_module/files.js';
+import { serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 
-const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
-const FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 const FIXTURES = ['arrows', 'boxes', 'edges', 'mesh', 'cameras', 'through', 'images'];
-
-test.skip(!FILES.every((f) => fs.existsSync(path.join(WASM, f))), `needs the WebAssembly views in ${WASM}`);
 
 for (const compat of [false, true]) {
   const level = compat ? 'compatibility' : 'core';
   test(`every primitive ${compat ? "reports its unsupported pieces" : "draws with library pieces"} on a ${level} device`, async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
-    const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+    const site = await serve(WEB, testModule(info));
     try {
       await page.goto(site.origin);
       const got = await page.evaluate(async ({ base, compat, fixtures }) => {
@@ -113,7 +108,7 @@ for (const compat of [false, true]) {
 // The scene fixture exposes its library pieces and program identities.
 test('the scene views draw their shapes with the library pieces', async ({ page }, info) => {
   test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
-  const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  const site = await serve(WEB, testModule(info));
   try {
     await page.goto(site.origin);
     const facts = async () => page.evaluate(async ({ base }) => {

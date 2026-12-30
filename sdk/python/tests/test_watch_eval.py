@@ -91,7 +91,8 @@ def eval_env(monkeypatch):
     monkeypatch.setattr(C, "CONTROLS", c)
     monkeypatch.setattr(caliper, "_CTL", c)
     monkeypatch.setattr(C, "WAIT_POLL_S", 0.05)
-    monkeypatch.setattr(caliper, "_auto_tried", False)
+    with caliper.LOCK:
+        caliper._ROUTES.set_auto_tried(False)
     _publish._clear()
     yield c
     with c.lock:
@@ -99,7 +100,7 @@ def eval_env(monkeypatch):
         c.cond.notify_all()
     if c.eval_service is not None:
         c.eval_service.detach()
-    server = caliper._server
+    server = caliper._ROUTES.server()
     if server is not None:
         server.close()
     caliper.close()
@@ -575,7 +576,7 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
     optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
     # Exact watch call from sdk/python/caliper/examples/mnist.py
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
-    server = caliper._server
+    server = caliper._ROUTES.server()
     assert server is not None
 
     stop = threading.Event()
@@ -987,14 +988,15 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
     monkeypatch.setattr(C, "CONTROLS", owner)
     monkeypatch.setattr(caliper, "_CTL", owner)
     monkeypatch.setattr(C, "WAIT_POLL_S", 0.05)
-    monkeypatch.setattr(caliper, "_auto_tried", False)
+    with caliper.LOCK:
+        caliper._ROUTES.set_auto_tried(False)
     _publish._clear()
 
     torch.manual_seed(11)
     model = MnistNet()
     optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
-    server = caliper._server
+    server = caliper._ROUTES.server()
     assert server is not None
     assert type(server).__name__ == "NativeServer"
 
@@ -1494,7 +1496,7 @@ def test_scores_reply_reaches_a_late_subscriber_while_paused(eval_env):
     model = MnistNet()
     optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
-    server = caliper._server
+    server = caliper._ROUTES.server()
     stop = threading.Event()
     progress = threading.Condition()
 
@@ -1574,7 +1576,7 @@ def test_a_training_loop_answers_a_scores_request_before_its_next_update(eval_en
             updated.put(step)
 
     async def go():
-        async with Viewer(caliper._server, EVAL_CAPS) as v:
+        async with Viewer(caliper._ROUTES.server(), EVAL_CAPS) as v:
             turns.put(True)
             await v.state(lambda m: m.run["state"] == "running")
             for tag, step in ((1, 1), (2, 2)):
@@ -2401,7 +2403,7 @@ def test_keyed_replies_reach_late_subscribers_of_each_view_while_paused(eval_env
     model = MnistNet()
     optimizer = torch.optim.Adadelta(model.parameters(), lr=1.0)
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
-    server = caliper._server
+    server = caliper._ROUTES.server()
     stop = threading.Event()
     progress = threading.Condition()
 
@@ -2469,12 +2471,12 @@ def test_keys_of_one_checkpoint_publish_after_every_forward_pass_in_one_batch(ev
 
     model = Watcher(4, 3)
     handle = caliper.watch(model, activations=False, groups=False)
-    server = caliper._server or caliper.serve(port=0)
+    server = caliper._ROUTES.server() or caliper.serve(port=0)
     batches = []
 
     async def go():
         async with Viewer(server, EVAL_CAPS):
-            ring = caliper._routes[0].ring
+            ring = caliper._ROUTES.current()[0].ring
             outer = ring.immediate_publish
 
             def counted(*args, **kwargs):
@@ -2507,12 +2509,12 @@ def test_keys_of_one_checkpoint_publish_after_every_forward_pass_in_one_batch(ev
 def test_a_new_key_past_the_view_limit_is_refused_and_harms_no_view_or_key(eval_env):
     model = _RecordingClassifier(4, 3)
     handle = caliper.watch(model, activations=False, groups=False)
-    server = caliper._server or caliper.serve(port=0)
+    server = caliper._ROUTES.server() or caliper.serve(port=0)
     x = torch.rand(1, 4)
 
     async def go():
         async with Viewer(server, EVAL_CAPS):
-            ring = caliper._routes[0].ring
+            ring = caliper._ROUTES.current()[0].ring
             svc = eval_env.eval_service
             replies = []
             svc.submit(_keyed(x, "first", 1), lambda *r: replies.append(r))
@@ -2578,12 +2580,12 @@ def test_a_failed_publication_is_the_error_reply_of_its_key_only(eval_env, monke
 def test_a_waiting_key_whose_view_lost_its_room_is_refused_at_the_checkpoint(eval_env):
     model = _RecordingClassifier(4, 3)
     handle = caliper.watch(model, activations=False, groups=False)
-    server = caliper._server or caliper.serve(port=0)
+    server = caliper._ROUTES.server() or caliper.serve(port=0)
     x = torch.rand(1, 4)
 
     async def go():
         async with Viewer(server, EVAL_CAPS):
-            ring = caliper._routes[0].ring
+            ring = caliper._ROUTES.current()[0].ring
             svc = eval_env.eval_service
             for i in range(w.MAX_VIEWS - len(ring.views) - 1):
                 caliper.show(torch.zeros(2), f"filler.{i}", rate=0)
@@ -2609,12 +2611,12 @@ def test_a_failure_of_the_publish_step_is_the_error_reply_of_every_key(eval_env,
     from contextlib import contextmanager
     model = _RecordingClassifier(4, 3)
     handle = caliper.watch(model, activations=False, groups=False)
-    server = caliper._server or caliper.serve(port=0)
+    server = caliper._ROUTES.server() or caliper.serve(port=0)
     replies = []
 
     async def go():
         async with Viewer(server, EVAL_CAPS):
-            ring = caliper._routes[0].ring
+            ring = caliper._ROUTES.current()[0].ring
             outer = ring.immediate_publish
             if point == "model_name":
                 monkeypatch.setattr(_publish, "_model_name",
@@ -2678,12 +2680,12 @@ def test_a_key_whose_view_name_is_taken_is_refused(eval_env):
             return self.reply(x)
 
     handle = caliper.watch(Named(), activations=False, groups=False)
-    server = caliper._server or caliper.serve(port=0)
+    server = caliper._ROUTES.server() or caliper.serve(port=0)
     x = torch.ones(1, 4)
 
     async def go():
         async with Viewer(server, EVAL_CAPS):
-            ring = caliper._routes[0].ring
+            ring = caliper._ROUTES.current()[0].ring
             svc = eval_env.eval_service
             caliper.show(torch.zeros(2), "eval.reply.other", rate=0)
             assert "eval.reply.other" in ring.views
@@ -2706,7 +2708,7 @@ def test_a_key_whose_view_name_is_taken_is_refused(eval_env):
 
 
 def test_a_new_watch_keeps_the_reply_views_of_the_keys_that_answered_before(eval_env):
-    server = caliper._server or caliper.serve(port=0)
+    server = caliper._ROUTES.server() or caliper.serve(port=0)
     x = torch.ones(1, 4)
 
     async def go():
@@ -2722,7 +2724,7 @@ def test_a_new_watch_keeps_the_reply_views_of_the_keys_that_answered_before(eval
                     assert replies[0][1]["sources"] == ["eval.reply.a"] and replies[0][1]["tag"] == watch_number
                 finally:
                     handle.remove()
-            assert "eval.reply.a" in caliper._routes[0].ring.views
+            assert "eval.reply.a" in caliper._ROUTES.current()[0].ring.views
 
     run(go())
 

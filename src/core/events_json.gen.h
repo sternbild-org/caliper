@@ -154,14 +154,14 @@ inline constexpr char kEventSchema[] = R"json(
           "items": {
             "type": "number"
           },
-          "minItems": 3,
+          "minItems": 2,
           "maxItems": 3
         },
         {
           "type": "null"
         }
       ],
-      "description": "pick: the point hit, in scene coordinates, or null without depth."
+      "description": "pick: the point hit. A scene gives x, y and z in scene coordinates, or null without depth. An annotation of a plot gives x and y in plot coordinates."
     },
     "pixel": {
       "type": "array",

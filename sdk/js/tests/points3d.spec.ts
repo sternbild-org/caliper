@@ -13,6 +13,7 @@ import path from 'node:path';
 import { openRenderers } from './pages.js';
 import { CAMERA } from '../views/camera.js';
 import { PALETTE } from '../colors/colormap.js';
+import { testModule } from '../../../tests/interface/browser_module/files.js';
 import { bodyPixels, drawn, expect, JS_DIST, serve, shotPath } from '../../../tests/support/browser/util.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../../tests/support/browser/producer.js';
 
@@ -194,16 +195,15 @@ test('a click puts back its short turn and keeps the wheel zoom of the press', a
 });
 
 // The WebAssembly points view draws its points with the library piece points@1 on WebGPU, as the
-// app does. The module draws four cases both ways (web/wasm/src/points_parity.cpp): a 2-D lattice
+// app does. The module draws four cases both ways (tests/interface/browser_module/points_parity.cpp): a 2-D lattice
 // of class labels with labels outside 0 to 255 and NaN, 3-D values through viridis with NaN values
 // and the depth cues, a 3-D selection over the dimmed rest, and 20,000 flat 2-D points. It holds the
 // piece's picture to the native match tests' tolerances: a pixel whose 3 x 3 neighbourhood in the
 // initial payload picture holds one colour has that colour, and any other pixel lies within 1 level of a
 // initial payload colour of its neighbourhood. Every case must be drawn by points@1, with none outside.
 test('the WebAssembly points view draws with points@1 as with its initial payload draw, within the match tolerances', async ({ page }, info) => {
-  test.skip(info.project.name === 'canvas2d' || !HAVE_WASM, 'the WebAssembly views need a WebGPU adapter');
-  const files = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
-  const site = await serve(JS_DIST, (name) => (files.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
+  const site = await serve(JS_DIST, testModule(info));
   try {
     await page.goto(site.origin);
     const report = await page.evaluate(async ({ base }) => {

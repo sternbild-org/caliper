@@ -65,6 +65,7 @@ def _panel_kind_key(root: Path) -> str:
     for variant in definitions["panel"]["oneOf"]:
         panel = definitions[variant["$ref"].removeprefix("#/$defs/")]
         keys.update(key for key in panel["required"] if "const" in panel["properties"][key])
+    # The panel table uses the same kind column for every variant.
     if len(keys) != 1:
         raise ValueError(f"{SCHEMA_REL}: expected a common panel kind field")
     return keys.pop()
@@ -76,6 +77,7 @@ def _panels(blueprint: dict, kind_key: str, controls: bool):
     for program in blueprint["program"]:
         if "panel" in program:
             panel = program["panel"]
+            # A panel row has space for one program pin. A second match would hide the first.
             if panel in pins:
                 raise ValueError(f"ambiguous program for panel {panel!r}")
             pins[panel] = _pin(program["piece"])
@@ -97,6 +99,7 @@ def read(name: str, root: Path) -> Table:
     demo = Path("examples") / example
     sources = []
     match operation:
+        # The replay catalog belongs to the demo as a whole.
         case "replay" if not instruments:
             return _replay(root, demo)
         case "programs" if instruments:

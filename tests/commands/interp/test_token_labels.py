@@ -24,9 +24,6 @@ class SparseTokenizer:
         self.tokens = {0: "\0", 1: "", 2: "None", 65: "A", 256: "<bos>",
                        257: "<eos>", 258: "<pad>", 500: "Ġtail"}
 
-    def __len__(self):
-        return len(self.tokens)
-
     def convert_ids_to_tokens(self, token_id):
         return self.tokens.get(token_id)
 

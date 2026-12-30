@@ -770,39 +770,49 @@ bool SessionImpl::wait_connected(int timeout_ms) const {
 
 // ---- Pump thread ------------------------------------------------------------
 
-bool SessionImpl::flush_scene_pending() {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (!net_) return false;
-    bool more = false;
-    for (auto& [k, vr] : views_) {
+int SessionImpl::send_scene_frames_locked(ConnId conn) {
+    std::vector<SceneSub*> waiting;
+    for (auto& [name, vr] : views_) {
         if (!vr.scene) continue;
-        for (auto& ss : vr.scene->subs) {
-            while (!ss.pending_state.empty() && net_->queued(ss.conn) < caliper_net::kSceneBacklog) {
-                SharedBytes f = std::move(ss.pending_state.front());
-                ss.pending_state.pop_front();
-                if (f) net_->send_bytes(ss.conn, f->data(), f->size(), /*scene=*/true);
-            }
-            if (!ss.pending_state.empty()) more = true;
+        for (SceneSub& sub : vr.scene->subs) {
+            if (sub.conn == conn && sub.waits()) waiting.push_back(&sub);
         }
     }
-    return more;
+    constexpr uint64_t kMillisecond = 1'000'000;
+    const uint64_t now = mono_ns();
+    uint64_t due_ns = now + caliper_net::kMaxPollMs * kMillisecond;
+    while (!waiting.empty()) {
+        if (net_->queued(conn) >= caliper_net::kSceneBacklog) return kSceneDrainPollMs;
+        const auto turn = std::min_element(waiting.begin(), waiting.end(), [](const SceneSub* a, const SceneSub* b) {
+            return a->in_batch() != b->in_batch() ? a->in_batch() : a->last_turn < b->last_turn;
+        });
+        SceneSub& sub = **turn;
+        if (const SharedBytes f = sub.next(now, &next_split_version_, &due_ns)) {
+            net_->send_bytes(conn, f->data(), f->size(), /*scene=*/true);
+            sub.last_turn = ++scene_turn_;
+        } else {
+            waiting.erase(turn);
+        }
+    }
+    return static_cast<int>((due_ns - now + kMillisecond - 1) / kMillisecond);
 }
 
 void SessionImpl::pump_loop_entry(std::weak_ptr<SessionImpl> weak) {
     for (;;) {
         auto self = weak.lock();
         if (!self || self->pump_stop_.load(std::memory_order_acquire)) break;
-        const bool pending_scenes = self->flush_scene_pending();
         const bool deferred = self->retry_deferred_snapshots();
         self->controls_->flush_step_if_due();
         NetSender* net = nullptr;
+        // A deferred snapshot waits for a slot write, as a scene batch waits for the sender.
+        int poll_ms = deferred ? kSceneDrainPollMs : caliper_net::kMaxPollMs;
         {
             std::lock_guard<std::mutex> lk(self->mu_);
             net = self->net_.get();
+            if (!net) break;
+            for (const auto& [conn, peer] : self->peers_)
+                poll_ms = std::min(poll_ms, self->send_scene_frames_locked(conn));
         }
-        if (!net) break;
-        // A deferred snapshot waits for a slot write, as a scene batch waits for the sender.
-        const int poll_ms = (pending_scenes || deferred) ? kSceneDrainPollMs : caliper_net::kMaxPollMs;
         std::vector<NetSender::Ctl> batch = net->wait_control(poll_ms);
         if (self->pump_stop_.load(std::memory_order_acquire)) break;
         for (const auto& ctl : batch) {
@@ -1029,7 +1039,6 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
     int64_t group_id = -1;
     Json resolved;
     std::string view_name = msg.view;
-    std::vector<SharedBytes> scene_frames;
     wire::ViewReply reply;
     reply.request_id = msg.request_id;
     reply.sub = msg.sub;
@@ -1067,24 +1076,15 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
             reply.data_view = Json::object();
             if (net_) net_->send_message(conn, reply);
             const auto pit = peers_.find(conn);
-            const bool piece_form = pit != peers_.end() && pit->second.scene_pieces;
-            scene_frames = vr.scene->initial_state_frames(msg.sub, piece_form, mono_ns(), &next_split_version_);
             SceneSub ss;
             ss.conn = conn;
             ss.sub = msg.sub;
-            ss.piece_form = piece_form;
-            ss.interval_s = max_rate > 0.0 ? 1.0 / max_rate : 0.0;
-            for (auto& f : scene_frames) {
-                if (f) ss.pending_state.push_back(std::move(f));
-            }
-            if (net_) {
-                while (!ss.pending_state.empty() && net_->queued(conn) < caliper_net::kSceneBacklog) {
-                    SharedBytes f = std::move(ss.pending_state.front());
-                    ss.pending_state.pop_front();
-                    if (f) net_->send_bytes(conn, f->data(), f->size(), /*scene=*/true);
-                }
-            }
+            ss.view = vr.name;
+            ss.piece_form = pit != peers_.end() && pit->second.scene_pieces;
+            ss.interval_ns = max_rate > 0.0 ? static_cast<uint64_t>(1e9 / max_rate) : 0;
+            vr.scene->offer_state(ss, mono_ns());
             vr.scene->subs.push_back(std::move(ss));
+            if (net_) send_scene_frames_locked(conn);
             ActiveSub as;
             as.conn = conn;
             as.sub = msg.sub;
@@ -2778,7 +2778,7 @@ bool SessionImpl::emit_scene_batch(
         auto it = views_.find(scene_name);
         if (it == views_.end() || !it->second.scene) return false;
         ViewRecord& vr = it->second;
-        const auto key = std::make_pair(path, part);
+        const EntityPart key{path, part};
         if (!is_static && part != CALIPER_NET_PART_CAMERA) {
             const double r = rate_hz.value_or(vr.scene->rate_hz);
             const auto last = vr.scene_last_emit.find(key);
@@ -2801,7 +2801,10 @@ bool SessionImpl::emit_scene_batch(
     }
 
     const int64_t step_val = std::max<int64_t>(0, step.step);
-    SceneBatch batch = builder(dims, prog_id, seq, now, static_cast<uint64_t>(step_val));
+    const auto batch =
+        std::make_shared<const SceneBatch>(builder(dims, prog_id, seq, now, static_cast<uint64_t>(step_val)));
+    // The queues encode the batch later, where an error cannot reach the script.
+    for (const PackedResource& resource : batch->resources) check_resource(resource);
 
     std::lock_guard<std::mutex> lk(mu_);
     auto it = views_.find(scene_name);
@@ -2815,34 +2818,7 @@ bool SessionImpl::emit_scene_batch(
     } else {
         sr.held_batches[{path, part}] = batch;
     }
-
-    if (net_) {
-        const auto pkey = std::make_pair(path, part);
-        const bool must_deliver = is_static || part == CALIPER_NET_PART_CAMERA;
-        bool wake_pump = false;
-        for (auto& sub : sr.subs) {
-            if (!must_deliver && sub.interval_s > 0.0) {
-                auto lit = sub.last_sent_ns.find(pkey);
-                const uint64_t min_ns = static_cast<uint64_t>(sub.interval_s * 1e9);
-                if (lit != sub.last_sent_ns.end() && now - lit->second < min_ns) continue;
-            }
-            const bool backlogged = !sub.pending_state.empty() || net_->queued(sub.conn) >= caliper_net::kSceneBacklog;
-            if (!must_deliver && backlogged) continue;
-            auto frames = encode_scene_batch(sub.sub, sr.name, batch, /*state=*/false, sub.piece_form,
-                                             &next_split_version_);
-            sub.last_sent_ns[pkey] = now;
-            for (auto& f : frames) {
-                if (!f) continue;
-                if (sub.pending_state.empty() && net_->queued(sub.conn) < caliper_net::kSceneBacklog) {
-                    net_->send_bytes(sub.conn, f->data(), f->size(), /*scene=*/true);
-                } else {
-                    sub.pending_state.push_back(std::move(f));
-                    wake_pump = true;
-                }
-            }
-        }
-        if (wake_pump) net_->wake();
-    }
+    offer_to_scene_locked(sr, batch);
     return true;
 }
 
@@ -2979,20 +2955,7 @@ bool SessionImpl::scene_transform(const std::string& name, const std::string& pa
     item.is_static = is_static;
     item.matrix = col_major_4x4;
     sr.transforms[path] = item;
-    if (net_) {
-        bool wake_pump = false;
-        for (auto& sub : sr.subs) {
-            SharedBytes f = encode_scene_transforms(sub.sub, sr.name, {item}, is_static, /*state=*/false);
-            if (!f) continue;
-            if (sub.pending_state.empty() && net_->queued(sub.conn) < caliper_net::kSceneBacklog) {
-                net_->send_bytes(sub.conn, f->data(), f->size(), /*scene=*/true);
-            } else {
-                sub.pending_state.push_back(std::move(f));
-                wake_pump = true;
-            }
-        }
-        if (wake_pump) net_->wake();
-    }
+    offer_to_scene_locked(sr, item);
     return true;
 }
 
@@ -3023,24 +2986,7 @@ bool SessionImpl::scene_classes(const std::string& name, const std::vector<Scene
     item.is_static = is_static;
     item.classes = std::move(arr);
     sr.classes = item;
-    if (net_) {
-        bool wake_pump = false;
-        for (auto& sub : sr.subs) {
-            SharedBytes f = encode_scene_classes(sub.sub, sr.name, item, /*state=*/false);
-            if (!f) continue;
-            const auto waits = std::find(sub.pending_state.begin(), sub.pending_state.end(), sub.classes);
-            sub.classes = f;
-            if (waits != sub.pending_state.end()) {
-                *waits = std::move(f);  // a newer table replaces the one that waits
-            } else if (sub.pending_state.empty() && net_->queued(sub.conn) < caliper_net::kSceneBacklog) {
-                net_->send_bytes(sub.conn, f->data(), f->size(), /*scene=*/true);
-            } else {
-                sub.pending_state.push_back(std::move(f));
-                wake_pump = true;
-            }
-        }
-        if (wake_pump) net_->wake();
-    }
+    offer_to_scene_locked(sr, item);
     return true;
 }
 
@@ -3056,20 +3002,7 @@ bool SessionImpl::scene_clear(const std::string& name, const std::string& path, 
     item.recursive = recursive;
     item.is_static = is_static;
     sr.apply_clear(item);
-    if (net_) {
-        bool wake_pump = false;
-        for (auto& sub : sr.subs) {
-            SharedBytes f = encode_scene_clear(sub.sub, sr.name, item, /*state=*/false, /*reset=*/false);
-            if (!f) continue;
-            if (sub.pending_state.empty() && net_->queued(sub.conn) < caliper_net::kSceneBacklog) {
-                net_->send_bytes(sub.conn, f->data(), f->size(), /*scene=*/true);
-            } else {
-                sub.pending_state.push_back(std::move(f));
-                wake_pump = true;
-            }
-        }
-        if (wake_pump) net_->wake();
-    }
+    offer_to_scene_locked(sr, item);
     return true;
 }
 

@@ -111,7 +111,7 @@ def test_no_view_call_waits_for_the_device(server, device, hold):
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @requires_cuda
 def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, monkeypatch):
     """Two calls of one view run on two streams, and the stream of the first call is held. The two
@@ -401,11 +401,11 @@ def test_budgets_and_zoom(server, device):
         pytest.mark.skipif(not MPS, reason="no MPS device"),
     )),
     pytest.param("cuda:0", "cpu", marks=(
-        pytest.mark.gpu,
+        pytest.mark.gpu(device="cuda"),
         pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
     )),
     pytest.param("cuda:0", "cuda:0", marks=(
-        pytest.mark.gpu,
+        pytest.mark.gpu(device="cuda"),
         pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
     )),
 ])
@@ -427,7 +427,7 @@ def test_named_points_label_devices(named_points_server, point_device, label_dev
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_named_points_list_labels_with_cuda_default():
     from caliper._net_dataview import Call, DataViewEngine
@@ -449,7 +449,7 @@ def test_named_points_list_labels_with_cuda_default():
     torch.testing.assert_close(payload.aux, torch.tensor(labels, dtype=torch.float32, device="cpu"))
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("point_device", ["cpu", "cuda:0"])
 def test_named_points_subscriber_with_cuda_default(named_points_server, point_device):
@@ -474,7 +474,7 @@ def test_named_points_subscriber_with_cuda_default(named_points_server, point_de
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_named_numpy_points_reject_cuda_labels_with_cuda_default():
     from caliper._net_dataview import Call, DataViewEngine
@@ -497,10 +497,12 @@ def test_named_numpy_points_reject_cuda_labels_with_cuda_default():
 @pytest.mark.gpu
 @pytest.mark.parametrize(("point_device", "label_device"), [
     pytest.param("cpu", "mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="no MPS device"))),
-    pytest.param("cpu", "cuda:0", marks=pytest.mark.skipif(
-        not torch.cuda.is_available(), reason="requires CUDA")),
+    pytest.param("cpu", "cuda:0", marks=(
+        pytest.mark.gpu(device="cuda"),
+        pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
+    )),
     pytest.param("cuda:0", "cuda:1", marks=(
-        pytest.mark.gpu(devices=2),
+        pytest.mark.gpu(device="cuda", devices=2),
         pytest.mark.skipif(torch.cuda.device_count() < 2, reason="requires two CUDA devices"),
     )),
 ])

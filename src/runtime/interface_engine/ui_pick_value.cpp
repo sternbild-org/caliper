@@ -71,18 +71,6 @@ bool UiPickKey::operator==(const UiPickKey& o) const {
     return false;
 }
 
-bool UiPickKey::operator<(const UiPickKey& o) const {
-    if (kind != o.kind)
-        return static_cast<int>(kind) < static_cast<int>(o.kind);
-    switch (kind) {
-        case Kind::None: return false;
-        case Kind::Int: return int_value < o.int_value;
-        case Kind::Number: return num_value < o.num_value;
-        case Kind::String: return str_value < o.str_value;
-    }
-    return false;
-}
-
 bool UiKeySpaceSnapshot::is_key_hovered(const UiPickKey& k) const {
     if (mask && mask->version)
         if (auto value = k.as_int(); value && *value >= 0 && *value < caliper_pick::kMaskKeysMax)
