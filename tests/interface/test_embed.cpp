@@ -895,7 +895,8 @@ TEST_CASE("embed/views: colormap_lut ABI == the bridge's internal LUTs") {
 TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs the "
           "CPU colormap reference" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     const int W = 64, H = 48;
     CaliperCanvasDesc c = offscreen_desc(W, H);
@@ -903,7 +904,6 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (RAW ramp case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -939,7 +939,7 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
     MESSAGE("RAW ramp canvas vs reference: max abs diff = " << diff);
     CHECK(diff == 0);
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 
