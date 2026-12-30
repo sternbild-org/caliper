@@ -299,7 +299,8 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
 
     CaliperCoreDesc d = base_desc();
     d.crash_fn = &record_fault;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(128, 128);
@@ -307,7 +308,6 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (failed-load case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -348,7 +348,7 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
 #endif
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ---------------------------------------------------------------------------
