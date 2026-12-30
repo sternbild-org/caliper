@@ -169,7 +169,7 @@ TEST_CASE("Digit Canvas keeps its tools and its two buttons in its panel") {
         const auto& edit = panel.out.commands.front().args;
         pen["revision"] = edit.at("revision");
         for (const auto& action : edit.at("input"))
-            if (action.at("action") == name) return action;
+            if (action.at("action").get<std::string>() == name) return action;
         return nlohmann::json();
     };
     panel.draw();
