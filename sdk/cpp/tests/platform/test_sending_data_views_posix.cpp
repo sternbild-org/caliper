@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <string>
@@ -105,6 +106,54 @@ TEST_CASE("a data view request with the name of another view leaves the subscrip
     float first = 0.0f;
     std::memcpy(&first, snapshot.data.data, sizeof(first));
     CHECK(first == 30.0f);
+}
+
+TEST_CASE("a series subscriber receives at most the retained values that its data view asks for") {
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "backfill_test";
+    session.serve(options);
+    // Keep more values than either finite budget, then append one value that every subscriber must see.
+    for (int i = 0; i < 5; ++i) REQUIRE(session.series(double(i), "loss"));
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+    // The index of the first value and the count of the values that a subscription receives up to `total`.
+    const auto received = [&](uint32_t sub, uint64_t total) {
+        std::pair<uint64_t, int64_t> out{total, 0};
+        for (wire::Series part; out.first + uint64_t(out.second) < total || !out.second;) {
+            REQUIRE(viewer.wait_for<wire::Series>(&part, [&](const wire::Series& s) { return s.sub == sub; }));
+            if (!out.second) out.first = part.start;
+            out.second += part.values.count();
+        }
+        return out;
+    };
+    const std::map<uint32_t, std::string> data_views = {
+        {1, R"({"budget": {"max_backfill": 0}})"}, {2, R"({"budget": {"max_backfill": 2}})"}, {3, "{}"}};
+    for (const auto& [sub, data_view] : data_views) {
+        wire::Subscribe subscribe;
+        subscribe.sub = sub;
+        subscribe.view = "loss";
+        subscribe.request_id = sub;
+        subscribe.data_view = json(data_view);
+        REQUIRE(viewer.send(subscribe));
+        REQUIRE(viewer.wait_for<wire::ViewReply>(
+            nullptr, [&, id = sub](const wire::ViewReply& r) { return r.request_id == id && r.error.is_null(); }));
+    }
+    REQUIRE(session.series(5.0, "loss"));
+    CHECK(received(1, 6) == std::pair<uint64_t, int64_t>{5, 1});
+    CHECK(received(2, 6) == std::pair<uint64_t, int64_t>{3, 3});
+    CHECK(received(3, 6) == std::pair<uint64_t, int64_t>{0, 6});
+
+    // A new data view of an open subscription.
+    wire::ViewRequest request;
+    request.request_id = 4;
+    request.sub = 3;
+    request.view = "loss";
+    request.data_view = json(R"({"budget": {"max_backfill": 1}})");
+    REQUIRE(viewer.send(request));
+    CHECK(received(3, 6) == std::pair<uint64_t, int64_t>{5, 1});
 }
 
 TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosaic tiles") {

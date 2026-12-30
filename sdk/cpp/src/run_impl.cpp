@@ -106,6 +106,15 @@ void validate_audio_tensor_meta(const std::string& name, const TensorView& sampl
 }
 constexpr int kSceneDrainPollMs = 4;
 
+// Only a series has budget.max_backfill. Without this field, -1 requests all retained values.
+int64_t series_backfill(const Json& resolved) {
+    int64_t count = -1;
+    if (const Json* budget = resolved.find("budget")) {
+        if (const Json* most = budget->find("max_backfill")) most->get_i64(&count);
+    }
+    return count;
+}
+
 std::string random_hex_str(size_t nbytes) {
     std::vector<uint8_t> buf(nbytes);
     platform::secure_random(buf.data(), buf.size());
@@ -1130,13 +1139,8 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
         }
 
         reply.data_view = resolved;
-        int64_t backfill = -1;
-        if (vr.kind == CALIPER_NET_KIND_SERIES) {
-            if (const Json* bf = resolved.find("backfill")) {
-                int64_t bv = 0;
-                if (bf->get_i64(&bv)) backfill = bv;
-            }
-        } else {
+        const int64_t backfill = series_backfill(resolved);
+        if (vr.kind != CALIPER_NET_KIND_SERIES) {
             const std::string key = resolved.dump();
             auto git = group_by_key_.find({vr.name, key});
             if (git == group_by_key_.end()) {
@@ -1272,12 +1276,8 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
             }
         }
 
-        int64_t backfill = -1;
+        const int64_t backfill = series_backfill(resolved);
         if (vr.kind == CALIPER_NET_KIND_SERIES) {
-            if (const Json* bf = resolved.find("backfill")) {
-                int64_t bv = 0;
-                if (bf->get_i64(&bv)) backfill = bv;
-            }
             sit->second.group = -1;
         } else {
             const std::string key = resolved.dump();
