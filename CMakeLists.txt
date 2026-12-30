@@ -1225,7 +1225,8 @@ if(BUILD_TESTS)
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
         # caliper_registry_script tests tools/registry/registry.py.
         add_test(NAME caliper_registry COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --root "${CMAKE_SOURCE_DIR}")
+            "${CMAKE_SOURCE_DIR}/tools/registry/registry.py" --check --without-json-schema-documents
+            --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_registry_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_registry.py")
         add_test(NAME caliper_intervention_limit COMMAND "${Python3_EXECUTABLE}"

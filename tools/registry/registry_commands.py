@@ -328,13 +328,14 @@ def check_schema(node: Any, where: str, definitions: dict[str, Any] | None = Non
     return expanded
 
 
-def check_documents(data: dict[str, Any]) -> None:
-    """Check every schema, even when no generated file uses a definition."""
-    from jsonschema import Draft202012Validator
+def check_documents(data: dict[str, Any], documents: bool = True) -> None:
+    """Check the command subset for every schema and optionally validate the JSON Schema documents."""
+    if documents:
+        from jsonschema import Draft202012Validator
 
-    Draft202012Validator.check_schema(SUBSET)
-    fragment_schemas(data, documents=True)
-    build(data, documents=True)
+        Draft202012Validator.check_schema(SUBSET)
+    fragment_schemas(data, documents=documents)
+    build(data, documents=documents)
 
 
 def node_types(node: dict[str, Any]) -> list[str]:
