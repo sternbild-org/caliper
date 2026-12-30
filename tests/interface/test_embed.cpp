@@ -14,6 +14,7 @@
 #include "embed_fixture.h"
 #include "platform/embed_host.h"
 #include "protocol/platform/process.h"
+#include "../support/core_owner.h"
 #include "../support/scoped_env.h"
 #include <caliper/live.h>
 #include <caliper/live_views.h>
@@ -79,20 +80,22 @@ TEST_CASE("embed/version: the library reports the version of its header; no core
 TEST_CASE("embed/gate: one core per process; create-destroy cycles twice") {
     CaliperCoreDesc d = base_desc();
 
-    CaliperCore* a = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* a = owner.get();
     REQUIRE(a != nullptr);
 
     // A second live core is refused with an honest NULL (not a crash).
-    CaliperCore* b = caliper_core_create(&d);
+    auto second = caliper_test::create_core(d);
+    CaliperCore* b = second.get();
     CHECK(b == nullptr);
 
-    caliper_core_shutdown(a);
+    owner.reset();
 
     // The lock cleared on shutdown, so a fresh create succeeds — twice in one
     // process (the ImGui context + service registry cycle cleanly).
-    CaliperCore* c = caliper_core_create(&d);
+    owner = caliper_test::create_core(d);
+    CaliperCore* c = owner.get();
     REQUIRE(c != nullptr);
-    caliper_core_shutdown(c);
 }
 
 TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
