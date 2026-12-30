@@ -431,7 +431,8 @@ TEST_CASE("embed/get_service: known ids vend the process table; unknown/null ref
     CHECK(caliper_core_get_service(nullptr, CALIPER_METRICS_V1) == nullptr);
 
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // No canvas attached: metrics/jobs are frame-thread-independent and vend now.
@@ -447,8 +448,6 @@ TEST_CASE("embed/get_service: known ids vend the process table; unknown/null ref
     // Unknown id and NULL id -> NULL, never UB.
     CHECK(caliper_core_get_service(core, "does.not.exist.v1") == nullptr);
     CHECK(caliper_core_get_service(core, nullptr) == nullptr);
-
-    caliper_core_shutdown(core);
 }
 
 // A non-frame host thread queries metrics.v1
