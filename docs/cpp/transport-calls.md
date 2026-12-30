@@ -101,8 +101,8 @@ The fields of `ServeOptions` control the direct server.
 | `control` | `std::optional<bool>` | `unset` | Allow or refuse the changes of a client with the control token. Unset keeps the setting of the session, which allows them at the start |
 | `programs` | `std::optional<bool>` | `unset` | Advertise or refuse GPU derive programs, also on the open connections. Unset keeps the setting of the session, which advertises them at the start |
 | `max_connections` | `int` | `64` | Limit at viewer admission (`kDefaultMaxConnections`). This option applies only when `serve()` creates the sender |
-| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)) |
-| `assets_dir` | `std::string` | `empty` | Optional folder of static Caliper Web files served over HTTP |
+| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)). This option applies only when `serve()` creates the sender |
+| `assets_dir` | `std::string` | `empty` | Optional folder of static Caliper Web files served over HTTP. This option applies only when `serve()` creates the sender |
 | `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 | `control_token` | `std::string` | `empty` | Control token (random 32-char hex string when empty) |
 <!-- END checked interfaces fields ServeOptions -->
@@ -131,6 +131,6 @@ The fields of `ConnectOptions` control the hub connection.
 | `session_id` | `std::string` | `empty` | Proposed session ID (hub appends `-2`, `-3` on live collision) |
 | `control` | `std::optional<bool>` | `unset` | Accept or refuse run controls forwarded by a hub started with `--allow-control`. Unset keeps the setting of the session, which accepts them at the start |
 | `programs` | `std::optional<bool>` | `unset` | Advertise or refuse GPU derive programs, also on the open connections. Unset keeps the setting of the session, which advertises them at the start |
-| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)) |
+| `series_retain` | `size_t` | `1048576` | Retained float history per series (`kSeriesNetworkRetain`, see the [series floor](network-streaming.md#security-and-limits)). This option applies only when `connect()` creates the sender |
 | `audio` | `std::optional<bool>` | `unset` | Enable or force off Wire 3.2 `audio` negotiation (reads `CALIPER_AUDIO` when unset) |
 <!-- END checked interfaces fields ConnectOptions -->
