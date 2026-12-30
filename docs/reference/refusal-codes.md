@@ -264,7 +264,7 @@ Codes under `capture.*` originate from `src/app/builder/app_session.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `capture.timeout` | `sdk/python/caliper/agent/caliper_api.py` | The Caliper AI client maps HTTP 504 when frame capture times out in Caliper App. |
+| `capture.timeout` | `sdk/python/caliper/agent/caliper_api.py` | Caliper MCP and the Caliper AI client use this code for HTTP 504 from the PNG capture endpoint. |
 | `capture.unavailable` | `src/app/builder/app_session.cpp` | Frame capture is unavailable on the current renderer or because no frame is ready. |
 
 ### Data Catalog Providers
@@ -568,7 +568,6 @@ Codes under `mcp.*` originate from `src/agent/mcp/app_client.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `mcp.app_busy` | `src/agent/mcp/app_client.cpp` | Caliper API returns HTTP 503 because Caliper App is busy or shuts down. |
-| `mcp.app_timeout` | `src/agent/mcp/app_client.cpp` | Caliper API returns HTTP 504 because the frame thread of Caliper App times out. |
 | `mcp.app_unreachable` | `src/agent/mcp/app_client.cpp` | Caliper MCP cannot reach Caliper API at the address in `api.json`. |
 | `mcp.bad_api_file` | `src/agent/mcp/api_file.cpp` | Caliper MCP cannot read `api.json` or rejects the file schema. |
 | `mcp.bad_command_table` | `src/agent/mcp/app_client.cpp` | The payload from `GET /v0/commands` is malformed or is not a valid command table. |
