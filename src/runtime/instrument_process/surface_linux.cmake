@@ -5,8 +5,8 @@ target_sources(caliper_surface PRIVATE ${_surface_dir}/platform/surface_linux.cp
 target_compile_definitions(caliper_shared_surface PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK)
 target_link_libraries(caliper_shared_surface PUBLIC volk::volk)
 
-# This fixture needs a device that supports both CUDA and Vulkan interop.
-if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET doctest::doctest)
+# This fixture needs the CUDA toolkit and a device that supports both CUDA and Vulkan interop.
+if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET CUDA::cudart AND TARGET doctest::doctest)
     add_subdirectory(${CMAKE_SOURCE_DIR}/tests/support/fixtures/device_tensor
         ${CMAKE_BINARY_DIR}/tests/support/fixtures/device_tensor)
     add_executable(caliper_instrument_surface_tests
