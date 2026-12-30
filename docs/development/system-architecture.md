@@ -68,7 +68,7 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 | `tools/` | Build, package, CI, check, and generator scripts in purpose folders, with no loose root files | Product code uses none of it |
 | `registry/` | The TOML source of product names, codes, limits, versions, demos and environment variables | It is the only source of generated constants |
 
-Product code uses no file of `tests/`, `tools/` or `examples/`. A module test uses the shared fixtures of `tests/`, and a test of an example is in `tests/` or in the folder of the example.
+Product code cannot include files from `tests/`, `tools/` or `examples/` at the repository root. This rule does not cover `tests/` folders inside modules. Module tests can use the shared fixtures in the root `tests/` folder. Tests of examples go in that folder or in the folder of the example.
 
 [Test Structure](testing.md#test-structure) gives the folders of module tests, of tests that span modules and of shared fixtures. [Test Suite Design](testing.md#test-suite-design) gives the kinds of tests and their rules.
 
