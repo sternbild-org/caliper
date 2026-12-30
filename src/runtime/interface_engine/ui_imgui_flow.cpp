@@ -11,7 +11,8 @@ namespace caliper_ui {
 
 namespace {
 
-// The widths of a line add up with a rounding error, and an item that fills its line exactly stays there.
+// Near 4,000 pixels, adjacent float values differ by 1/4096 pixel.
+// A quarter pixel is too small to see but far exceeds the roundoff in the sum of hundreds of item widths.
 constexpr float kRounding = 0.25f;
 
 // The space from the cursor to the visible edge of the panel or of the table column. A clipped parent does not change it,
