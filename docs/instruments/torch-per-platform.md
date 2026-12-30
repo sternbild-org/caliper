@@ -58,7 +58,7 @@ Linux supports headless streams for CUDA training in Caliper Py and Caliper C++.
 
 For network streams, Caliper Py and Caliper C++ copy CUDA data to host buffers. Local Python sessions can use [shared CUDA slots](../python/zero-copy-tensors.md). For [GPU programs](../agents/gpu-programs.md#linux-cuda-inputs), `caliper._producer` translates WGSL to CUDA and reads compatible CUDA tensors in place through NVRTC and the CUDA driver.
 
-The Linux wheel has no desktop viewer. Attach from Caliper App on Linux with Vulkan, from Caliper App on macOS, or from a browser over SSH ([Network Streaming](../python/network-streaming.md)).
+The Linux wheel has no desktop viewer. Attach locally or over SSH from Caliper App on Linux with Vulkan and CUDA. Over SSH, attach from Caliper App on macOS or from a browser ([Network Streaming](../python/network-streaming.md)).
 
 Linux queries CUDA devices without a CUDA context through `libcuda.so.1` (`src/compute/device/cuda/cuda_driver.h`). The probe reads `integrated` to distinguish unified physical memory from discrete VRAM. It reads `pageable_memory_access` and `uses_host_page_tables` for ATS support, and combines them with `map_host`, `unified_address`, and `host_register` for registered storage. On an integrated GPU such as NVIDIA GB10, `MemoryGuard` and `MachineBudget` enforce one shared RAM budget. That budget caps combined process and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`. [Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets) gives the rules.
 
