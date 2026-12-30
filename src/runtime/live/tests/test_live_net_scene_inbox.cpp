@@ -129,20 +129,46 @@ TEST_CASE("a line batch in the piece form has at most the maximum number of stri
     CHECK(strips_of(most + 1) == "the resource source_strip_lengths has 1048577 rows, more than the maximum of 1048576");
 }
 
-TEST_CASE("a point batch in the piece form above the maximum is refused with its count") {
+TEST_CASE("a scene piece reports the first failed check") {
     caliper_net::wire::SceneUpdate update;
-    update.part = "points";
     update.piece = Json::object();
-    update.piece.set("name", "points");
     update.piece.set("version", int64_t(1));
     update.names = {"positions"};
-    // The app compares the count before it reads a row, thus the resource has no bytes behind it.
+    // The reader rejects these counts before it reads any rows.
     const int64_t rows = int64_t(CALIPER_NET_MAX_BATCH_POINTS) + 1;
     const uint8_t first = 0;
-    update.paired.push_back(Section::make("points", CALIPER_NET_DTYPE_U8, {rows, 32}, &first, size_t(rows) * 32));
-    std::vector<Section> arrays;
-    std::vector<std::vector<uint8_t>> owned;
-    std::string why;
-    CHECK_FALSE(caliper_live::scene_piece_arrays(update, 3, &arrays, &owned, &why));
-    CHECK(why == "the resource points has 4194305 rows, more than the maximum of 4194304");
+    const auto resource = [&](const char* name, int64_t count, int64_t stride) {
+        update.paired.push_back(
+            Section::make(name, CALIPER_NET_DTYPE_U8, {count, stride}, &first, size_t(count * stride)));
+    };
+    const auto refusal = [&](uint32_t dims) {
+        std::vector<Section> arrays;
+        std::vector<std::vector<uint8_t>> owned;
+        std::string why;
+        CHECK_FALSE(caliper_live::scene_piece_arrays(update, dims, &arrays, &owned, &why));
+        return why;
+    };
+
+    SUBCASE("excess points with four dimensions") {
+        update.part = "points";
+        update.piece.set("name", "points");
+        resource("points", rows, 32);
+        CHECK(refusal(3) == "points@1's resource points of another layout");
+        CHECK(refusal(4) == "points@1's resource points of another layout");
+        update.paired.front().size = 0;
+        CHECK(refusal(4) == "points@1's resource points of another layout");
+    }
+    SUBCASE("excess segments and two info rows") {
+        update.part = "lines";
+        update.piece.set("name", "lines");
+        resource("segments", rows, 32);
+        resource("info", 2, 12);
+        SUBCASE("missing picks") {
+            CHECK(refusal(3) == "lines@1 resources have another layout");
+        }
+        SUBCASE("excess picks") {
+            resource("picks", rows, 8);
+            CHECK(refusal(3) == "lines@1 resources have another layout");
+        }
+    }
 }
