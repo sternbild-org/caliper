@@ -1,5 +1,5 @@
 // Check the Markdown that an agent reads from the documentation build.
-#include "agent/mcp/tests/mcp_child.h"
+#include "../../../../tests/support/mcp_child.h"
 
 #include <doctest/doctest.h>
 
