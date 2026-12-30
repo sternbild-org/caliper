@@ -465,6 +465,10 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
 
+`ui_panel_publication` keeps the visible frame and a candidate with its input and effects. A linked placement records the count after promotion.
+
+`ui_panel_host` owns the piece, input router and private contexts of a panel. It selects a status view, a live worker or a synchronous draw.
+
 `ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
 
 `ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
@@ -476,6 +480,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_browser_panel_control` draws the Stop or Restart button and checks the display frame for a press. The panel controls the script.
 
 `ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
+
+`ui_foreign_review_card` draws the approval control on the frame thread. The panel receives the decision and the widget record.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 

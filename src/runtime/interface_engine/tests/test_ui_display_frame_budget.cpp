@@ -3,6 +3,7 @@
 
 #include "../../../../tests/support/interface_engine/test_clock.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_input.h"
 
 #include <imgui_internal.h>

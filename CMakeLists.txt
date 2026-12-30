@@ -1265,7 +1265,7 @@ if(BUILD_TESTS)
 endif()
 
 if(CALIPER_WITH_BUILDER)
-    # UBSan checks virtual calls in ui_imgui.cpp. Standalone UI tests need
+    # UBSan checks virtual calls in caliper_ui_imgui. Standalone UI tests need
     # the RunControl type information from run_control.cpp at link time.
     target_link_libraries(caliper_ui_imgui PRIVATE "$<LINK_ONLY:caliper_builder_session>")
     # The graphics integration tests need both the draw host and the app fixtures.

@@ -18,33 +18,11 @@
 
 namespace caliper_ui {
 
-class UiPieceInput;
-
 struct UiWidgetRect {
     std::string kind;                  // "button", "slider", "checkbox", "toggle", "range", "combo", "segmented", "plot", "canvas", etc.
     std::string label;
     std::array<float, 4> rect = {};    // [x, y, w, h] in window coordinates
 };
-
-struct UiForeignReviewInfo {
-    std::string program_id;
-    std::string piece_pin;
-    std::string piece_from;
-    std::string piece_hash;
-    std::string origin;
-    double frame_ms = limits::kFrameMsDefault;
-    std::string limits_summary;
-    std::string source_preview;
-    bool allow_approve = false;
-};
-
-bool draw_ui_foreign_review_card(
-    ImVec2 rect_min,
-    ImVec2 rect_max,
-    const UiForeignReviewInfo& info,
-    const UiLookColors& look,
-    std::vector<UiWidgetRect>* widgets_out = nullptr,
-    const std::string& panel_id = {});
 
 struct UiPlot3DView {
     std::string id;
@@ -210,69 +188,6 @@ public:
     virtual std::shared_ptr<const void> take_viewport_texture_lease() { return {}; }
     virtual void abort_viewport() = 0;
     virtual void retire_piece() {}
-};
-
-class UiPanelHost {
-public:
-    enum class Mode { Synchronous, Live };
-    explicit UiPanelHost(Mode mode = Mode::Synchronous);
-    void stop();
-    void restart();
-    bool busy() const;
-    bool frame_suspended() const;
-    bool stopped() const;
-    // No result for an absent, stopped or refused piece.
-    std::optional<bool> compiled() const;
-    bool control_press();
-    ~UiPanelHost();
-    UiPanelHost(const UiPanelHost&) = delete;
-    UiPanelHost& operator=(const UiPanelHost&) = delete;
-
-    void set_scene_provider(UiSceneProvider* provider);
-
-    void set_piece(
-        std::string program_id,
-        std::string piece_hash,
-        std::string source,
-        const UiFrameLimits& lim = {});
-
-    void set_refused(std::string program_id, UiDiagnostic refusal);
-
-    void set_foreign_review(UiForeignReviewInfo info);
-
-    bool has_ready_live_frame() const;
-    bool kick_live(
-        ImVec2 content_min,
-        ImVec2 content_max,
-        const UiFrameInput& input,
-        const UiLookColors& look);
-
-    UiPanelDrawOutput draw(
-        ImVec2 content_min,
-        ImVec2 content_max,
-        const UiFrameInput& input,
-        const UiLookColors& look,
-        bool stock_plot_selection = false,
-        UiLiveFrameBudget* display_budget = nullptr);
-
-    // Forgets every kept and candidate frame: the input of the panel was replaced, for example by
-    // another run. The next frame starts from the loading surface.
-    void reset_frames();
-
-    const UiDiagnostic& diagnostic() const;
-    std::uint64_t frames_drawn() const;
-    std::size_t collect_garbage();
-    std::size_t current_memory_bytes() const;
-    std::size_t peak_memory_bytes() const;
-    const UiPieceInput& piece_input() const;
-
-private:
-    bool control_press(const std::string& panel_id);
-    void select_piece_context() const;
-    friend class UiPieceContextScope;
-    friend class UiLivePanel;
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace caliper_ui

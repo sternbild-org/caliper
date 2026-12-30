@@ -203,7 +203,7 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Piece Context Scope | `ui_piece_context_scope` (done) | Saved ImGui, ImPlot and ImPlot3D bindings | Caller | Move |
 | Panel Loading Model | `ui_panel_loading` (done) | Panel progress, stage identity, first stage time and last frame | Frame | Owner First |
 | Panel Status View | `ui_panel_status` (done) | None. The view returns the status to the panel. | Frame | Owner First |
-| Foreign Review Card | `ui_foreign_review_card` | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
+| Foreign Review Card | `ui_foreign_review_card` (done) | None. The card returns the approval and its widget record to the panel. | Frame | Owner First |
 | Browser Panel Control | `ui_browser_panel_control` (done) | Last control rectangle and its display frame | Frame | Owner First |
 | Image Texture Pool | `ui_image_texture_pool` (done) | Image records, texture pins, source leases, bank, byte count and retirement queue | Frame | Owner First |
 | Piece Body | `ui_piece_body` (done) | Window loan, vertex spans, span start and byte count | Piece | Owner First |
@@ -212,8 +212,8 @@ Field Row, Sliders and Range, Area Layout and Table use Flow Layout, directly or
 | Image Widgets | `ui_imgui_images` (done) | None. The row ends two copies of the image button. | Piece | Move |
 | ImGui Backend | `ui_imgui.h`, `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` (done) | Backend bindings, disabled style stack, widget records and frame byte accounting | Piece | Owner First |
 | Piece Frame | `ui_piece_frame` (done) | Private frame input, source loans, backend lifetime and recovery state | Frame | Owner First |
-| Panel Publication | `ui_panel_publication` | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
-| Panel Host | `ui_panel_host` | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
+| Panel Publication | `ui_panel_publication` (done) | Shown and candidate frames, their inputs and effects, staged scans and frame count | Frame | Owner First |
+| Panel Host | `ui_panel_host` (done) | Piece identity and status, provider loan, input router, VM, contexts and browser continuation | Frame | Center |
 
 The split follows Platform Conditions. Flow Layout decides when text wraps and tracks whether a row has an item. The sliders call `UiSliderEdits::draw_track` to store edits. Plot reads and writes separate histories for the destination context and the native worker.
 
@@ -221,7 +221,7 @@ This input shares Image Widgets with ImGui Widgets. RGBA images and source image
 
 ImGui Backend remains the center of the class. It records the last mark pick for plots, canvas marks and canvas images. The split gives ImGui Key Marks ownership of that pick. The backend sets and restores the panel bounds that Area Layout returns. Its step is Owner First because the backend adds widget records to a list that the frame clears or takes. The backend counts the bytes for each draw.
 
-Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` now writes the frame count through a pointer. Panel Publication takes this write after promotion and before the page applies the result. Panel Host moves last. Its public declarations go to `ui_panel_host.h`, and `UiSceneProvider` stays in `ui_imgui.h`.
+Piece Frame uses the backend and gives its result to Panel Publication. For a linked frame, `Placement::commit` gives Panel Publication the frame count after promotion and before the page applies the result. Panel Host declares its interface in `ui_panel_host.h`. The scene provider `UiSceneProvider` stays in `ui_imgui.h`.
 
 **`src/runtime/interface_engine/ui_vm.cpp`**
 

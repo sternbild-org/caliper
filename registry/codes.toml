@@ -4070,7 +4070,7 @@ source = "src/runtime/interface_engine/ui_vm.cpp"
 status = "active"
 copies = [
     { file = "src/runtime/interface_engine/ui_vm.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
-    { file = "src/runtime/interface_engine/ui_imgui.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
+    { file = "src/runtime/interface_engine/ui_panel_host.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
     { file = "src/runtime/interface_engine/ui_panel_status.cpp", pattern = '\bcaliper_codes::kProgramUiError\b' },
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kProgramUiError\b' },
 ]
