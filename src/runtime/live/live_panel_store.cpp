@@ -88,11 +88,10 @@ void release_typed(CaliperCore* core, View& v) {
     v.scene.reset();   // a scene view's buffers and targets go back to its layer, then the layer
     v.texture.release_handles(core->renderer.get());
     v.buffers.release(v);
-    v.tex_w = v.tex_h = 0;
+    v.set_target_size(0, 0);
     v.texture.remove(core, v.name);
     v.numeric.clear();
-    v.xs.clear();
-    v.ys.clear();
+    v.clear_plot_buffers();
 }
 
 void erase_view(CaliperCore* core, CaliperLiveViewsState* S, View* v) {
@@ -108,7 +107,6 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 
 }  // namespace
 
-// ---- shared with live_views_draw.cpp -----------------------------------
 void View::record_points(uint64_t n, caliper_gfx::Route route) {
     count = (int64_t)n;
     // The label and the flag come from the route the layer took, never from the tensor's device.
@@ -135,11 +133,7 @@ View& store_panel(CaliperCore* core, std::unique_ptr<View> panel) {
     auto& views = state(core)->views;
     for (auto& old : views) {
         if (old->name != panel->name) continue;
-        panel->placed = old->placed;
-        panel->pos_x = old->pos_x;
-        panel->pos_y = old->pos_y;
-        panel->size_x = old->size_x;
-        panel->size_y = old->size_y;
+        panel->inherit_placement(*old);
         panel->keep_window(*old);
         // A successful texture apply already owns the tensor view of this name.
         if (panel->texture.owns_view()) old->texture.disown();
@@ -187,10 +181,9 @@ bool set_toggle(CaliperCore* core, const char* name, const char* toggle, bool on
     if (!v || !toggle) return false;
     const bool plot = v->kind == CALIPER_LIVE_KIND_SERIES || v->kind == CALIPER_LIVE_KIND_HISTOGRAM;
     if (std::strcmp(toggle, "follow") == 0 && plot) {
-        v->follow = on;
+        v->set_follow(on);
     } else if (std::strcmp(toggle, "log") == 0 && plot) {
-        v->log_y = on;
-        v->fit_once = true;   // a new scale: fit y once, as the browser views do
+        v->set_log(on);
     } else if (std::strcmp(toggle, "rotate") == 0 && v->kind == CALIPER_LIVE_KIND_POINTS) {
         v->panel.set_rotation(on);
     } else if (std::strcmp(toggle, "depth") == 0 && v->kind == CALIPER_LIVE_KIND_POINTS) {
@@ -348,7 +341,7 @@ int caliper_live_views::apply(CaliperCore* core, const CaliperLiveSnapshot* snap
         target->count = (int64_t)target->numeric.samples().size();
         target->path = "cpu-read";
         target->imported = false;
-        target->draw_dirty = true;
+        target->request_plot_draw();
         caliper_stats::note_copy(core, name, (uint64_t)target->numeric.samples().size() * sizeof(float));
     }
     if (!ok) {

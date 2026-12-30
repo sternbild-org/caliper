@@ -105,7 +105,8 @@ def test_watch_is_free_when_nothing_is_attached():
     try:
         import os
         os.environ[CALIPER_SESSION] = "0"
-        caliper._auto_tried = False
+        with caliper.LOCK:
+            caliper._ROUTES.set_auto_tried(False)
         with caliper.watch(net, gradients=True):
             _step(net, "cpu")
         assert caliper._native_core() is None
@@ -175,12 +176,13 @@ def run_env(monkeypatch):
     monkeypatch.setattr(C, "CONTROLS", c)
     monkeypatch.setattr(caliper, "_CTL", c)
     monkeypatch.setattr(C, "WAIT_POLL_S", 0.01)
-    monkeypatch.setattr(caliper, "_auto_tried", False)
+    with caliper.LOCK:
+        caliper._ROUTES.set_auto_tried(False)
     yield c
     with c.lock:
         c.state = C.RUN_RUNNING
         c.cond.notify_all()
-    s = caliper._server
+    s = caliper._ROUTES.server()
     if s is not None:
         s.close()
     caliper.close()
@@ -219,7 +221,7 @@ def test_watch_without_optimizer_starts_nothing(run_env):
     net = Mlp()
     orig = torch.autograd.backward
     with caliper.watch(net, activations=False) as h:
-        assert caliper._server is None and "lr" not in run_env.params
+        assert caliper._ROUTES.server() is None and "lr" not in run_env.params
         assert torch.autograd.backward is orig and h._run is None and h.modules == []
     assert R.SCENE_NAME not in _scene.SCENES
 
@@ -233,8 +235,8 @@ def test_watch_with_optimizer_publishes_the_names(run_env, monkeypatch):
         series.append((name, v)), real(v, name, rate=rate, **kw))[1])
     h = caliper.watch(net, opt)
     try:
-        assert caliper._server is not None and caliper._auto_tried
-        assert caliper._session_route is None
+        assert caliper._ROUTES.server() is not None and caliper._ROUTES.auto_tried()
+        assert caliper._ROUTES.session() is None
         lr = run_env.params["lr"]
         assert (lr.value, lr.min, lr.max, lr.log) == (0.05, 0.05 / 1000, 0.05 * 10, True)
         assert h.modules == ["fc1", "act", "fc2"] and R.SCENE_NAME in _scene.SCENES
@@ -305,7 +307,7 @@ def test_lr_applies_at_the_next_step_and_a_pause_holds_before_the_weights_change
     net = Mlp()
     opt = torch.optim.SGD(net.parameters(), lr=0.05)
     h = caliper.watch(net, opt)
-    server = caliper._server
+    server = caliper._ROUTES.server()
     used = _used_lr(opt)
     after = []                                        # the weights after each step
     stop = threading.Event()
@@ -519,7 +521,7 @@ def test_the_throughput_cost_of_the_hook(run_env):
         plain.append(train(*make()))
         net, opt = make()
         h = caliper.watch(net, opt)
-        viewer = subprocess.Popen([sys.executable, "-c", VIEWER, caliper._server.stream_url,
+        viewer = subprocess.Popen([sys.executable, "-c", VIEWER, caliper._ROUTES.server().stream_url,
                                    "loss", "lr", R.SCENE_NAME], env=env, stdout=subprocess.PIPE,
                                   text=True)
         try:
@@ -530,7 +532,7 @@ def test_the_throughput_cost_of_the_hook(run_env):
             watched.append(train(net, opt))
         finally:
             h.remove()
-            caliper._server.close()
+            caliper._ROUTES.server().close()
             viewer.wait()
             _scene.forget(R.SCENE_NAME)
     p, q = statistics.median(plain), statistics.median(watched)

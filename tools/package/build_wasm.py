@@ -2,6 +2,7 @@
 """Build Caliper's views compiled to WebAssembly (web/wasm) and copy them into the Python package.
 
     python tools/package/build_wasm.py                    # Release, into sdk/python/caliper/_web/
+    python tools/package/build_wasm.py --tests            # and the test build, into web/wasm/build/tests/
     python tools/package/build_wasm.py --config Debug
     EMSDK=<emsdk> python tools/package/build_wasm.py      # Emscripten from an emsdk checkout
 
@@ -17,6 +18,10 @@ caliper-views.wasm, are copied into sdk/python/caliper/_web/, where
 PYTHONPATH=sdk/python and a wheel built from this tree find them (git ignores
 them), and into the caliper package that this Python has installed, if any.
 --out names other folders instead, and --no-copy only builds.
+
+--tests also builds the module with the exports of its tests
+(tests/interface/browser_module) and puts its three files into web/wasm/build/tests/,
+where the browser tests that call those exports read them. They go nowhere else.
 
 Without these files, caliper.serve() and the notebook widgets draw with the
 views written in TypeScript. `python tools/package/fetch_wasm.py` downloads the
@@ -96,8 +101,23 @@ def run(cmd: list[str], env: dict[str, str]) -> None:
         raise Fail(f"`{Path(cmd[0]).name} {' '.join(cmd[1:])}` failed with exit code {e.returncode}", 1)
 
 
-def build(build_dir: Path, config: str, any_version: bool, env: dict[str, str]) -> dict[str, bytes]:
-    """Configure and build web/wasm in build_dir; returns the three files."""
+def built_files(folder: Path) -> dict[str, bytes]:
+    """The three files that the build wrote into folder, checked."""
+    files = {}
+    for name in wasm_views.FILES:
+        p = folder / name
+        if not p.is_file():
+            raise Fail(f"the build did not write {name} into {folder}", 1)
+        files[name] = p.read_bytes()
+    bad = wasm_views.problems(files)
+    if bad:
+        raise Fail("the build's files are not usable: " + "; ".join(bad), 1)
+    return files
+
+
+def build(build_dir: Path, config: str, any_version: bool, env: dict[str, str], tests: bool = False) -> dict[str, bytes]:
+    """Configure and build web/wasm in build_dir; returns the module's three files. With tests, it also
+    puts the files of the test build into wasm_views.TESTS."""
     pin = wasm_views.pinned_emscripten()
     env = emscripten_env(env)
     emcc = tool("emcc", env, f"install Emscripten {pin} with emsdk and set EMSDK to the checkout, "
@@ -116,15 +136,11 @@ def build(build_dir: Path, config: str, any_version: bool, env: dict[str, str]) 
     run([emcmake, cmake, "-S", str(SOURCE), "-B", str(build_dir), "-G", "Ninja",
          f"-DCMAKE_BUILD_TYPE={config}"], env)
     run([cmake, "--build", str(build_dir)], env)
-    files = {}
-    for name in wasm_views.FILES:
-        p = build_dir / name
-        if not p.is_file():
-            raise Fail(f"the build did not write {name} into {build_dir}", 1)
-        files[name] = p.read_bytes()
-    bad = wasm_views.problems(files)
-    if bad:
-        raise Fail("the build's files are not usable: " + "; ".join(bad), 1)
+    files = built_files(build_dir)
+    if tests:
+        run([cmake, "--build", str(build_dir), "--target", "caliper-views-tests"], env)
+        wasm_views.install(built_files(build_dir / "tests"), [wasm_views.TESTS])
+        print(f"build_wasm: the test build is in {wasm_views.describe(wasm_views.TESTS)}")
     return files
 
 
@@ -137,11 +153,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="a folder to copy the three files into, instead of sdk/python/caliper/_web/ "
                          "and the installed package (may be given more than once)")
     ap.add_argument("--no-copy", action="store_true", help="build only")
+    ap.add_argument("--tests", action="store_true",
+                    help="also build the module with the exports of its tests, into web/wasm/build/tests/")
     ap.add_argument("--any-version", action="store_true",
                     help="build with an Emscripten other than the pinned one")
     args = ap.parse_args(argv)
     try:
-        files = build(args.build_dir.resolve(), args.config, args.any_version, dict(os.environ))
+        files = build(args.build_dir.resolve(), args.config, args.any_version, dict(os.environ), args.tests)
     except Fail as e:
         print(f"build_wasm: {e}", file=sys.stderr)
         return e.code

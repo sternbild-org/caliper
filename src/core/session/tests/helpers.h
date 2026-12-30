@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -125,5 +126,48 @@ inline std::string err(caliper_builder::Session& s, const std::string& name, jso
     return r.error.code;
 }
 
+inline std::set<std::string> keys_of(const json& object) {
+    std::set<std::string> out;
+    for (const auto& item : object.items()) out.insert(item.key());
+    return out;
+}
+
+// The fields that the help of panel.data names for one kind of panel, for "control" or for "all panels".
+struct PanelFields {
+    std::set<std::string> always, optional;
+};
+
+inline PanelFields described_panel_fields(const std::string& kind) {
+    const auto* command = caliper_builder::find_command_descriptor("panel.data");
+    REQUIRE(command);
+    const std::string help = command->result.at("properties").at("data").at("description");
+    const std::string start = " " + kind + ": ";
+    const auto at = help.find(start);
+    REQUIRE_MESSAGE(at != std::string::npos, kind);
+    const auto from = at + start.size();
+    std::istringstream words(help.substr(from, help.find('.', from) - from));
+    PanelFields out;
+    auto* names = &out.always;
+    for (std::string word; words >> word;) {
+        if (word.back() == ',') word.pop_back();
+        if (word == "optional") names = &out.optional;
+        else if (word != "and" && word != "of") names->insert(word);
+    }
+    return out;
+}
+
+// Compares the fields of an answer with the help in both directions.
+inline void check_panel_fields(const std::string& kind, const std::set<std::string>& given) {
+    const PanelFields own = described_panel_fields(kind);
+    for (const std::string& name : own.always) CHECK_MESSAGE(given.count(name), kind << " has no field " << name);
+    PanelFields shared;
+    if (kind != "control") shared = described_panel_fields("all panels");
+    for (const std::string& name : shared.always) CHECK_MESSAGE(given.count(name), kind << " has no field " << name);
+    for (const std::string& name : given) {
+        const bool named = own.always.count(name) || own.optional.count(name) || shared.always.count(name) ||
+                           shared.optional.count(name);
+        CHECK_MESSAGE(named, "the help of " << kind << " does not name " << name);
+    }
+}
 
 }  // namespace session_test

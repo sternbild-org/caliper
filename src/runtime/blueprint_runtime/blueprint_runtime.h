@@ -32,6 +32,7 @@
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/scene_layer.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 
 #include <core/commands/command.h>
 #include <core/session/frame_snapshot.h>
@@ -353,8 +354,6 @@ public:
     void invalidate();
     // The same instrument now displays data from another scope. Keep its local layout and values.
     void reset_data_scope();
-
-    void set_limits(const PrepareLimits& limits) { limits_ = limits; invalidate(); }
 
     // The tab shown in each tabs node (blueprint_layout.h); the tab strips change it.
     BlueprintTabChoice& tabs() { return tabs_; }

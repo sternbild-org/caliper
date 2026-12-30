@@ -28,7 +28,6 @@ namespace caliper_host {
 
 class AppSession;
 class LiveCatalog;
-struct MetricsRunSnapshot;
 
 class AppProviders {
 public:
@@ -48,12 +47,10 @@ public:
                  caliper_live::AppProgramHost& programs, const std::string& run, const std::string& stream = {});
     void detach(caliper_live::Attachment& live);
     void refresh_retention(caliper_live::AppProgramHost& programs);
-    void restore(const std::string& run);
     // The names of a live view's dims ("live:attn": layer, query, key), one
     // per dim of its catalog shape, as the stream's payload axes give them;
     // empty for any other source and for a view whose axes carry none.
     std::vector<std::string> dim_names(const std::string& catalog_id) const;
-    std::shared_ptr<const MetricsRunSnapshot> metrics_runs() const;
     // The live views as the last frame() copied them. Null without a session.
     const LiveCatalog* live_views() const;
 

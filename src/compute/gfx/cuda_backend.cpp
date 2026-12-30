@@ -129,7 +129,10 @@ protected:
     bool on_create_render_pipeline(uint32_t, const RenderPipelineDesc&, std::string* error) override {
         return refuse(error);
     }
-    bool on_write_texture(uint32_t, const void*, uint32_t, bool, std::string* error) override { return refuse(error); }
+    bool on_write_texture(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const void*, uint32_t, bool,
+                          std::string* error) override {
+        return refuse(error);
+    }
     bool on_import_texture(uint32_t, const ExternalTexture&, ImportResult* result) override {
         return refuse(&result->reason);
     }

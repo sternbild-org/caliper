@@ -12,6 +12,7 @@ from .._trace_defaults_gen import (
     TRACE_MAX_N_LOGITS,
     TRACE_NODE_LIMIT,
     TRACE_NODE_THRESHOLD,
+    TRACE_UPDATE_INTERVAL,
 )
 
 from dataclasses import dataclass, field
@@ -521,7 +522,7 @@ class Tracer:
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
         batch_size: int | None = TRACE_BATCH_SIZE,
-        update_interval: int = 8,
+        update_interval: int = TRACE_UPDATE_INTERVAL,
     ) -> Graph:
         from ._feature_labels import label_graph_nodes
         from ._publish import _publication_scope

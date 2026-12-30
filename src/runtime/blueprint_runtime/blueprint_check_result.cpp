@@ -4,7 +4,7 @@
 
 #include "core/blueprint/frame_diagnostics.h"
 #include "protocol/caliper_codes.gen.h"
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "protocol/net/sha1.h"
 #include "runtime/blueprint_runtime/blueprint_source_diagnosis.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
@@ -260,7 +260,7 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
             {cmd::BlueprintCheckResult::kPrimitive, p.primitive},
             {cmd::BlueprintCheckResult::kWidth, p.width},
             {cmd::BlueprintCheckResult::kHeight, p.height},
-            {cmd::BlueprintCheckResult::kPngBase64, blueprint_base64(p.png)},
+            {cmd::BlueprintCheckResult::kPngBase64, caliper_net::base64_encode(p.png.data(), p.png.size())},
             {cmd::BlueprintCheckResult::kFrameMs, p.frame_ms},
             {cmd::BlueprintCheckResult::kPeakHeapBytes, p.peak_heap_bytes},
             {cmd::BlueprintCheckResult::kHeapGrowthBytes, p.heap_growth_bytes},
@@ -285,7 +285,7 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
         replay.push_back({
             {cmd::BlueprintCheckResult::kStep, r.step},
             {cmd::BlueprintCheckResult::kOp, r.op},
-            {cmd::BlueprintCheckResult::kPngBase64, blueprint_base64(r.png)},
+            {cmd::BlueprintCheckResult::kPngBase64, caliper_net::base64_encode(r.png.data(), r.png.size())},
             {cmd::BlueprintCheckResult::kChangedPanels, r.changed_panels},
             {cmd::BlueprintCheckResult::kMutatedLinks, r.mutated_links},
             {cmd::BlueprintCheckResult::kLinkedChanged, r.linked_changed},

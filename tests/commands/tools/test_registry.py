@@ -183,6 +183,18 @@ class HelpersTest(unittest.TestCase):
             registry.validate_common_entry("env", "CALIPER_FLAG", entry_bad, allow_value_groups=False)
 
 
+    def test_piece_texture_help_gives_the_texture_limit(self):
+        limits = registry.load_registry(HERE.parent, "limits")["limit"]
+        data = registry.load_registry(HERE.parent, "commands")
+        fields = registry.registry_commands.fragment_schemas(data)["piece_resource"]["properties"]
+        help_text = fields["texels"]["description"]
+        texture = limits["wire_resource_texture_version_max_bytes"]["value"]
+        self.assertIn(f"at most {texture} bytes when published", help_text)
+        # A published buffer has its own, smaller limit.
+        self.assertGreater(texture, limits["wire_resource_version_max_bytes"]["value"])
+        self.assertNotIn("128 MiB", help_text)
+
+
 class VersionsRegistryTest(RegistryFixtureMixin, unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -2117,6 +2129,20 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
+    def test_command_name_pattern_agrees_with_the_command_validator(self):
+        pattern = registry.load_registry(HERE.parent, "names")["kinds"]["mcp_command"]["pattern"]
+        data = registry.load_registry(HERE.parent, "commands")
+        release = data["_versions"]["entries"]["product"]["value"]
+        for name, valid in (("a.b_c", True), ("a2.b", True), ("a_b.c", False), ("a.b.c", False), ("a.2", False)):
+            with self.subTest(name=name):
+                self.assertEqual(re.fullmatch(pattern, name) is not None, valid)
+                data["commands"][0]["former_names"] = [{"name": name, "since": release}]
+                if valid:
+                    registry.registry_commands.validate(data)
+                else:
+                    with self.assertRaisesRegex(ValueError, "former name"):
+                        registry.registry_commands.validate(data)
+
     def test_snake_to_pascal_helper(self):
         self.assertEqual(registry.snake_to_pascal("http_api"), "HttpApi")
         self.assertEqual(
@@ -3255,6 +3281,32 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
         self.assertEqual(code, 1)
         self.assertIn("retired word 'applet' (-> 'instrument') in docs/applet.md: line 1", stderr)
+
+    def test_retired_package_split_keeps_the_same_export(self):
+        self._write(self.root, "pkg/__init__.py", "def view_reply(): pass\n__all__ = ['view_reply']\n")
+        base = self._commit_base()
+        self._write(self.root, "pkg/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 0, error)
+
+    def test_retired_package_rejects_a_new_definition_and_export(self):
+        base = self._commit_base()
+        self._write(self.root, "pkg/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1, error)
+        self.assertIn("pkg/reply.py", error)
+        self.assertIn("pkg/__init__.py", error)
+
+    def test_retired_package_rejects_a_second_export(self):
+        self._write(self.root, "pkg/sub/reply.py", "def view_reply(): pass\n")
+        self._write(self.root, "pkg/sub/__init__.py", "from .reply import view_reply\n__all__ = ['view_reply']\n")
+        base = self._commit_base()
+        self._write(self.root, "pkg/__init__.py", "from .sub import view_reply\n__all__ = ['view_reply']\n")
+        code, _, error = self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+        self.assertEqual(code, 1, error)
+        self.assertIn("pkg/__init__.py", error)
 
     def _limit_table(self, summary="A live view."):
         self._write(self.root, "registry/limits.toml",

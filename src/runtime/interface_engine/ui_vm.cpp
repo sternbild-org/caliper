@@ -1040,9 +1040,7 @@ bool UiVm::collect_garbage_and_recover() {
 }
 
 const UiDiagnostic& UiVm::diagnostic() const { return impl_->diagnostic; }
-const UiFrameLimits& UiVm::limits() const { return impl_->limits; }
 bool UiVm::ready() const { return impl_->ready && impl_->diagnostic.ok(); }
-std::size_t UiVm::loaded_source_bytes() const { return impl_->guard.source_bytes(); }
 std::size_t UiVm::current_memory_bytes() const { return impl_->memory.current_bytes; }
 std::size_t UiVm::peak_memory_bytes() const { return impl_->memory.peak_bytes; }
 

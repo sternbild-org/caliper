@@ -106,7 +106,8 @@ Message call(Message request) {
                 return failure("The log queue closed.");
         }
         until = deadline();
-    } else if (!status && !lock.try_lock_until(until)) {
+    // try_lock_until has no ThreadSanitizer build with libstdc++ 14 (GCC bug 121496).
+    } else if (!status && !lock.try_lock_for(until - Clock::now())) {
         end_exchange(request, status, "wait to send", ETIMEDOUT);
         return failure("The instrument service timed out.");
     }

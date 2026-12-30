@@ -87,8 +87,6 @@ struct LoaderRecord {
     std::string last_status;  // "never", "ok" or "error"
     std::string last_error_code;
     std::string last_error_message;
-
-    nlohmann::json to_json() const;
 };
 
 struct RunResult {

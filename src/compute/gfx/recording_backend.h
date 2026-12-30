@@ -37,7 +37,6 @@ public:
 
     struct Submitted { Serial serial; Frame frame; };
     const std::vector<Submitted>& submitted() const { return submitted_; }
-    void set_keep_frames(bool keep) { keep_frames_ = keep; }   // off for timing runs
     void clear_log() { ops_.clear(); submitted_.clear(); }
 
     void set_auto_complete(bool on) { auto_complete_ = on; }
@@ -60,8 +59,8 @@ protected:
     bool on_create_bind_group(uint32_t slot, const BindGroupDesc& d, std::string* error) override;
     void on_destroy(uint64_t handle) override;
     void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool in_use) override;
-    bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool in_use,
-                          std::string* error) override;
+    bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                          uint32_t row_pitch, bool in_use, std::string* error) override;
     void* on_mapped(uint32_t slot) override;
     bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) override;
     bool on_import_texture(uint32_t slot, const ExternalTexture& ext, ImportResult* r) override;
@@ -85,7 +84,6 @@ private:
     std::vector<Tex> textures_;
     std::vector<std::vector<uint8_t>> readbacks_;
     std::vector<Serial> pending_;
-    bool keep_frames_ = true;
     bool auto_complete_ = true;
     double gpu_ms_ = -1;
 };
