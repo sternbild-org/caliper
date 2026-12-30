@@ -54,6 +54,9 @@ struct Sample {
 };
 
 struct Rendering {
+    // The renderers of this thread. The owner of a shared font atlas is one of them.
+    static inline thread_local std::unordered_map<ImGuiContext*, Rendering*> of_context;
+
     std::shared_ptr<Display> display;
     gpu::VulkanDevice& d;
     linux_vk::Targets targets;
@@ -77,10 +80,17 @@ struct Rendering {
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
         : display(std::move(owner)), d(*display->device()), targets(d), window(w) {
         targets.surface = surface;
+        of_context.emplace(context, this);
     }
 
     ~Rendering() {
         Context current(context);
+        of_context.erase(context);
+        if (backend) {
+            caliper_ui::list_owned_textures();   // the list of the last frame can name freed atlas pages
+            for (auto* tex : ImGui::GetPlatformIO().Textures)
+                if (samples.count(tex->TexID)) forget(tex);
+        }
         for (auto& entry : samples)
             ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(entry.first));
         samples.clear();
@@ -88,10 +98,7 @@ struct Rendering {
         tensors.reset();
         for (auto& entry : textures) graphics->release(entry.second.handle);
         graphics.reset();
-        if (backend) {
-            caliper_ui::list_owned_textures();   // the list of the last frame can name freed atlas pages
-            ImGui_ImplVulkan_Shutdown();
-        }
+        if (backend) ImGui_ImplVulkan_Shutdown();
         if (platform) ImGui_ImplGlfw_Shutdown();
         for (auto& frame : frames) {
             if (frame.acquired) d.vk.vkDestroySemaphore(d.device, frame.acquired, nullptr);
@@ -225,24 +232,65 @@ struct Rendering {
         return true;
     }
 
+    static void forget(ImTextureData* tex) {
+        tex->SetTexID(ImTextureID_Invalid);
+        tex->BackendUserData = nullptr;
+        tex->SetStatus(ImTextureStatus_Destroyed);
+    }
+
+    // Serves a request of ImGui for one of its textures, such as a page of the font atlas. The
+    // backend of ImGui waits for the whole queue after each upload, and the queue can hold a
+    // submission that waits for the model. An upload of the graphics layer has no wait.
+    void serve(ImTextureData* tex) {
+        const auto pitch = uint32_t(tex->GetPitch());
+        gpu::Texture page{uintptr_t(tex->BackendUserData)};
+        if (tex->Status == ImTextureStatus_WantCreate) {
+            page = graphics->create_texture({uint32_t(tex->Width), uint32_t(tex->Height), gpu::Format::RGBA8Unorm,
+                                             gpu::kSampled | gpu::kCopyDstTex, "ImGui texture"});
+            const bool written = page && graphics->write_texture(page, tex->GetPixels(), pitch);
+            const auto id = written ? graphics->imgui_texture_id(page) : 0;
+            if (!id) {
+                const auto reason = graphics->last_error();
+                if (page) graphics->release(page);
+                throw std::runtime_error("No texture for ImGui. " + reason);
+            }
+            tex->SetTexID(id);
+            tex->BackendUserData = reinterpret_cast<void*>(uintptr_t(page.id));
+            tex->SetStatus(ImTextureStatus_OK);
+        } else if (tex->Status == ImTextureStatus_WantUpdates) {
+            const auto& area = tex->UpdateRect;
+            if (!graphics->write_texture(page, area.x, area.y, area.w, area.h, tex->GetPixelsAt(area.x, area.y), pitch))
+                throw std::runtime_error("No update of a texture of ImGui. " + graphics->last_error());
+            tex->SetStatus(ImTextureStatus_OK);
+        } else if (tex->Status == ImTextureStatus_WantDestroy && tex->UnusedFrames > 0) {
+            graphics->release(page);  // the image stays until the last frame that drew it ends
+            forget(tex);
+        }
+    }
+
     void draw(ImDrawData* data, VkCommandBuffer cmd) {
         Dispatch dispatch(display.get());
         // The atlas can grow while a shared canvas draws. Allocate and
         // update those pages in the owner's pool, which outlives the canvas.
+        // The owner does not record that a canvas drew its page. A canvas
+        // frame ends on the GPU before canvas_render() returns, thus the
+        // owner never releases a page that such a frame still reads.
         auto* atlas = ImGui::GetIO().Fonts;
         if (atlas->OwnerContext && atlas->OwnerContext != context) {
-            Context owner(atlas->OwnerContext);
-            for (auto* tex : atlas->TexList)
-                if (tex->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(tex);
+            const auto owner = of_context.find(atlas->OwnerContext);
+            if (owner == of_context.end())
+                throw std::runtime_error("The owner of the shared font atlas has no renderer.");
+            update_textures(atlas->TexList, [&](ImTextureData* tex) { owner->second->serve(tex); });
         }
+        if (data->Textures) update_textures(*data->Textures, [this](ImTextureData* tex) { serve(tex); });
         if (tensors)
             for (auto* list : data->CmdLists)
                 for (auto& command : list->CmdBuffer)
                     if (!command.UserCallback && !command.TexRef._TexData)
                         command.TexRef._TexID = tensors->draw(command.TexRef._TexID, submitted + 1);
-        draw_with_texture_timings(data, ImGui_ImplVulkan_UpdateTexture, [&] {
-            ImGui_ImplVulkan_RenderDrawData(data, cmd);
-        });
+        auto* textures = std::exchange(data->Textures, nullptr);  // serve() did each request of this draw
+        ImGui_ImplVulkan_RenderDrawData(data, cmd);
+        data->Textures = textures;
         // A replay can use the raw ID without another call to sample().
         for (const auto* list : data->CmdLists)
             for (const auto& command : list->CmdBuffer) {

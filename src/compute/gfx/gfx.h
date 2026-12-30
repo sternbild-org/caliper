@@ -467,7 +467,11 @@ public:
 
     // Ordered before the next submit, after the submits already made (queue order).
     bool  write_buffer(Buffer b, uint64_t offset, const void* data, uint64_t size);
-    bool  write_texture(Texture t, const void* data, uint32_t row_pitch);
+    bool  write_texture(Texture t, const void* data, uint32_t row_pitch);   // the whole texture
+    // One region of a texture that has contents. `data` starts at the first texel of the region.
+    // After a refused write, the texture needs a write of the whole.
+    bool  write_texture(Texture t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                        uint32_t row_pitch);
     // False when all buffer and texture writes have completed. Other backends use the queue fence.
     virtual bool uploads_pending() const { return true; }
     // With kCapPersistentMap: a host_visible buffer's memory, or an import's when the CPU can read
@@ -548,8 +552,8 @@ protected:
     virtual void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
                                  bool in_use) = 0;
     // False with the reason when the upload failed; the texture then keeps no new contents.
-    virtual bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool in_use,
-                                  std::string* error) = 0;
+    virtual bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                                  uint32_t row_pitch, bool in_use, std::string* error) = 0;
     virtual void* on_mapped(uint32_t slot) = 0;
     // Fills route, bytes_copied and reason; the core sets the handle, path and the stats.
     virtual bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) = 0;
