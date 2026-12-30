@@ -72,6 +72,9 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Fail the Linux source list for the required check
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        run: exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
