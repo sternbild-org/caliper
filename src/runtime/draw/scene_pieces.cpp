@@ -189,6 +189,7 @@ struct ScenePieces::Program {
     std::string id;
     std::string path;
     Primitive primitive = Primitive::Points;
+    EntityId entity;
     std::shared_ptr<Converted> conv;
     const cs::Piece* piece = nullptr;
     std::uint32_t pick_id = 0;
@@ -823,7 +824,45 @@ void ScenePieces::drop(const std::string& path, Primitive p, bool fixed) { parts
 
 void ScenePieces::clear() {
     parts_.clear();
+    source_parts_.clear();
+    source_overrides_.clear();
     refused_.clear();
+}
+
+// Only the owner writes class colors. A panel can still show the previous table.
+void ScenePieces::resolve_classes(const caliper_scene::SceneTree& tree) {
+    std::vector<std::uint32_t> texels;
+    for (auto& [key, c] : parts_) {
+        if (c->error != InputError::none || c->class_ids.empty() || c->classes_revision == tree.classes_revision())
+            continue;
+        if (c->classes_revision != ~0ull) c = std::make_shared<Converted>(*c);
+        if (texels.empty()) {
+            texels.resize(65536);
+            tree.class_texels(texels.data());
+        }
+        PieceBatch::Resource& r = c->resources[c->class_resource];
+        if (c->piece == "segmentation") {
+            for (std::size_t i = 0; i < kPaletteSize; ++i) put(r.bytes, i * 4, &texels[i], 4);
+        } else {
+            const std::size_t stride = c->piece == "points" ? 32 : 64, at = c->piece == "points" ? 16 : 52;
+            for (std::size_t i = 0; i < r.count; ++i) {
+                const std::int32_t id = c->class_ids.size() == 1 ? c->class_ids[0]
+                                        : i < c->class_ids.size() ? c->class_ids[i]
+                                                                  : -1;
+                const std::uint32_t rgba = class_color(texels, id);
+                put(r.bytes, i * stride + at, &rgba, 4);
+            }
+        }
+        c->classes_revision = tree.classes_revision();
+        c->generation = ++generation_;
+    }
+}
+
+void ScenePieces::use_source(const ScenePieces& source) {
+    parts_.clear();
+    overrides_.clear();
+    source_parts_ = source.parts_;
+    source_overrides_ = source.overrides_;
 }
 
 void ScenePieces::set_override(const std::string& path, Primitive p, PieceBatch batch) {
@@ -847,7 +886,7 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
     counts_ = ShapeCounts{};
     std::vector<std::unique_ptr<Program>> next;
     bool changed = false;
-    std::vector<std::uint32_t> texels;
+    resolve_classes(tree);
     const bool through = bool(state.through);
     errors_.clear();
     if (!frustum_) {
@@ -867,6 +906,8 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
         const EntityId e = tree.entity_at(idx);
         if (!tree.drawable(e)) continue;
         const std::string& path = tree.path(e);
+        const bool live = tree.from_source(e);
+        const char* prefix = live ? "source:" : "scene:";
         // A camera entity's frustum: frustum@1, with the camera's frame and image plane in its
         // matrix as the scene core composes them; none in 2-D, as the scene core draws none.
         // The camera looked through draws no frustum, as in the scene core.
@@ -875,7 +916,8 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
                 errors_.push_back({path, caliper_codes::kScenePieceInput, input_error_message(frustum_->error)});
             } else {
                 auto pr = std::make_unique<Program>();
-                pr->id = "scene:" + path + "#camera";
+                pr->entity = e;
+                pr->id = prefix + path + "#camera";
                 pr->path = path;
                 pr->primitive = Primitive::Lines;
                 pr->frustum = true;
@@ -914,8 +956,11 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
                      input_error_message(kind)});
             };
             std::shared_ptr<Converted> c;
-            if (auto o = overrides_.find({path, k}); o != overrides_.end()) c = o->second;
-            else if (auto q = parts_.find({{path, k}, tree.batch_static(e, prim)}); q != parts_.end()) c = q->second;
+            const auto& overrides = live ? source_overrides_ : overrides_;
+            const auto& parts = live ? source_parts_ : parts_;
+            const auto key = std::make_pair(Key{path, k}, tree.batch_static(e, prim));
+            if (auto o = overrides.find({path, k}); o != overrides.end()) c = o->second;
+            else if (auto q = parts.find(key); q != parts.end()) c = q->second;
             if (!c) {
                 reject(InputError::no_arrays);
                 continue;
@@ -924,7 +969,7 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
                 reject(c->error);
                 continue;
             }
-            const std::string id = "scene:" + path + "#" + caliper_scene::primitive_name(prim);
+            const std::string id = prefix + path + "#" + caliper_scene::primitive_name(prim);
             if (auto r = refused_.find(id); r != refused_.end()) {
                 errors_.push_back({path, r->second.code, r->second.message});
                 continue;
@@ -934,6 +979,7 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
             pr->id = id;
             pr->path = path;
             pr->primitive = prim;
+            pr->entity = e;
             pr->conv = c;
             pr->piece = piece;
             pr->overlay = overlay;
@@ -1022,31 +1068,6 @@ void ScenePieces::sync(const caliper_scene::SceneTree& tree, const SyncState& st
                 }
             }
             if (c->is_override) v = c->params;
-            if (!c->class_ids.empty() && c->classes_revision != tree.classes_revision()) {
-                if (texels.empty()) {
-                    texels.resize(65536);
-                    tree.class_texels(texels.data());
-                }
-                PieceBatch::Resource& r = c->resources[c->class_resource];
-                if (c->piece == "segmentation") {
-                    for (std::size_t i = 0; i < kPaletteSize; ++i) put(r.bytes, i * 4, &texels[i], 4);
-                } else {
-                    const std::size_t stride = c->piece == "points" ? 32 : 64, at = c->piece == "points" ? 16 : 52;
-                    for (std::size_t i = 0; i < r.count; ++i) {
-                        const std::int32_t id = c->class_ids.size() == 1 ? c->class_ids[0]
-                                                : i < c->class_ids.size() ? c->class_ids[i]
-                                                                          : -1;
-                        const std::uint32_t rgba = class_color(texels, id);
-                        put(r.bytes, i * stride + at, &rgba, 4);
-                    }
-                }
-                c->classes_revision = tree.classes_revision();
-                c->generation = ++generation_;
-                if (c->error != InputError::none) {
-                    reject(c->error);
-                    continue;
-                }
-            }
             pr->params = pack(*piece, v);
             auto pid = pick_ids_.find(id);
             if (pid == pick_ids_.end()) pid = pick_ids_.emplace(id, next_pick_++).first;
@@ -1095,7 +1116,7 @@ void ScenePieces::set_camera(const caliper_scene::CameraMatrices& cm) { cm_ = cm
 
 std::optional<std::pair<std::string, Primitive>> ScenePieces::batch_of(const std::string& program) const {
     for (const auto& pr : programs_)
-        if (pr->id == program) return std::make_pair(pr->path, pr->primitive);
+        if (pr->id == program && !tree_->from_source(pr->entity)) return std::make_pair(pr->path, pr->primitive);
     return std::nullopt;
 }
 
@@ -1117,8 +1138,8 @@ bool ScenePieces::hit(const caliper_scene::FrameHit& fh, const caliper_scene::Pi
         const Converted& c = *pr->conv;
         if (c.count > 0 && fh.item >= c.count && pr->primitive != Primitive::Lines) return false;
         caliper_scene::Hit h;
-        h.entity = tree_->find(pr->path);
-        if (!h.entity) return false;
+        h.entity = pr->entity;
+        if (!tree_->valid(h.entity)) return false;
         h.primitive = pr->primitive;
         h.part = pr->frustum ? caliper_scene::DrawPart::Frustum : caliper_scene::DrawPart::Batch;
         h.item = fh.item;
@@ -1168,6 +1189,7 @@ std::vector<PanelProgram> ScenePieces::programs() const {
         p.piece = *pr->piece;
         p.instance.program = pr->id;
         p.instance.panel = "scene";
+        p.instance.scene_pick = tree_->from_source(pr->entity);
         p.instance.from = caliper_builder::blueprint::PieceFrom::library;   // the host's own piece
         p.pick_id = pr->pick_id;
         p.revision = std::hash<std::string>{}(pr->conv->piece);
@@ -1298,7 +1320,8 @@ bool ScenePieces::set_highlight(const std::vector<HighlightRows>& rows, std::uin
         for (const auto& pr : programs_) {
             if (pr->frustum) continue;
             std::size_t k = 0;
-            while (k < rows.size() && (rows[k].path != pr->path || rows[k].primitive != pr->primitive)) ++k;
+            while (k < rows.size() && (rows[k].path != pr->path || rows[k].primitive != pr->primitive ||
+                                       rows[k].from_source != tree_->from_source(pr->entity))) ++k;
             if (k == rows.size()) continue;
             found[k] = true;
             const Converted& src = *pr->conv;
@@ -1330,7 +1353,7 @@ bool ScenePieces::set_highlight(const std::vector<HighlightRows>& rows, std::uin
             m->conv = std::move(conv);
             m->given = false;
             if (pr->primitive == Primitive::Points && src.mode == 0) {
-                const Batch* b = tree_->batch(tree_->find(pr->path), Primitive::Points);
+                const Batch* b = tree_->batch(pr->entity, Primitive::Points);
                 if (b && !(b->size_px > 0)) {
                     const float size = caliper_scene::default_point_size(n);
                     m->params = pack(*m->piece, {{"size", size},

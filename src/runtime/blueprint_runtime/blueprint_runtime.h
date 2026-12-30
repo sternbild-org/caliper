@@ -495,6 +495,11 @@ public:
     // The scene view that a scene panel shows: its entities' own view, or the live core's view
     // of the scene that it binds; null when it has none yet (camera.get and camera.set).
     caliper_live_views::SceneView* scene_view_of(const std::string& panel_id);
+    static bool mixed_scene(const caliper_builder::blueprint::Panel& panel);
+    // Frame thread only. Hold the window's view through the command's readback.
+    std::shared_ptr<caliper_live_views::SceneView> mixed_scene_view(
+        std::uint64_t document, const caliper_builder::blueprint::Panel& panel,
+        const caliper_builder::PanelData& data, bool staged, const BlueprintLiveHost& host, std::string* why);
     // Where the scene panel `panel_id` was drawn last, in window points: x, y, width and height.
     // False before its first draw (the UI driver's drags).
     bool scene_rect(const std::string& panel_id, float rect[4]) const;
@@ -709,6 +714,7 @@ private:
     std::function<CaliperCore*()> core_;
     std::function<std::vector<caliper_builder::ProgramStatus>()> script_statuses_;
     std::map<std::string, double> slow_panels_;   // panel id to the median pass time of its slow program
+    std::shared_ptr<caliper_live_views::SceneView> open_entity_view(std::string* why);
     bool shared_scene_layer(caliper_gfx::Backend** backend, const caliper_gfx::ProgramDesc** programs,
                             std::string* why);
     SceneLayer scene_layer_;

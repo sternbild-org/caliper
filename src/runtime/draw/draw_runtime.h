@@ -100,6 +100,8 @@ struct Instance {
     // has no time-based stop; a workspace or inline piece warns, and stops on the hang guard. A
     // caller that does not know the origin keeps the default, and thus the guards.
     caliper_builder::blueprint::PieceFrom from = caliper_builder::blueprint::PieceFrom::workspace;
+    // A scene can decode the ID target from rows it already retains for this batch.
+    bool scene_pick = false;
 };
 
 // One version of a published resource: the bytes of a RESOURCE message, or

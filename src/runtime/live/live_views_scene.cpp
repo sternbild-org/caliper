@@ -603,6 +603,8 @@ SceneRectResult draw_scene_view_in_rect(SceneView& view, float pixel_scale, cons
     const uint32_t clear = ImGui::GetColorU32(ImGuiCol_WindowBg) | 0xff000000u;
     std::string why;
     if (!sc->render(uint32_t(want_w), uint32_t(want_h), scale, clear, &why) && !why.empty()) sc->note(why);
+    // A mixed panel shows its loading state until every batch has a running program.
+    if (sc->mixed() && !sc->complete_scene()) return SceneRectResult::missing;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
     draw_scene_image(*sc, *dl, p0, p1);

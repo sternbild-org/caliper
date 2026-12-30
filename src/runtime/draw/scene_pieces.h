@@ -43,6 +43,7 @@ struct HighlightRows {
     std::string path;
     caliper_scene::Primitive primitive = caliper_scene::Primitive::Points;
     std::vector<std::int64_t> rows;   // sorted, unique, each below the batch's count
+    bool from_source = false;
 };
 
 // The input or runtime condition that prevents a piece from drawing its batch.
@@ -102,6 +103,9 @@ public:
     // The part of that layer is gone.
     void drop(const std::string& path, caliper_scene::Primitive p, bool fixed);
     void clear();
+    // Keep the converted input of the source. Each view builds its own programs and buffers.
+    void resolve_classes(const caliper_scene::SceneTree& tree);
+    void use_source(const ScenePieces& source);
     // A piece that draws the batch of (path, p) in either layer, or none again.
     void set_override(const std::string& path, caliper_scene::Primitive p, PieceBatch batch);
     void clear_override(const std::string& path, caliper_scene::Primitive p);
@@ -154,8 +158,10 @@ public:
 private:
     using Key = std::pair<std::string, int>;   // path, primitive
     const caliper_scene::SceneTree* tree_ = nullptr;
-    std::map<std::pair<Key, bool>, std::shared_ptr<Converted>> parts_;   // by (path, primitive), layer
-    std::map<Key, std::shared_ptr<Converted>> overrides_;
+    using Parts = std::map<std::pair<Key, bool>, std::shared_ptr<Converted>>;   // by (path, primitive), layer
+    using Overrides = std::map<Key, std::shared_ptr<Converted>>;
+    Parts parts_, source_parts_;
+    Overrides overrides_, source_overrides_;
     std::shared_ptr<Converted> frustum_;   // frustum@1's resource: the identity, element 0
     std::vector<std::unique_ptr<Program>> programs_;     // in the tree's path order
     std::map<std::string, std::uint32_t> pick_ids_;      // by program id, stable while it lives

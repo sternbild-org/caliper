@@ -302,9 +302,13 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
     const std::string id = str_arg(ctx.invocation.args, cmd::PanelRenderArgs::kId);
     blueprint::Blueprint s;
     std::optional<blueprint::SavedView> orbit;
+    std::uint64_t document = 0;
+    bool private_view = false;
     {
         std::lock_guard<std::mutex> lock(doc_mutex);
         if (!doc) return no_open_blueprint();
+        document = doc->id;
+        private_view = doc->staged || !ctx.invocation.preview.empty();
         s = doc->blueprint;
         if (!ctx.invocation.preview.empty()) {
             const Preview* p = nullptr;
@@ -322,6 +326,8 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
                     "args.id");
     PanelData data = render_data(s, id);
     data.staged_orbit = std::move(orbit);
+    data.render_document = document;
+    data.private_view = private_view;
     return h->render_panel(s, data, static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kWidth, kPanelRenderWidth)),
                            static_cast<int>(int_arg(ctx.invocation.args, cmd::PanelRenderArgs::kHeight, kPanelRenderHeight)));
 }

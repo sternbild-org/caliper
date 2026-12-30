@@ -27,6 +27,8 @@ namespace caliper_host {
 class PanelRenderSeam {
 public:
     virtual ~PanelRenderSeam() = default;
+    // The frame thread ends callbacks before the window or session releases their owners.
+    virtual void unbind() {}
     virtual caliper_builder::CommandOutput staged_camera(caliper_builder::Session&, const std::string&,
                                                         const nlohmann::json&) {
         return caliper_builder::CommandOutput::fail(caliper_builder::Error(

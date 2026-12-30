@@ -4333,3 +4333,385 @@ title = "Reader"
     CHECK(ses->values().value(state_ref("p1_out_tag")).get<int>() == 42);
     CHECK(ses->values().value(state_ref("p0_saw_tag")).get<int>() == 42);
 }
+
+
+TEST_CASE("scene panel: live points survive the addition of a blueprint entity" * doctest::test_suite("gpu")) {
+    namespace cb = caliper_builder;
+    using View = caliper_live_views::SceneView;
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    LiveCore live;
+    REQUIRE(live.open());
+    auto* source = caliper_live_views::scene_view(live.core, "model");
+    REQUIRE(source);
+    caliper_net::wire::SceneUpdate points;
+    points.path = "stream";
+    points.part = CALIPER_NET_PART_POINTS;
+    points.params = caliper_net::Json::object();
+    auto green = caliper_net::Json::array();
+    for (int channel : {0, 255, 0, 255}) green.push(channel);
+    points.params.set("color", green);
+    points.params.set("radius", 8.0);
+    const float xyz[] = {0, 0, 0};
+    caliper_net::wire::Section positions;
+    positions.name = "positions";
+    positions.dtype = CALIPER_NET_DTYPE_F32;
+    positions.shape = {1, 3};
+    positions.data = reinterpret_cast<const std::uint8_t*>(xyz);
+    positions.size = sizeof xyz;
+    points.arrays.push_back(positions);
+    std::string why;
+    REQUIRE_MESSAGE(source->apply(points, &why), why);
+
+    std::unique_ptr<BlueprintRuntime> rt;
+    c->with_context([&] { rt = std::make_unique<BlueprintRuntime>(c->textures()); });
+    rt->set_live_core([&] { return live.core; });
+    const auto show = [&](bool mixed) {
+        auto page = std::make_shared<cb::PageBlueprint>();
+        blueprint::Source marks;
+        marks.id = "marks";
+        marks.catalog = "live:marks";
+        page->resolved.sources.push_back(std::move(marks));
+        for (const char* id : {"world", "other"}) {
+            blueprint::Panel panel{id, blueprint::Primitive::scene};
+            panel.bind[blueprint::kSceneSlot].bindings = {"live:model"};
+            panel.options.scene.axes = false;
+            if (mixed && panel.id == "world") {
+                blueprint::Entity entity;
+                entity.path = "marks";
+                entity.source = "marks";
+                entity.options = {{"colormap", "magma"}, {"size_px", 6.0}};
+                panel.entities.push_back(std::move(entity));
+            }
+            page->resolved.panels.push_back(std::move(panel));
+        }
+        auto frame = std::make_shared<cb::PageFrame>();
+        for (const auto& id : {"world", "other"}) {
+            PanelData panel{{}, {}, id, blueprint::Primitive::scene};
+            if (mixed && panel.panel == "world") panel.entities.push_back(world_data().entities.back());
+            auto data = std::make_shared<const PanelData>(std::move(panel));
+            frame->panels.push_back(data);
+            frame->shown.push_back(std::make_shared<const cb::ShownPanel>(cb::ShownPanel::settled(data, {})));
+        }
+        rt->set_blueprint(page->resolved);
+        rt->set_frame_snapshot(page, frame);
+    };
+    const auto draw = [&] { return render(1000, 480, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1); };
+    const auto picture = [&] {
+        draw();
+        REQUIRE(rt->layout().panels.size() == 2);
+        for (const auto& id : {"world", "other"}) {
+            auto* view = rt->scene_view_of(id);
+            REQUIRE(view);
+            REQUIRE(view->has_target());
+            REQUIRE_FALSE(view->shape_runtimes().empty());
+            for (const auto& shape : view->shape_runtimes()) {
+                using caliper_draw::DrawState;
+                while (shape->status().state == DrawState::waiting || shape->status().state == DrawState::compiled)
+                    draw();
+                REQUIRE(shape->status().state == DrawState::running);
+            }
+            REQUIRE(view->notes().empty());
+        }
+        return draw();
+    };
+    const auto pixels = [&](const Image& img, const std::string& id) {
+        for (const auto& p : rt->layout().panels) {
+            if (p.id != id) continue;
+            return img.count([](uint32_t rgb) { return rgb == 0x00ff00; },
+                             int(p.rect.x), int(p.rect.y), int(p.rect.right()), int(p.rect.bottom())).n;
+        }
+        return size_t(0);
+    };
+    const auto has = [](View* view, const char* key) { return view && view->tree().drawable(view->tree().find(key)); };
+    show(false);
+    const Image before = picture();
+    REQUIRE(has(rt->scene_view_of("world"), "stream"));
+    REQUIRE(pixels(before, "world") > 0);
+    show(true);
+    const Image after = picture();
+    auto* combined = rt->scene_view_of("world");
+    auto* sibling = rt->scene_view_of("other");
+    REQUIRE(has(combined, "blueprint/marks"));
+    REQUIRE(has(source, "stream"));
+    REQUIRE(has(sibling, "stream"));
+    REQUIRE_FALSE(has(sibling, "blueprint/marks"));
+    REQUIRE(pixels(after, "other") > 0);
+    MESSAGE("green pixels before=" << pixels(before, "world") << " mixed=" << pixels(after, "world")
+            << " sibling=" << pixels(after, "other"));
+    CHECK(has(combined, "stream"));
+    CHECK(pixels(after, "world") > 0);
+    c->with_context([&] { rt.reset(); });
+}
+
+namespace {
+
+struct MixedScenePanel {
+    BlueprintOffscreen* canvas;
+    LiveCore live;
+    caliper_live_views::SceneView* source = nullptr;
+    std::string path;
+    std::shared_ptr<caliper_builder::PageBlueprint> page = std::make_shared<caliper_builder::PageBlueprint>();
+    std::vector<std::shared_ptr<const PanelData>> data;
+    std::unique_ptr<BlueprintRuntime> runtime;
+
+    explicit MixedScenePanel(BlueprintOffscreen* c, std::string source_path = "stream", bool sibling = false)
+        : canvas(c), path(std::move(source_path)) {
+        REQUIRE(live.open());
+        source = caliper_live_views::scene_view(live.core, "model");
+        REQUIRE(source);
+        source->describe({CALIPER_NET_SPACE_3D, "+y", "m"});
+        blueprint::Source marks;
+        marks.id = "marks";
+        marks.catalog = "live:marks";
+        page->resolved.sources.push_back(std::move(marks));
+        for (const char* id : {"world", "other"}) {
+            if (!sibling && std::string(id) == "other") break;
+            blueprint::Panel panel{id, blueprint::Primitive::scene};
+            panel.bind[blueprint::kSceneSlot].bindings = {"live:model"};
+            panel.options.scene.axes = false;
+            blueprint::Entity entity;
+            entity.path = "marks";
+            entity.source = "marks";
+            entity.options = {{"size_px", 12.0}, {"colormap", "magma"}};
+            panel.entities.push_back(std::move(entity));
+            blueprint::Annotation label;
+            label.id = "panel-label";
+            label.at = {{"entity", "marks"}, {"index", 1}};
+            label.text = blueprint::BoundText{"Panel Mark", {}};
+            panel.annotations.push_back(std::move(label));
+            page->resolved.panels.push_back(std::move(panel));
+            PanelData resolved{{}, {}, id, blueprint::Primitive::scene};
+            EntityData points;
+            points.path = "marks";
+            points.generation = 1;
+            points.slots = {f32("positions", "marks", {2, 3}, {0, 0, 0, 2, 0, 0}),
+                            f32("values", "marks", {2}, {0, 1})};
+            resolved.entities.push_back(std::move(points));
+            data.push_back(std::make_shared<const PanelData>(std::move(resolved)));
+        }
+        canvas->with_context([&] { runtime = std::make_unique<BlueprintRuntime>(canvas->textures()); });
+        runtime->set_live_core([this] { return live.core; });
+        runtime->set_blueprint(page->resolved);
+        publish();
+    }
+
+    ~MixedScenePanel() { canvas->with_context([&] { runtime.reset(); }); }
+
+    void update_source(float x = -3.0f) {
+        const float positions[] = {x, 0, 0};
+        caliper_net::wire::SceneUpdate update;
+        update.path = path;
+        update.part = CALIPER_NET_PART_POINTS;
+        update.params = caliper_net::Json::object();
+        update.params.set("radius", 0.1);
+        auto color = caliper_net::Json::array();
+        for (int channel : {0, 255, 0, 255}) color.push(channel);
+        update.params.set("color", color);
+        auto labels = caliper_net::Json::array();
+        labels.push("Live Point");
+        update.params.set("labels", labels);
+        caliper_net::wire::Section rows;
+        rows.name = "positions";
+        rows.dtype = CALIPER_NET_DTYPE_F32;
+        rows.shape = {1, 3};
+        rows.data = reinterpret_cast<const std::uint8_t*>(positions);
+        rows.size = sizeof positions;
+        update.arrays.push_back(rows);
+        std::string why;
+        REQUIRE_MESSAGE(source->apply(update, &why), why);
+    }
+
+    void publish(caliper_builder::ShownPanel::Phase phase = caliper_builder::ShownPanel::Phase::settled) {
+        using caliper_builder::ShownPanel;
+        auto frame = std::make_shared<caliper_builder::PageFrame>();
+        for (const auto& panel : data) {
+            frame->panels.push_back(panel);
+            caliper_builder::PanelWait wait;
+            wait.sources.push_back({"marks", "positions", caliper::SourceState::pending});
+            auto shown = phase == ShownPanel::Phase::loading ? ShownPanel::loading(panel->panel, wait)
+                         : phase == ShownPanel::Phase::held ? ShownPanel::held(panel, {}, {}, wait)
+                                                           : ShownPanel::settled(panel, {});
+            frame->shown.push_back(std::make_shared<const ShownPanel>(std::move(shown)));
+        }
+        runtime->set_frame_snapshot(page, frame);
+    }
+
+    Image draw() { return render(1000, 480, [&](const ImRect& area) { runtime->draw(area, canvas->look()); }, 1); }
+
+    caliper_live_views::SceneView* ready(const std::string& panel = "world") {
+        draw();
+        auto* view = runtime->scene_view_of(panel);
+        REQUIRE(view);
+        REQUIRE_FALSE(view->shape_runtimes().empty());
+        for (const auto* shape : view->shape_runtimes()) {
+            using caliper_draw::DrawState;
+            while (shape->status().state == DrawState::waiting || shape->status().state == DrawState::compiled) draw();
+            REQUIRE(shape->status().state == DrawState::running);
+        }
+        draw();
+        REQUIRE(view->complete_scene());
+        return view;
+    }
+
+    caliper_scene::EntityId entity(const caliper_live_views::SceneView& view, bool borrowed,
+                                   const std::string& entity_path) const {
+        for (std::uint32_t i = 0; i < view.tree().entity_count(); ++i) {
+            const auto id = view.tree().entity_at(i);
+            if (view.tree().path(id) == entity_path && view.tree().from_source(id) == borrowed) return id;
+        }
+        return {};
+    }
+
+    ImVec2 pixel(const caliper_live_views::SceneView& view, caliper_scene::EntityId entity_id, std::size_t item = 0) const {
+        REQUIRE(view.tree().valid(entity_id));
+        const auto* batch = view.tree().batch(entity_id, caliper_scene::Primitive::Points);
+        REQUIRE(batch);
+        const auto* rows = batch->array(caliper_scene::Role::Positions);
+        REQUIRE(rows);
+        REQUIRE(rows->cpu);
+        REQUIRE(item < rows->count);
+        const auto stride = rows->stride ? rows->stride : caliper_gfx::vertex_format_bytes(rows->format);
+        const auto* p = reinterpret_cast<const float*>(static_cast<const std::uint8_t*>(rows->cpu) + item * stride);
+        const auto matrices = caliper_scene::camera_matrices(view.effective_camera(), view.tree(), view.width(), view.height());
+        REQUIRE(matrices.ok);
+        double projected[4];
+        caliper_scene::transform_h(matrices.proj * matrices.view * view.tree().world(entity_id), {p[0], p[1], p[2]}, projected);
+        REQUIRE(projected[3] > 0);
+        const ImVec2 out(float((projected[0] / projected[3] + 1) * 0.5 * view.width()),
+                         float((1 - projected[1] / projected[3]) * 0.5 * view.height()));
+        REQUIRE(out.x > 0);
+        REQUIRE(out.x < view.width());
+        REQUIRE(out.y > 0);
+        REQUIRE(out.y < view.height());
+        return out;
+    }
+
+    caliper_scene::Hit pick(caliper_live_views::SceneView& view, caliper_scene::EntityId entity_id) {
+        const auto p = pixel(view, entity_id);
+        std::string why;
+        REQUIRE_MESSAGE(view.request_pick(p.x, p.y, &why), why);
+        REQUIRE(caliper_test_pieces::wait_for_pick_readbacks(view.backend(), view.id_target(), view.depth_target()));
+        caliper_scene::Hit hit;
+        REQUIRE(view.poll_pick(&hit) == caliper_scene::PickResult::Hit);
+        return hit;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("mixed scene: live units, picks and labels use the panel camera" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c);
+    panel.update_source();
+    auto* view = panel.ready();
+    CHECK(view->tree().units() == "m");
+    const auto live = panel.entity(*view, true, "stream");
+    const auto own = panel.entity(*view, false, "blueprint/marks");
+    REQUIRE(view->tree().valid(live));
+    REQUIRE(view->tree().valid(own));
+    const auto* batch = view->tree().batch(live, caliper_scene::Primitive::Points);
+    REQUIRE(batch);
+    const auto* source_rows = batch->array(caliper_scene::Role::Positions);
+    REQUIRE(source_rows);
+    REQUIRE(source_rows->cpu);
+    CHECK(static_cast<const float*>(source_rows->cpu)[0] == -3.0f);
+    const auto live_hit = panel.pick(*view, live);
+    CHECK(view->tree().from_source(live_hit.entity));
+    CHECK(view->tree().path(live_hit.entity) == "stream");
+    CHECK(live_hit.item == 0);
+    const auto entity_hit = panel.pick(*view, own);
+    CHECK_FALSE(view->tree().from_source(entity_hit.entity));
+    CHECK(view->tree().path(entity_hit.entity) == "blueprint/marks");
+    CHECK(entity_hit.item == 0);
+    const auto labels = view->labels();
+    CHECK(std::any_of(labels.begin(), labels.end(), [](const auto& label) { return label.text == "Live Point"; }));
+    CHECK(std::any_of(labels.begin(), labels.end(), [](const auto& label) { return label.text == "Panel Mark"; }));
+}
+
+TEST_CASE("mixed scene: a matching entity path keeps both sources and panel ownership" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c, "blueprint/marks", true);
+    panel.update_source();
+    auto* first = panel.ready();
+    auto* second = panel.ready("other");
+    CHECK(first != second);
+    for (auto* view : {first, second}) {
+        const auto borrowed = panel.entity(*view, true, "blueprint/marks");
+        const auto owned = panel.entity(*view, false, "blueprint/marks");
+        REQUIRE(view->tree().valid(borrowed));
+        REQUIRE(view->tree().valid(owned));
+        CHECK(borrowed.index != owned.index);
+        CHECK(view->tree().from_source(panel.pick(*view, borrowed).entity));
+        CHECK_FALSE(view->tree().from_source(panel.pick(*view, owned).entity));
+    }
+    const auto live_entity = panel.source->tree().find("blueprint/marks");
+    REQUIRE(panel.source->tree().valid(live_entity));
+    CHECK(panel.source->tree().batch(live_entity, caliper_scene::Primitive::Points)->count() == 1);
+    CHECK_FALSE(panel.source->tree().valid(panel.source->tree().find("blueprint-overlay/label/panel-label")));
+}
+
+TEST_CASE("mixed scene: missing input shows loading or keeps the complete picture" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c);
+    SUBCASE("The live scene has no first sample") {
+        panel.draw();
+        auto* waiting = panel.runtime->scene_view_of("world");
+        CHECK((!waiting || !waiting->complete_scene()));
+        panel.update_source();
+        CHECK(panel.ready()->complete_scene());
+    }
+    SUBCASE("The panel has no first entity data") {
+        panel.update_source();
+        panel.publish(caliper_builder::ShownPanel::Phase::loading);
+        panel.draw();
+        CHECK(panel.runtime->panel_phase("world") == caliper_host::BlueprintPanelPhase::loading);
+        auto* waiting = panel.runtime->scene_view_of("world");
+        CHECK((!waiting || !waiting->has_target()));
+        panel.publish();
+        CHECK(panel.ready()->complete_scene());
+    }
+    SUBCASE("The panel waits for newer entity data") {
+        panel.update_source();
+        auto* view = panel.ready();
+        std::vector<std::uint8_t> before, held;
+        std::string why;
+        REQUIRE_MESSAGE(view->read_pixels(&before, &why), why);
+        panel.update_source(3.0f);
+        panel.publish(caliper_builder::ShownPanel::Phase::held);
+        panel.draw();
+        REQUIRE_MESSAGE(view->read_pixels(&held, &why), why);
+        CHECK(held == before);
+        CHECK(view->complete_scene());
+        panel.publish();
+        panel.ready();
+        std::vector<std::uint8_t> current;
+        REQUIRE_MESSAGE(view->read_pixels(&current, &why), why);
+        CHECK(current != before);
+    }
+}
+
+TEST_CASE("mixed scene: a live replacement drops the earlier pick before it is consumed" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c);
+    panel.update_source();
+    auto* view = panel.ready();
+    const auto live = panel.entity(*view, true, "stream");
+    const auto p = panel.pixel(*view, live);
+    std::string why;
+    REQUIRE_MESSAGE(view->request_pick(p.x, p.y, &why), why);
+    panel.update_source(-4.0f);
+    REQUIRE(panel.runtime->scene_view_of("world") == view);
+    REQUIRE_MESSAGE(view->render(view->width(), view->height(), 1.0f, 0xff161616u, &why), why);
+    REQUIRE(caliper_test_pieces::wait_for_pick_readbacks(view->backend(), view->id_target(), view->depth_target()));
+    caliper_scene::Hit hit;
+    CHECK(view->poll_pick(&hit) == caliper_scene::PickResult::Dropped);
+    const auto next = panel.entity(*view, true, "stream");
+    const auto fresh = panel.pick(*view, next);
+    CHECK(view->tree().from_source(fresh.entity));
+    CHECK(fresh.item == 0);
+}

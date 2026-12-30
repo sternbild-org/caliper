@@ -1306,6 +1306,13 @@ struct AppSession::Impl {
 
     // `end` is the reason that the session event gives to each reader.
     void detach(cb::End end) {
+        std::shared_ptr<PanelRenderSeam> previous_renderer;
+        {
+            std::lock_guard<std::mutex> lock(renderer_m);
+            previous_renderer = std::move(renderer);
+            camera_seam = {};
+        }
+        if (previous_renderer) previous_renderer->unbind();
         // Commands the API still holds answer command.shutdown from now on.
         std::shared_ptr<GatewayCore> current_gateway;
         {
@@ -1655,8 +1662,14 @@ bool AppSession::has_command_jobs() const {
 bool AppSession::script_running() const { return impl_->script_on.load(); }
 
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam> renderer) {
-    std::lock_guard<std::mutex> lock(impl_->renderer_m);
-    impl_->renderer = std::move(renderer);
+    std::shared_ptr<PanelRenderSeam> previous;
+    {
+        std::lock_guard<std::mutex> lock(impl_->renderer_m);
+        if (impl_->renderer == renderer) return;
+        previous = std::move(impl_->renderer);
+        impl_->renderer = std::move(renderer);
+    }
+    if (previous) previous->unbind();
 }
 
 void AppSession::set_camera_seam(CameraSeam seam) {

@@ -155,6 +155,9 @@ struct PanelData {
     std::uint64_t generation = 0;
     TextColumns text_columns;  // shared by the panel's bound text and annotations
     std::optional<blueprint::SavedView> staged_orbit;  // only for a shot of the staged document
+    // panel.render resolves the document once. A preview or staged shot has its own view.
+    std::uint64_t render_document = 0;
+    bool private_view = false;
 };
 
 // ---- Sources that the app serves ------------------------------------------
