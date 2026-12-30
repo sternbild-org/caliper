@@ -444,7 +444,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_recording_tests` | Native release |
 | `caliper_registry` | Native release |
 | `caliper_registry_script` | Native release |
-| `caliper_renderer_tests` | Native release |
+| `caliper_renderer_tests` | Build / linux, Native release |
 | `caliper_run_controls` | Native release |
 | `caliper_runner` | Native release |
 | `caliper_runs_panel` | Native release |

@@ -132,6 +132,12 @@ In `src/compute/producer/`, `producer_declarations.inc` checks program and piece
 The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
 On Windows, `src/compute/device/platform/handle_win.h` defines the owner of a shared handle. Vulkan export functions stay in `src/compute/gfx/platform/vulkan_win32.cpp`.
 
+The Linux Vulkan renderer uses `vulkan_capture_request_linux` to track a window capture and report the reason for a failure. The frame thread owns the request.
+
+The Linux Vulkan renderer uses `vulkan_frame_readback_linux` to store the last copy of a frame and its submission serial.
+
+The Linux Vulkan renderer uses `vulkan_display_binding_linux` to bind a display and restore the previous device and ImGui context.
+
 The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.
 
 **`src/compute/gfx/`**
