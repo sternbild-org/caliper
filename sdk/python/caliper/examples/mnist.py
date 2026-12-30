@@ -247,7 +247,7 @@ def evaluate(model: nn.Module, test_loader: DataLoader, device: torch.device) ->
 
 def wait_for_app(timeout: float) -> bool:
     """Wait until a viewer attaches to the active Caliper stream server."""
-    server = caliper._server
+    server = caliper._ROUTES.server()
     if server is None:
         return False
     deadline = time.monotonic() + timeout
@@ -381,7 +381,7 @@ def train(
     probe_acts: dict[str, torch.Tensor] = {}
     probe_step = None
     initial_step = caliper._CTL.n
-    ring = getattr(caliper._server, "ring", None)
+    ring = getattr(caliper._ROUTES.server(), "ring", None)
     probe_views = (_CLASS_PROBE_LABELS_VIEW, _CLASS_PROBE_IMAGES_VIEW, _CLASS_PROBE_LOGITS_VIEW)
     pending = set(probe_views) if ring is not None else set()
 
@@ -625,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
         "probe.logits": probe_logits,
     }
     startup_versions = {}
-    previous_server = caliper._server
+    previous_server = caliper._ROUTES.server()
     try:
         _publish_many(publications, versions=startup_versions)
         # Limit the number of offered digits without pooling across their identities.
@@ -645,7 +645,7 @@ def main(argv: list[str] | None = None) -> int:
         # --8<-- [end:watch]
     except BaseException:
         # A managed watch can start the stream before it finishes installing its hooks.
-        server = caliper._server
+        server = caliper._ROUTES.server()
         if managed is not None and server is not None and server is not previous_server:
             server.close()
         _remove_versions(startup_versions)
@@ -682,13 +682,13 @@ def main(argv: list[str] | None = None) -> int:
             result = train(model, optimizer, scheduler, train_loader, test_loader,
                            probe_x, probe_y, proj, device, **run_kwargs)
         elif args.mode == "app":
-            server = caliper._server
+            server = caliper._ROUTES.server()
             # The output of a managed run is a log, thus the link stays in the link file, as for each run that has one.
             private = managed is not None or os.environ.get(_env_gen.CALIPER_RUN_LINK_FILE)
             link = "" if private else f", or open {server.url}"
             print(
                 f"stream {server.session} (pid {os.getpid()}): in Caliper, press F4 "
-                f"(Attach to process) and open this script's row{link}",
+                f"(Attach Session) and open this script's row{link}",
                 flush=True,
             )
             if not wait_for_app(args.wait):

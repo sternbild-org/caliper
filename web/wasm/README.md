@@ -15,9 +15,7 @@ This folder builds the Caliper view layer and blueprint runtime for the browser.
 | `src/web_input.*` | The canvas size, the device pixel ratio, pointer, wheel, keyboard and focus input, and the mouse cursor |
 | `src/fonts.*` | The native app's two faces from the design token package, embedded in the module |
 | `src/web_services.cpp` | The tensor bridge vending that `host_services.cpp` does natively |
-| `src/gfx_selftest.*` | The graphics layer's self-test in the page, which the browser tests start ([Checking](#checking)) |
-| `src/scene_selftest.*` | The scene rows in the page: one scene per primitive drawn by the scene view and compared with the CPU reference ([Checking](#checking)) |
-| `src/scene_parity.*` | The browser's side of the scene comparison with the app: the scene fixtures drawn by the scene view with the library pieces ([Checking](#checking)) |
+| `src/module_gpu.h` | The graphics backend and the device of the running module, for the [test build](#test-build) |
 | `caliper-views-loader.js` | The loader: `mountCaliperViews(container, options)`, an ES module with no dependencies |
 | `demo.html` | A page that loads the module onto one canvas and connects it to a stream named in its URL |
 | `test/stream_server.py` | A synthetic producer: one session with a heatmap, a series, a histogram and an image, served over Caliper Net wire protocol v3 with `sdk/python/caliper/_wire.py` |
@@ -32,7 +30,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 
 | Native files | In the module |
 |---|---|
-| `src/runtime/live/live_panel_store.cpp`, `live_panel_grid.cpp`, `live_snapshot_check.cpp`, `live_views_draw.cpp`, `live_point_pick.cpp`, `live_points_box.cpp`, `live_panel_gesture.cpp`, `live_panel_events.cpp`, `live_point_selection.cpp` | Compiled unchanged. The host adapter supplies CPU views |
+| `src/runtime/live/live_panel_store.cpp`, `live_panel_grid.cpp`, `live_panel_chrome.cpp`, `live_images.cpp`, `live_snapshot_check.cpp`, `live_views_draw.cpp`, `live_point_pick.cpp`, `live_points_box.cpp`, `live_panel_gesture.cpp`, `live_panel_events.cpp`, `live_point_selection.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
 | `src/runtime/live/ui_scene_host.cpp` and the other files in `CALIPER_UI_SCENE_SOURCES` | The browser and the native app use the same scene host and viewport components. |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
@@ -59,10 +57,28 @@ The module builds with Emscripten at the version in `emscripten-version.txt`, 6.
 
 ```sh
 python tools/package/build_wasm.py                    # emcc on PATH, as a sourced emsdk_env.sh puts it there
+python tools/package/build_wasm.py --tests            # also the test build, for the browser tests
 EMSDK=<emsdk> python tools/package/build_wasm.py      # or from an emsdk checkout with that version activated
 ```
 
 The script refuses another Emscripten version unless it is given `--any-version`, because the sizes and frame times below, and the WebGPU binding, belong to the pinned one. It builds into `web/wasm/build` (`--build-dir`; `--config Debug` for a debug build) and copies the three files a page loads, `caliper-views-loader.js`, `caliper-views.js` and `caliper-views.wasm`, into `sdk/python/caliper/_web/` and into the caliper package that the running Python has installed, if any. `--out <dir>` copies them elsewhere instead, and `--no-copy` only builds. The first build downloads Emscripten's `emdawnwebgpu` port into the emsdk cache.
+
+### Test Build
+
+Some browser tests draw on the backend of the module and read its targets back. They call exports that no page needs, thus the module that ships does not have these exports. The option `--tests` also links the target `caliper-views-tests`. It has the same objects and link options as `caliper-views`, and the exports in `tests/interface/browser_module/module_tests.cpp`:
+
+| Export | Test Source | Report and Results |
+|---|---|---|
+| `_caliper_views_gfx_selftest()` | `gfx_selftest.cpp` | `caliperStats.gfxSelftest`, `caliperGfxImages` |
+| `_caliper_views_scene_selftest(name)` | `scene_selftest.cpp` | `caliperStats.sceneSelftest`, `caliperStats.sceneFixtures`, `caliperScenePixels` |
+| `_caliper_views_draw_parity(frames, n, plan)` | `draw_parity.cpp` | `caliperStats.drawParity`, `caliperDrawParity` |
+| `_caliper_views_scene_parity(config)` | `scene_parity.cpp` | `caliperStats.sceneParity`, `caliperSceneParity` |
+| `_caliper_views_points_parity()` | `points_parity.cpp` | `caliperStats.pointsParity` |
+| `_caliper_views_colormap_keys(vmin, vmax)` | `module_tests.cpp` | `caliperColormapKeys` |
+
+The script puts the three files of the test build into `web/wasm/build/tests/`, also with another `--build-dir`. The browser tests read them there through `tests/interface/browser_module/files.ts`, and the loader needs no change because the names are the same. No package holds the test build. A test in `web/test/wasm.spec.ts` compares the exports of the two builds.
+
+### Module Files
 
 The output is `caliper-views.wasm` and its JavaScript glue `caliper-views.js`, an ES module whose default export is `createCaliperViews(moduleArgs)`, and beside them a copy of the loader and of `demo.html`. `moduleArgs.canvas` is the canvas the instance draws on; every instance looks up only its own canvas, so several instances can share a page.
 
@@ -258,7 +274,7 @@ CALIPER_PYTHON=<python> node check.mjs --build <build dir> --out <shot.png> --vi
 
 The check starts `stream_server.py`, which serves the build directory and the stream on one port on 127.0.0.1, opens `demo.html` in headless Chromium, waits for the module to apply the requested snapshots and finish its comparisons, prints its counters as JSON and saves a screenshot. The producer sends a snapshot for each subscription or data view request. `swiftshader` uses Chromium's software WebGPU adapter and `metal` the Mac's GPU. The flags matter: Playwright's headless shell gives WebGPU a SwiftShader adapter with only `--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU`, but cannot present a WebGPU canvas then (`getCurrentTexture()` returns an invalid texture and the device is lost), in a page of plain JavaScript as well. `--use-angle=swiftshader` makes the software path present, and `--use-angle=metal` gives the Mac's GPU; the checks and the web package's tests pass these. The module also reads back each heatmap and image texture once and compares it, byte for byte, with what the CPU makes of the same snapshot (the reference colormap for a heatmap, the bytes themselves for an image); its counters list the results as `checks`. `--compat 1` (and `?compat=1` on `demo.html`, `compat: true` in the loader's options) asks for a WebGPU device in compatibility mode.
 
-The web package's tests (`web/test/wasm.spec.ts`) check the graphics layer itself in a page, on both WebGPU projects and on a default and a compatibility-mode device. `Module._caliper_views_gfx_selftest()` (`src/gfx_selftest.cpp`) submits one frame through the layer: two compute dispatches into a storage texture with their parameters in the frame's uniform arena, a copy from a buffer with 256-byte rows into a texture with a later write of one region of it, and a draw list with an RG32Uint ID target and a depth buffer that draws an indexed quad (with an index offset and a base vertex), an instanced draw fed by a vertex-step stream, instance-step streams at a 4-byte offset, a stride-0 constant and colours imported from host memory, depth-tested against the quad, and an alpha-blended instanced draw from a first instance under a scissor. Its draw program is released before the frame is submitted, which its pipelines and bind groups survive. It reads every target back through the layer's asynchronous readback and compares each texel exactly with the CPU's expectation and checks that the import reports `copied-from-host` with its bytes. Two more frames check the refusals: a draw that samples the colour target it renders into, which the layer's core refuses, and a dispatch that binds one buffer as read-only and read-write storage, which WebGPU refuses and the error scope around the submit reports. The report comes in `caliperStats.gfxSelftest`. `Module._caliper_views_colormap_keys(vmin, vmax)` puts in `Module.caliperColormapKeys` the colormap keys that the module derives at run time from its own build of the CPU reference, as its scene views do, and a test compares them with those of the case file that the native tool `caliper_colormap_cases` writes (`CALIPER_COLORMAP_CASES`), from which the browser's colormap rows take their keys and expected colours. Another test saves the fixed heatmaps and points of `mock_server.py --fixed` as pictures and, with `CALIPER_VIEWS_REFERENCE` naming a folder of pictures saved from an earlier build, requires every byte to be the same, which is how a migration step of the renderer core shows that the views' pixels did not move.
+The web package's tests (`web/test/wasm.spec.ts`) check the graphics layer itself in a page, on both WebGPU projects and on a default and a compatibility-mode device. `Module._caliper_views_gfx_selftest()` of the [test build](#test-build) submits one frame through the layer: two compute dispatches into a storage texture with their parameters in the frame's uniform arena, a copy from a buffer with 256-byte rows into a texture with a later write of one region of it, and a draw list with an RG32Uint ID target and a depth buffer that draws an indexed quad (with an index offset and a base vertex), an instanced draw fed by a vertex-step stream, instance-step streams at a 4-byte offset, a stride-0 constant and colours imported from host memory, depth-tested against the quad, and an alpha-blended instanced draw from a first instance under a scissor. Its draw program is released before the frame is submitted, which its pipelines and bind groups survive. It reads every target back through the layer's asynchronous readback and compares each texel exactly with the CPU's expectation and checks that the import reports `copied-from-host` with its bytes. Two more frames check the refusals: a draw that samples the colour target it renders into, which the layer's core refuses, and a dispatch that binds one buffer as read-only and read-write storage, which WebGPU refuses and the error scope around the submit reports. The report comes in `caliperStats.gfxSelftest`. `Module._caliper_views_colormap_keys(vmin, vmax)` puts in `Module.caliperColormapKeys` the colormap keys that the module derives at run time from its own build of the CPU reference, as its scene views do, and a test compares them with those of the case file that the native tool `caliper_colormap_cases` writes (`CALIPER_COLORMAP_CASES`), from which the browser's colormap rows take their keys and expected colours. Another test saves the fixed heatmaps and points of `mock_server.py --fixed` as pictures and, with `CALIPER_VIEWS_REFERENCE` naming a folder of pictures saved from an earlier build, requires every byte to be the same, which is how a migration step of the renderer core shows that the views' pixels did not move.
 
 `web/test/scenes.spec.ts` runs scene fixtures on default and compatibility-mode devices.
 `Module._caliper_views_scene_selftest(name)` decodes their protocol messages, applies them to a scene view and draws at 256 by 256 pixels.
@@ -276,7 +292,7 @@ WebGPU copies the complete depth texture before it extracts a pick window.
 
 The Caliper JS workflow (`.github/workflows/web.yml`) starts on each pull request and each merge group, and on a push to `main` that changes a source of the module or the web package. On a pull request and a merge group, its scope job skips the build for a change of only docs and the site. A push to `main` with those changes repeats the tests only if the commit lacks a passed merge group.
 
-The `views` job installs the pinned Emscripten version from the corresponding emsdk tag on macOS. It caches the emsdk folder, which includes the downloaded `emdawnwebgpu` port in `upstream/emscripten/cache`. It builds the module with `tools/package/build_wasm.py` and runs the checks above and the web package tests. It also compares the TypeScript bundle in the repository with a new build.
+The `views` job installs the pinned Emscripten version from the corresponding emsdk tag on macOS. It caches the emsdk folder, which includes the downloaded `emdawnwebgpu` port in `upstream/emscripten/cache`. It builds the module and its test build with `tools/package/build_wasm.py --tests` and runs the checks above and the web package tests. It also compares the TypeScript bundle in the repository with a new build.
 
 SwiftShader needs no GPU. It runs one WebGPU test at a time for the WebAssembly views, renderer selection and fallback, 3-D points, colormap shaders, linked selection and pixel values. Canvas 2D runs all the specifications. In CI, only Canvas 2D runs the protocol and round-trip cases (codec, controls and e2e) and the frame rate measurement. See `tests/support/browser/playwright.ts`. The `webgpu` project and the 100,000-point measurement need a GPU, thus CI omits them.
 
@@ -290,8 +306,8 @@ v=$(cat web/wasm/emscripten-version.txt)
 git clone --depth 1 --branch "$v" https://github.com/emscripten-core/emsdk.git ~/emsdk
 ~/emsdk/emsdk install "$v" && ~/emsdk/emsdk activate "$v"
 
-# The module, built and copied into sdk/python/caliper/_web/
-EMSDK=~/emsdk python3 tools/package/build_wasm.py
+# The module, built and copied into sdk/python/caliper/_web/, and its test build
+EMSDK=~/emsdk python3 tools/package/build_wasm.py --tests
 
 # The checks of the module (Playwright's Chromium headless shell, SwiftShader)
 python3 -m venv /tmp/py && /tmp/py/bin/pip install numpy websockets pytest pyyaml
@@ -304,7 +320,7 @@ export CALIPER_PYTHON=/tmp/py/bin/python
   node cross_origin.mjs --build ../build --out /tmp/shots/cross-origin.png)
 
 # The element with these views and without them, the TypeScript bundle, and the packaged files
-npm ci && npx playwright install chromium-headless-shell && npm run build:test &&
+npm ci && npx playwright install chromium-headless-shell && npm run build &&
   npm run test:browser --workspaces -- --project=swiftshader --project=canvas2d
 "$CALIPER_PYTHON" tools/package/build_web.py --check --no-install
 CALIPER_REQUIRE_WEB_VIEWS=1 PYTHONPATH=sdk/python "$CALIPER_PYTHON" -m pytest --noconftest \

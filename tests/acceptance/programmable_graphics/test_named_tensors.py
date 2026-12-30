@@ -23,8 +23,8 @@ from platforms.desktop import has_cuda_producer  # noqa: E402
 @pytest.fixture(params=[
     pytest.param("mps", marks=pytest.mark.skipif(
         not torch.backends.mps.is_available(), reason="needs a Mac MPS device")),
-    pytest.param("cuda", marks=pytest.mark.skipif(
-        not has_cuda_producer or not torch.cuda.is_available(), reason="needs a Linux CUDA device")),
+    pytest.param("cuda", marks=(pytest.mark.gpu(device="cuda"), pytest.mark.skipif(
+        not has_cuda_producer or not torch.cuda.is_available(), reason="needs a Linux CUDA device"))),
 ])
 def native_device(request):
     from caliper import _producer

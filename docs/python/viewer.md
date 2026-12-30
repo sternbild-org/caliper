@@ -51,7 +51,7 @@ The app shows `attached` for a session that it already uses. Press Enter to open
 
 The live page of Caliper App has four parts.
 
-<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_panel_store.cpp, live_panel_grid.cpp and live_views_draw.cpp. -->
+<!-- by hand: CaliperApp::draw_live_page in src/app/application/live.cpp combines the bars, controls from live_controls.cpp and views from live_panel_store.cpp, live_panel_grid.cpp, live_panel_chrome.cpp, live_images.cpp and live_views_draw.cpp. -->
 | Part | Shows |
 |---|---|
 | Page bar | **Home**, **Detach** and the script name |
@@ -67,10 +67,11 @@ For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A 
 
 The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while attached, with ` - waiting`, ` - session ended` or ` - session lost` added when that applies. For a stream that has no session yet, the addition is ` - starting`. If the script name is empty, the title uses the session name. One window for each view shows the live data. A status window in the bottom-right corner has these lines.
 
+<!-- by hand: The draw code of the window holds the lines and their texts. -->
 | Line | Content |
 |---|---|
 | Header | Script, pid and session token |
-| State | "running", "waiting for the script to answer", "SESSION ENDED: the script is gone; showing the last frames received", or "SESSION LOST: the script stopped unexpectedly; showing the last frames received". For a stream, the text of the wait is "waiting for the session to start" |
+| State | "running", "waiting for the script to answer", "SESSION ENDED: the script is gone; showing the last frames received", or "SESSION LOST: The script stopped unexpectedly. The last received frames stay." For a stream, the text of the wait is "waiting for the session to start" |
 | Frames | Frame count, fps and number of views |
 | Counters | Updates applied, snapshots skipped because a newer one came first, and refused updates |
 | Session timing | Step-to-screen median and p95 for shared memory, or round-trip time for a network stream |
@@ -90,7 +91,7 @@ The viewer measures from the time PING leaves the output queue to the matching P
 
 ### View Windows
 
-Each view has its own window on a grid that fills the page. The windows come in the order in which the views appear. The grid lays itself out again when the page changes size or when a view is added. It gives each view at least 340 by 240 points when the page has room. A window that you move, resize or dock keeps its place.
+Each view has its own window on a grid that fills the page. The windows come in the order in which the views appear. The grid lays itself out again when the page changes size or when a view is added. It gives each view at least 340 by 240 points when the page has room. A window that you move, resize or dock keeps its place and size, also when the script sends another kind of data under the same name.
 
 The header of a window shows the name of the view on the left and a short summary on the right. The summaries are `64×32  -0.53 … 0.57` for a heatmap, `64 points  2-D  values` for points, `457 steps  last 0.0263` for a series and `32 bins  -0.53 … 0.57  n 2048` for a histogram. The header also has tools: `pause` for all views, `log` for a series or a histogram, `follow` for a series and `rotate` for 3-D points. A dot shows the state of the stream. It is bronze while the stream is live and the view has data, an outline while the view waits for its first data, and grey after the script stops.
 

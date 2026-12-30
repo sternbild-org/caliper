@@ -338,7 +338,7 @@ def test_mnist_waits_for_a_processed_app_attachment(monkeypatch):
     link = types.SimpleNamespace(attached=False)
     server = types.SimpleNamespace(transport=types.SimpleNamespace(n_attached=1),
                                    producer=types.SimpleNamespace(links=[link]))
-    monkeypatch.setattr(caliper, "_server", server)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: server)
     slept = []
     def sleep(seconds):
         slept.append(seconds)

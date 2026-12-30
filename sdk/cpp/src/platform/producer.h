@@ -1,3 +1,4 @@
+// Resolves the GPU producer API for Caliper C++.
 #pragma once
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"

@@ -64,7 +64,7 @@ def _due(ring):
             g.last = -math.inf
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @requires_cuda
 def test_a_graph_capture_stays_whole_while_the_pump_asks_for_a_copy(server, cuda_capture, held_question):
     weights = torch.arange(6.0, device="cuda").reshape(2, 3)
@@ -123,13 +123,13 @@ def test_import_caliper_loads_neither_torch_nor_websockets():
 
 def test_serve_twice_and_close(server):
     assert caliper.serve() is server
-    assert caliper._server is server and _net.current_server() is server
+    assert caliper._ROUTES.server() is server and _net.current_server() is server
     assert server.url == f"http://127.0.0.1:{server.port}/?token={server.token}"
     assert server.stream_url == f"ws://127.0.0.1:{server.port}/v3/stream?token={server.token}"
     assert len(server.token) >= w.TOKEN_MIN
     server.close()
-    assert server.closed and caliper._server is None and _net.current_server() is None
-    assert caliper._series_tap is None
+    assert server.closed and caliper._ROUTES.server() is None and _net.current_server() is None
+    assert caliper._ROUTES.series_tap() is None
     s2 = caliper.serve()
     assert s2 is not server and s2.port != 0
     s2.close()
@@ -138,7 +138,7 @@ def test_serve_twice_and_close(server):
 def test_context_manager(mode):
     with caliper.serve() as s:
         assert not s.closed
-    assert s.closed and caliper._server is None
+    assert s.closed and caliper._ROUTES.server() is None
 
 
 def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
@@ -198,6 +198,32 @@ def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
     finally:
         s.close()
     assert not path.exists()
+
+
+@pytest.mark.parametrize("place", ["default", "child", "link", "none", "separate"])
+def test_test_run_never_gets_the_app_data_folder_of_the_person(place, tmp_path, monkeypatch):
+    """The lookups of the app follow the same rule (tests/commands/data_guard_run.cmake)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    folder = Path(_net._platform.host().app_folder(str(tmp_path), os.environ, os.getcwd))
+    link = tmp_path / "link"
+    if place == "link":
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(folder.parent, target_is_directory=True)
+    given = {"default": folder, "child": folder / "inside", "link": link / folder.name / "inside", "none": "",
+             "separate": folder.with_name(folder.name + "-test")}[place]
+    monkeypatch.setenv("CALIPER_DATA_DIR", str(given))
+    server = types.SimpleNamespace(identity={"id": "clp-fixture"})
+    lookups = (_net.hub_file, lambda: _net.StreamFile(server, None).path)
+    if place == "separate":
+        assert [Path(lookup()).relative_to(given).parts[0] for lookup in lookups] == ["hub.json", "streams"]
+    else:
+        text = "has no data folder of its own" if place == "none" else "was given a data folder inside your app-data folder"
+        for lookup in lookups:
+            with pytest.raises(_net.AppDataRefused, match=rf"a test run \(CALIPER_TEST_\w+ is set\) {text}"):
+                lookup()
+    assert not folder.exists()
 
 
 def test_stream_file_is_never_written_through_a_shared_folder(mode, tmp_path, monkeypatch, capfd):
@@ -656,7 +682,7 @@ def test_close_with_a_viewer_connected(mode):
             await closing
             return c.ws.close_code
     assert run(go()) == w.CLOSE_NORMAL
-    assert server.closed and caliper._server is None
+    assert server.closed and caliper._ROUTES.server() is None
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=None).close()
     server._thread.join()
@@ -974,7 +1000,7 @@ def test_connect_streams_to_a_hub(hub):
     hub.send(w.Event("w", "pick", {"row": 3, "col": 4}, sub=7))
     delivered.wait()
     assert [e["detail"] for e in s.events()] == [{"row": 3, "col": 4}]
-    assert caliper._server is None                                  # nothing listens for viewers
+    assert caliper._ROUTES.server() is None                                  # nothing listens for viewers
 
 
 @needs_native

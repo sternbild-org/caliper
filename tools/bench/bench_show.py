@@ -215,7 +215,7 @@ def benchmark(args, lat_log=None) -> int:
             return 3
 
     def ring():
-        return win.ring if win is not None else caliper._session_route.ring
+        return win.ring if win is not None else caliper._ROUTES.session().ring
 
     def row(name, steps, el, timings=None, extra=None):
         r = {"row": name, "steps": steps, "seconds": round(el, 3),

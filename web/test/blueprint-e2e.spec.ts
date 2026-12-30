@@ -250,7 +250,7 @@ test('a reload of the page of Open in browser says that the access ended and how
   const root = emptyRoot('blueprint-e2e-reload');
   const linkFile = path.join(root, 'link');
   const app = await startApp(root, {
-    [CALIPER_TEST_BLUEPRINT_UI]: 'patience event; page blueprint; tab ready run42-dashboard; press page:browser',
+    [CALIPER_TEST_BLUEPRINT_UI]: 'page blueprint; tab ready run42-dashboard; press page:browser',
     [CALIPER_TEST_OPEN_URL]: linkFile,
     [CALIPER_WINDOW_SIZE]: '1440x900',   // the full page bar shows Open in browser outside the Actions menu
   }, true);
@@ -287,10 +287,10 @@ test('the page saves a new instrument, and the app window asks for its name', as
   const at = (name: string) => path.join(root, name);
   const go = (name: string) => fs.writeFileSync(at(name), '');
   const dialog = (n: number, ...answer: string[]) =>
-    [`wait-file ${at(`new-${n}`)}`, 'key f3', 'dialog Save Instrument', `wait-file ${at(`answer-${n}`)}`, ...answer];
+    [`wait-file ${at(`new-${n}`)}`, 'press tab:new', 'dialog Save Instrument', `wait-file ${at(`answer-${n}`)}`, ...answer];
   const app = await startApp(root, {
     [CALIPER_TEST_OPEN_URL]: at('link'),
-    [CALIPER_TEST_BLUEPRINT_UI]: ['patience event', 'setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
+    [CALIPER_TEST_BLUEPRINT_UI]: ['setup dismiss', `wait-file ${at('open')}`, 'page blueprint', 'press page:browser',
       ...dialog(1, 'key cmd+a', 'type Named', 'key enter'), ...dialog(2, 'key escape')].join(';'),
   }, true);
   // The title of the last draw, as the places of its tabs are. A new title can move the tabs, and a snapshot can wait for its draw.

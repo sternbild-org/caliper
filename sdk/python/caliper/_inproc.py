@@ -188,8 +188,9 @@ class Window:
         # Refuse before we reserve the only core or create its data folder.
         n = _native(require_desktop=not offscreen)
         self._owned_dir = None
-        if data_dir is None:
-            data_dir = os.environ.get(CALIPER_DATA_DIR)
+        if data_dir is None and os.environ.get(CALIPER_DATA_DIR):
+            from ._net import app_data_dir
+            data_dir = app_data_dir()
         if data_dir is None:
             # A private per-process store root: the viewer needs no persistence,
             # and a shared root would contend for DuckDB's file lock.
@@ -222,6 +223,9 @@ class Window:
         self._closed = False
 
     # -- the synchronous mode -----------------------------------------------------
+    def mark_frame(self, now: float) -> None:
+        self._last_frame = now
+
     def complete(self, name: str) -> None:
         """Wait for the update of view ``name`` and request a frame if one is due."""
         self.ring.flush(name)

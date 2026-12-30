@@ -174,7 +174,7 @@ void check_render(gfx::Backend& backend) {
 }
 
 // A refused queue submission fails the texture write. The UI scene cache then records no digest
-// (live/ui_scene_host.cpp) and writes the same pixels again, which must succeed.
+// (live/source_texture_cache.cpp) and writes the same pixels again, which must succeed.
 void check_upload_retry(gfx::Backend& backend, gfx::VulkanDevice& device) {
     auto texture = backend.create_texture({kWidth, kHeight, gfx::Format::RGBA8Unorm,
                                            gfx::kSampled | gfx::kCopyDstTex | gfx::kCopySrcTex});

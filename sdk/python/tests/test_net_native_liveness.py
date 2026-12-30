@@ -54,7 +54,7 @@ def test_native_upstream_negotiates_full_occlusion(monkeypatch, hub_support):
     monkeypatch.setattr(_controls, "CONTROLS", owner)
     monkeypatch.setattr(caliper, "_CTL", owner)
     # A producer without a listener leaves the series tap in place on close.
-    monkeypatch.setattr(caliper, "_series_tap", None)
+    monkeypatch.setattr(caliper._ROUTES, "series_tap", lambda: None)
     producer = NativeServer(port=None)
     model = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(1, 2))
     evaluation = WatchEvalService(caliper, model, []).attach()
@@ -450,7 +450,7 @@ def test_a_connected_session_tells_the_hub_that_a_watch_started_or_ended(monkeyp
     owner = _controls.Controls()
     monkeypatch.setattr(_controls, "CONTROLS", owner)
     monkeypatch.setattr(caliper, "_CTL", owner)
-    monkeypatch.setattr(caliper, "_series_tap", None)
+    monkeypatch.setattr(caliper._ROUTES, "series_tap", lambda: None)
     monkeypatch.setattr(_net_programs, "_watches", 0)
     changing = {w.CAP_PROGRAMS, w.CAP_RESOURCES, w.CAP_INTERVENTIONS}
     declaration = {"inputs": [{"var": "w", "source": "live:w"}], "output": {"kind": "pixels", "width": 8, "height": 8}}

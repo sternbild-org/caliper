@@ -113,6 +113,7 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 
 ## Troubleshooting
 
+<!-- by hand: No declaration maps the symptoms to their causes and remedies. -->
 | Symptom | Cause | Remedy |
 |---|---|---|
 | `attach failed` in the Event Log | Another viewer holds the session, the session closed, or the renderer has no device | Detach the active viewer or select another session |

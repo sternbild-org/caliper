@@ -11,6 +11,13 @@ endfunction()
 
 caliper_module_tests(renderer SOURCES src/runtime/renderer/tests/test_tensor_extent.cpp
     LIBS caliper_tensor_extent)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)
+    target_sources(caliper_renderer_tests PRIVATE
+        src/runtime/renderer/tests/platform/test_vulkan_display_binding_linux.cpp
+        src/runtime/renderer/tests/platform/test_vulkan_frame_readback_linux.cpp
+        src/runtime/renderer/tests/platform/test_vulkan_capture_request_linux.cpp)
+    target_link_libraries(caliper_renderer_tests PRIVATE caliper_vulkan_backend)
+endif()
 
 caliper_module_tests(instrument_host KEEP_MAC SOURCES
     src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
@@ -62,6 +69,9 @@ caliper_module_tests(live_net_values SOURCES
     ${CALIPER_LIVE_VALUE_SOURCES}
     src/runtime/live/scene_piece_form.cpp
     src/runtime/live/tests/test_live_net_control_decode.cpp
+    src/runtime/live/tests/test_live_net_control_exchange.cpp
+    src/runtime/live/tests/test_live_net_outbox.cpp
+    src/runtime/live/tests/test_live_net_program_mailbox.cpp
     src/runtime/live/tests/test_live_net_publication.cpp
     src/runtime/live/tests/test_live_net_resource_inbox.cpp
     src/runtime/live/tests/test_live_net_scene_inbox.cpp
@@ -74,6 +84,8 @@ caliper_module_tests(live_panels SOURCES
     src/runtime/live/tests/test_live_auto_range.cpp
     src/runtime/live/tests/test_live_views_draw.cpp
     src/runtime/live/tests/test_live_panel_grid.cpp
+    src/runtime/live/tests/test_live_panel_chrome.cpp
+    src/runtime/live/tests/test_live_images.cpp
     src/runtime/live/tests/test_live_panel_store.cpp
     src/runtime/live/tests/test_live_points_panel.cpp
     src/runtime/live/tests/test_live_panel_link.cpp
@@ -88,7 +100,7 @@ if(TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend)
 endif()
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
-caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
+caliper_module_tests(layout KEEP_MAC SOURCES src/runtime/ui/tests/test_dock_layout.cpp
     src/runtime/ui/tests/test_work_area.cpp src/runtime/ui/tests/test_sternbild_fonts.cpp
     src/runtime/ui/tests/test_window_bars.cpp tests/interface/test_ui_recovery.cpp
     LIBS caliper_host_lib caliper::sdk_testing caliper_sternbild_ui nlohmann_json::nlohmann_json
@@ -116,6 +128,7 @@ if(TARGET caliper_builder_session)
     add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)
     # A diagnostic result ends this test, with no CTest deadline.
     set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_piece_commands_tests)
 endif()
 
 if(TARGET caliper_blueprint_runtime)
@@ -125,6 +138,7 @@ if(TARGET caliper_blueprint_runtime)
         src/runtime/live/tests/test_live_point_selection.cpp
         src/runtime/live/tests/test_live_points_box.cpp
         src/runtime/live/tests/test_live_point_pick.cpp
+        src/runtime/live/tests/test_source_texture_cache.cpp
         src/runtime/live/tests/test_ui_scene_host.cpp
         src/runtime/live/tests/test_scene_source_snapshot.cpp
         src/runtime/live/tests/test_viewport_picks.cpp
@@ -137,8 +151,7 @@ if(TARGET caliper_blueprint_runtime)
         LIBS caliper_blueprint_runtime)
 endif()
 
-# The state of a load. One case reads the attachment, which needs the whole runtime library. Thus this entry
-# is not in the headless group, and the sanitizer jobs of Linux do not build that library.
+# The state of a load. One case reads the attachment, which needs the whole runtime library.
 if(TARGET caliper_blueprint_runtime)
     add_executable(caliper_loading_tests src/runtime/loading/tests/test_loading.cpp
         src/runtime/loading/workspace_loading.cpp)
@@ -147,6 +160,7 @@ if(TARGET caliper_blueprint_runtime)
     add_test(NAME caliper_loading_tests COMMAND caliper_loading_tests)
     set_tests_properties(caliper_loading_tests PROPERTIES LABELS module TIMEOUT 0
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_loading_tests")
+    caliper_headless_test(caliper_loading_tests)
 endif()
 
 # ProgramSync is inline. The wire fixtures need the header and the codec,

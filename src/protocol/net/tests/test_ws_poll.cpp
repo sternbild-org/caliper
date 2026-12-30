@@ -1,5 +1,5 @@
 // An idle client can receive a wake signal before it starts to poll.
-#include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 
 #include <doctest/doctest.h>
 

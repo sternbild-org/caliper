@@ -5,7 +5,9 @@
 #include <caliper/services/log_v1.h>
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
 #include <mutex>
 #include <system_error>
@@ -66,13 +68,22 @@ void refresh_status() {
         }
     }
 }
-} // namespace
 
 void disconnect_client() {
     client.connected.store(false);
     disconnect(client.stores);
     disconnect(client.status);
 }
+
+// The first failure closes both sockets, and each later call then fails too. Only this line keeps its cause.
+void end_exchange(const Message& request, bool status, const char* operation, int reason) {
+    if (client.connected.exchange(false))
+        std::fprintf(stderr, "[instrument] The %s socket failed first, at the %s request %u: %s.\n",
+                     status ? "status" : "store", operation, static_cast<unsigned>(request.op),
+                     std::generic_category().message(reason).c_str());
+    disconnect_client();
+}
+} // namespace
 
 Message call(Message request) {
     if (request.op == Op::error) return request;
@@ -95,15 +106,17 @@ Message call(Message request) {
                 return failure("The log queue closed.");
         }
         until = deadline();
-    } else if (!status && !lock.try_lock_until(until)) {
-        disconnect_client();
+    // try_lock_until has no ThreadSanitizer build with libstdc++ 14 (GCC bug 121496).
+    } else if (!status && !lock.try_lock_for(until - Clock::now())) {
+        end_exchange(request, status, "wait to send", ETIMEDOUT);
         return failure("The instrument service timed out.");
     }
     if (!client.connected.load()) return failure("The app service disconnected.");
     Message response;
-    if (!send_message(fd, request, until) || !read_message(fd, response, until)) {
+    const bool sent = send_message(fd, request, until);
+    if (!sent || !read_message(fd, response, until)) {
         // A partial message cannot be retried. Close the lane to discard late replies.
-        disconnect_client();
+        end_exchange(request, status, sent ? "read of the reply to" : "send of", errno);
         return failure("The app service disconnected or timed out.");
     }
     return response;

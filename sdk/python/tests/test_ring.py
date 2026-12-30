@@ -10,7 +10,7 @@ import pytest
 import torch
 
 import caliper
-from caliper import _ring
+from caliper import _ring, _snapshot_dispatch, _stream_calls
 from caliper._convert import SERIES_CAPACITY, plan_points, plan_show
 from conftest import DEVICES, mps_available
 
@@ -131,7 +131,7 @@ class _Clock:
 def test_rate_limit(fake, monkeypatch):
     x = torch.rand(8, 8)
     clock = _Clock()
-    monkeypatch.setattr(caliper, "time", clock)
+    monkeypatch.setattr(_snapshot_dispatch, "time", clock)
     taken = 0
     for _ in range(500):                            # 500 calls, 1 ms apart: 0.5 s
         taken += bool(caliper.show(x, "rl", rate=20))
@@ -276,7 +276,7 @@ def test_points_copy_labels_from_the_source_device_without_an_adapter(fake, monk
         caliper.points(z, labels.as_subclass(Other), name="bad")
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_numpy_points_reject_cuda_labels(fake):
     labels = torch.tensor([2, 1, 0], device="cuda:0")
@@ -284,7 +284,7 @@ def test_numpy_points_reject_cuda_labels(fake):
         caliper.points(np.zeros((3, 2), dtype=np.float32), labels=labels, name="bad")
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_numpy_points_reject_cuda_labels_with_cuda_default():
     coords = np.zeros((3, 2), dtype=np.float32)
@@ -293,7 +293,7 @@ def test_numpy_points_reject_cuda_labels_with_cuda_default():
         plan_points(coords, labels)
 
 
-@pytest.mark.gpu(devices=2)
+@pytest.mark.gpu(device="cuda", devices=2)
 @pytest.mark.skipif(
     not torch.cuda.is_available() or torch.cuda.device_count() < 2,
     reason="requires two CUDA devices",
@@ -340,7 +340,7 @@ def test_series_appends_every_call_and_wraps(fake, device, monkeypatch):
     n = SERIES_CAPACITY + 904
     vals = torch.arange(n, dtype=torch.float32, device=device)
     with monkeypatch.context() as m:
-        m.setattr(caliper, "time", _Clock())           # the test clock stands still
+        m.setattr(_stream_calls, "time", _Clock())     # the test clock stands still
         for i in range(n):
             caliper.series(vals[i] if device == "mps" else float(i), "loss", rate=1)   # 1 Hz publishes
     pubs = [p for p in fake.published if p[0] == "loss"]

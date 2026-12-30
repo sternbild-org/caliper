@@ -132,6 +132,7 @@ def hidden_session(args, work, ui):
         env_gen.CALIPER_FRAME_LOG: str(work / "frames.tsv"),
         env_gen.CALIPER_RUN_PYTHON: str(args.python),
         env_gen.CALIPER_TEST_BLUEPRINT_UI: ui,
+        # Use the smaller layout from UI Principles for the same draw area on each display.
         env_gen.CALIPER_WINDOW_SIZE: "1440x900",
         env_gen.CALIPER_WORKSPACE: str(work / "workspace"),
     })
@@ -416,7 +417,7 @@ def scan_progress(session, tab, state, start_ns):
 
 def switch_pass(args, work, state, repeat, programs, rows):
     ui = "; ".join([
-        "patience event", "setup dismiss", "page landing",
+        "setup dismiss", "page landing",
         "press section:demos", "press demo:mnist", "touch launch.ready", "wait-file launch.go",
         "press demo-launch:mnist", "page blueprint", "tab class_separation", "press page:run", "cards 0", "touch launch.selected",
         *[action for tab in TABS for action in (
@@ -509,7 +510,7 @@ def rate_pass(args, work, repeat, rows):
     text, programs, origins = aggregate_programs({tab: blueprint_path(tab) for tab in TABS})
     trace = Trace(work / "load.tsv")
     load_start = os.getloadavg()[0]
-    with hidden_session(args, work, "patience event; setup dismiss; wait-file done; quit") as (
+    with hidden_session(args, work, "setup dismiss; wait-file done; quit") as (
         app, session,
     ):
         ws = work / "workspace"

@@ -85,7 +85,7 @@ const char* agent_mode_name(AgentMode mode) {
 }
 
 std::optional<AgentMode> agent_mode_from_name(std::string_view name) {
-    for (AgentMode m : {AgentMode::ask, AgentMode::accept_edits, AgentMode::read_only, AgentMode::allow_all})
+    for (AgentMode m : kAgentModes)
         if (name == agent_mode_name(m)) return m;
     return std::nullopt;
 }

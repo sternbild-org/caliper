@@ -1,3 +1,4 @@
+// The draw function measures the time for Dear ImGui texture uploads.
 // Dear ImGui lets the renderer service its texture list before a draw.
 #pragma once
 

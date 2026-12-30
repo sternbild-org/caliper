@@ -40,15 +40,15 @@ void cursor_step(const KeptSteps& all, std::int64_t count, CursorState* cursor, 
     CursorState& c = *cursor;
     if (all.empty() || count == 0) return;
     const std::int64_t n = (std::int64_t)all.size();
-    std::int64_t target = 0;
+    std::int64_t target;
     if (count < 0) {
         const std::int64_t lo = std::lower_bound(all.begin(), all.end(), c.step) - all.begin();
-        target = lo + count;
+        target = std::max<std::int64_t>(0, lo + count);
     } else {
         const std::int64_t up = std::upper_bound(all.begin(), all.end(), c.step) - all.begin();
-        target = up + count - 1;
+        // Limit the count before the sum because a direct history call can pass INT64_MAX.
+        target = up + std::min(count, n - up) - 1;
     }
-    target = std::clamp<std::int64_t>(target, 0, n - 1);
     c.live = false;
     c.playing = false;
     *play = 0;
@@ -58,19 +58,26 @@ void cursor_step(const KeptSteps& all, std::int64_t count, CursorState* cursor, 
 void cursor_tick(double seconds, CursorState* cursor, double* play) {
     CursorState& c = *cursor;
     if (!c.playing || c.live || !(seconds > 0)) return;
-    *play += seconds * c.speed;
-    const double whole = std::floor(*play);
-    if (whole < 1) return;
-    *play -= whole;
-    const double next = (double)c.step + whole;
-    if (next >= (double)c.latest) {
+    // A large whole advance would round away the fraction from the previous tick.
+    double whole;
+    *play += std::modf(seconds * c.speed, &whole);
+    const bool carry = *play >= 1;
+    if (carry) *play -= 1;
+    // The distance between signed stamps can span the full unsigned range.
+    // A tick of 2^64 steps or more reaches the end from any stamp.
+    const auto advance = whole < 0x1p64 ? static_cast<std::uint64_t>(whole) + carry : UINT64_MAX;
+    if (advance == 0) return;
+    const auto remaining = static_cast<std::uint64_t>(c.latest) - static_cast<std::uint64_t>(c.step);
+    if (c.step >= c.latest || advance >= remaining) {
         c.live = true;
         c.playing = false;
         *play = 0;
         c.step = c.latest;
         return;
     }
-    c.step = (std::int64_t)next;
+    // If the advance exceeds the signed range, the distance left fits in it.
+    if (advance <= INT64_MAX) c.step += static_cast<std::int64_t>(advance);
+    else c.step = c.latest - static_cast<std::int64_t>(remaining - advance);
 }
 
 CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args) {
