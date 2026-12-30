@@ -836,7 +836,8 @@ using caliper_test::ScopedEnv;
 TEST_CASE("embed/refusal: a renderer that cannot start refuses attach_canvas with its reason") {
     ScopedEnv fail("CALIPER_TEST_RENDERER_FAIL", "1");
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(64, 64);
@@ -850,7 +851,6 @@ TEST_CASE("embed/refusal: a renderer that cannot start refuses attach_canvas wit
     caliper_core_frame(core);
     CHECK(std::string(caliper_core_last_error(core)).find("no canvas attached") !=
           std::string::npos);
-    caliper_core_shutdown(core);
 }
 
 TEST_CASE("embed/refusal: CALIPER_RENDERER=gl is refused at create, and the log says OpenGL was removed") {
