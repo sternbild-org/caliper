@@ -27,4 +27,22 @@ TEST_CASE("a plot reset reports follow before the linear scale and sends no repe
     CHECK(events.size() == 2);
 }
 
+TEST_CASE("a plot reset reports the cleared selection after the switches") {
+    Plots plots;
+    plots.set_follow(false);
+    plots.set_log(true);
+    plots.sel_s0 = 2;
+    plots.sel_s1 = 5;
+    std::vector<LiveEvent> events;
+    const EventSink sink = [&](const LiveEvent& event) { events.push_back(event); };
+
+    plots.reset_plot(sink, "loss");
+    REQUIRE(events.size() == 3);
+    CHECK(events[0].detail == R"({"name":"follow","on":true})");
+    CHECK(events[1].detail == R"({"name":"log","on":false})");
+    CHECK(std::string(events[2].type) == "select");
+    CHECK(events[2].detail == "{}");
+    CHECK(plots.sel_s0 == plots.sel_s1);
+}
+
 }  // namespace caliper_live_views
