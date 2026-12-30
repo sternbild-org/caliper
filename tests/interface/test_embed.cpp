@@ -252,7 +252,8 @@ TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_ini
 #ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
 TEST_CASE("embed/reload: load a different id after active swaps instruments" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(256, 256);
@@ -260,7 +261,6 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments" * d
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (swap case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -289,7 +289,7 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments" * d
     CHECK(px != clear_px);
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 #endif
 
