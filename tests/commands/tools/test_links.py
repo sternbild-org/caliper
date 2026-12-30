@@ -18,7 +18,8 @@ class LinkTests(unittest.TestCase):
         self.build = self.root / "build"
         query = self.build / ".cmake/api/v1/query"
         query.mkdir(parents=True)
-        shutil.copy(Path(check.__file__).with_name("CMakeGraphVizOptions.cmake"), self.build)
+        self.tools = Path(check.__file__).parent
+        shutil.copy(self.tools / "CMakeGraphVizOptions.cmake", self.build)
         for name in ("cache-v2", "codemodel-v2"):
             (query / name).touch()
 
@@ -39,6 +40,7 @@ target_link_libraries(late PRIVATE early)
 {declarations}
 """)
         subprocess.run(["cmake", "-G", "Ninja", "-S", self.root, "-B", self.build,
+                        f"-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={self.tools / 'project_targets.cmake'}",
                         f"--graphviz={self.build / 'links.dot'}"], check=True, stdout=subprocess.DEVNULL)
 
     def findings(self):
@@ -112,21 +114,36 @@ add_dependencies(link_first late)
         self.configure("""
 add_library(objects OBJECT src/last/b.c)
 add_library(copy STATIC src/first/a.c $<TARGET_OBJECTS:objects>)
-add_dependencies(copy objects)
+add_library(ordered_copy STATIC src/first/a.c $<TARGET_OBJECTS:objects>)
+add_dependencies(ordered_copy objects)
 add_library(link STATIC src/first/a.c)
 target_link_libraries(link PRIVATE objects)
 add_dependencies(early objects)
 """)
         self.assertCountEqual(self.findings(), [
             ("copy", "(first) -> objects (last)"),
+            ("ordered_copy", "(first) -> objects (last)"),
             ("early", "(first) -> objects (last)"),
             ("link", "(first) -> objects (last)"),
         ])
+
+    def test_imported_interface_cannot_hide_a_link(self):
+        self.configure("""
+add_library(ext INTERFACE IMPORTED)
+target_link_libraries(ext INTERFACE late)
+target_link_libraries(early PRIVATE ext system_library)
+""")
+        self.assertEqual(self.findings(), [("early", "(first) -> ext -> late (last)")])
 
     def test_missing_reply_or_graph_and_empty_graph(self):
         self.assertIn("reply", self.findings()[0][1])
         self.configure()
         graph = self.build / "links.dot"
+        inventory = self.build / "project-targets.tsv"
+        saved = inventory.read_bytes()
+        inventory.unlink()
+        self.assertIn(inventory.name, self.findings()[0][1])
+        inventory.write_bytes(saved)
         graph.unlink()
         self.assertIn("links.dot", self.findings()[0][1])
         graph.write_text("digraph empty {}")

@@ -36,15 +36,6 @@ OUTSIDE = {
     "caliper_sdk": "Caliper SDK headers",
     "caliper_sdk_testing": "Caliper SDK test headers",
     "caliper_ui_stack": "UI stack interface",
-    "Luau.VM.Internals": "Luau internal headers",
-    "Vulkan-Headers": "Vulkan headers",
-    "doctest": "Test framework headers",
-    "imterm": "Terminal headers",
-    "nlohmann_json": "JSON headers",
-    "osthreads": "Luau thread interface",
-    "sternbild_tokens": "Theme constants",
-    "tomlplusplus_tomlplusplus": "TOML headers",
-    "volk_headers": "Vulkan loader headers",
 }
 
 
@@ -66,11 +57,16 @@ def scan(build):
         if not model["configurations"]:
             raise ValueError("Empty CMake codemodel")
         links = _read_graph(build / "links.dot")
+        project = _project_targets(build / "project-targets.tsv")
         for config in model["configurations"]:
             targets = (read(ref["jsonFile"]) for ref in config["targets"])
             layers = {t["name"]: _place(t, order) for t in targets if t["type"] != "UTILITY"}
             if not layers:
                 raise ValueError("No targets in the CMake codemodel")
+            for name, folder in project.items():
+                if name not in layers:
+                    # Older codemodels omit interfaces without sources.
+                    layers[name] = "third_party" if _third_party(folder) else None
             missing = layers.keys() - links.keys()
             if missing:
                 raise ValueError("Missing targets in links.dot: " + ", ".join(sorted(missing)))
@@ -102,6 +98,21 @@ def _read_graph(file):
     return links
 
 
+def _project_targets(file):
+    targets = {}
+    for line in file.read_text(encoding="utf-8").splitlines():
+        name, folder = line.split("\t", 1)
+        targets[name] = Path(folder)
+    if not targets:
+        raise ValueError(f"No project targets in {file}")
+    return targets
+
+
+def _third_party(folder):
+    return ("_deps" in folder.parts or folder.parts[:1] == ("third_party",)
+            or folder.parts[:2] == ("cmake", "wrappers"))
+
+
 def _place(target, order):
     paths = [Path(item["path"]).parts for item in target.get("sources", [])
              if "compileGroupIndex" in item]
@@ -117,16 +128,14 @@ def _place(target, order):
         return "tests"
     # FetchContent, submodules and the wrappers build third-party code.
     folder = Path(target["paths"]["source"])
-    if ("_deps" in folder.parts or folder.parts[:1] == ("third_party",)
-            or folder.parts[:2] == ("cmake", "wrappers")
-            or paths and all(p[0] == "third_party" for p in paths)):
+    if _third_party(folder) or (paths and all(p[0] == "third_party" for p in paths)):
         return "third_party"
     return None
 
 
 def _violations(links, layers, order):
-    for start in sorted(links):
-        source = layers.get(start)
+    for start in sorted(layers):
+        source = layers[start]
         if source is None and not OUTSIDE.get(start):
             yield start, "No layer or declared reason outside the layers"
         if source not in order:
