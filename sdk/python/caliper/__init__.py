@@ -53,7 +53,7 @@ if os.environ.get(_env_gen.CALIPER_RUN_APP_PID):
 
 from ._convert import (CMAPS, SERIES_CAPACITY, _given_on, check_range, cmap_index, plan_histogram,
                        plan_points, plan_series, plan_show)
-from . import _dataview
+from . import _convert, _dataview
 from ._dataview import DataViewError
 from ._ring import (DEFAULT_RATE_HZ, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE, KIND_POINTS,
                     KIND_SERIES, LOCK, Publisher, SnapshotRing, rate_interval)
@@ -1665,6 +1665,11 @@ def _exit() -> None:
             finally:
                 if server is not None:
                     server.abort()     # Ctrl-C can interrupt an earlier close
+                # Event destructors need torch intact. Only exit ends the retained scenes.
+                _convert.finish_uploads()
+                scenes = sys.modules.get(__name__ + "._scene_state")
+                if scenes is not None:
+                    scenes.forget_all()
             break
         except KeyboardInterrupt as e:
             interrupt = e
