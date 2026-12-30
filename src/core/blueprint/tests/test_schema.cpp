@@ -468,3 +468,15 @@ options = { text = "hi" }
         CHECK_FALSE(library_accepts(d));
     }
 }
+
+TEST_CASE("a ui panel can write the selected row to an integer state") {
+    const auto parsed = cs::parse_toml(fixture("piece-interface.blueprint.toml"));
+    REQUIRE(parsed.ok());
+    json doc = cs::to_json(parsed.blueprint);
+    doc.at("state").push_back({{"id", "selected_true"}, {"type", "integer"}, {"default", 0}});
+    doc.at("panel").at(0)["options"]["select"] = {{"field", "row"}, {"state", "selected_true"}};
+    REQUIRE(library_accepts(doc));
+    const auto errors = checker().errors(doc);
+    CHECK_MESSAGE(errors.empty(), join_errors(errors));
+    keep(doc, true);
+}

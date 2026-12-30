@@ -606,6 +606,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "select": { "$ref": "#/$defs/select" },
             "x": { "$ref": "#/$defs/extension" }
           }
         },

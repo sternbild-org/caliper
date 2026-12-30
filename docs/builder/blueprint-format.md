@@ -33,7 +33,8 @@ The following limits apply to arrays in each panel record.
 | `entity` | 64 | `scene` |
 <!-- END generated schemas panel-arrays -->
 
-Scene options include `select` for a pick that writes state, `box` for the data box and `views` for saved views.
+A `scene` or `ui` panel can use `select` to write a pick field to a [state variable](state-and-references.md).
+A scene panel also accepts `box` for the data box and `views` for saved views.
 A series panel can show a [legend](annotations.md#legends-and-scale-bars).
 A text panel uses `format` and `fields` for [bound text](bound-text.md).
 The `closable` key on panels and controls sets [whether a user or command can close the component](#non-closable-components).
