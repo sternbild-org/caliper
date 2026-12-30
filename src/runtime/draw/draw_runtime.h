@@ -275,7 +275,6 @@ public:
                                                              const caliper_builder::blueprint::Piece& piece);
 #endif
     // Interactive installs return to the frame until the complete set of passes is available.
-    bool compiling() const;
     bool poll_install();
     // Releases every object of the program.
     void remove();

@@ -1577,8 +1577,6 @@ Verdict DrawRuntime::refuse_install(Verdict v) {
     return v;
 }
 
-bool DrawRuntime::compiling() const { return impl_->compiling; }
-
 bool DrawRuntime::poll_install() {
 #if defined(CALIPER_SCENE_COMPILER)
     auto& m = *impl_;

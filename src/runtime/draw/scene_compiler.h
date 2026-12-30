@@ -75,7 +75,6 @@ struct SceneCompute {
     std::string error;
     bool prepare(caliper_gfx::Backend&, const caliper_gfx::ProgramDesc&,
                  caliper_gfx::Program&, caliper_gfx::Pipeline&);
-    bool pending() const { return ticket && !ticket->result(); }
 };
 
 // The backend owns the service. A view drops its ticket to withdraw from a shared compile.
