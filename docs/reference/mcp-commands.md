@@ -4004,7 +4004,7 @@ Evaluates a bounded input tensor on the attached watched model under torch.no_gr
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.values` | Optional | list of number, minItems `1`, maxItems `4194304` or object | Values are in model input space: what the training script gives the model after its own normalization. Accepts 1 to 4,194,304 row-major finite float32 elements, a {"source": "&lt;slot&gt;"} reference, or a binary float32 buffer from cmd.run. |
+| `$.values` | Optional | list of number, minItems `1`, maxItems `1048574` or object | Values are in model input space: what the training script gives the model after its own normalization. A list alone accepts 1 to 1,048,574 finite float32 elements in row-major order. Each other argument value reduces this count by one. You can also supply a {"source": "&lt;slot&gt;"} reference or a binary float32 buffer from cmd.run. |
 | `$.values.source` | Required | string, minLength `1`, maxLength `255` | Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID that supplies the evaluation tensor. |
 | `$.source` | Optional | string, minLength `1`, maxLength `255` | Values are in model input space: what the training script gives the model after its own normalization. Names the blueprint source ID, bound UI slot, or catalog tensor ID whose float32 tensor supplies the evaluation input. |
 | `$.shape` | Optional | list of integer, minItems `1`, maxItems `8` | Optional tensor dimensions, from 1 to 8 positive integers whose product matches the input element count; defaults to the source tensor shape or &#91;len(values)&#93;. |

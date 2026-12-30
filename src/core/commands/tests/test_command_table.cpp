@@ -411,6 +411,46 @@ TEST_CASE("panel.create and panel.patch accept custom ui bind slots and reject i
                     .ok());
 }
 
+TEST_CASE("the value count admits each declared list length with its enclosing values") {
+    const auto check = [](auto& self, const json& schema, std::size_t ancestors) -> void {
+        if (!schema.is_object()) return;
+        if (schema.contains("maxItems"))
+            CHECK(schema.at("maxItems").get<std::size_t>() <= cb::CommandSchemaLimits::max_value_nodes - ancestors - 1);
+        if (schema.contains("properties"))
+            for (const auto& field : schema.at("properties")) self(self, field, ancestors + 1);
+        for (const char* key : {"items", "additionalProperties"})
+            if (schema.contains(key)) self(self, schema.at(key), ancestors + 1);
+        for (const char* key : {"anyOf", "oneOf"})
+            if (schema.contains(key))
+                for (const auto& form : schema.at(key)) self(self, form, ancestors);
+    };
+    for (const auto& command : cb::command_table()) {
+        CAPTURE(command.name);
+        check(check, command.args, 0);
+        check(check, command.result, 0);
+        check(check, command.job_result, 0);
+    }
+}
+
+TEST_CASE("run.eval counts the argument object and the values list before its numbers") {
+    const auto* eval = cb::find_command_descriptor("run.eval");
+    REQUIRE(eval != nullptr);
+    // The argument object and its list each take one node.
+    constexpr auto capacity = cb::CommandSchemaLimits::max_value_nodes - 2;
+    json args;
+    args["values"] = json::array_t(capacity, 0.0);
+    CHECK(cb::measure_command_value(args).ok());
+    CHECK(cb::validate_command_value(eval->args, args).ok());
+
+    args["reply"] = "scores";
+    CHECK(cb::measure_command_value(args).code == "command.invalid_args");
+    args.erase("reply");
+    args["values"].push_back(0.0);
+    const auto over = cb::validate_command_value(eval->args, args);
+    CHECK(over.code == "command.invalid_args");
+    CHECK(over.where == "args");
+}
+
 TEST_CASE("run.eval schema states that input values and fill use the model input space") {
     constexpr std::string_view kInputSpaceSentence =
         "Values are in model input space: what the training script gives the model after its own normalization.";
