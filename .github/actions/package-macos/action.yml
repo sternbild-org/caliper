@@ -63,6 +63,14 @@ runs:
         --dist-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/accept"
         --mnist-data-dir "$HOME/.cache/caliper/mnist"
         ${{ inputs.disk-image == 'false' && '--without-disk-image' || '' }}
+    - name: Upload the app output and frame times from step 5
+      if: ${{ !cancelled() && inputs.disk-image == 'false' }}
+      uses: ./.github/actions/upload-report
+      with:
+        name: macos-package-app
+        path: |
+          ${{ runner.temp }}/accept/live-app.log
+          ${{ runner.temp }}/accept/tmp/frames.tsv
     - uses: ./.github/actions/native-sources
       with:
         mode: save
