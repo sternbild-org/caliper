@@ -80,7 +80,7 @@ The first scene of an app run waits for all built-in shape programs, even those 
 
 A scene in a live piece can wait for a program while the piece still accepts input. The viewport shows **Compiling shaders** until the first revision has a result for each program. During a later compile, the last complete set of blueprint programs follows the camera, step and viewport size. A pick uses the programs that drew the scene.
 
-Before the first picture, an interactive scene shows **Rendering first frame** until each bound resource supplies a version or the runtime refuses it. The view then shows all ready shapes and programs together. A program without a valid version draws nothing. It can draw as soon as a valid version arrives. A headless shot does not wait for the first resource versions.
+Before the first picture, an interactive scene shows **Rendering first frame** until each bound resource supplies a version or the runtime refuses it. The view then shows all ready shapes and programs together. A program without a valid version draws nothing. It can draw as soon as a valid version arrives. A resize does not restart this wait. A headless shot does not wait for the first resource versions.
 
 Each program keeps its parameter order and input bindings until the new revision is ready. State references and steps still use those bindings. If a source piece does not resolve, the program still reads the step at the cursor from history. When history drops a removed source, the program keeps its last version.
 

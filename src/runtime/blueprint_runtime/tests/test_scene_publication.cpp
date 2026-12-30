@@ -822,6 +822,34 @@ TEST_CASE("A refused resource of a shape ends the wait for its batch") {
     CHECK(p.view.has_target());
 }
 
+TEST_CASE("A resize keeps a published scene when a new program has no version") {
+    Publication p(2);
+    shape(p.view, "point");
+    p.draw();
+    p.complete();
+    p.draw();
+    REQUIRE(p.view.has_target());
+    p.feed.add("second");
+    p.feed.supply = false;
+    p.draw();
+    p.started();
+    p.release();
+    p.complete(2);
+    p.draw();
+    REQUIRE_FALSE(p.view.compiling());
+    REQUIRE(p.view.has_target());
+    const auto previous = p.view.generation();
+    p.draw(128);
+    CHECK(p.view.width() == 128);
+    CHECK_FALSE(p.view.waiting_for_frame());
+    CHECK(p.view.has_target());
+    CHECK(p.view.generation() == previous + 1);
+    REQUIRE(p.view.shape_runtimes().size() == 1);
+    CHECK(p.view.shape_runtimes().front()->status().draws > 0);
+    CHECK(p.feed.states.at("field").draws > 0);
+    CHECK(p.feed.states.at("second").frames == 0);
+}
+
 TEST_CASE("EmptyVersionAfterMissingInput") {
     Publication p;
     auto& piece = p.feed.writers.front().piece;
