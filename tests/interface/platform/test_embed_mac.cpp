@@ -208,14 +208,14 @@ TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical b
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     CaliperCanvasDesc c = offscreen_desc(64, 64);
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU: "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
     // Use the canvas width and a ramp through both ends of the color map.
@@ -236,7 +236,7 @@ TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical b
     const auto cpu = view_readback(core, "cpu", N, N);
     REQUIRE(cpu.size() == v.size() * 4);   // One RGBA8 pixel per tensor element.
     CHECK(view_readback(core, "metal", N, N) == cpu);
-    caliper_core_shutdown(core);
+    owner.reset();
     mt.release(buf);
 }
 
