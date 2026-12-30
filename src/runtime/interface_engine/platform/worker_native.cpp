@@ -813,7 +813,7 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
         panel->promote(anchor.origin, anchor.surface, now, out);
         if (publication) publication->set_frame_count(out.frames);
     }
-    const auto gate = caliper::source_gate(now.bound_sources, cursor_step(now));
+    const auto gate = caliper::source_gate(now.bound_sources, ui_cursor_step(now));
     out.input_changed = mark_previous || panel->shown_.input_changed(now, gate);
     // A new draw can publish pixels that still belong to the previous evaluation.
     if (mark_previous) {
