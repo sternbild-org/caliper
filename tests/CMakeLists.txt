@@ -41,6 +41,13 @@ function(caliper_test_needs_torch_dlls target)
     endif()
 endfunction()
 
+caliper_module_tests(workspace KEEP_MAC SOURCES
+    ../src/core/workspace/tests/test_workspace_files.cpp LIBS caliper_workspace_files)
+target_include_directories(caliper_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+if(UNIX)
+    target_sources(caliper_workspace_tests PRIVATE ../src/core/workspace/tests/platform/test_workspace_files_posix.cpp)
+endif()
+
 # The app and the shot command share the signal handler and its frame request.
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
     ../src/app/shell/stop_request.cpp LIBS caliper_app_paths caliper_signal_handler)
