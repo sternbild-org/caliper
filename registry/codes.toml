@@ -1503,10 +1503,11 @@ copies = [
 # --- capture.* ---
 
 [entries."capture.timeout"]
-summary = "The Caliper AI client maps HTTP 504 when frame capture times out in Caliper App."
+summary = "Caliper MCP and the Caliper AI client use this code for HTTP 504 from the PNG capture endpoint."
 source = "sdk/python/caliper/agent/caliper_api.py"
 status = "active"
 copies = [
+    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kCaptureTimeout\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bCAPTURE_TIMEOUT\b' },
 ]
 
@@ -2965,14 +2966,6 @@ source = "src/agent/mcp/app_client.cpp"
 status = "active"
 copies = [
     { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kMcpAppBusy\b' },
-]
-
-[entries."mcp.app_timeout"]
-summary = "Caliper API returns HTTP 504 because the frame thread of Caliper App times out."
-source = "src/agent/mcp/app_client.cpp"
-status = "active"
-copies = [
-    { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kMcpAppTimeout\b' },
 ]
 
 [entries."mcp.app_unreachable"]

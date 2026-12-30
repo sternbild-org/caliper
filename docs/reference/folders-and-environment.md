@@ -135,7 +135,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_NODE_EDITOR` | `bool` | `1` | Set to `0` before you start Caliper App to hide the Graph view in Build mode. |
 | `CALIPER_WATCHDOG_SILENCE_MS` | `string` | `30000` | Sets the default silence limit in milliseconds or duration syntax (`500ms`, `30s`, `2m`) for progress watchdogs when no specific variable applies. |
 | `CALIPER_ACP_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for ACP setup requests and before the side chat marks a turn `STALLED`. |
-| `CALIPER_MCP_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for Caliper MCP loopback HTTP requests while no socket bytes progress. |
+| `CALIPER_MCP_SILENCE_MS` | `string` | `30000` | Sets the Caliper MCP silence limit in milliseconds or duration syntax. Commands and instrument lists have no limit before the first response byte. |
 | `CALIPER_QUERY_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for workspace database queries while no rows or DuckDB progress arrive. |
 | `CALIPER_PROBE_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for `caliper-agent probe` child runs and streamed token reads. |
 | `CALIPER_PROBE_HEARTBEAT` | `bool` | `0` | Emits rate-limited `[probe]` progress lines on standard error during `caliper-agent probe` when equal to `1`. |
@@ -288,7 +288,7 @@ These expert variables override the default memory budgets across Caliper App, t
 
 ## Progress Watchdog Variables
 
-Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, and Caliper AI default to a 30-second silence window. Each watchdog resets when output, tokens, or protocol events arrive. See `CALIPER_WATCHDOG_SILENCE_MS`, `CALIPER_ACP_SILENCE_MS`, `CALIPER_MCP_SILENCE_MS`, `CALIPER_QUERY_SILENCE_MS`, and `CALIPER_PROBE_SILENCE_MS` under [Host Variables](#host-variables), and `CALIPER_PROBE_SILENCE_S` under [Python Variables](#python-variables).
+Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, and Caliper AI default to a 30-second silence window. Each watchdog resets when output, tokens, or protocol events arrive. Caliper MCP excludes the wait for the first response byte of a command or an instrument list. See `CALIPER_WATCHDOG_SILENCE_MS`, `CALIPER_ACP_SILENCE_MS`, `CALIPER_MCP_SILENCE_MS`, `CALIPER_QUERY_SILENCE_MS`, and `CALIPER_PROBE_SILENCE_MS` under [Host Variables](#host-variables), and `CALIPER_PROBE_SILENCE_S` under [Python Variables](#python-variables).
 
 ## Startup Log Lines
 
