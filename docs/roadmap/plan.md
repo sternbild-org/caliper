@@ -360,7 +360,7 @@ This input is in the runtime layer, in the module `live`.
 | Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
 | Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
 
-The file `live_panel_store.cpp` also writes the switches and requests of Numeric Plots. These writes become operations of that component. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
+The panel store in `live_panel_store.cpp` calls operations of `Plots` to set the switches and request a draw. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
 **`src/runtime/live/live_net_source.mm`**
 

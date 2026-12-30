@@ -1,6 +1,6 @@
 // Numeric plots draw series and histograms and track their axes and selected range.
 // The frame thread reads samples from the value payload and reports changes to the host.
-// A host command changes the axes without a return event. A panel with no samples draws no data.
+// A host switch command changes the axes without a return event. A panel with no samples draws no data.
 #pragma once
 
 #include "runtime/live/live_panel_events.h"
