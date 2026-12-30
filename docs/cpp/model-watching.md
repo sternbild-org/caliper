@@ -38,7 +38,7 @@ An optimizer argument activates five behaviors automatically:
 - **Post-backward checkpoint:** Queues a callback at the end of `loss.backward()` that runs the checkpoint of `Session::step()` before `optimizer.step()` updates weights. The next step begins at the end of the callback, thus `loss` and `lr` of one update have the same step. Do not call `caliper::step()` manually when you pass an optimizer.
 - **Loss and `lr` Curves**. The hook selects the highest priority loss candidate and uses the last one at that priority. It publishes a finite group 0 rate as `lr`.
 - **Live `lr` slider:** Registers a log-scale `lr` parameter from `start_lr / 1000` to `max(start_lr * 10, 2.0)`. A viewer edit scales every parameter group by the same factor.
-- **3-D Module Graph**. With `scene` enabled, the `model` scene has one box per selected module. On macOS, it also enables GPU programs and installs `torch::mps::commit()` for Apple Silicon MPS.
+- **3-D Module Graph and GPU Programs**. With `scene` enabled, `watch()` creates the `model` scene with one box per selected module. Whether `scene` is `true` or `false`, `watch()` enables GPU programs on every platform and installs `torch::mps::commit()` on macOS for Apple Silicon MPS.
 
 ## Model-Only Watch
 
@@ -73,7 +73,7 @@ By default, `WatchOptions` sets `activations = true`, `gradients = false`, `grou
 
 ## Direct LibTorch View Calls
 
-`<caliper/torch.hpp>` also provides `torch::Tensor` overloads for `show()`, `points()`, `series()`, `histogram()`, and `publish()`. Each overload converts CPU, MPS, and CUDA tensors through `caliper::from_torch()` with no host copy on conversion:
+`<caliper/torch.hpp>` also provides `torch::Tensor` overloads for `show()`, `points()`, `series()`, `histogram()`, `audio()`, and `publish()`. The `audio()` overloads check metadata, return `false` when audio is off, and convert tensors directly to host memory without `caliper::from_torch()`. The other five overloads convert CPU, MPS, and CUDA tensors through `caliper::from_torch()` with no host copy on conversion:
 
 <!-- fragment: Use a function with the Caliper Torch header. Supply the activation tensor `conv1_act`, the loss tensor `loss` and a model with an initialized `fc1` layer. -->
 ```cpp
@@ -82,7 +82,7 @@ caliper::series(loss, "loss");
 caliper::publish("fc1.weight", model->fc1->weight);
 ```
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions and CUDA tensor sends ([Linux Training Build](../development/setup-and-build.md#linux-training-build)). In a network-only session, `update_source()` and `trigger_source()` synchronize CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `series()`, `histogram()`, enabled `audio()`, and scene calls synchronize CUDA tensors on the caller thread even without viewers.
+On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions and CUDA tensor sends ([Linux Training Build](../development/setup-and-build.md#linux-training-build)). In a network-only session, `update_source()` and `trigger_source()` synchronize CUDA tensors on the caller thread only for subscribed sources. In that mode, unthrottled `show()`, `points()`, `histogram()`, enabled `audio()`, and scene calls synchronize CUDA tensors on the caller thread even without viewers. Every `series()` call also synchronizes CUDA tensors on the caller thread without viewers, even with `rate_hz`.
 
 `torch::mps::commit()` applies only to Apple Silicon MPS. Bridge a remote session on Linux CUDA to Caliper App on macOS (`caliper --url`) or Caliper Web with `ssh -L`. `Caliper::Embed` targets macOS and Windows, and `libcaliper_producer.dylib` loads on macOS only. Linux training binaries run headless without embedded windows or GPU derive programs.
 
