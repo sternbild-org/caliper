@@ -354,13 +354,13 @@ This input is in the runtime layer, in the module `live`.
 | Point Selection | `live_point_selection` (done) | Selected points and their version. The row ends the copies of the clear code, two of them in `live_views.cpp`. | Frame | Owner First |
 | Panel Gesture | `live_panel_gesture` (done) | Open gesture. The row ends two copies of the lasso step. | Frame | Owner First |
 | Panel Chrome | `live_panel_chrome` (done) | Placement and geometry report. The panel store transfers the placement on replacement. Tensor windows and live panels share one tile cursor. | Frame | Owner First |
-| Numeric Plots | `live_plots` | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
+| Numeric Plots | `live_plots` (done) | Plot buffers, pan, zoom, follow and log switches, draw request, and the step and bin selection | Frame | Owner First |
 | Image and Heatmap Panel | `live_images` (done) | Image zoom and cell selection | Frame | Owner First |
-| Scene Panel | `live_scene_panel` | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
+| Scene Panel | `live_scene_panel` (done) | Click and hover of the scene. It writes the gesture today. | Frame | Owner First |
 | Points Panel | `live_points_panel` (done) | Hover cache, drawn selection, rotation and depth switches, and the requests for a fit and a redraw | Frame | Owner First |
 | Panel Dispatch | `live_views_draw`, with a new header (done) | None. The header ends a second declaration in `blueprint_runtime.cpp`. | Frame | Center |
 
-The file `live_panel_store.cpp` also writes the switches and requests of Numeric Plots. These writes become operations of that component. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
+The panel store in `live_panel_store.cpp` calls operations of `Plots` to set the switches and request a draw. The row Points Panel follows the row Points Payload of `live_views.cpp`, because it loads the drawn selection through that component.
 
 **`src/runtime/live/live_net_source.mm`**
 

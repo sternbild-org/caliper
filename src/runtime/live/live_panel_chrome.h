@@ -1,7 +1,7 @@
 // Panel Chrome places live windows, draws their headers and reports their data areas.
 // Each panel owns its placement and geometry on the frame thread.
 // The grid takes priority. A new panel has no geometry until its first draw.
-// The panel store owns the payload and the plot switches.
+// The panel store owns the payload. Numeric plots own the plot switches.
 #pragma once
 
 #include "runtime/ui/sternbild_theme.h"

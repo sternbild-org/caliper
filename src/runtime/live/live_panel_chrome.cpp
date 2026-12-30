@@ -251,7 +251,8 @@ void draw_header(CaliperCore* core, CaliperLiveViewsState* S, View& v, unsigned 
                 if (t.bit == kToolPause) caliper_core_live_set_paused(core, !S->paused);
                 else if (t.bit == kToolUp) scene->switch_up(t.axis);   // the camera only: the producer is not told
                 else if (t.bit == kToolDisplay) ImGui::OpenPopup(kSceneDisplayMenu);
-                else if (t.bit == kToolLog || t.bit == kToolFollow) v.toggle_plot_tool(S->events, t.bit);
+                else if (t.bit == kToolLog) v.toggle_log(S->events, v.name);
+                else if (t.bit == kToolFollow) v.toggle_follow(S->events, v.name);
                 else if (t.bit == kToolRotate) {
                     v.panel.set_rotation(!v.panel.rotating());
                     emit(S->events, v.name, "toggle", Detail().text("name", "rotate").flag("on", v.panel.rotating()).str());
