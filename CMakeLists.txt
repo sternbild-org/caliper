@@ -557,6 +557,7 @@ set(CALIPER_LIVE_SOURCES
 # The Linux renderer adds these sources from a different CMake directory.
 set(CALIPER_LIVE_VALUE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_exchange.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_outbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_program_mailbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_publication.cpp"
@@ -1131,6 +1132,7 @@ if(BUILD_TESTS)
         endif()
         if(TARGET caliper_embed_tests)
             target_sources(caliper_embed_tests PRIVATE
+                src/runtime/live/tests/test_live_net_source.cpp
                 tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
         endif()
     endif()

@@ -105,6 +105,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
 
+`live_net_control_exchange` checks which controls a viewer can submit and delivers replies to the frame thread in the order they arrive.
+
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
