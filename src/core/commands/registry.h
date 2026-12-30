@@ -60,6 +60,7 @@
 #include <chrono>
 #include <cstdint>
 #include <any>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -115,6 +116,10 @@ struct CommandOutput {
     // A success whose result is written later, off the frame thread (command.h, DeferredResult).
     std::shared_ptr<const DeferredResult> deferred;
 
+    // A queued frame read keeps its original promise until the display can finish the read.
+    struct Read;
+    std::shared_ptr<Read> read;
+
     // A job owns its work until the drain calls finish with the output.
     // Only the drain may apply changes to session state and record undo.
     using Finish = std::function<CommandResult(CommandOutput)>;
@@ -124,6 +129,12 @@ struct CommandOutput {
     static CommandOutput fail(Error error);
     // A success that changed nothing.
     static CommandOutput unchanged(nlohmann::json result);
+};
+
+struct CommandOutput::Read {
+    // Workers signal the event only. The owner resumes on its next drain.
+    std::shared_ptr<std::atomic_bool> ready = std::make_shared<std::atomic_bool>(false);
+    std::function<std::optional<CommandOutput>()> resume;
 };
 
 using CommandHandler = std::function<CommandOutput(const CommandContext&)>;
