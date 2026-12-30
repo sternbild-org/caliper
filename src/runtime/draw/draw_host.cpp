@@ -1,5 +1,6 @@
 // The app's host of the draw halves of a blueprint's programs (draw_host.h).
 #include "runtime/draw/draw_host.h"
+#include "runtime/draw/draw_runtime_impl.h"
 #include "core/events_gen.h"
 
 #include <compute/programs/pieces.h>
@@ -104,6 +105,10 @@ caliper_builder::Event draw_event(const std::string& program, const std::string&
 
 // ---- the feed of one panel ------------------------------------------------------------------
 
+struct PanelInputs {
+    cs::Params params;
+};
+
 class DrawHost::Panel final : public DrawFeed {
 public:
     Panel(DrawHost& host, std::string id) : host_(host), id_(std::move(id)) {}
@@ -147,13 +152,14 @@ public:
 
     std::shared_ptr<DrawFeed> snapshot() const override {
         auto out = std::make_shared<RetainedDrawFeed>();
+        out->live = host_.panels_.at(id_);
         out->revision_value = revision();
         out->bound_sources = sources();
         for (const auto& record : host_.records_) {
             if (record.panel != id_) continue;
             RetainedDrawFeed::Program p;
             p.program = record.draw;
-            p.inputs.params = host_.pack_params(record);
+            p.inputs.params = host_.pack_params(record.draw.piece, record.draw.instance);
             p.inputs.selection = host_.selection_;
             p.inputs.cursor_step = host_.cursor_.step;
             p.inputs.latest_step = host_.cursor_.latest;
@@ -181,18 +187,17 @@ public:
     }
 
     void frame(DrawRuntime& rt, FrameInputs* in) override {
-        const Record* r = nullptr;
-        for (const Record& rec : host_.records_)
-            if (rec.program == rt.instance().program) r = &rec;
-        if (r == nullptr) return;
-        Given& given = given_[r->program];
+        const auto& instance = rt.instance();
+        const auto& piece = rt.internals().piece;
+        if (!instance.inputs) return;
+        Given& given = given_[instance.program];
         std::uint64_t epoch = 0;
         // Each published resource of the piece, then each buffer input from its program.
         auto give = [&](const std::string& program, const std::string& resource, const std::string& as) {
-            if (!host_.resources_) return;
             ResourceVersion v;
             std::uint64_t e = 0;
-            if (!host_.resources_(program, resource, host_.cursor_.step, &v, &e)) return;
+            // History can supply a step even when the source piece no longer resolves.
+            if (!host_.resources_ || !host_.resources_(program, resource, host_.cursor_.step, &v, &e)) return;
             epoch = std::max(epoch, e);
             // A runtime installed again, in this view or another, holds no version yet, and a
             // version that replaced another at the same step has another serial.
@@ -213,16 +218,16 @@ public:
             if (rt.resource_revision(as) != selected_revision && !rt.set_resource(v).ok()) return;
             last = {e, v.serial, rt.resource_revision(as)};
         };
-        for (const cs::Resource& res : r->draw.piece.resources)
-            if (res.publish) give(r->program, res.id, res.id);
-        for (const cs::PieceInput& input : r->draw.piece.inputs) {
+        for (const cs::Resource& res : piece.resources)
+            if (res.publish) give(instance.program, res.id, res.id);
+        for (const cs::PieceInput& input : piece.inputs) {
             if (input.kind != cs::InputKind::buffer) continue;
-            const auto b = r->draw.instance.bind.find(input.name);
+            const auto b = instance.bind.find(input.name);
             std::string program, resource;
-            if (b != r->draw.instance.bind.end() && program_binding(b->second, &program, &resource))
+            if (b != instance.bind.end() && program_binding(b->second, &program, &resource))
                 give(program, resource, input.name);
         }
-        in->params = host_.pack_params(*r);
+        in->params = host_.pack_params(piece, instance);
         in->selection = host_.selection_;
         in->cursor_step = host_.cursor_.step;
         in->latest_step = host_.cursor_.latest;
@@ -232,7 +237,14 @@ public:
         in->epoch = epoch;
     }
 
-    void status(const DrawRuntime& rt) override { host_.report(rt.instance().program, id_, rt.status()); }
+    void status(const DrawRuntime& rt) override {
+        // A view can still draw or poll the previous revision after reconciliation.
+        for (const auto& r : host_.records_) {
+            if (r.draw.instance.inputs != rt.instance().inputs) continue;
+            host_.report(r.program, id_, rt.status());
+            return;
+        }
+    }
 
 private:
     struct Given {
@@ -282,7 +294,6 @@ void DrawHost::reconcile(const cs::Blueprint& blueprint) {
         Record r;
         r.program = p.id;
         r.panel = *p.panel;
-        r.blueprint = p;
         r.draw.instance.program = p.id;
         r.draw.instance.panel = *p.panel;
         r.draw.instance.bind = p.bind;
@@ -318,39 +329,37 @@ void DrawHost::reconcile(const cs::Blueprint& blueprint) {
                           old->draw.instance.from == r.draw.instance.from &&
                           old->draw.refused.code == r.draw.refused.code;
         r.draw.revision = same ? old->draw.revision : ++revision_;
+        r.draw.instance.inputs = same ? old->draw.instance.inputs : std::make_shared<PanelInputs>();
+        r.draw.instance.inputs->params = p.params;
         next.push_back(std::move(r));
     }
     bool changed = next.size() != records_.size();
     for (std::size_t i = 0; !changed && i < next.size(); ++i)
         changed = next[i].program != records_[i].program || next[i].draw.revision != records_[i].draw.revision;
     // Params change without a new revision: the feed packs them at each frame.
-    records_ = std::move(next);
-    if (changed) ++revision_;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (auto it = status_.begin(); it != status_.end();) {
-            bool kept = false;
-            for (const Record& r : records_) kept = kept || r.program == it->first;
-            if (kept) ++it;
-            else {
-                reported_.erase(it->first);
-                reported_warning_.erase(it->first);
-                it = status_.erase(it);
-            }
+        for (const auto& old : records_) {
+            const auto current = std::find_if(next.begin(), next.end(), [&](const Record& r) {
+                return old.program == r.program;
+            });
+            if (current != next.end() && current->draw.revision == old.draw.revision) continue;
+            // The host owns the transition out of review for the same piece.
+            // A replacement has no report until its own result arrives.
+            const auto status = status_.find(old.program);
+            if (status != status_.end() && status->second.state == DrawState::review &&
+                current != next.end() && current->draw.refused.ok() && current->draw.piece == old.draw.piece)
+                status->second.state = DrawState::waiting;
+            else
+                status_.erase(old.program);
+            reported_.erase(old.program);
+            reported_warning_.erase(old.program);
         }
     }
+    records_ = std::move(next);
+    if (changed) ++revision_;
     for (const Record& r : records_) {
-        if (r.draw.refused.ok()) {
-            // A program that left review waits for its view to install it; only the host sets review.
-            bool was_review = false;
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                const auto it = status_.find(r.program);
-                was_review = it != status_.end() && it->second.state == DrawState::review;
-            }
-            if (was_review) report(r.program, r.panel, DrawStatus{});
-            continue;
-        }
+        if (r.draw.refused.ok()) continue;
         DrawStatus s;
         if (r.draw.refused.code == cp::kProgramNeedsReview) {
             s.state = DrawState::review;   // a state, not an error: no event
@@ -364,7 +373,7 @@ void DrawHost::reconcile(const cs::Blueprint& blueprint) {
 
 DrawFeed* DrawHost::feed(const std::string& panel) {
     auto it = panels_.find(panel);
-    if (it == panels_.end()) it = panels_.emplace(panel, std::make_unique<Panel>(*this, panel)).first;
+    if (it == panels_.end()) it = panels_.emplace(panel, std::make_shared<Panel>(*this, panel)).first;
     return it->second.get();
 }
 
@@ -380,6 +389,8 @@ void DrawHost::report(const std::string& program, const std::string& panel, cons
     const std::string warning_now = s.warning.ok() ? std::string() : s.warning.code + ":" + s.warning.where;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        // A second view can install a revision that already draws in the first one.
+        if (s.state == DrawState::compiled && status_[program].state == DrawState::running) return;
         status_[program] = s;
         const auto it = reported_.find(program);
         known = it != reported_.end();
@@ -400,14 +411,15 @@ void DrawHost::report(const std::string& program, const std::string& panel, cons
         events_->push(draw_event(program, panel, s, "warned"));
 }
 
-std::vector<std::uint8_t> DrawHost::pack_params(const Record& r) const {
-    const std::vector<cs::PieceParam>& params = r.draw.piece.params;
+std::vector<std::uint8_t> DrawHost::pack_params(const cs::Piece& piece, const Instance& instance) const {
+    const auto& params = piece.params;
+    const auto& values = instance.inputs->params;
     std::vector<std::uint8_t> out(params.size() * 4, 0);
     for (std::size_t i = 0; i < params.size(); ++i) {
         const cs::PieceParam& p = params[i];
         double value = p.default_value;
-        const auto given = r.blueprint.params.find(p.name);
-        if (given != r.blueprint.params.end()) {
+        const auto given = values.find(p.name);
+        if (given != values.end()) {
             if (const double* d = std::get_if<double>(&given->second)) {
                 value = *d;
             } else if (evaluate_) {
