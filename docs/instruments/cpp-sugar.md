@@ -50,7 +50,9 @@ The macro calls `connect` inside `initialize`, so most instruments never call it
 
 ## Service Wrappers
 
-`caliper::Host` wraps the raw `CaliperHost`. `service(id)` calls `get_service`, `data_dir()` returns the data folder of the instrument, and `log_info` and `log_error` write through `caliper.log.v1`. The header provides typed wrappers for several services. Most wrappers take a `Host` and evaluate to `false` if the service is absent. The device and UI helpers use separate calls. A missing service can give an empty result. For example, `Device::query` returns a CPU record if the device service is absent. No wrapper exists for `caliper.feed.v1`, so call that table through `Host::service`.
+`caliper::Host` wraps the raw `CaliperHost`. `service(id)` calls `get_service`, `data_dir()` returns the data folder of the instrument, and `log_info` and `log_error` write through `caliper.log.v1`.
+
+The header provides typed wrappers for several services. Most wrappers take a `Host` and evaluate to `false` if the service is absent. The device and UI helpers use separate calls. A missing service can give an empty result. For example, `Device::query` returns a CPU record if the device service is absent. No wrapper exists for `caliper.feed.v1`, so call that table through `Host::service`.
 
 <!-- BEGIN checked interfaces wrappers -->
 | Wrapper | Service | Operations |
