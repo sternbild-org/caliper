@@ -494,7 +494,6 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
         REQUIRE(reader->acquire(imported));
         check_pixels(sampler.read(*imported), kFirst);
         wait_acquired(*reader);
-        const size_t descriptors_open = open_descriptors();
 
         // The same slot again: no descriptor, a second color after the app fence.
         canvas.draw(*exported, kSecond);
@@ -506,6 +505,8 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
         check_pixels(sampler.read(*imported), kSecond);
         wait_acquired(*reader);
         CHECK(app->validation_messages->load() == 0);
+        // The first frame uploads the font atlas. The driver holds a descriptor for that upload until the next frame.
+        const size_t descriptors_open = open_descriptors();
 
         // A new size replaces the slot on both sides and leaves no descriptor open.
         const auto second = slot_extent(20, 10, 2, 2);
