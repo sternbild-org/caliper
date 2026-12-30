@@ -120,7 +120,8 @@ TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
 TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown" *
           doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     const int W = 256, H = 256;
@@ -129,7 +130,6 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (offscreen attach failed): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -158,7 +158,7 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
     CHECK(px != clear_px);
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its renderer" * doctest::test_suite("gpu")) {
