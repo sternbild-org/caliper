@@ -76,6 +76,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         ${_chat_dir}/tests/test_side_chat_layout.cpp
         ${_chat_dir}/tests/test_chat_markdown.cpp
         ${_chat_dir}/tests/test_chat_display.cpp
+        ${CMAKE_SOURCE_DIR}/tests/interface/test_chat_docking.cpp
         ${_chat_dir}/tests/test_chat_shot.cpp)
     target_link_libraries(caliper_side_chat_tests PRIVATE caliper_side_chat caliper_api_session caliper_test_support
         caliper_builder_duckdb)
