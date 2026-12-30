@@ -167,7 +167,7 @@ bool RecordingBackend::on_submit(Serial s, const Frame& frame, Stats*, std::stri
             }
         }
     }
-    if (keep_frames_) submitted_.push_back({s, frame});
+    submitted_.push_back({s, frame});
     ops_.push_back({OpKind::Submit, HandleKind::None, 0, 0, s, Route::InPlace});
     retire(s);
     return true;

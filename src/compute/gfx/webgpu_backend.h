@@ -93,16 +93,10 @@ public:
     void release_retired();
     size_t retired_view_count() const { return retired_views_.size(); }
 
-    // Destroys every buffer currently held in the spare reuse pool.
-    void shrink_spare_pool();
-
     // What the backend holds, for the module's counters: live layer buffers, and released buffers
     // kept for reuse (at most spare_pool_limit_ bytes and kSparePoolCount buffers).
     size_t live_buffer_count() const;
     size_t spare_buffer_count() const { return spare_.size(); }
-    uint64_t spare_bytes() const { return spare_bytes_; }
-    uint64_t spare_pool_limit() const { return spare_pool_limit_; }
-    uint64_t arena_capacity() const { return arena_cap_; }
 
     // WebGPU reports the validation of a shader module or pipeline asynchronously, so a hook
     // cannot refuse it at once. Each such error lands here when the browser reports it.

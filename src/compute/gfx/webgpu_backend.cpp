@@ -382,12 +382,6 @@ void WebGpuBackend::retire_buffer(Buf& b) {
     b = Buf{};
 }
 
-void WebGpuBackend::shrink_spare_pool() {
-    for (auto& s : spare_) destroy_buffer(s.buffer);
-    spare_.clear();
-    spare_bytes_ = 0;
-}
-
 size_t WebGpuBackend::live_buffer_count() const {
     size_t n = 0;
     for (const auto& b : buffers_) n += b.buffer != nullptr;

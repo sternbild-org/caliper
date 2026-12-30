@@ -244,10 +244,6 @@ public:
     }
     // Selected built-in demo id, or "".
     const std::string& selected_demo() const { return demos_.selected(); }
-    void select_demo(const std::string& id) {
-        demos_.select(id);
-        navigation_.request_scroll();
-    }
     // The selected recent project's folder, or "".
     const std::string& selected_project() const { return projects_.selected(); }
     // Shows Projects with that recent project selected, from the next frame
