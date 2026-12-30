@@ -267,6 +267,6 @@ Only `running` and `stream` rows attach. Caliper App removes stale session files
 
 ### Jobs and Window Layout
 
-The **Jobs** tray sits above the status bar while a job runs or a failure stays visible. It shows progress with a `cancel` button and lists failed jobs with reasons. When a job fails, the tray stays open until you click `clear finished`.
+The **Jobs** tray sits above the status bar while a job runs or a failure stays visible. It shows progress with a `cancel` button and lists failed jobs with reasons. When a reported job fails, the tray stays open until you click `clear finished`. If an instrument process exits before it reports a job failure, the tray shows `instrument process disconnected` or omits unannounced jobs ([Instrument Debugging](instrument-debugging.md#host-logging)).
 
 The app saves window layout in `imgui.ini` inside the app-data folder. Delete `imgui.ini` to restore defaults. The window opens at 95% of the screen work area unless `CALIPER_WINDOW_SIZE=<W>x<H>` (for example `1440x900`) sets a valid size.
