@@ -17,7 +17,7 @@
 #include <string_view>
 #include <thread>
 
-TEST_CASE("a refused stream upgrade keeps the query out of the failure and the log") {
+TEST_CASE("a refused stream upgrade keeps the query out of the failure and the log" * doctest::test_suite("gpu")) {
     caliper_net::Server server;
     std::string error;
     REQUIRE(server.listen(0, &error));
