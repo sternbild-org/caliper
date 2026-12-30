@@ -21,11 +21,12 @@ Your application owns its event loop and native window while `Core` manages the 
 
 Construct a core with `caliper::embed::Core core(opts)` or use `Core::try_create(opts)` for setup with no exception. The C ABI underneath allows one live `CaliperCore` per process at a time. A second concurrent creation fails until the first core calls `shutdown()` or leaves scope.
 
-`Core` is move-only, and its destructor detaches any live session and calls `caliper_core_shutdown()` before it frees log or crash callback objects. Every method on `Core` runs on one frame thread except three calls:
+`Core` is move-only, and its destructor detaches any live session and calls `caliper_core_shutdown()` before it frees log or crash callback objects. Every method on `Core` runs on one frame thread, and `core.get_service()` follows that rule. Other functions, callbacks, and service tables follow separate thread rules:
 
-- `caliper::embed::api_version()` runs on any thread with no live core.
-- `caliper::embed::colormap_lut()` runs on any thread with no live core.
-- Any-thread service tables retrieved from `core.get_service()` follow their C service rules ([Service Catalog](../instruments/services/service-catalog.md)).
+- The free functions `caliper::embed::api_version()` and `caliper::embed::colormap_lut()` run on any thread with no live core.
+- The free PNG helpers `encode_png()` and `write_png()`, and `RgbaImage::save_png()`, run on any thread with no live core.
+- The core calls `CoreOptions::on_log` on the frame thread for core diagnostics and on any thread for instrument log lines.
+- Service tables that `core.get_service()` returns follow their C service rules ([Service Catalog](../instruments/services/service-catalog.md)). For example, `caliper.metrics.v1_1` runs on any thread except the frame thread.
 
 ## Window and Offscreen Canvases
 
@@ -60,7 +61,7 @@ When your data already lives in the same process, pass `caliper::TensorView` dir
 - `view_tensor()` draws a 2-D `F32` heatmap or 3-D `U8` RGBA image through the Caliper C++ view table. It supports Metal zero-copy when given a `TensorView::from_metal()`.
 - `show_heatmap()`, `show_image()`, `show_points()`, `show_series()`, and `show_histogram()` push typed snapshots through `caliper_core_live_apply()`.
 
-For `show_heatmap()` and `show_points()`, when `LiveApplyOptions::vmin` or `vmax` stays unset, `Core` enables automatic range calculation for contiguous CPU `F32` tensors or explicit `stats`. `show_points()` also pads contiguous CPU `(N, 2)` float tensors to `(N, 3)` automatically.
+For `show_heatmap()`, when `LiveApplyOptions::vmin` or `vmax` stays unset, `Core` enables automatic range calculation for a contiguous CPU `F32` tensor or explicit `stats`. For `show_points()`, `Core` enables automatic range calculation only when `vmin` or `vmax` stays unset and you pass `aux` with `LivePointsOptions::label_count == 0`. It then uses explicit `stats` or computes bounds from `aux` (not `xyz`) when `aux` is a contiguous CPU `F32` tensor. When you omit `aux` or set `label_count > 0`, `Core` does not enable automatic range flags even with explicit `stats`. `show_points()` also pads contiguous CPU `(N, 2)` float tensors to `(N, 3)` automatically.
 
 ## Readback and Standalone PNG Export
 
