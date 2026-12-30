@@ -980,6 +980,7 @@ jobs:
             sdk
             tests/support
             tests/install
+            tests/commands/platform
             examples/mnist
             tools/registry
             tools/ci
