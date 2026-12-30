@@ -154,6 +154,14 @@ def browser_suites(steps):
     # fixtures.
     for job, script in steps:
         for line in script.splitlines():
+            # The archive checker invokes Playwright outside both workspaces only with --browser.
+            if line.lstrip().startswith("node "):
+                args = shlex.split(line, comments=True)
+                if args[:2] == ["node", "tools/package/check-js.mjs"] and "--browser" in args[2:]:
+                    for entry in browser_cases("tests/install", ["--project=swiftshader", "js-scene.spec.ts"]):
+                        _, case = browser_entry(entry)
+                        covered["tests/install/" + case].add(job)
+                continue
             if "npm run test:browser " not in line and "npx playwright test " not in line:
                 continue
             if "npm run test:browser " in line:
