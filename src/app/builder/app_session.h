@@ -69,6 +69,7 @@
 // ============================================================================
 #include "app/api/process_start.h"
 #include "core/end.h"
+#include "core/jobs/job_system.h"
 
 #include <chrono>
 #include <cstdint>
@@ -233,14 +234,13 @@ public:
     // What the app gives the session. Every function runs on the frame thread
     // unless it says otherwise.
     struct Hooks {
-        // Starts fn once on a worker thread, under a label for the jobs tray.
-        // An empty string means accepted. A refusal gives the reason and never calls fn.
-        // Without this hook, the session owns and joins the workspace thread.
         // Request the end of the host workers and keep the session event
         // stream open until each worker has published its result.
         std::function<void()> stop_workers;
         std::function<bool()> workers_pending;
-        std::function<std::string(const std::string& label, std::function<void()> fn)> run_job;
+        // Submit the work and its interrupt together. A refusal never starts the worker.
+        // Without this hook, the session owns and joins the workspace thread.
+        std::function<std::string(const std::string& label, HostJob job)> run_job;
         std::function<std::string()> info_json;      // the body of GET /v0/info
         std::function<std::string()> instruments_json;   // the body of GET /v0/instruments
         // `origin` is the command origin of whoever asked ("ui", "api",

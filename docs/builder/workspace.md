@@ -17,6 +17,8 @@ The session costs nothing at start-up. The app opens a workspace that `--workspa
 [session] workspace /home/me/work/ws (--workspace) opened in 6 ms
 ```
 
+Before it removes staged instrument files, the workspace job waits for the file lock. If another process holds the lock, select **Cancel** in the Jobs tray to end the wait. The session stays closed. A quit or a workspace change also ends this wait.
+
 A workspace that cannot be opened, such as a path that names a file, leaves the app running without the builder. Standard error and the Event Log say why, in a `workspace not opened` line. A refusal is not final. The next action or command that needs the workspace tries the open again, for example after another Caliper App released the workspace. The app does not try again by itself. Detach and the Stop of an instrument also work while the workspace is refused.
 
 Each command that changes the workspace adds a line to the Event Log. The event column shows the command's origin (`ui command`, `agent command`, `mcp command` or `api command`), and the object is the command's name. When the command failed or was denied, the detail is its error code. The command also adds a `[session] command <name> (<origin>)` line to standard error. When the app closes, the session cancels each running job, waits for its end, and answers the commands that still wait with `command.shutdown`. Then it closes the journal and the workspace's database before the process exits.
