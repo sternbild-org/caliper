@@ -179,7 +179,8 @@ TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its render
 
 TEST_CASE("embed/gate: load before a canvas refuses (W1); read_pixels needs a canvas") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // W1: loading an instrument before a canvas is attached is an honest refusal
@@ -193,7 +194,7 @@ TEST_CASE("embed/gate: load before a canvas refuses (W1); read_pixels needs a ca
     std::vector<uint8_t> px(16, 0);
     CHECK(caliper_core_read_pixels(core, px.data(), 4) == 0);   // no canvas
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ---------------------------------------------------------------------------
