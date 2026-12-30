@@ -1507,8 +1507,7 @@ Verdict DrawRuntime::begin_install(const cs::Piece& piece, const Instance& insta
     const bool vulkan = std::strcmp(m.gfx->caps().backend, "vulkan") == 0;
     m.passes.resize(m.piece.draw->passes.size());
 #if defined(CALIPER_SCENE_COMPILER)
-    if (!m.webgpu && m.gfx->compile_device() &&
-        (m.gfx->scenes->compiler || std::strcmp(m.gfx->caps().backend, "recording") != 0)) {
+    if (auto* compiler = m.webgpu ? nullptr : draw_compiler(*m.gfx)) {
         std::vector<cp::Composed> sources(m.passes.size());
         auto key = cp::canonical_manifest(piece);
         for (std::size_t k = 0; k < sources.size(); ++k) {
@@ -1533,14 +1532,14 @@ Verdict DrawRuntime::begin_install(const cs::Piece& piece, const Instance& insta
         inputs.region_pass = m.region_pass;
         inputs.region_mask_pass = m.region_mask_pass;
         inputs.passes = m.passes;
-        m.compile = scene_compiler(*m.gfx)->request(std::move(key),
+        m.compile = compiler->request(std::move(key),
             [inputs = std::move(inputs), sources = std::move(sources), mask, vulkan](const SceneFactory& factory) mutable {
                 return prepare_passes(inputs, sources, mask, vulkan, factory);
             });
         if (!m.compile) return refuse(refusal(cp::kProgramLayerRefused, "The graphics device closed."));
         m.compiling = true;
         if (prepare_only) return {};
-        if (!m.gfx->scenes->interactive) m.compile->wait();
+        SceneCheck::prepare(m.compile, m.gfx->scenes->interactive);
         poll_install();
         return m.status.error;
     }

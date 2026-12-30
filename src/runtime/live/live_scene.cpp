@@ -1846,7 +1846,7 @@ void SceneView::poll() {
 uint64_t SceneView::imgui_texture() const { return color_ ? gfx_.imgui_texture_id(color_) : 0; }
 
 bool SceneView::read_pixels(std::vector<uint8_t>* rgba, std::string* why) {
-    if (!color_) {
+    if (!picture_ || !color_) {
         if (why) *why = "no render target yet";
         return false;
     }

@@ -1,4 +1,5 @@
 // The frame owns scene adoption, the test owns the event that releases the compiler.
+#include "core/commands/queue.h"
 #include "runtime/draw/draw_host.h"
 #include "runtime/draw/draw_runtime_impl.h"
 #include "core/commands/command_table.h"
@@ -392,11 +393,13 @@ TEST_CASE("ClosedShapePipelines") {
     factory.render = count(factory.render, pipelines);
     factory.compute = count(factory.compute, pipelines);
     backend.scenes->compiler = std::make_shared<cd::SceneCompiler>(std::move(factory));
-    backend.scenes->interactive = true;
+    SUBCASE("Window") { backend.scenes->interactive = true; }
+    SUBCASE("Headless shot") { backend.scenes->interactive = false; }
     {
         live::SceneView first(backend, kWebgpuPrograms);
         shape(first, "one");
         REQUIRE(first.render(64, 64, 1, 0, nullptr));
+        if (!backend.scenes->interactive) REQUIRE(first.has_target());
         drain(backend);
         REQUIRE(first.render(64, 64, 1, 0, nullptr));
         REQUIRE(first.has_target());
@@ -580,6 +583,8 @@ TEST_CASE("AtomicFirstDraw") {
     p.started();
     p.draw();
     CHECK_FALSE(p.view.has_target());
+    std::vector<uint8_t> pixels;
+    CHECK_FALSE(p.view.read_pixels(&pixels, nullptr));
     CHECK(p.view.generation() == 0);
     CHECK(p.view.program_frames() == 0);
     p.release();
@@ -615,11 +620,16 @@ TEST_CASE("LiveResizeAndPick") {
     const auto* previous = p.view.draw_runtimes().at(0);
     const auto generation = p.view.generation();
     p.feed.revise();
+    p.feed.step = 2;
     p.draw(128);
     p.started();
     CHECK(p.view.compiling());
     CHECK(p.view.width() == 128);
     CHECK(p.view.draw_runtimes().at(0) == previous);
+    CHECK(p.view.program_step() == 2);
+    std::vector<uint8_t> pixels;
+    REQUIRE(p.view.read_pixels(&pixels, nullptr));
+    CHECK(pixels.size() == 128 * 128 * 4);
     CHECK(p.view.request_pick(1, 1, nullptr));
     CHECK(p.view.request_program_pick(1, 1, nullptr) != 0);
     CHECK(p.view.generation() == generation + 1);
@@ -915,6 +925,91 @@ TEST_CASE("PinnedAfterEviction") {
     p.complete();
     REQUIRE(other.render(64, 64, 1, 0, nullptr));
     CHECK(other.program_frames() == 1);
+    CHECK(p.starts == 1);
+}
+
+TEST_CASE("ExactFirstShape") {
+    Publication p(1, false);
+    SUBCASE("Interactive layer") { p.backend.scenes->interactive = true; }
+    SUBCASE("Offscreen layer") { p.backend.scenes->interactive = false; }
+    auto ready = std::make_shared<std::atomic_bool>(false);
+    cd::SceneCheck check(ready);
+    p.view.set_draw_feed(nullptr);
+    shape(p.view, "first");
+    {
+        cd::SceneCheck::Scope turn(check);
+        p.draw();
+        p.started();
+        CHECK(cd::SceneCheck::pending());
+        CHECK_FALSE(ready->load());
+        CHECK_FALSE(p.view.has_target());
+    }
+    p.release();
+    drain(p.backend);
+    CHECK(ready->load());
+    cd::SceneCheck::Scope next(check);
+    p.draw();
+    CHECK_FALSE(cd::SceneCheck::pending());
+    REQUIRE(p.view.shape_runtimes().size() == 1);
+    CHECK(p.view.shape_runtimes().front()->status().frames == 1);
+    std::vector<std::uint8_t> pixels;
+    CHECK(p.view.read_pixels(&pixels, nullptr));
+}
+
+TEST_CASE("ExactCheckAndShot") {
+    namespace cb = caliper_builder;
+    Publication p;
+    p.backend.scenes->interactive = false;
+    cb::CommandRegistry registry;
+    cb::CommandDescriptor check;
+    check.name = "blueprint.check";
+    check.effect = cb::CommandEffect::read;
+    check.brief = check.summary = "Check the scene.";
+    check.args = check.result = {{"type", "object"}};
+    unsigned samples = 0;
+    REQUIRE(registry.add(check, [&](const cb::CommandContext&) {
+        cb::CommandOutput out;
+        out.read = std::make_shared<cb::CommandOutput::Read>();
+        auto images = std::make_shared<cd::SceneCheck>(out.read->ready);
+        cd::SceneCheck::Scope turn(*images);
+        p.draw();
+        CHECK(cd::SceneCheck::pending());
+        CHECK_FALSE(p.view.has_target());
+        p.view.set_draw_feed(nullptr);
+        p.draw();
+        out.read->resume = [&, images]() -> std::optional<cb::CommandOutput> {
+            cd::SceneCheck::Scope next(*images);
+            live::SceneView shot(p.backend, nullptr);
+            shot.set_draw_feed(&p.feed);
+            REQUIRE(shot.render(64, 64, 1, 0, nullptr));
+            REQUIRE_FALSE(cd::SceneCheck::pending());
+            REQUIRE(shot.program_frames() == 1);
+            std::vector<uint8_t> pixels;
+            REQUIRE(shot.read_pixels(&pixels, nullptr));
+            ++samples;
+            return cb::CommandOutput::ok({{"bytes", pixels.size()}});
+        };
+        return out;
+    }).ok());
+    cb::CommandQueue queue(registry);
+    queue.bind_to_current_thread([](auto) { return true; });
+    cb::CommandInvocation command;
+    command.name = check.name;
+    auto image = queue.submit(command);
+    REQUIRE(queue.drain() == 1);
+    p.started();
+    command.name = "history.list";
+    auto other = queue.submit(command);
+    REQUIRE(queue.drain() == 1);
+    CHECK(other.get().ok);
+    CHECK(samples == 0);
+    p.release();
+    p.complete();
+    REQUIRE(queue.drain() == 1);
+    const auto result = image.get();
+    REQUIRE(result.ok);
+    CHECK(result.result().at("bytes") == 64 * 64 * 4);
+    CHECK(samples == 1);
     CHECK(p.starts == 1);
 }
 
