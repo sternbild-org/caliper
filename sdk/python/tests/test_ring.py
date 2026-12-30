@@ -276,7 +276,7 @@ def test_points_copy_labels_from_the_source_device_without_an_adapter(fake, monk
         caliper.points(z, labels.as_subclass(Other), name="bad")
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_numpy_points_reject_cuda_labels(fake):
     labels = torch.tensor([2, 1, 0], device="cuda:0")
@@ -284,7 +284,7 @@ def test_numpy_points_reject_cuda_labels(fake):
         caliper.points(np.zeros((3, 2), dtype=np.float32), labels=labels, name="bad")
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_numpy_points_reject_cuda_labels_with_cuda_default():
     coords = np.zeros((3, 2), dtype=np.float32)
@@ -293,7 +293,7 @@ def test_numpy_points_reject_cuda_labels_with_cuda_default():
         plan_points(coords, labels)
 
 
-@pytest.mark.gpu(devices=2)
+@pytest.mark.gpu(device="cuda", devices=2)
 @pytest.mark.skipif(
     not torch.cuda.is_available() or torch.cuda.device_count() < 2,
     reason="requires two CUDA devices",

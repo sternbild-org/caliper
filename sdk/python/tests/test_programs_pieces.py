@@ -38,10 +38,13 @@ CUDA = has_cuda_slots and torch.cuda.is_available()
 needs_device = pytest.mark.skipif(not (MPS or CUDA), reason="needs MPS or Linux CUDA")
 needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
 
+CUDA_DEVICE = pytest.param("cuda", marks=(
+    pytest.mark.gpu(device="cuda"), pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")))
+
 
 @pytest.fixture(params=[
     pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
-    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
+    CUDA_DEVICE,
 ])
 def device(request):
     from caliper import _producer
@@ -440,8 +443,7 @@ def _resources(ctl, name):
     return [f for _l, f, _c in ctl.posts if f.type == P.RESOURCE_TYPE and f.meta["resource"] == name]
 
 
-@pytest.mark.gpu
-@pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")
+@pytest.mark.parametrize("device", [CUDA_DEVICE], indirect=True)
 def test_cuda_network_install_waits_for_the_model_thread(attached):
     from concurrent.futures import ThreadPoolExecutor
 

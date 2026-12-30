@@ -985,7 +985,7 @@ def test_numbers_stay_in_host_memory_under_a_default_device(device, hold):
     assert st.transforms["frame"].values.tolist() == np.eye(4).ravel().tolist()
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @requires_cuda
 def test_a_cuda_tensor_of_another_stream_keeps_its_memory_until_the_copy_ends(cuda_hold):
     """The copy of a call runs on the current stream. A script can release a tensor of another stream

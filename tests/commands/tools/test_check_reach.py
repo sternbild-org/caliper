@@ -52,6 +52,21 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(len(cases), len(set(cases)))
         self.assertEqual(set(cases), loaded)
 
+    def test_the_gpu_mark_gives_a_case_its_local_gate(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.chdir(temp):
+            Path("test_device.py").write_text(
+                "import pytest\n"
+                "@pytest.mark.gpu(device='cuda')\ndef test_publisher(): pass\n"
+                "@pytest.mark.gpu(device='cuda', devices=2)\ndef test_labels(): pass\n"
+                "@pytest.mark.gpu\ndef test_metal_or_cuda(): pass\n"
+                "def test_host(): pass\n")
+            gates = dict(check_reach.local_python(["test_device.py"]))
+        self.assertEqual(gates, {
+            "test_device.py::test_publisher": "Local Python (DGX Spark)",
+            "test_device.py::test_labels": "Local Python (two CUDA devices)",
+            "test_device.py::test_metal_or_cuda": "Local Python (Mac)",
+        })
+
     @patch.object(check_reach, "tracked", return_value=[])
     @patch.object(check_reach, "browser_cases", return_value=["view.spec.ts:1:1"])
     def test_browser_jobs_select_their_own_workspaces(self, cases, _tracked):
