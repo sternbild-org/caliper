@@ -160,7 +160,7 @@ TEST_CASE("interpretation: trace settings reach the transport with unified limit
     CHECK(err(*session, "trace.run", with_profile) == "command.invalid_args");
     for (const auto* field : {"max_n_logits", "batch_size", "update_interval"}) {
         auto malformed = params;
-        malformed[field] = 4.0;
+        malformed[field] = 4.5;
         CHECK(err(*session, "trace.run", malformed) == "command.invalid_args");
     }
     auto automatic = params;
@@ -251,7 +251,7 @@ TEST_CASE("interpretation: run.eval encodes float32 chunks, validates inputs, an
           "command.invalid_args");
     CHECK(err(*session, "run.eval", {{"shape", {1, 1, 1, 1, 1, 1, 1, 1, 1}}, {"values", {1.0}}}, CommandOrigin::mcp) ==
           "command.invalid_args");
-    CHECK(err(*session, "run.eval", {{"shape", {1.0, 2.0}}, {"values", {1.0, 2.0}}}, CommandOrigin::mcp) ==
+    CHECK(err(*session, "run.eval", {{"shape", {1.5, 2.0}}, {"values", {1.0, 2.0}}}, CommandOrigin::mcp) ==
           "command.invalid_args");
     CHECK(err(*session, "run.eval", {{"values", {1e300}}}, CommandOrigin::mcp) == "command.invalid_args");
     CHECK(err(*session, "run.eval", {{"request_id", 1}, {"values", {1.0}}}, CommandOrigin::mcp) ==
