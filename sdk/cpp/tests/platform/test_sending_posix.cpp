@@ -372,6 +372,19 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     sess.close();
 }
 
+TEST_CASE("Scene and data subscriptions use the same maximum rate") {
+    // The subscribe rule in data-view-messages.md keeps lower rates and caps higher rates at the declared maximum.
+    constexpr double limit = CALIPER_NET_LIMIT_RATE_HZ;
+    wire::Subscribe request;
+    CHECK(caliper::detail::subscription_rate(request) == CALIPER_NET_DEFAULT_RATE_HZ);
+    request.max_rate = limit / 2;
+    CHECK(caliper::detail::subscription_rate(request) == limit / 2);
+    request.max_rate = limit;
+    CHECK(caliper::detail::subscription_rate(request) == limit);
+    request.max_rate = limit * 2;
+    CHECK(caliper::detail::subscription_rate(request) == limit);
+}
+
 TEST_CASE("a newer class table replaces the one that waits for a subscriber") {
     WatchedScene watched;
     watched.fill();

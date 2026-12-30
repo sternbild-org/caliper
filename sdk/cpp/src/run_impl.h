@@ -85,6 +85,11 @@ struct GroupRecord {
     std::set<std::pair<caliper_net::ConnId, uint32_t>> members;
 };
 
+// Caliper Net sets one maximum for all subscriptions, including those for scenes.
+inline double subscription_rate(const caliper_net::wire::Subscribe& msg) {
+    return std::min<double>(msg.max_rate.value_or(CALIPER_NET_DEFAULT_RATE_HZ), CALIPER_NET_LIMIT_RATE_HZ);
+}
+
 struct ActiveSub {
     caliper_net::ConnId conn = 0;
     uint32_t sub = 0;
