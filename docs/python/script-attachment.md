@@ -111,7 +111,7 @@ print(emb_w.selection)
 filters_w.data_view = {"index": {"filter": 3}}
 ```
 
-Because Jupyter delivers widget traits between cell executions, `emb_w.selection` updates after a running cell finishes. To read selections while a cell runs, register an item space with `caliper.items()` and read `space.selection` ([Script Control](script-control.md)). Call `server.close()` when finished to stop the stream server.
+Because Jupyter delivers widget traits between cell executions, `emb_w.selection` updates after a running cell finishes. To read selections while a cell runs, register an item space with `caliper.items()` and read `space.selection` ([Script Control](script-control.md)). Call `caliper.close()` to stop the stream server and close any open session, window, offscreen canvas, or hub connection.
 
 ## Detachment
 
