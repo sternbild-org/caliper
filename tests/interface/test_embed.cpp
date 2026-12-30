@@ -945,14 +945,14 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
 
 TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing else" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     CaliperCanvasDesc c = offscreen_desc(256, 256);
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (windowed view case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
     // Save the exact clear frame for comparison after removal.
@@ -978,7 +978,7 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
     REQUIRE(caliper_core_read_pixels(core, px.data(), 256 * 4) == 1);
     CHECK(px == clear_px);
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean" * doctest::test_suite("gpu")) {
