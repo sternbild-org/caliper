@@ -22,8 +22,9 @@ A compatible device path can update the texture without a CPU round trip. A devi
 
 ### Acceptance Rules
 
-Caliper App validates every tensor before it becomes a texture. A violation returns `0` or `false` and emits one
-`caliper.log.v1` line. The bridge never misinterprets bytes into a wrong texture. The shipped gate accepts two input forms:
+Caliper App validates every tensor before it becomes a texture. A violation returns `0` or `false`. In an in-process host, bridge checks write the reason through `caliper.log.v1`, while an instrument process writes it to standard error. Unknown texture ids in `update_texture` and null pointers in `update_texture` or `alloc_shared` return `false` without a bridge log line. Renderer refusals in `update_texture` or `update_texture_from_alloc` also return `false` without a bridge log line. When Vulkan reports a device refusal, it writes each reason once to standard error.
+
+The bridge never misinterprets bytes into a wrong texture. The shipped gate accepts two input forms:
 
 - **2-D `(H,W)` `f32`** goes to `texture_from_tensor_mapped`, colormapped through a built-in table that scales
   `[vmin,vmax]` to `[0,1]`.
