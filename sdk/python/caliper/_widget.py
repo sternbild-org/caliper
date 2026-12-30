@@ -76,8 +76,7 @@ def _stream_url() -> str:
     serve()
     url = _current_stream_url()
     if not url:
-        raise RuntimeError("caliper.serve() returned, but no stream server is running "
-                           "(caliper._server is not set)")
+        raise RuntimeError("caliper.serve() returned, but no stream server is running")
     return url
 
 

@@ -447,7 +447,7 @@ class NetRing:
         v = self._register(Call(plan.kind, name, plan), now)
         v.seen = now  # An offer counts as a recent call for the step gate, just as in take_call.
 
-    # -- the ring interface (caliper._dispatch, under caliper's module lock) ----
+    # -- the ring interface (caliper._snapshot_dispatch._dispatch, under caliper._ring.LOCK) ----
     def wants(self, name: str, source: str) -> bool:
         """Whether a call carrying source ``source`` of view ``name`` (a view
         with several sources, caliper._dataview) has a use here: a subscription

@@ -27,6 +27,7 @@ def test_connection_refusal_reaches_the_caller(monkeypatch):
 
 
 def test_notebook_call_passes_the_selected_view_and_height(monkeypatch):
+    pytest.importorskip("anywidget")
     from caliper import _widget
 
     display = Mock()
