@@ -276,7 +276,21 @@ private:
     void ensure_net_started_locked(int listen_port, const std::string& assets_dir, int max_connections,
                                    size_t series_retain);
     static void pump_loop_entry(std::weak_ptr<SessionImpl> weak);
-    bool flush_scene_pending();
+    // Sends the scene frames that have room on a connection. Returns the time in milliseconds after which the pump must
+    // call it again.
+    int send_scene_frames_locked(caliper_net::ConnId conn);
+    // Puts an item in the queue of each subscription to the scene.
+    template <class Item>
+    void offer_to_scene_locked(SceneRecord& scene, const Item& item) {
+        if (!net_) return;
+        bool waits = false;
+        for (SceneSub& sub : scene.subs) {
+            sub.offer(item);
+            send_scene_frames_locked(sub.conn);
+            waits = waits || sub.waits();
+        }
+        if (waits) net_->wake();
+    }
     void handle_ctl(const caliper_net::NetSender::Ctl& ctl);
     void handle_subscribe(caliper_net::ConnId conn, const caliper_net::wire::Subscribe& msg);
     void handle_unsubscribe(caliper_net::ConnId conn, const caliper_net::wire::Unsubscribe& msg);
@@ -338,6 +352,7 @@ private:
     int64_t next_group_id_ = 1;
     uint64_t next_scene_prog_ = 1;
     uint64_t next_split_version_ = 1;
+    uint64_t scene_turn_ = 0;
 
     std::map<std::string, ViewRecord> views_;
     std::map<std::string, InitialView> initial_views_;

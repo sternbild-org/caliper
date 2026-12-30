@@ -5,6 +5,7 @@
 
 #include <core/blueprint/format.h>
 #include <core/blueprint/validate.h>
+#include <core/text/bound_text.h>
 
 #include "core/blueprint/tests/helpers.h"
 
@@ -209,6 +210,21 @@ TEST_CASE("a bound text in an annotation and a text panel") {
     std::string seventeen = "options = { format = \"x\", fields = { ";
     for (int i = 0; i < 17; ++i) seventeen += (i ? ", " : "") + std::string("f") + std::to_string(i) + " = \"m\"";
     CHECK(has(ours(doc("", text_panel + seventeen + " } }\n")), "blueprint.bad_format", "panel[1].options.fields"));
+}
+
+TEST_CASE("a text panel accepts up to the bound text field limit") {
+    // Keep one placeholder in the format to test the size of the fields table alone.
+    std::string panel = "[[panel]]\nid = \"now\"\nprimitive = \"text\"\n"
+                        "[panel.options]\nformat = \"{f0}\"\n[panel.options.fields]\n";
+    for (std::size_t i = 0; i < caliper_builder::text::kMaxFields; ++i)
+        panel += "f" + std::to_string(i) + " = \"m.loss\"\n";
+    const auto full = cs::check_toml(caliper_test::format_checks, doc("", panel), fixture_resolver());
+    CHECK_MESSAGE(full.ok(), dump(full.diagnostics));
+
+    panel += "extra = \"m.loss\"\n";
+    const auto over = cs::check_toml(caliper_test::format_checks, doc("", panel), fixture_resolver());
+    CHECK_FALSE(over.ok());
+    CHECK(has(over.diagnostics, "blueprint.bad_format", "panel[1].options.fields"));
 }
 
 TEST_CASE("legends and scale bars") {

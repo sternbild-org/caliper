@@ -197,7 +197,7 @@ Lines also carry bounded `source_*` buffers for the arrays listed in the update.
 
 Points and boxes retain `source_class_ids` beside explicit colors. Depth pixels hold f32 values in scene units, with `scale` set to 1. This canonical form needs no duplicate source texture. The fourth size word in depth `info` is 4.
 
-In segmentation `info`, that word records the original pixel width in bytes. The viewer validates these host resources and excludes them from draw inputs.
+In segmentation `info`, that word records the width of a class ID in bytes: 1 for a `u8` mask and 2 for each other mask, which the producer converts to `u16`. The viewer validates these host resources and excludes them from draw inputs.
 
 Encoded PNG and JPEG calls become `image@1` texture resources after bounded decode on the producer network thread. The update then has `form` `color`. Malformed or oversized images produce a warning and no drawable update.
 
@@ -236,7 +236,7 @@ A clear removes the parts it names from its entity, or its subtree, and leaves s
 |---|---|---|
 | `classes` | array of objects | At most 4,096 entries in ascending `id` order without repeats: `id` 0 to 65,535, `label` of at most 63 bytes, `color` `[r, g, b, a]` |
 
-The table replaces the scene's table whole; an empty list empties it.
+A scene has one class table. The table of a message replaces it whole, and an empty list empties it. A static table and a table without `static` replace each other.
 
 ## Scene State for a New Subscription
 
@@ -249,7 +249,7 @@ The rules of [Flow control](wire-protocol.md#flow-control) hold, with these addi
 - Per subscription, a sender keeps at most one pending SCENE_UPDATE for each entity path and part, which a newer one replaces. Pending entity transforms merge into one SCENE_TRANSFORMS, the newest per path and the static ones apart, and a newer SCENE_CLASSES replaces a pending one.
 - A scene's state goes before any later message of that scene, and a SCENE_CLEAR is never dropped; it drops the pending updates and entity transforms it clears that were queued before it.
 - `max_rate` applies to each entity part of a scene. Entity transforms, cameras, class tables and clears are not limited.
-- Among pending data, series go first, then scene messages, then snapshots. The native sender in Caliper Py queues its scene messages as control frames, with at most two frames queued at once. Thus they still coalesce in the producer while a viewer drains slowly.
+- Among pending data, series go first, then scene messages, then snapshots. The native sender of Caliper Py and Caliper C++ queues its scene messages as control frames, with at most two frames queued at once. Thus they still coalesce in the producer while a viewer drains slowly.
 
 ## Hub Forwarding
 
@@ -298,7 +298,7 @@ The hub announces `scenes` to producers and viewers. It removes the views of kin
 | `CALIPER_NET_RECORDING_LINGER_MS` | 600,000 | How long an opened recording without viewers stays listed |
 <!-- END checked wire_protocol limits -->
 
-A scene batch can hold up to `CALIPER_NET_MAX_UPDATE_BYTES` (512 MiB), and Caliper Py refuses a larger batch at the call. In the piece form (`scene_pieces`), Caliper Py splits each resource above 8 MiB into RESOURCE parts. Each buffer resource holds up to 128 MiB (`CALIPER_NET_RESOURCE_VERSION_MAX_BYTES`), and each texture resource holds up to 256 MiB (`CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES`). For array-form SCENE_UPDATE messages above 64 MiB, `caliper._wire.split_update` splits an update into up to `CALIPER_NET_MAX_PIECES` (16) pieces.
+A scene batch can hold up to `CALIPER_NET_MAX_UPDATE_BYTES` (512 MiB), and Caliper Py refuses a larger batch at the call. In the piece form (`scene_pieces`), Caliper Py splits each resource above 8 MiB into RESOURCE parts. Each buffer resource holds up to 128 MiB (`CALIPER_NET_RESOURCE_VERSION_MAX_BYTES`), and each texture resource holds up to 256 MiB (`CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES`). Caliper Py and Caliper C++ refuse a batch with a larger resource at the call. For array-form SCENE_UPDATE messages above 64 MiB, `caliper._wire.split_update` splits an update into up to `CALIPER_NET_MAX_PIECES` (16) pieces.
 
 ## Error Codes and Check Order
 

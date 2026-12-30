@@ -341,6 +341,62 @@ options = { text = "Last value" }
     CHECK(text["data"]["value"].get<double>() == doctest::Approx(std::sin(9999 / 100.0)));
 }
 
+TEST_CASE("the help of panel.data names each field that it gives for a panel kind") {
+    Fixture f("described-fields");
+    std::string text = R"toml(caliper_blueprint = 4
+[[source]]
+id = "metrics"
+catalog = "table:run42_metrics"
+[[source]]
+id = "attn"
+catalog = "tensor:attn_weights"
+[[source]]
+id = "grid"
+catalog = "tensor:attn_weights"
+  [[source.transform]]
+  op = "slice"
+  axis = 0
+  index = 0
+  [[source.transform]]
+  op = "reduce"
+  axis = 0
+  fn = "mean"
+)toml";
+    const std::pair<const char*, const char*> panels[] = {
+        {"series", "x = \"metrics.step\", y = [\"metrics.loss\", \"metrics.accuracy\"]"},
+        {"heatmap", "values = \"grid\""},
+        {"image", "values = \"grid\""},
+        {"points", "x = \"metrics.step\", y = \"metrics.loss\""},
+        {"histogram", "values = \"grid\""},
+        {"table", "rows = \"metrics\""},
+        {"text", "value = \"metrics.loss\""},
+        {"ui", "weights = \"attn\", rows = \"metrics\""},
+    };
+    for (const auto& [kind, bind] : panels) text += panel_text(kind, kind, bind);
+    ok(*f.s, "blueprint.set_text", {{"text", text}});
+    // The id of each panel is its kind.
+    for (const char* kind : {"heatmap", "image", "points", "histogram", "table", "text"}) {
+        const json r = panel_data(*f.s, {{"panel", kind}});
+        REQUIRE_MESSAGE(r["data"].is_object(), r.dump());
+        check_panel_fields(kind, keys_of(r["data"]));
+    }
+    // The help names the fields of a line beside the fields of the series.
+    const json series = panel_data(*f.s, {{"panel", "series"}});
+    REQUIRE(series["data"]["lines"].size() == 2);
+    CHECK(series["data"]["x_name"] == "step");
+    CHECK(series["data"]["lines"][0]["name"] == "loss");
+    std::set<std::string> given = keys_of(series["data"]);
+    given.merge(keys_of(series["data"]["lines"][0]));
+    check_panel_fields("series", given);
+
+    const json ui = panel_data(*f.s, {{"panel", "ui"}});
+    REQUIRE(ui["data"].is_object());
+    CHECK(ui["data"]["tensors"].contains("weights"));
+    CHECK(ui["data"]["raw_sources"].contains("weights"));
+    CHECK(ui["data"]["tables"].contains("rows"));
+    check_panel_fields("ui", keys_of(ui["data"]));
+}
+
 TEST_CASE("panel.data reports a state or the resolver's error in place of data") {
     Fixture f("states");
     ok(*f.s, "blueprint.set_text", {{"text", R"toml(caliper_blueprint = 4

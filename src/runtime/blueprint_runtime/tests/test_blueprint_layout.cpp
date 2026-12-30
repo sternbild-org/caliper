@@ -3,6 +3,7 @@
 // their dividers and the row of controls.
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 
+#include <core/commands/command_table.h>
 #include <core/session/blueprint_edit.h>
 #include <core/blueprint/format.h>
 
@@ -147,6 +148,34 @@ TEST_CASE("layout: tabs show one child under a strip of labels") {
         CHECK(l.tabs.size() == 2);
         CHECK(l.tabs[1].labels == std::vector<std::string>{"Text", "Last value"});
     }
+}
+
+TEST_CASE("layout: a tab of an untitled panel shows the label that the help of panel.create gives") {
+    blueprint::Blueprint s = fixture("dashboard.blueprint.toml");
+    blueprint::Panel curve = s.panels[0];
+    curve.bind.at("y").bindings = {"metrics.loss"};
+    s.panels = {std::move(curve), fixture("piece-interface.blueprint.toml").panels[0]};
+    for (blueprint::Panel& panel : s.panels) panel.title.reset();
+    s.layout.emplace();
+    s.layout->kind = blueprint::LayoutNode::Kind::tabs;
+    for (const blueprint::Panel& panel : s.panels)
+        s.layout->children.push_back(blueprint::LayoutNode::of_panel(panel.id));
+    const auto labels = [&] {
+        const BlueprintLayout l = lay(s, 1440, 900);
+        REQUIRE(l.tabs.size() == 1);
+        return l.tabs[0].labels;
+    };
+    const auto untitled = labels();
+    CHECK(untitled == std::vector<std::string>{"loss", "UI"});
+    const std::string help =
+        caliper_builder::find_command_descriptor("panel.create")->args["properties"]["title"]["description"];
+    // The help gives both labels as its examples of the text that stands in place of a title.
+    CHECK_MESSAGE(help.find("such as " + untitled[0] + " for metrics.loss") != std::string::npos, help);
+    CHECK_MESSAGE(help.find("such as " + untitled[1] + ".") != std::string::npos, help);
+    CHECK_MESSAGE(help.find("the id when absent") == std::string::npos, help);
+
+    for (blueprint::Panel& panel : s.panels) panel.title = "Named " + panel.id;
+    CHECK(labels() == std::vector<std::string>{"Named curves", "Named inspector"});
 }
 
 TEST_CASE("layout: the splits and their dividers, for the builder's drags") {

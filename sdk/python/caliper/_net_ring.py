@@ -77,6 +77,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import _dataview, _wire
+from ._convert import EMPTY_SERIES
 from ._net_dataview import Call, Reduced, make_engine
 from ._programs import FLOOR_S
 from ._ring import DEFAULT_RATE_HZ, KIND_SERIES, rate_interval
@@ -332,6 +333,22 @@ class NetRing:
         self.stamp_step = None                  # the step of the latest snapshot (take_call)
         self._immediate = threading.local()
 
+    def note_untaken(self, name: str, source, step) -> None:
+        self.untaken[(name, source)] = step
+
+    def note_taken(self, name: str, source) -> None:
+        self.untaken.pop((name, source), None)
+        self.taken_steps[(name, source)] = self.stamp_step
+
+    def final_read_records(self) -> tuple[dict, dict]:
+        records = dict(self.untaken)
+        self.untaken.clear()
+        taken = dict(self.taken_steps)
+        return records, taken
+
+    def clear_untaken(self, name: str, source) -> None:
+        self.untaken.pop((name, source), None)
+
     def _is_immediate(self) -> bool:
         return getattr(self._immediate, "depth", 0) > 0
 
@@ -430,7 +447,7 @@ class NetRing:
         v = self._register(Call(plan.kind, name, plan), now)
         v.seen = now  # An offer counts as a recent call for the step gate, just as in take_call.
 
-    # -- the ring interface (caliper._dispatch, under caliper's module lock) ----
+    # -- the ring interface (caliper._snapshot_dispatch._dispatch, under caliper._ring.LOCK) ----
     def wants(self, name: str, source: str) -> bool:
         """Whether a call carrying source ``source`` of view ``name`` (a view
         with several sources, caliper._dataview) has a use here: a subscription
@@ -739,9 +756,6 @@ class NetRing:
         self.counters["ticks"] += 1
         self._wake()
 
-    def take(self, name: str, plan, now: float) -> bool:
-        return self.take_call(name, plan, now, None)
-
     def take_call(self, name: str, plan, now: float, args) -> bool:
         """Reduce ``plan`` for every due group of view ``name`` and queue the
         copies to pinned memory. Returns True if a snapshot was queued."""
@@ -850,14 +864,8 @@ class NetRing:
                        self.cadence if self.gate_open and self.cadence else None,
                        retain=getattr(self._immediate, "retain", True), by_pass=self._by_pass())
 
-    def append(self, name, sp, now, interval) -> bool:
-        return False                         # series come through tap()
-
     def poll(self) -> int:
         return 0                             # the network thread publishes
-
-    def has_pending(self) -> bool:
-        return False
 
     # -- series (caliper.series, before its route loop) -------------------------
     def tap(self, name: str, value) -> bool:
@@ -902,7 +910,7 @@ class NetRing:
             t = t.detach()                       # reshaped when the chunk is made
             n = t.numel()
             if n == 0:
-                raise ValueError("series: empty value")
+                raise ValueError(EMPTY_SERIES)
             if n > SERIES_CAPACITY:
                 t = t.reshape(-1)[-SERIES_CAPACITY:]
                 n = SERIES_CAPACITY

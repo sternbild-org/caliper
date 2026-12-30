@@ -1,3 +1,4 @@
+// Describes a platform with no native renderer factory.
 #include "runtime/renderer/platform/backend.h"
 
 namespace caliper_host {

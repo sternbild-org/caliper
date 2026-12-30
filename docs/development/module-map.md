@@ -4,6 +4,40 @@ This page maps source folders to modules, public headers and build targets. [Sys
 
 ## Caliper App and Public Interfaces
 
+The start screen uses `landing_filter` to match command terms against project, demo and instrument rows.
+
+The demo inspector and the demo launcher use `demo_feature_guidance` for the setup instructions.
+
+`host_status_items` supplies the renderer, device and optional host facts for each page.
+
+`landing_event_log` keeps the recent events and identifies the newest event for the status bar.
+
+`landing_command_editor` edits the command text and keeps the input focus for the start screen.
+
+`landing_navigation` holds the current section and the navigation requests that the frame must process.
+
+`landing_observations` records item rectangles, row status and inspector text for each frame.
+
+`landing_recent_model` keeps the recent rows, visible projects, selection and project requests.
+
+`landing_demo_model` matches built-in demos and keeps requests for the end of the frame.
+
+`landing_instrument_model` sorts the installed instruments and keeps the selection, launch and restart requests.
+
+`landing_project_form` keeps the new project fields and the result of one folder request.
+
+`landing_controls` draws shared controls and records their visible or full bounds. Each view supplies its own text and actions.
+
+`landing_projects_view` draws recent projects and places the featured demo and run. It retains the width of the buttons for the next frame.
+
+`landing_demo_view` draws the demo table, featured card and inspector. It reports actions to the model and sends activation to the screen.
+
+`landing_instruments_view` draws installed instruments and the inspector. The view updates the list after a sort and reports actions to the model or host.
+
+`landing_project_form_view` draws the project form and the folder dialog. It returns the selected project folder to the screen.
+
+`landing_run_preview` shows the current or recent run. It reports workspace and live page requests to navigation.
+
 The shell in `src/app/shell/` handles desktop settings, demo workspaces, stream attachment and `caliper shot`. The pages in `src/app/pages/` show the start screen, workspace tabs and instruments. The platform services in `src/app/platform/` supply the desktop menu, folder picker and browser launch.
 
 The builder interface in `src/app/builder/` connects the window to the headless [builder modules](#headless-builder-modules). The side chat separates conversation state, agent discovery, display and layout. The display reads conversation data and sends changes through the actions interface. The Caliper API server in `src/app/api/` sends commands through the session gateway.
@@ -44,7 +78,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/instrument_process/` | `caliper-instrument-host`, `caliper_process_services`, `caliper_surface` | Separate instrument process, shared surfaces for Metal and Vulkan, and service proxies |
 | `src/runtime/scene/`, `src/runtime/draw/` | `caliper_label_layout`, `caliper_scene`, `caliper_draw`, `caliper_draw_host` | Scene tree, cameras, the camera click rule, labels, picks and piece draws |
 | `src/runtime/renderer/` | `caliper_metal_backend`, `caliper_vulkan_backend`, `caliper_view_layer`, `caliper_tensor_extent` | Metal, Vulkan and WebGPU renderers, native backend selection in `renderer_factory.h` and tensor spans in `tensor_extent.h` |
-| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports and Caliper Viewer |
+| `src/runtime/live/` | `libcaliper`, `caliper-viewer`, `caliper_blueprint_runtime`, `caliper_view_layer` | Live sources, views, scene viewports, the source texture cache and Caliper Viewer |
 | `src/runtime/tensor_bridge/`, `src/runtime/audio/` | `caliper_tensor_bridge`, `caliper_audio_engine` | Tensor transfer and audio |
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
@@ -67,6 +101,12 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters and actions before the network thread publishes them to the frame thread.
 
+`live_net_outbox` passes frame requests to the network thread. Controls and programs share one request ID sequence.
+
+`live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
+
+`live_net_control_exchange` checks which controls a viewer can submit and delivers replies to the frame thread in the order they arrive.
+
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
 `live_net_selection_state` keeps the latest selection for each item space and the axes that use it.
@@ -81,16 +121,28 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 
 `live_net_publication` publishes view identities, offers, replies and sequence numbers. The frame keeps its list until the next update.
 
-The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` and `src/compute/live/live_run.cpp` read local sessions. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
+The hub in `src/protocol/net/` separates lifecycle, flow control, producer sessions, scene bundles and viewer subscriptions. The wire codec in the same folder handles frames, controls, programs, scenes and timelines. On macOS and Linux, `src/compute/live/live_client.cpp` publishes a local session and `src/compute/live/shared_source.cpp` reads it. The views in `src/runtime/live/` consume local or network data. The app and Caliper Viewer share the view code.
 
-In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The target `caliper_live_panels_tests` checks the panel components.
+In `src/runtime/live/`, `live_panel_store.cpp` keeps the panel records and host settings. Separate components own the range, texture, points, numeric samples, audio and linked items. The check in `live_snapshot_check.cpp` validates each snapshot before a panel update. The grid in `live_panel_grid.cpp` assigns cells to panels with windows. The frame uses `live_panel_chrome.cpp` for window placement, headers and the geometry report. The target `caliper_live_panels_tests` checks the panel components.
 
-The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
+For series and histograms, `live_plots.cpp` keeps the plot buffers, axis settings and selected range. For images and heatmaps, `live_images.cpp` maps the visible cells and the selection to source coordinates. The scene panel in `live_scene_panel.cpp` draws the scene and tracks clicks and hover requests. The points panel in `live_points_panel.cpp` keeps the hover cache and prepares the selected points for the renderer. The panel renderer and the blueprint runtime share draw declarations in `live_views_draw.h`.
 
 In `src/compute/producer/`, `producer_declarations.inc` checks program and piece declarations. The runtime in `producer_runtime.inc` owns device resources and runs the programs.
 
 The producer C interface and device storage share the element types and rank limit in `src/compute/device/tensor_layout.h`.
 On Windows, `src/compute/device/platform/handle_win.h` defines the owner of a shared handle. Vulkan export functions stay in `src/compute/gfx/platform/vulkan_win32.cpp`.
+
+The renderer in `src/runtime/renderer/platform/linux_vulkan.cpp` attaches a window or canvas and coordinates the frame on the renderer thread.
+
+The Linux Vulkan renderer uses `vulkan_capture_request_linux` to track a window capture and report the reason for a failure. The frame thread owns the request.
+
+The Linux Vulkan renderer uses `vulkan_frame_readback_linux` to store the last copy of a frame and its submission serial.
+
+The Linux Vulkan renderer uses `vulkan_display_binding_linux` to bind a display and restore the previous device and ImGui context.
+
+On Linux, `vulkan_ui_textures_linux` keeps sampled images and descriptors until the client and the last draw release them.
+
+On Linux, `vulkan_frame_submission_linux` acquires the target, submits the frame and tracks its fence and serial.
 
 The graphics interface in `src/compute/gfx/gfx.h` has Metal, Vulkan, CUDA, WebGPU and recording backends. The CUDA backend in `src/compute/gfx/cuda_backend.cpp` runs compute programs only. For example, `src/compute/gfx/webgpu_backend.cpp` implements the backend for the browser. The renderer that uses it is `src/runtime/renderer/webgpu_renderer.cpp`. The CUDA adapter in `src/compute/device/cuda/` owns the driver table, registered storage, image kernels and the NVRTC loader for GPU programs.
 
@@ -168,6 +220,80 @@ The five interfaces under `sdk/` have separate source roots. Caliper SDK and Cal
 
 The component `src/runtime/blueprint_runtime/blueprint_scene_shot.h` draws entity scenes for panel requests and blueprint checks.
 It keeps no state between calls. Each caller owns its canvas and result.
+
+**`src/runtime/audio/`**
+
+<!-- BEGIN generated module_map src/runtime/audio -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `audio_engine` | AudioEngine controls native playback of mono and stereo clips and reports the playhead position. | `src/runtime/audio/audio_engine.h`, `src/runtime/audio/audio_engine.cpp`, `src/runtime/audio/platform/audio_engine_web.cpp`, `src/runtime/audio/tests/test_audio_engine.cpp` |  |
+<!-- END generated module_map src/runtime/audio -->
+
+**`src/runtime/catalog_providers/`**
+
+<!-- BEGIN generated module_map src/runtime/catalog_providers -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `bench_live_entropy` | caliper\_catalog\_providers\_bench: what a live panel costs per snapshot and per frame, for the acceptance case "plot attention entropy per layer while it trains". | `src/runtime/catalog_providers/bench/bench_live_entropy.cpp` | A \[layers, heads, tokens, tokens\] attention tensor (softmax rows) arrives as a live view through LiveCatalog::apply(), and a Session with the providers registered resolves a heatmap of its entropy over the last axis and mean over the query tokens, on the CPU reference transforms. Printed, per size: the snapshot's copy on the frame thread, a resolve after a new snapshot (read, transforms, cache store), a resolve with nothing new (the cached result), the generation probe, and the two transforms alone. Not a test: run it by hand on a quiet machine, with the load average beside it. |
+| `catalog_providers` | catalog\_providers.h: the one call that gives a builder session the sources the app serves (design/builder-session.md, the wiring): the catalog providers of live views, feed channels and metrics, and the data sources that let Session::resolve() read them. | `src/runtime/catalog_providers/catalog_providers.h`, `src/runtime/catalog_providers/catalog_providers.cpp`, `src/runtime/catalog_providers/tests/test_catalog_providers.cpp` | Host-internal; built only with CALIPER\_WITH\_BUILDER. The app, after it opens its session: providers\_ = caliper\_host::register\_catalog\_providers(\*session, &amp;caliper\_host::host\_metrics\_store(), &amp;caliper\_host::host\_feed\_store()); once per frame, after the live poll and whatever page is shown (so that a detach is seen): providers\_.live-&gt;update(live\_); // live\_ is the app's caliper\_live::Attachment and before services\_shutdown() closes the stores: caliper\_host::unregister\_catalog\_providers(\*session); providers\_ = {}; // joins the metrics summary's thread The live catalog keeps the steps of the session's history (Session::history(), design/instrument-interface.md, Step History): unless `live_options` names its own, it appends to the session's history, pushes the cursor's `clamped` event to the session's ring, and takes the run's step from the session's run control for a snapshot without a step stamp. The providers are named `live`, `feed` and `metrics`, at priority 0 (their ids never meet the loader outputs', whose kinds are table and tensor). A null store leaves its kind out. |
+| `catalog_util` | catalog\_util.h: small helpers shared by the host's catalog providers (live\_catalog.h, feed\_catalog.h, metrics\_catalog.h). | `src/runtime/catalog_providers/catalog_util.h`, `src/runtime/catalog_providers/catalog_util.cpp` | Host-internal. |
+| `feed_catalog` | feed\_catalog.h: the channels of caliper.feed.v1 as sources of the builder's catalog (design/catalog.md, the kind `feed`), and their data for the session's resolve (caliper\_builder::CatalogDataSource). | `src/runtime/catalog_providers/feed_catalog.h`, `src/runtime/catalog_providers/feed_catalog.cpp` | Host-internal; built only with CALIPER\_WITH\_BUILDER. One source per channel of the FeedStore: the id is feed:&lt;channel id&gt; (sys.cpu.util), the title the channel's display name, the columns `seq BIGINT`, `t_ns BIGINT` and `value FLOAT`, `rows` the samples the ring holds now, `rate_hz` the channel's nominal rate (null when it is 0, an irregular channel), and the origin {service "feed", channel, units}. `updated_at` is the newest sample's time: its t\_ns on the host's steady clock, turned into wall-clock time by the offset between the two clocks now. A channel id that breaks the catalog's name rules is not listed. COSTS. Every call reads the store through its own surface: the registry mutex to find a channel (held for a scan of the channel list) and the channel's own mutex for its ring, which a push holds for one store of 24 bytes. Nothing waits on a provider thread, so every call may run on the frame thread. list() and describe() read each channel's ring state and its newest sample (O(channels)); sample() copies at most 1000 samples, read() at most the request's max\_rows (the ring holds 4096 by default). generation() is the channel's newest seq, so it changes with every sample. revision() grows with the channel count; channels are never removed in v0, so a channel id that is not registered is simply not found. Thread-safe; no function throws. |
+| `live_catalog` | live\_catalog.h: the views of the attached live session or stream as sources of the builder's catalog (design/catalog.md, the kind `live`), and their newest snapshots for the session's resolve (caliper\_builder:: CatalogDataSource). | `src/runtime/catalog_providers/live_catalog.h`, `src/runtime/catalog_providers/live_catalog.cpp` | Host-internal; built only with CALIPER\_WITH\_BUILDER. One source per view: the id is live:&lt;view name&gt;, the title the name, the origin {session, view, view\_type}, `wire` true, and once a snapshot has been applied the dtype and shape of the newest one, its size in `bytes`, `rate_hz` (new snapshots per second over the last 5 s, from two on) and `updated_at` (when the newest one arrived here). The payload, by kind: heatmap f32 \[H, W\]; a tiled heatmap (wire protocol v3, "Payload axes") is cut back into its cells, f32 \[cells, rows, cols\], so axis 0 is the tile dim (a layer, say) and the mosaic's NaN fill is dropped image u8 \[H, W, 4\] points f32 \[N, 3\] (positions; the aux values are not given) series f32 \[M\], the values the view holds, oldest first histogram f32 \[B\], the bin counts A view that is announced but has drawn nothing yet has a null dtype and shape and answers catalog.no\_data and resolve.waiting. THE HAND-OVER. update() runs on the frame thread once per frame, after the live poll (Attachment::poll()). The live core has then applied the newest completed snapshot of each view, and that snapshot's slot stays claimed until the next poll takes a newer one (live\_source.h, the claim rules), so update() reads it in place without a lock and without ever making the producer wait. It copies a view's payload into a new owned TensorData when a newer snapshot was applied and the view is wanted (a reader asked for it within `wanted_ns`), or when the last copy is older than `idle_copy_ns`, or when there is none; a payload past `max_view_bytes` is not copied. Readers on any thread get the newest copy under a short mutex and share it, never changed afterwards; a copy is at most one frame older than the view while the view is wanted. The copy costs one memcpy of the payload on the frame thread (16 MiB for a 2048 x 2048 heatmap) once per new snapshot of a wanted view. generation() is the copy's number (0 before the first copy): it grows by one with every copy, across all views. revision() grows when a view appears or goes, when its kind, dtype or shape changes (for a series, which grows with its data, only its rank), and on attach and detach, not when snapshots arrive. After a detach (update with no attachment) every view is gone: describe() finds nothing and read() answers resolve.unavailable. A session that ended keeps its views and their last copies, as the live page keeps its last frames. Network snapshots enter StepHistory on receipt through retain\_snapshot(). Series append on the frame thread because that callback does not receive them. The frame thread does not append snapshot steps twice. Restored runs keep their catalog data after the live attachment ends. Thread-safe (update() from one thread at a time). |
+| `metrics_catalog` | metrics\_catalog.h: the metrics of caliper.metrics.v1 as sources of the builder's catalog (design/catalog.md, the kind `metric`), and their data for the session's resolve (caliper\_builder::CatalogDataSource). | `src/runtime/catalog_providers/metrics_catalog.h`, `src/runtime/catalog_providers/metrics_catalog.cpp` | Host-internal; built only with CALIPER\_WITH\_BUILDER. One source per run and scalar tag of the MetricsStore: the id is metric:&lt;run id&gt;/&lt;tag&gt;, the title &lt;run name&gt; &lt;tag&gt;, the columns `step BIGINT` and `value DOUBLE`, `rows` the number of points, and the origin {service "metrics", experiment, run, run\_name, tag}. A run or tag whose id would break the catalog's name rules (a control character, more than 256 bytes) is not listed. `rate_hz`, `bytes` and `updated_at` are null: points arrive per training step and the store records no time. THE SUMMARY. A thread of this object keeps a summary of the store's series (one GROUP BY and the run list), refreshed when the store's revision() changed and at most every `refresh_ms`, so list(), describe(), revision() and generation() never touch the store: they read the summary under a short mutex and may run on the frame thread. A series' generation is the store revision at the refresh that first saw its current point count and last step, so it changes when that series gains points, not when another does, up to `refresh_ms` after the write. revision() grows when a series appears or goes (a deleted run, clear\_all), not when points arrive. THE READS. sample() and read() query the store: the newest `limit + 1` points by step, one prepared statement under the store's lock, so a call waits for the write or query that holds it and for the calls that came before it (a scalar insert is microseconds; the summary's GROUP BY is the longest, a few milliseconds for a million points). sample() reads at most 1001 points; read() at most the request's max\_rows (100,000 by default), which costs milliseconds and should not run on the frame thread every frame: the blueprint runtime reads again only when generation() changed. A series whose run was deleted is not found by describe() and answers resolve.unavailable from read(). Thread-safe; no function throws. |
+| `test_live_catalog_audio` | test\_live\_catalog\_audio.cpp: Condition 1 bounded StepHistory retention tests for CALIPER\_LIVE\_KIND\_AUDIO through LiveCatalog, plus panel\_data encode\_ui compact audio\_sources metadata checks. | `src/runtime/catalog_providers/tests/test_live_catalog_audio.cpp` |  |
+| `test_live_catalog_restart` | These tests check series history after late samples, stamp corrections and view restarts. | `src/runtime/catalog_providers/tests/test_live_catalog_restart.cpp` | A stamp identifies a sample of the selected run, independent of arrival order. |
+| `test_live_catalog_stamps` | These tests check how the live catalog reports samples without step stamps. | `src/runtime/catalog_providers/tests/test_live_catalog_stamps.cpp` | The frame thread publishes borrowed series data. Check the catalog note and the steps that each source keeps. |
+| `test_live_catalog_steps` | The tests of the live catalog's steps (design/instrument-interface.md, Step History): the step of each view's newest snapshot, from its stamp or the run's step at arrival, and the history that each kept snapshot feeds. | `src/runtime/catalog_providers/tests/test_live_catalog_steps.cpp` |  |
+<!-- END generated module_map src/runtime/catalog_providers -->
+
+**`src/runtime/loading/`**
+
+<!-- BEGIN generated module_map src/runtime/loading -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `load_frame` | Frame-thread state for one instrument load. | `src/runtime/loading/load_frame.h` | The renderer submits the frame after the page collects the status of all its visible panels. |
+| `load_progress` | LoadProgress combines the progress of individual stages into a report for one load. | `src/runtime/loading/load_progress.h` |  |
+| `load_ui_textures` | The draw function measures the time for Dear ImGui texture uploads. | `src/runtime/loading/load_ui_textures.h` | Dear ImGui lets the renderer service its texture list before a draw. |
+| `loading_run` | LoadingRun supplies the same run status to all loading cards on a page. | `src/runtime/loading/loading_run.h` |  |
+| `step_rate` | The rate at which a run makes steps, from the newest arrivals of its step. | `src/runtime/loading/step_rate.h` | The app computes it one time for each frame, with the step (LoadingRun), and gives it to each window. A window that counted its own arrivals would show another rate. |
+| `test_loading` | The state of a load, without a page: the progress of its stages, what the views report of a wait, and what a loading card says of the run that supplies the sources. | `src/runtime/loading/tests/test_loading.cpp` |  |
+| `view_loading` | ViewLoading combines reports from views to identify the current load stage. | `src/runtime/loading/view_loading.h` |  |
+| `workspace_loading` | ProjectLoading tracks the progress of an instrument load and the status of its run. | `src/runtime/loading/workspace_loading.h`, `src/runtime/loading/workspace_loading.cpp` |  |
+| `workspace_loading_surfaces` | The parts of ProjectLoading (workspace\_loading.h) that the app's blueprint page and Caliper Web's instrument page both compile: the run's status, the stage that the page cover reports, and how the strip and the cover draw. | `src/runtime/loading/workspace_loading_surfaces.cpp` | They read the run through LoadingRun, which each page sets over its own RunControl (the app's run control, or the browser's mirror of it). |
+<!-- END generated module_map src/runtime/loading -->
+
+**`src/runtime/scene/`**
+
+<!-- BEGIN generated module_map src/runtime/scene -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `camera` | camera.h: the cameras of the scene core (design/renderer-core.md, "Entity tree, cameras and bounds"; design/scenes.md, "The up-axis switch" and "The starting camera"). | `src/runtime/scene/camera.h`, `src/runtime/scene/camera.cpp` | Three camera models cover the views. The orbit turns around a target at a distance with an azimuth and an elevation about one of the six up axes; the eye is at target + distance \* (cos(el) \* (cos(az) \* a + sin(az) \* b) + sin(el) \* u), u the up axis, a the first of +x, +y and +z perpendicular to u, and b = a x u, which with +y up puts azimuth 0 on the +x side and 90 degrees on the +z side, the points view's convention. Its field of view is 45 degrees and its near and far planes follow the bounds as the points view computes them. Its default angles and the fit's margin are the points view's (camera\_defaults.h). Pan and zoom is orthographic with y up or down. Looking through a pinhole projects with the intrinsics, letterboxed to the view. Clip space has x right, y up and depth in \[0, 1\] with near at 0; matrices are column-major. |
+| `camera_defaults` | camera\_defaults.h: the default camera of the 3-D views, defined once for the live points view (live/live\_views\_state.h: kCamAz, kCamEl, kCamFit) and the scene core's orbit (camera.h), so that a scene opens exactly as caliper.points opens a cloud (design/scenes.md, "The starting camera"). | `src/runtime/scene/camera_defaults.h` | The TypeScript points view writes the same values out (sdk/js/views/camera.ts, CAMERA). It includes nothing, so that any view can take it. |
+| `label_layout` | The placement of labels (design/instrument-interface.md, Label Placement): a pure function over rectangles, without ImGui, so that tests check it without a window and the browser can build it. | `src/runtime/scene/label_layout.h`, `src/runtime/scene/label_layout.cpp` | Labels are placed in order of priority. For each, eight positions around the anchor are tried, then the same eight at three times the distance with a leader line; the first that overlaps no placed label and no marker and stays inside the panel wins. A label with no free position shows only its anchor. The same input always gives the same placement, and a panel places at most kMaxLabels labels. Defined in label\_layout.cpp. |
+| `labels` | The scene projects labels for visible points and boxes into screen coordinates. | `src/runtime/scene/labels.h`, `src/runtime/scene/labels.cpp` |  |
+| `path` | path.h: the entity path grammar of a scene (design/scenes.md, "Entities and entity paths"). | `src/runtime/scene/path.h`, `src/runtime/scene/path.cpp` | An entity path is 1 to 16 segments, each matching \[A-Za-z0-9\_.-\]{1,63}, joined by '/', at most 255 bytes in all; the segments "." and ".." are refused. The empty path is the root, the scene's own space. |
+| `pick` | pick.h: picking in a scene (design/renderer-core.md, "Picking"; design/programmable-graphics.md, Picking). | `src/runtime/scene/pick.h`, `src/runtime/scene/pick.cpp` | Every shape of a scene is drawn by a library piece, whose pick pass writes (its pick id, the item) into the ID target of the view's frame. A pick reads the window around the pointer from the newest frame's ID and depth targets with FramePick, and decode\_frame\_pick takes the texel nearest the pointer among the programs' pick ids; the view maps it back to a Hit: the entity, the primitive, the item, an image's pixel and, where a depth was read, the world position. |
+| `scale_bar` | scale\_bar.h: the scale bar of a scene view (design/scenes.md, "The scale bar"): its length, its label and when it shows. | `src/runtime/scene/scale_bar.h`, `src/runtime/scene/scale_bar.cpp` | The view layer draws it with ImGui over the picture, natively and in a browser alike (live/live\_scene\_panel.cpp); this header is the one statement of the rule. The length is the longest of 1, 2 and 5 times a power of ten, in scene units, whose bar fits in a fifth of the picture's width, so the bar takes 8 % to 20 % of the width. In 3-D the scale is the orbit target's, the centre of the picture, and the label says so; in 2-D it is exact. Through a pinhole the bar hides, because the picture has no single depth to measure at. |
+| `scene` | scene.h: the scene store of the scene core (design/renderer-core.md, "The scene core"; design/scenes.md, "The scene model"). | `src/runtime/scene/scene.h` | A SceneTree holds one scene: its space, up axis and units; its entities by path, stored as arrays with each parent before its children; each entity's transform, camera and one batch per primitive type; the class table. A batch describes arrays that live in layer buffers (buffer, byte offset, count, stride and format, by role) and never copies their data. Every part has a stamped layer and a static layer, so that a clear removes stamped parts and keeps the scene's setup. update() recomputes, in one forward pass over the dirty subtrees, the world matrices (composed in double) and the bounds. Library pieces draw each batch. Decisions where the design was incomplete (each is in the step's report): - The root takes one of the 1,024 entity rows, because it may hold primitives and a batch names its entity's row; a scene therefore holds the root and 1,023 named entities. - Cameras are refused in a 2-D scene, on the root, inside a camera's pixel space and on an entity whose subtree holds 3-D batches or cameras. - A colour stream is 4 bytes an item (packed RGBA, f32 value bits or an i32 class id), and the break mask of strips is 4 bytes a vertex whose first byte is the flag: WebGPU allows only vertex strides that are multiples of 4, so (N, 3) colours and a one-byte mask are expanded by the producer. - The world bounds of a scene cover its 3-D batches and its cameras' centres. Batches in a camera's pixel space are left out, because their place depends on the plane distance, which depends on the bounds. |
+| `scene_main` | The scene core's headless tests (src/runtime/scene): no GPU and no window. | `src/runtime/scene/tests/scene_main.cpp` |  |
+| `scene_math` | scene\_math.h: the double-precision vectors and 4 x 4 matrices of the scene core. | `src/runtime/scene/scene_math.h` | Matrices are column-major (element (row r, column c) at m\[c \* 4 + r\]) and compose as clip = P \* V \* M \* p, the conventions of design/renderer-core.md ("Conventions"). The scene core composes in double and rounds a draw's matrix to f32 once. |
+| `scene_palette` | scene\_palette.h: categorical palette and default point colour of the scene core. | `src/runtime/scene/scene_palette.h` | Generated by tools/colors/shared\_colors.py from tools/colors/shared\_colors.json; do not edit by hand. |
+| `scene_tree` | scene\_tree.cpp: the scene store, its world matrices and its bounds (scene.h). | `src/runtime/scene/scene_tree.cpp` |  |
+| `test_scene_cameras` | The cameras: the orbit's azimuth convention for every up axis, the up-axis switch, the 2-D pan and zoom, looking through a pinhole, fitting, the starting camera and reset (src/runtime/scene/camera.h). | `src/runtime/scene/tests/test_scene_cameras.cpp` |  |
+| `test_scene_matrices` | World matrices: composition down a path in double, 2-D transforms, the camera's pixel-space matrix, hidden entities for non-finite poses, and the bounds that follow (src/runtime/scene/scene.h, SceneTree::update). | `src/runtime/scene/tests/test_scene_matrices.cpp` |  |
+| `test_scene_pick` | Picking: the pick pass's draw list (pick entries into a 16 x 16 RG32Uint window reached by zooming clip space), the map from pick id to entity and primitive, and the decoding of read-back ID texels into hits (src/runtime/scene/pick.h); and the pick of a program, read from the ID target of a frame that the view drew, with the refusals of its pointer, window and bytes. | `src/runtime/scene/tests/test_scene_pick.cpp` |  |
+| `test_scene_scale_bar` | The scale bar of a scene view (src/runtime/scene/scale\_bar.h; design/scenes.md, "The scale bar"): the chosen length over a table of zoom levels, the label with its prefixes, and the bar against the projection the view draws with, headless. | `src/runtime/scene/tests/test_scene_scale_bar.cpp` | The table of zoom levels is generated by one rule, so that the browser's fallback can check its own bar on the same table: units per pixel m x 10^e for m in {1, 1.3, 2, 3.7, 5, 7.9} and e from -9 to 9, at widths of 160, 201, 333, 640, 1000, 1920, 2560 and 4000 logical pixels. |
+| `test_scene_store` | The scene store: the path grammar, the limits, the entity arrays, parts, clears and static items, and batch descriptions (src/runtime/scene/scene.h). | `src/runtime/scene/tests/test_scene_store.cpp` |  |
+| `test_scene_surface` | The scene tests of the surface primitive and the depth offset (design/instrument-interface.md, Draw Kinds and Depth Offset). | `src/runtime/scene/tests/test_scene_surface.cpp` |  |
+<!-- END generated module_map src/runtime/scene -->
+
+**`src/runtime/tensor_bridge/`**
+
+<!-- BEGIN generated module_map src/runtime/tensor_bridge -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `tensor_bridge` | TensorBridge — host-side core of caliper.tensor\_bridge.v1 (docs/instruments/services/caliper-tensor-bridge-v1.md). | `src/runtime/tensor_bridge/tensor_bridge.h`, `src/runtime/tensor_bridge/tensor_bridge.cpp`, `src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp` | Pure logic over the HostRenderer texture seam: it validates a CaliperTensor against the frozen v1 acceptance rules, colormaps/expands it into RGBA8 on the CPU staging path, or forwards a device tensor to the backend's device path — and keeps the id -&gt; backend-handle bookkeeping (§5.4). It never links torch and never names a graphics API; the renderer stays swappable. This lives in the exe / gfx-test link scope, NOT caliper\_host\_lib: it depends on the HostRenderer interface only (header), so unit tests drive it with a stub renderer and no window. |
+<!-- END generated module_map src/runtime/tensor_bridge -->
 
 ### Builder Pane
 
@@ -345,6 +471,10 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_piece_frame` keeps the private input, backend and recovery marks for one draw. A suspended draw keeps its source data until the browser resumes it.
 
+`ui_panel_publication` keeps the visible frame and a candidate with its input and effects. A linked placement records the count after promotion.
+
+`ui_panel_host` owns the piece, input router and private contexts of a panel. It selects a status view, a live worker or a synchronous draw.
+
 `ui_imgui_key_marks` keeps the last mark picks and the key mask transaction for one piece.
 
 `ui_text_layout` checks the text rectangles of one draw for clipping and overlap within the same region.
@@ -356,6 +486,8 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 `ui_browser_panel_control` draws the Stop or Restart button and checks the display frame for a press. The panel controls the script.
 
 `ui_panel_status` draws panel status and returns the stage of a retained frame. The panel owns its widget records.
+
+`ui_foreign_review_card` draws the approval control on the frame thread. The panel receives the decision and the widget record.
 
 `ui_imgui_flow` keeps the layout of rows and columns. The draw and the memory estimate use the same text wrap rule.
 
@@ -419,9 +551,9 @@ The component tables list the files of each module. Each path starts at the repo
 <!-- BEGIN generated module_map src/core/jobs -->
 | Component | Purpose | Files | Contract |
 |---|---|---|---|
-| `background_tasks` | The owner signals cancellation before join. | `src/core/jobs/background_tasks.h` | A caller can abandon a result without blocking the frame that must answer a worker's command. |
-| `job_control` | A command worker checks cancellation between operations. | `src/core/jobs/job_control.h` | A running library call can install an interrupt while its resource is alive. The mutex orders cancellation, release of the interrupt and commit. |
-| `job_events` | A job owns its published record for exactly its lifetime in the tray. | `src/core/jobs/job_events.h` | The command layer supplies the record implementation, but a build can omit that layer. A worker can report from any thread or outlive the ring. |
+| `background_tasks` | BackgroundTasks starts asynchronous tasks and waits for them as a group. | `src/core/jobs/background_tasks.h` | The owner signals cancellation before join. A caller can abandon a result without blocking the frame that must answer a worker's command. |
+| `job_control` | JobControl coordinates cancellation and commit for a command job. | `src/core/jobs/job_control.h` | A command worker checks cancellation between operations. A running library call can install an interrupt while its resource is alive. The mutex orders cancellation, release of the interrupt and commit. |
+| `job_events` | The job event interfaces let workers publish status updates for each job. | `src/core/jobs/job_events.h` | A job owns its published record for exactly its lifetime in the tray. The command layer supplies the record implementation, but a build can omit that layer. A worker can report from any thread or outlive the ring. |
 | `job_system` | JobSystem owns the worker list. | `src/core/jobs/job_system.h`, `src/core/jobs/job_system.cpp` | Worker faults become job failures. Each job serializes its progress and end before it releases its last worker reference. |
 | `progress_watchdog` | progress\_watchdog.h: silence-based progress watchdogs for host and builder operations, replacing fixed wall-clock deadlines with liveness checks. | `src/core/jobs/progress_watchdog.h`, `src/core/jobs/tests/test_progress_watchdog.cpp` | Long-running work that continues to make forward progress (streaming bytes, tokens, chunks, rows, stderr output, or heartbeats) stays alive indefinitely; work that goes completely silent expires after the configured silence window. The default progress silence window is 30 s. It uses three intervals of the original 10 s heartbeat from Caliper Net wire protocol v3. Header-only C++17, zero background threads, zero link dependencies. |
 | `test_jobs` | These tests check job progress, cancellation, shutdown and fault reports. | `src/core/jobs/tests/test_jobs.cpp` |  |
@@ -495,6 +627,26 @@ In `sdk/python/src/`, `shared_buffer` exports the slot memory. `snapshot_slots` 
 
 `_dataview_request.py` resolves a request against an offer and calculates the payload layout. `_dataview.py` applies the result to tensors and maintains the registry of views.
 
+The package interface in `sdk/python/caliper/__init__.py` exports the public names. It loads scenes, audio and native attributes on demand and registers the exit callbacks.
+
+The module `sdk/python/caliper/_route_registry.py` owns the active routes, window, session, server, series tap and publisher. Writers hold the shared lock in `_ring.py`. Readers can use the current tuple without the lock.
+
+The module `sdk/python/caliper/_process_end.py` handles SIGTERM and the exit callbacks. The network server owns the flags that select the close reason.
+
+The module `sdk/python/caliper/_snapshot_dispatch.py` dispatches direct calls and offered sources. A missing local plan ends a direct call. An offered source can still reach the next network route.
+
+The module `sdk/python/caliper/_final_reads.py` reads the final value of each selected source before a run pauses or ends. The network ring owns the step records.
+
+The module `sdk/python/caliper/_data_view_calls.py` supplies the public data view calls and the call constructors. Each entry in `_dataview.py` owns its update marks.
+
+The module `sdk/python/caliper/_window_calls.py` loads the native module on demand and supplies the window and offscreen calls. The window records the time of each frame.
+
+The module `sdk/python/caliper/_route_calls.py` opens sessions and supplies the calls that act on all routes. It releases routes under the shared lock and closes them after release.
+
+The module `sdk/python/caliper/_server_calls.py` supplies the public widget, listener and connection calls. Each call loads its implementation on demand.
+
+The module `sdk/python/caliper/_stream_calls.py` sends snapshots and series values to the active routes. It also supplies the model watch call.
+
 The module `sdk/python/caliper/_control_calls.py` supplies the public run controls. The package exports the calls. The control state stays in `_controls.py`.
 
 Python modules in `sdk/python/caliper/` split protocol and runtime logic into focused files beside `__init__.py`, `live.py`, and `loader_host.py`. The wire codec splits across `_wire.py`, `_wire_frame.py`, `_wire_messages.py`, `_wire_controls.py`, `_wire_dataview.py`, `_wire_programs.py`, `_wire_recordings.py`, and `_wire_scenes.py`. Controls and interventions split across `_controls.py`, `_controls_types.py`, `_controls_interventions.py`, `_controls_selection.py`, `_intervention_protocol.py`, `_interpret_protocol.py`, and `_ablate.py`. GPU program management splits across `_programs.py`, `_programs_types.py`, `_programs_cadence.py`, `_step_pattern.py`, `_programs_outputs.py`, `_programs_pieces.py`, and `_programs_step.py`. Model hooks and managed runs live in `_watch.py`, `_watch_run.py`, `_managed.py`, and `_adapter.py`. Network and local routes split across `_net.py`, `_net_native.py`, `_net_ring.py`, `_net_controls.py`, `_net_dataview.py`, `_net_programs.py`, `_net_scene.py`, `_ring.py`, `_dataview.py`, `_scene.py`, `_scene_pieces.py`, `_inproc.py`, `_widget.py`, `_assets.py`, `_colors_gen.py`, and `_convert.py`.
@@ -557,7 +709,7 @@ The elements share the run bar, views and WebAssembly interface.
 Caliper Web in `web/src/` uses these modules for the viewer and instrument pages.
 The socket and the audio player both read the audio option through `sdk/js/client/audio.ts`.
 
-`sdk/js/build.mjs` builds the element, notebook and replay bundles.
+`sdk/js/build.mjs` builds the element, notebook and replay bundles and the [private Caliper JS package](caliper-js-package.md).
 `web/build.mjs` copies those bundles and builds the viewer and instrument pages.
 `tools/package/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.
@@ -568,7 +720,6 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `sdk/js/client/` | `socket.ts`, `stream.ts`, `replay.ts`, `audio.ts` | WebSocket connections, subscriptions, replay and audio option |
 | `sdk/js/controls/` | `run.ts` | Run bar and control requests |
 | `web/src/audio/` | `player.ts` | Browser audio playback |
-| `web/src/mock/` | `mock.ts`, `static.ts`, `tensor.ts` | Deterministic mock streams for tests |
 | `web/src/page/` | `index.html`, `main.ts`, `viewer.ts`, `caliper-view.d.ts` | Standalone browser page shell |
 | `sdk/js/protocol/` | `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `scenes.ts`, `programs.ts`, `timelines.ts`, `param-text.ts` | TypeScript wire protocol (version 3.2) codec and UTF-8 text parameters |
 | `sdk/js/colors/` | `palette.gen.ts`, `colormaps.gen.ts`, `colormap.ts` | Shared color tables and colormap lookup |
@@ -595,7 +746,7 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `heatmap-2d` | The Canvas 2D heatmap and image renderer: a colormapped ImageData at the snapshot's size, drawn with nearest sampling through the plot transform. | `sdk/js/views/heatmap-2d.ts` |  |
 | `histogram` | The histogram live view: bin counts over \[lo, hi\] drawn as bars, with pan and zoom, hover of a bin's range and count, a log scale for counts and a range selection. | `sdk/js/views/histogram.ts` |  |
 | `info` | The line a view's header shows about it: the element's own views make it from their snapshots, and the element makes the same line for a view the WebAssembly views draw from the facts their module reports (wasm.ts). | `sdk/js/views/info.ts` |  |
-| `interact` | Pointer gestures shared by every live view: hover, drag (pan or orbit), shift-drag (selection), wheel (zoom), click (pick) and double-click (reset). | `sdk/js/views/interact.ts` | Positions are CSS pixels relative to the element. A press follows the rule of the app's camera press (src/runtime/live/camera\_drag.h): the drag moves the view from the first pointer move, with no dead zone, and a release within CLICK\_TOLERANCE of the press point, all through the press, is a click at the press point, which first puts back what the press's motion changed (Gestures.press). A selection (shift-drag) starts past CLICK\_SLOP, as the selections of the app's live views do. |
+| `interact` | Pointer gestures shared by every live view: hover, drag (pan or orbit), shift-drag (selection), wheel (zoom), click (pick) and double-click (reset). | `sdk/js/views/interact.ts` | Positions are CSS pixels relative to the element. A press follows the rule of the app's camera press (src/runtime/live/camera\_drag.h): the drag moves the view from the first pointer move, with no dead zone, and a release within CLICK\_TOLERANCE of the press point, all through the press, is a click at the press point, which first puts back what the press's motion changed (Gestures.press). A wheel zoom during the press stays. A selection (shift-drag) starts past CLICK\_SLOP, as the selections of the app's live views do. |
 | `picker` | The data view picker in a view's header, built from what the view offers: a source menu when there are several sources, and one control per dimension that chooses an index, "all" (the dimension is kept) or a reduction over it. | `sdk/js/views/picker.ts` | A source with no more dimensions than the view's kind must keep has nothing to choose but "all", so it gets no dimension controls, and a view with one such source gets no picker. |
 | `plot` | A 2-D plot frame: the visible data window, the plot area inside the canvas, the transforms between them, pan and zoom, and the axes with their ticks. | `sdk/js/views/plot.ts` | All positions are CSS pixels relative to the view's body. |
 | `points` | The points live view: an (N, 2) or (N, 3) float32 cloud coloured by class label (the fixed 16-colour palette) or by value (a colormap), with pan and zoom in 2-D, an orbit camera in 3-D, hover of the nearest point and a lasso or rectangle selection, drawn with Canvas 2D. | `sdk/js/views/points.ts` | In 3-D, as the native points view: a box around the data with ticks and a floor grid (box3d.ts), depth cues on the points (nearer points larger, points behind the camera's target dimmer, the hue kept; selected points at full strength), and a rotate toggle in the header, off until pressed, that turns the view slowly until any drag. |
@@ -603,7 +754,7 @@ The native executable embeds `blueprint.html` for the instrument page at `/v0/bl
 | `theme` | The palette of Caliper's site and app (site/index.html, sternbild\_theme.h), derived from the v2 design tokens generated into render/palette.gen.ts. | `sdk/js/views/theme.ts` |  |
 <!-- END generated module_map sdk/js/views -->
 
-The WebAssembly project in `web/wasm/CMakeLists.txt` uses the Emscripten version in `web/wasm/emscripten-version.txt`. The `caliper-views` executable links the live views in `caliper_view_layer` and the instrument page in `caliper_page_runtime`. The page uses the same blueprint runtime as the app. The `caliper_blueprint_reader` target reads piece manifests. The `caliper_wire` target uses the codecs from `src/protocol/net/`.
+The WebAssembly project in `web/wasm/CMakeLists.txt` uses the Emscripten version in `web/wasm/emscripten-version.txt`. The `caliper-views` executable links the live views in `caliper_view_layer` and the instrument page in `caliper_page_runtime`. The page uses the same blueprint runtime as the app. The `caliper-views-tests` executable links the same objects with the tests in `tests/interface/browser_module/`, and no package holds it. The `caliper_blueprint_reader` target reads piece manifests. The `caliper_wire` target uses the codecs from `src/protocol/net/`.
 
 The command `python3 tools/package/build_wasm.py` installs `caliper-views-loader.js`, `caliper-views.js` and `caliper-views.wasm` in `sdk/python/caliper/_web/`. The command `python3 tools/package/fetch_wasm.py` downloads the files from CI. [Setup and Build](setup-and-build.md) gives the build steps.
 
@@ -614,16 +765,6 @@ The command `python3 tools/package/build_wasm.py` installs `caliper-views-loader
 |---|---|---|---|
 | `player` | Browser WebAudio playback engine for Caliper Web (M33 Audio Playback). | `web/src/audio/player.ts` | Off by default: activates only when the page URL carries ?audio=1 or &amp;audio=1 AND the host session advertises audio === true (or standalone WebSocket stream mode negotiated audio). Creates no AudioContext and issues no /v0/audio requests until enabled playback or clip readiness. |
 <!-- END generated module_map web/src/audio -->
-
-**`web/src/mock/`**
-
-<!-- BEGIN generated module_map web/src/mock -->
-| Component | Purpose | Files | Contract |
-|---|---|---|---|
-| `mock` | A producer simulated in the page: it implements StreamClient and makes the data a small training run would stream (a decaying noisy loss, a drifting weight matrix, attention maps with layers and heads to pick from, an embedding whose clusters separate, a histogram of weights and an input image). | `web/src/mock/mock.ts` | It answers subscriptions, data view requests and events like a real producer, without a socket, so the views can be built and tested alone. |
-| `static` | A StreamClient that tests drive by hand: they declare views, push snapshots and series deltas with known data, and read back what the viewer sent. | `web/src/mock/static.ts` |  |
-| `tensor` | Data views applied in the page, for the mock producer only. | `web/src/mock/tensor.ts` | A real producer computes them on its device (sdk/python/caliper/\_wire.py resolve\_data\_view and payload\_layout); the viewer itself never does. |
-<!-- END generated module_map web/src/mock -->
 
 ## Test Locations
 

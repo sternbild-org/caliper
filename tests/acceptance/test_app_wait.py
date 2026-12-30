@@ -17,7 +17,7 @@ class GoesOn(Exception):
 
 
 class Driver(AppWaits):
-    """Each round of the script gives the new fields of the run, the events and the lost kinds."""
+    """Each round of the script gives the new fields of the run, the programs, the events and the lost kinds."""
 
     failure = Failed
 
@@ -27,10 +27,13 @@ class Driver(AppWaits):
         self.app_run = {"id": "mnist", "state": "running", "step": 3}
         self.run = "mnist"
         self.lost = ()
+        self.programs = []
 
     def read(self, tool, args):
         if tool == "run_list":
             answer = {"runs": [dict(self.app_run)]}
+        elif tool == "program_status":
+            answer = {"programs": self.programs}
         elif "kinds" in args:
             answer = {"session": "fixture-session", "lost": int(args["kinds"][0] in self.lost)}
         else:
@@ -38,6 +41,7 @@ class Driver(AppWaits):
             if script is None:
                 raise GoesOn
             self.app_run.update(script.get("run", {}))
+            self.programs = script.get("programs", self.programs)
             self.lost = script.get("lost", ())
             answer = {"cursor": args.get("cursor", 0) + 1, "session": "fixture-session",
                       "events": script.get("events", []), "lost": len(self.lost)}
@@ -118,6 +122,19 @@ def test_program_that_cannot_run_ends_the_wait_for_its_event(change, half):
                     {"events": [dict(COMPILED, change=change, half=half, message="no such input")]})
     with pytest.raises(Failed, match="bars compiled: the program cannot give this event: .*no such input"):
         driver.event("bars compiled", COMPILED)
+
+
+@pytest.mark.parametrize("state", ["refused", "stopped"])
+@pytest.mark.parametrize("half", ["derive", "draw"])
+def test_program_that_cannot_run_ends_each_wait_that_needs_programs(state, half):
+    running = {"id": "bank", "state": "running", "error": None}
+    ended = {"state": state, "error": {"code": "program.import_refused", "message": "no importable storage"}}
+    ended = {"id": "meta", **ended} if half == "derive" else {**running, "id": "meta", "draw": ended}
+    driver = Driver({"programs": [dict(running, state="waiting")]}, {"programs": [running, ended]})
+    driver.needs_programs = True
+    with pytest.raises(Failed, match=f"the data of the panel: the program meta is {state}: "
+                                     "program.import_refused: no importable storage"):
+        driver.until("the data of the panel", lambda: None)
 
 
 def test_program_continues_after_a_failed_pass():

@@ -235,7 +235,7 @@ def cadence(server, monkeypatch):
     """Set the time of each call. The pump still publishes real CPU and MPS data."""
     from test_ring import _Clock
 
-    from caliper import _net_native, _net_ring
+    from caliper import _net_native, _net_ring, _snapshot_dispatch, _stream_calls
 
     ring = server.ring
     published = threading.Condition(ring.lock)
@@ -275,6 +275,6 @@ def cadence(server, monkeypatch):
 
     with monkeypatch.context() as hooks:
         hooks.setattr(server.producer, "deliver", publish)
-        for module in (caliper, _net, _net_ring, _net_native):
+        for module in (_snapshot_dispatch, _stream_calls, _net, _net_ring, _net_native):
             hooks.setattr(module, "time", clock)
         yield advance

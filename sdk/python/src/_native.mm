@@ -294,11 +294,6 @@ public:
         return slots_.reading_slots(name);
     }
 
-    int reading_slot(const std::string& name) {
-        auto r = reading_slots(name);
-        return r.empty() ? -1 : r.front();
-    }
-
     // Drop the claims and any queued snapshot of `name` (the producer retired
     // the view's slots).
     void forget(const std::string& name) {
@@ -644,7 +639,6 @@ NB_MODULE(_native, m) {
              "colormap"_a, "vmin"_a, "vmax"_a, "flags"_a, "series_total"_a, "points_dims"_a,
              "label_count"_a, "seq"_a, "stamp_ns"_a)
         .def("reading_slots", &Core::reading_slots, "name"_a)
-        .def("reading_slot", &Core::reading_slot, "name"_a)
         .def("forget", &Core::forget, "name"_a)
         .def("live_view_info", &Core::live_view_info, "name"_a)
         .def("live_view_values", &Core::live_view_values, "name"_a)
