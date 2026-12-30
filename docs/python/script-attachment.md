@@ -20,7 +20,7 @@ sequenceDiagram
     S->>F: remove file at close
 ```
 
-Local attachment uses shared memory on macOS (Metal) and Linux (Vulkan, CUDA, or CPU). In-process windows on macOS and notebook widgets provide views inside the script or Jupyter interface.
+Local sessions use shared memory on macOS and Linux. Caliper App attaches to them with Metal on macOS and with Vulkan and CUDA on Linux. In-process windows on macOS and notebook widgets provide views inside the script or Jupyter interface.
 
 ## Session List
 
