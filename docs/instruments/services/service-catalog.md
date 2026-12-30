@@ -30,6 +30,10 @@ The metrics read revision also permits calls from a host UI thread outside the i
 
 ## Unavailable Stores
 
+If a store does not open, Caliper App continues to run. It refuses writes to that store. Other stores stay available.
+
+At startup, Home shows **Stores Unavailable** and the affected store names in the status bar. The [Event Log](../hello-world.md#landing-screen) keeps one entry when a later event replaces the notice.
+
 A service table can exist when its store did not open. The service channel returns `data.unavailable` and the store name for each request to that store. A closed store does not disconnect the instrument.
 
 The metrics and data queries return `false`. Call `last_error()` on the same thread for the code and reason. The data service also reports this error for `register_dataset` and `open_dataset`.
