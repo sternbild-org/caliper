@@ -64,7 +64,7 @@ If standard input is a terminal, or the line is empty or invalid, Caliper exits 
 
 `--url <link>` or `--url=<link>` takes the link as an argument. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
 
-`caliper dev <folder>` starts the app with `<folder>` searched first, before any `--instruments` folders. The folder is usually an instrument's build folder, such as `build`, or its build output, `build/instruments` (see [Build Folders](#build-folders)). The `scanned` line in the Activity pane names the folder. If `<folder>` is not a folder, `dev` prints `caliper: not a folder: <folder>` and exits with 1 without starting the app.
+`caliper dev <folder>` starts the app with `<folder>` searched first, before any `--instruments` folders. The folder is usually an instrument's build folder, such as `build`, or its build output, `build/instruments` (see [Build Folders](#build-folders)). The `scanned` line in the Event Log names the folder. If `<folder>` is not a folder, `dev` prints `caliper: not a folder: <folder>` and exits with 1 without starting the app.
 
 On macOS and Linux with Vulkan, return Home after a rebuild, then launch the instrument again. Its new host loads the rebuilt library. On Windows, quit and start `dev` again after each rebuild.
 
