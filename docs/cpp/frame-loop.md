@@ -4,7 +4,7 @@ kind: procedure
 
 # Core Frame Loop
 
-An embedding program drives the Caliper C++ view part through five ordered C calls from its own event loop. The Caliper C++ view part leaves the event loop and OS events to the embedding program. A Vulkan frame can wait for a swapchain image. This guide covers core setup, window attachment, input translation, callbacks, built-in tensor views, and live session updates. For the C++17 RAII wrapper (`caliper::embed::Core`), see [Window and Offscreen Views](embed-views.md) and [Embed Component Calls](embed-calls.md).
+An embedding program drives the Caliper C++ view part through five ordered C calls from its own event loop. The Caliper C++ view part leaves the event loop and OS events to the embedding program. In window mode, a frame can wait for a Vulkan swapchain image, a Metal drawable, or earlier GPU work. In offscreen mode, both Metal and Vulkan wait for GPU completion before `caliper_core_frame()` returns. This guide covers core setup, window attachment, input translation, callbacks, built-in tensor views, and live session updates. For the C++17 RAII wrapper (`caliper::embed::Core`), see [Window and Offscreen Views](embed-views.md) and [Embed Component Calls](embed-calls.md).
 
 ```mermaid
 sequenceDiagram
@@ -76,7 +76,7 @@ The comments for `CaliperEventType` name the fields of `CaliperInputEvent` for e
 `CaliperCoreDesc` controls diagnostics, crash containment, storage, and instrument discovery for one core:
 
 - **Log callback (`log_fn`).** Core messages (renderer choice, refusals, fault summaries) arrive untagged on the frame thread. Instrument lines from `caliper.log.v1` arrive tagged with `[instrument] ` from any thread. Marshal to your UI thread before you update UI state. With `log_fn` set to `NULL`, both streams write to `stderr`.
-- **Fault callback (`crash_fn`).** If a library instrument faults in a frame, the crash guard quarantines it and cancels its jobs. The core tears it down after render and invokes `crash_fn(userdata, instrument_id, fault)`. The core and your program stay up.
+- **Fault callback (`crash_fn`).** If a library instrument faults in a frame, the crash guard catches the fault and the loader quarantines the instrument. After render, the core cancels and joins all host jobs, clears the active instrument, and invokes `crash_fn(userdata, instrument_id, fault)`. The core does not tear down the quarantined instance after render. A signal fault abandons the instance, and a C++ exception keeps it uncalled until core shutdown. The core and your program stay up.
 - **Per-core data root (`data_dir`).** A nonempty path holds `metrics.duckdb`, `data.duckdb`, artifacts, `data/<id>/`, and `imgui.ini` for that core. The core creates that folder if absent. With `NULL`, the core uses `CALIPER_DATA_DIR` or the OS default and disables `imgui.ini` saves.
 - **Instrument search order (`instruments_dir`).** The core checks `instruments_dir`, then `CALIPER_INSTRUMENT_PATH`, then the user instruments folder, then the bundled instruments. A macOS app uses `Contents/PlugIns` if present. Otherwise the default is `instruments` beside the executable. For `instruments_dir` and `CALIPER_INSTRUMENT_PATH`, the loader uses the `instruments/` subfolder if it contains manifests and the parent has none.
 
