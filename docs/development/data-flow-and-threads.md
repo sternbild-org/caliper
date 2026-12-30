@@ -27,7 +27,7 @@ flowchart TB
         py --> prod
     end
 
-    subgraph instproc["Instrument Host Process (macOS)"]
+    subgraph instproc["Instrument Host Process"]
         insthost["caliper-instrument-host (src/runtime/instrument_process/)"]
     end
 
@@ -38,7 +38,7 @@ flowchart TB
     acp -->|"ACP v1 stdio"| host
     mcp -->|"Caliper API /v0"| host
     acp -->|"Caliper API /v0"| host
-    host <-->|"Unix Socket, IOSurface, Arrow IPC"| insthost
+    host <-->|"Unix Socket, Shared Surface, Arrow IPC"| insthost
     runner -->|"Child Process Contract"| py
     py -->|"Caliper Net wire protocol 3.2 or Shared Memory"| host
     host -->|"Caliper Net wire protocol 3.2 and /v0/blueprint"| web
@@ -50,7 +50,7 @@ Caliper separates host UI rendering, agent work, model computation, and untruste
 | Process | Launcher or Owner | Transport | State Held |
 |---|---|---|---|
 | `caliper` | User or Caliper CLI starts Caliper App | Window UI, Caliper API on `127.0.0.1`, wire protocol hub | Window, renderer, DuckDB stores, session, live view caches |
-| `caliper-instrument-host` | `InstrumentLoader` on macOS (`src/runtime/instrument_process/`) | Unix socket, `IOSurface` frames, Arrow IPC service channel | One C++ library instrument, UI contexts, jobs, and Metal device |
+| `caliper-instrument-host` | `InstrumentLoader` (`src/runtime/instrument_process/`) | Unix socket, shared surface, Arrow IPC channel | One C++ library instrument, UI contexts, jobs, and GPU device |
 | `caliper-mcp` | External agent or side chat starts Caliper MCP | Model Context Protocol JSON-RPC on stdio, loopback HTTP `/v0/commands` | Tool definitions, bearer token, stateless request relay |
 | `caliper-agent` | `AcpClient` inside `caliper` starts Caliper AI or an external ACP agent | ACP v1 JSON-RPC on stdio, loopback HTTP `/v0/commands` | Conversation state, model provider client, scoped tool session |
 
@@ -60,7 +60,7 @@ The Python loader in `src/core/loaders/python_loader.cpp` passes subprocess argu
 
 Caliper JS runs in the default browser or Jupyter. It uses HTTP `/v0/blueprint`, `page.snapshot` and WebSocket `/v3/stream`. The instrument page uses WebGPU, and stream views use WebGPU or Canvas 2D.
 
-On macOS, `src/runtime/instrument_process/` runs every C++ library instrument inside a separate `caliper-instrument-host` process. Each child loads one library with `dlopen`, owns its UI contexts, jobs, and Metal device, and sends frames through `IOSurface`. Caliper App owns the metrics, artifact, data, and feed stores and serves them over `caliper_process_services`. A `kqueue` parent watcher exits the child if the app terminates.
+On macOS and on Linux with Vulkan, `src/runtime/instrument_process/` runs each C++ library instrument in a separate `caliper-instrument-host` process. Each child loads one library and owns its UI contexts, jobs, and GPU device. On macOS, the child uses Metal and shares frames with the app through `IOSurface`. On Linux, it uses Vulkan and shares frames as Vulkan memory descriptors over the Unix socket. Caliper App owns the metrics, artifact, data, and feed stores and serves them over `caliper_process_services`. A parent watcher exits the child if the app terminates.
 
 `ModelRunner` in `src/core/runner/` manages child run lifetimes for both training scripts (`kind = "script"`) and hosted inference runs (`kind = "inference"`). For a training run, `ModelRunner` launches the workspace Python interpreter on the verified workspace script path. For an inference run, `ModelRunner` runs the module `caliper.interp._entry` with `python -E -P -u -m`. That entry point calls `sdk/python/caliper/interp/_hosted.py` and loads the requested model and sparse dictionary inside the child process. Every managed child receives `CALIPER_RUN_ID`, `CALIPER_RUN_DIR`, `CALIPER_RUN_LINK_FILE`, `CALIPER_RUN_APP_PID`, and optional parameter, prompt, resume, or intervention variables. Output writes to `<run dir>/output.log` and rotates to `output.log.1` at 8 MiB.
 
