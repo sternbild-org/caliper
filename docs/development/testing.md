@@ -479,6 +479,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_widget_surface` | Native release |
 | `caliper_widget_surface_agent` | Native release |
 | `caliper_widget_surface_gpu` | Native release |
+| `caliper_workspace_tests` | Native release |
 | `test_audio_engine` | Native release |
 | `test_ui_audio` | Native release |
 <!-- END generated reach tests -->
