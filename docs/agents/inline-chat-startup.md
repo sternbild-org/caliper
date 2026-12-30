@@ -8,7 +8,7 @@ This page lists the options, presets, checks, and context limits that Caliper Ap
 
 ## Agent Startup
 
-The app starts `caliper-agent` as a child process and speaks ACP version 1 on its standard input and output. The app locates the Python runtime through `CALIPER_AGENT_PYTHON` ([Folders and Environment](../reference/folders-and-environment.md)).
+The app starts `caliper-agent` as a child process and speaks ACP version 1 on its standard input and output. The app checks `CALIPER_AGENT_PYTHON` first, then falls back to its private Python environment in packaged installs ([Folders and Environment](../reference/folders-and-environment.md)).
 
 <!-- fragment: Use the interpreter and launch options that Caliper App supplies. -->
 ```sh
@@ -25,7 +25,7 @@ The app starts `caliper-agent` as a child process and speaks ACP version 1 on it
 | `--preset <id>` | A provider preset, which sets the provider and base URL ([Presets](#presets)) |
 | `--provider claude|openai-compatible`, `--base-url <url>`, `--model <id>`, `--effort <level>` | Model endpoint, plus the model and effort for new sessions |
 | `--cache-dir <path>` | Folder for the capability cache that `caliper-agent probe` writes. The agent reads the cached answer for the model at startup |
-| `--model-tools yes|no`, `--model-vision yes|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache |
+| `--model-tools yes|no`, `--model-vision yes|no`, `--context-length <tokens>` | Explicit model capabilities when the app knows them. Each option overrides the cache, and `--model-tools` and `--model-vision` apply only to OpenAI-compatible servers |
 | `--widget-requests <n>` | Maximum model requests per widget prompt, from 1 to 20. The table below gives the default. See [Answers](inline-chat-protocol.md#answers). |
 | `--no-compaction` | Disable compaction on the server |
 | `--usage-log <path>` | Append the token counts for each request to a JSON Lines file |
@@ -103,9 +103,9 @@ When `CALIPER_AGENT_OFFLINE=1` is set, the agent connects to no model server off
 <python> -P -m caliper.agent probe --preset ollama --model <id> --cache-dir <settings folder>
 ```
 
-For an OpenAI-compatible server, the probe lists server models and sends two streaming requests. One asks the model to call a tool with fixed arguments, and one asks it to name the color of a small PNG. Each request allows at most 1,024 output tokens and uses a 30-second silence watchdog instead of a fixed total cap. The watchdog resets when tokens arrive, and `CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS` overrides the silence limit. The probe records the context length when the server reports one.
+For an OpenAI-compatible server, the probe lists server models and sends two streaming requests. One asks the model to call a tool with fixed arguments, and one asks it to name the color of a small PNG. Each request allows at most 1,024 output tokens and uses a 30-second silence watchdog instead of a fixed total cap. The watchdog resets when tokens arrive, and `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, or `CALIPER_WATCHDOG_SILENCE_MS` overrides the silence limit. The probe records the context length from `/v1/models` or, for the `lmstudio` preset, from `GET /api/v0/models/<model>`.
 
-For a server on this machine, the probe also queries Ollama `POST /api/show` for model metadata, which loads nothing. It stores the bytes of context cache per token as the quirk `kv_bytes_per_token`. If the endpoint returns an error, the probe skips this metadata. Metadata context length is the model maximum rather than the active server setting, thus the probe ignores it. After the test requests load the model, the probe reads Ollama `GET /api/ps` for the active context length. If that call fails, the context length stays unknown.
+For a server on this machine, the probe also queries Ollama `POST /api/show` for model metadata, which loads nothing. It stores the bytes of context cache per token as the quirk `kv_bytes_per_token`. If the endpoint returns an error, the probe skips this metadata. Metadata context length is the model maximum rather than the active server setting, thus the probe ignores it. For a local server outside the Ollama preset whose context length is still unknown, the probe reads Ollama `GET /api/ps` after the test requests. If that call fails, `probe.context_length` stays unknown while `capabilities.context_length` resolves to 8,192 with source `default`.
 
 For the Ollama preset, both test requests go to the Ollama chat endpoint with the preset context length. Agent requests use the same endpoint and context length (see [Ollama Chat Endpoint](#ollama-chat-endpoint)). That context length becomes the answer with source `preset`. For Claude, the probe reads the Anthropic models endpoint and spends no tokens. The key comes from the environment, as for the agent.
 
@@ -118,7 +118,7 @@ For the Ollama preset, both test requests go to the Ollama chat endpoint with th
 | `--refresh` | Probe again even when a fresh cache entry exists |
 | `--list-models` | List server models only, with no test requests |
 | `--no-vision-probe` | Skip the image request |
-| `--set tools=yes|no|auto`, `--set vision=yes|no|auto`, `--set context_length=<tokens>|auto` | User override stored in the cache until set to `auto`. Sends no network request |
+| `--set tools=yes|no|auto`, `--set vision=yes|no|auto`, `--set context_length=<tokens>|auto` | User override stored in the cache until set to `auto`. Requires `--cache-dir`, and sends no network request unless you also pass `--refresh` |
 
 The capability cache has these limits.
 
@@ -133,12 +133,13 @@ The capability cache has these limits.
 <!-- by hand: The probe response lacks a schema for its fields, nested values, and presence rules. -->
 | Field | Meaning |
 |---|---|
+| `version`, `preset`, `provider`, `base_url`, `model` | Schema version (`1`) and resolved target settings. `--list-models` outputs only these fields with `models`, `errors`, and `warnings` |
 | `models` | Server model list, or `null` when unavailable or served from cache |
 | `capabilities` | `tools`, `vision`, and `context_length`, each with `value`, `source` and an optional `detail`. The source is one of `probe`, `server`, `known`, `preset`, `override`, `default`, or `unknown` |
 | `can_drive_caliper` | `false` when the model lacks tool support |
 | `probe`, `overrides`, `quirks` | Cached probe answers, user overrides, and server quirks (`strict`, `max_tokens_field`, `reasoning_field`, `streamed_arguments`, and `kv_bytes_per_token`) |
 | `probed_at`, `from_cache`, `stale` | Probe timestamp and cache status |
-| `errors`, `warnings` | Reasons an answer is unknown (`probe.unreachable`, `probe.key_rejected`, `probe.timeout`, or `probe.cut_off`) and warnings such as a context length below 8,192 tokens |
+| `errors`, `warnings` | Error codes (`probe.unreachable`, `probe.key_rejected`, `probe.forbidden`, `probe.model_unavailable`, `probe.no_key`, `probe.server_error`, `probe.timeout`, `probe.cut_off`, `probe.failed`, or `agent.offline`) and warnings such as a context length below 8,192 tokens |
 
 The command exits with 0 when it prints its answer and with 2 for bad usage. The base URL rules match those of the agent.
 
@@ -177,4 +178,4 @@ When the agent chooses context length, it prevents silent server truncation. Eac
 
 The agent uses the previous server count plus subsequent changes if no part of the request shrank. Without that count or after a decrease, it estimates the entire request. The estimate can differ from the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
 
-A request that exceeds context, by estimate or by server refusal, ends the turn with stop reason `max_tokens`, which the app displays as LIMIT. The turn also sends a message with status `context_full`. The message explains that the conversation no longer fits the model context and suggests a fresh start or a larger context length. A reply that hits the context limit also ends with `max_tokens`, and none of its tool calls run. For servers whose context length the agent did not choose, the agent skips this pre-check.
+A request that exceeds context, by estimate or by server refusal, ends the turn with stop reason `max_tokens`, which the app displays as LIMIT. The turn also sends an `agent_thought_chunk` with status `context_full` and an `agent_message_chunk` with the same explanation text. The message explains that the conversation no longer fits the model context and suggests a fresh start or a larger context length. A reply that hits the context limit also ends with `max_tokens`, and none of its tool calls run. For servers whose context length the agent did not choose, the agent skips this pre-check.

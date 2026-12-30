@@ -71,7 +71,7 @@ A geometry output draws as one entity of a scene panel. It has the keys `panel`,
 
 A pixels output has the keys `width` and `height` (each at most 2048) and `format` (`rgba8unorm`). The program declares `pixels: array<u32>` with one packed RGBA8 value for each pixel in row order. The script publishes the image as the live view `program.<id>`, and an image panel shows it through a source whose catalog id is `live:program.<id>`. Because of this name, a program id has at most 55 characters.
 
-A tensor output has `kind = "tensor"` and `shape` (1 to 4 dimensions). After its input bindings at `@group(0)`, the program declares `out: array<f32>` as `var<storage, read_write>` in row-major order. The script publishes that tensor into the app catalog as `live:program.<id>`. A blueprint `[[source]]` with `catalog = "live:program.<id>"` can keep `history` in `StepHistory` and run `[[source.transform]]` steps (`normalise`, `window`, `slice`). That source then feeds declarative panels or `sources.tensor(slot)` inside `ui.luau` ([Pieces](pieces.md#ui-pieces-and-live-interaction)).
+A tensor output has `kind = "tensor"` and `shape` (1 to 4 dimensions and at most 1,000,000 elements over the wire). After its input bindings at `@group(0)`, the program declares `out: array<f32>` as `var<storage, read_write>` in row-major order. The script publishes that tensor into the app catalog as `live:program.<id>`. A blueprint `[[source]]` with `catalog = "live:program.<id>"` can keep `history` in `StepHistory` and run `[[source.transform]]` steps (`normalise`, `window`, `slice`). That source then feeds declarative panels or `sources.tensor(slot)` inside `ui.luau` ([Pieces](pieces.md#ui-pieces-and-live-interaction)).
 
 A program can also declare one uniform buffer with the name `caliper`. The runtime fills this buffer before each pass. It supplies the step, the count of earlier passes, the output sizes, the seconds since the install and the cadence of the pass.
 
@@ -181,6 +181,7 @@ The method has three limits. In each case, N can stay above the right value, thu
 
 Then N follows from this rule:
 
+<!-- fragment: Cadence update formula from the runtime, not a runnable command. -->
 ```text
 N_want = ceil(D / (0.04 * b))
 N_max  = max(3, min(10000, ceil(10 s / b)))
@@ -229,6 +230,7 @@ The step that ends in a hold of the run is also a pass of the views. That step i
 
 Each snapshot of a pass carries the cadence in the SNAPSHOT key `cadence` for a peer that announced `programs`. The keys are `every`, `passes_per_s`, `step_ms`, `pass_ms`, `share`, `budget`, and `limit`. See [Caliper Net 3.2](../reference/wire-protocol-3-2.md). The live catalog of the app gives a live view that the cadence thinned a warning when `limit` is `budget` or `floor`. The tool `catalog_list` shows it in the `warnings` of the entry. For example:
 
+<!-- output: catalog_list warning text for a cadence-thinned stream. -->
 ```text
 Updates every 19 steps, about 3.4 times a second, because the views and programs that viewers attach keep to 2 % of the training time, and one pass of them costs 8.13 ms against a step of 22.12 ms.
 ```

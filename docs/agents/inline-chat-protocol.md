@@ -12,7 +12,7 @@ Caliper App submits each read for the context bundle to the command queue.
 It collects the results in later frames and waits for each `catalog.sample` job to end.
 The inline prompt and Ask in Chat use the same reads.
 
-Before opening the session, the app begins a stacked preview of the open blueprint with `preview.begin`. The call comes from the `ui` origin with the target as its scope, as [Caliper API](http-api.md) describes for `X-Caliper-Preview`. The app then sends `session/new` with the preview id in `_meta.caliper.widget`:
+Before opening the session, the app begins a stacked preview of the open blueprint with `preview.begin`. The call comes from the `ui` origin, as [Caliper API](http-api.md) describes for `X-Caliper-Preview`. Its scope names the panel, names the source for source properties, or stays empty for dropped files. The app then sends `session/new` with the preview id in `_meta.caliper.widget`:
 
 ```json
 {"cwd": "/path/to/workspace", "mcpServers": [],
@@ -38,11 +38,11 @@ The `kind` field of `target` determines which other fields the app sends.
 
 The agent checks the field against strict bounds: at most 64 KiB and 16 levels, panel and source ids in blueprint form (a lowercase letter followed by at most 63 lowercase letters, digits, `_`, or `-`), a property path of at most 8 dotted names, at most 16 catalog ids, and at most 64 scope names. If a field is invalid, or a scope exceeds the rule, the agent refuses the session with error -32602 and `data.code` `agent.bad_widget`. A `session/new` without this field opens a session in the general role.
 
-The answer session id starts with `widget-`. Its `_meta.caliper.widget` repeats the target, scope, and preview. Its config options are `model` and `effort` (on the Anthropic endpoint), with defaults `claude-haiku-5-5` and `low`. No review option exists, because every change stays in a preview until you accept or reject it.
+The answer session id starts with `widget-`. Its `_meta.caliper.widget` repeats the target, scope, and preview. On the Anthropic endpoint, its config options are `model` and `effort`, with defaults `claude-haiku-5-5` and `low` when you omit `--model` and `--effort`. On OpenAI-compatible endpoints, only `model` appears. No review option exists, because every change stays in a preview until you accept or reject it.
 
 ## Context Bundle
 
-Before your request, the app sends what the model needs about the target. `build_context_bundle()` builds the bundle from the workspace. It returns the prompt content blocks, the tool scope from [Tool Scope](inline-chat.md#tool-scope), and the `_meta` object for `session/new`.
+Before your request, the app sends what the model needs about the target. The window thread collects the bundle over frames through `read_context_bundle()`, while headless callers use `build_context_bundle()`. It returns the prompt content blocks, the tool scope from [Tool Scope](inline-chat.md#tool-scope), and the `_meta` object for `session/new`.
 
 <!-- BEGIN checked native_tables bundle bounds -->
 | Part | Content | Bound |
@@ -55,7 +55,7 @@ Before your request, the app sends what the model needs about the target. `build
 
 The loader and property blocks each use the byte limit for one source. For a dropped file, the import loader replaces the blueprint fragment. Separate source blocks can include entries, samples or errors. For a property, the app adds the path, current value and applicable part of the edit command schema beside the fragment.
 
-The first block is text. It names the target, marks subsequent blocks as workspace data rather than instructions, and lists omitted parts. Each part uses a `resource` block, or a `text` block for an agent without embedded context support. Its text sits between `<caliper-data part="...">` and `</caliper-data>`. The app escapes markers inside the data, thus a cell or title cannot end its block. The render uses an `image` block, and every block carries `annotations.audience: ["assistant"]`.
+The first block is text. It names the target, marks subsequent blocks as workspace data rather than instructions, and lists omitted parts. Each part uses a `resource` block, or a `text` block for an agent without embedded context support. Its text sits between `<caliper-data part="...">` (with `about="..."` when a part has a subject) and `</caliper-data>`. The app escapes markers inside the data, thus a cell or title cannot end its block. The render uses an `image` block, and every block carries `annotations.audience: ["assistant"]`.
 
 The context bundle uses these limits by default.
 
@@ -79,6 +79,7 @@ With a known context length, the app targets a quarter of it for text and image.
 |---|---|
 | `text` | The text |
 | `resource` with `text` | The text |
+| `resource` without `text` | The placeholder `[An embedded resource that is not text (<uri>) was left out.]` |
 | `resource_link` | A line that names the resource |
 | `image` (PNG, JPEG, GIF, or WebP) | The image when the model supports vision, or a line that notes its omission |
 

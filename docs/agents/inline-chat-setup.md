@@ -19,7 +19,7 @@ In a packaged install, Caliper App locates Caliper AI automatically in its priva
 On builds with Builder, Settings open over the current page from any of three places:
 
 - The **Agent** button at the right of the command bar on the landing screen
-- The shortcut **⌘,** (Ctrl+, on Windows) on any page
+- The shortcut **⌘,** (Ctrl+, on Windows and Linux) on any page
 - **Setup** in the ⌘K prompt when no agent can start, and **Model** after the model declined a request
 
 Click **Close** or press Esc to close the popup. The app stores your provider settings in `widget-agent.json` in its app-data folder, beside the side chat settings. The file holds the provider, address, model, and effort, but never a key.
@@ -28,7 +28,7 @@ In Settings, click the percentage next to **Interface Size** and select 83%, 91%
 
 ![Settings with the Interface Size menu open](../assets/desktop/settings-size.png)
 
-On macOS, use **Zoom In**, **Zoom Out**, and **Actual Size** in the **View** menu. Press **⌘+** or **⌘=** to increase the size. Press **⌘−** to decrease it. Select **Reset** or press **⌘0** to return to 100%. On Windows and Linux, use **Ctrl++**, **Ctrl+=**, **Ctrl+-**, and **Ctrl+0**.
+On macOS, use **Zoom In**, **Zoom Out**, and **Actual Size** in the **View** menu. Press **⌘+** or **⌘=** to increase the size. Press **⌘−** to decrease it. Select **Actual Size** or press **⌘0** to return to 100%. On Windows and Linux, use **Ctrl++**, **Ctrl+=**, **Ctrl+-**, and **Ctrl+0**.
 
 Interface Size applies to the app window only. The instrument page of the browser always draws at the default size of 100%, and the zoom of the browser changes the size there.
 
@@ -129,13 +129,13 @@ Beside the model, **Capabilities** shows three entries, each with its source:
 
 Context length comes from the server when it reports one. The default is 8,192 tokens for compatible providers without a preset value. For the native Anthropic API, the length can stay unknown. For Ollama, the preset sets 32,768 tokens (see [Local Models](#local-models)). The app caches probe results for 30 days.
 
-Tools and Vision offer **Yes**, **No**, and **Auto**. Context length has a text field. A manual override takes precedence over the probe until you choose Auto again. A short tag reports probe errors, such as **Server unreachable**, **Timeout**, or **Key rejected**. Each probe request uses a 30-second silence watchdog (`CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS`) instead of a fixed total cap. The watchdog resets when tokens arrive, thus slow local models complete while they produce output.
+Tool calling and Vision offer **Yes**, **No**, and **Auto**. Context length has a text field and an **Auto** button. A manual override takes precedence over the probe until you choose Auto again. A short tag reports probe errors, such as **Server unreachable**, **Timeout**, or **Key rejected**. Each probe request uses a 30-second silence watchdog (`CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, or `CALIPER_WATCHDOG_SILENCE_MS`) instead of a fixed total cap. The watchdog resets when tokens arrive, thus slow local models complete while they produce output.
 
-After the address, model and key checks pass, settings show **`No tool calling`** if the capability check reports no tool support. The unavailable prompt offers Setup and Ask in chat. Other tags report missing items: **No provider**, **No key**, **No model**, or **Invalid address**. For a local server, **Context cache about N GB** warns that the context cache allocates that much memory on top of the model.
+After the address, model and key checks pass, settings show **`No tool calling`** if the capability check reports no tool support. The unavailable prompt offers Setup and Ask in chat. Other tags report missing items: **No provider**, **No key**, **No model**, or **Invalid address**. For a local server with Ollama model metadata, **Context cache about N GB** appears when the context cache reaches at least 4 GB.
 
 ## Caliper AI Usage
 
-1. Focus a panel and press ⌘K (Ctrl+K on Windows).
+1. Focus a panel and press ⌘K (Ctrl+K on Windows and Linux).
 2. Type your request, for example "Use a linear y axis", and press Return. The prompt row shows the model.
 3. Inspect the preview on the panel and the blueprint diff beside it.
 4. Choose **Accept** (Return) to apply the change as one undo step. Choose **Reject** (Escape) to discard it cleanly. Choose **Refine** to add follow-up instructions.
@@ -155,14 +155,14 @@ A settings change takes effect at once. An open ⌘K prompt closes, its preview 
 - **The provider applied a rate limit.** The agent waits, retries automatically, and shows the wait time. If it gives up, try again later or raise your account limits.
 - **The model is unavailable to this key.** Pick another model, or request access from the account owner.
 - **The model declined the request.** The request ends and nothing changes. The prompt shows DECLINED with the model name. This can happen with ordinary work, such as chemistry or biology data. Choose Rephrase, Retry, or Model to switch models or providers, such as a local model. The app does not fall back to another model automatically.
-- **The agent reached its limit.** A request makes at most six model requests. If the agent reaches the limit early, the card shows LIMIT with the edit count and notes that the change is incomplete. **Accept** applies the current edits. **Refine** lets the agent finish on the same preview. The card also shows LIMIT when a conversation exceeds the model context length.
+- **The agent reached its limit.** A turn allows at most six model requests and eight tool calls. If the agent reaches a limit early, the card shows LIMIT with the edit count and notes that the change is incomplete. **Accept** applies the current edits. **Refine** lets the agent finish on the same preview. The card also shows LIMIT when a reply stops at the output token limit or a conversation exceeds the model context length.
 - **The preview is out of date.** The blueprint changed while the preview stayed open, for example through the side chat. The change no longer applies, and the prompt shows CONFLICT. Choose Refine to start again from the current blueprint.
 
 ## Local Models
 
 A local model costs nothing per request and keeps your data on your machine. It uses local GPU and memory resources, and small models perform less reliably than large ones. Local models also run slower, and the first request takes extra time while Ollama loads the model.
 
-When no provider is set up and Ollama answers on `http://localhost:11434`, Caliper detects it at startup with a short loopback probe. No network request leaves this machine. ⌘K, settings, and the side chat then offer **Use Ollama**. That action selects the Ollama preset and an installed model with no settings-file edit. To configure a local server manually:
+When no provider is set up and Ollama answers on `http://localhost:11434`, Caliper detects it at startup with a short loopback probe. No network request leaves this machine. ⌘K, settings, and the side chat then offer **Use Ollama**. That action saves the Ollama preset and an installed model in your settings file when Ollama reports one, or opens settings from ⌘K otherwise. To configure a local server manually:
 
 1. Install a model server, such as Ollama or LM Studio, and download a model with tool support.
 2. In settings, choose the Ollama or LM Studio preset. Edit the address if your server listens elsewhere.
