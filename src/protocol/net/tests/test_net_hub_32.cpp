@@ -366,12 +366,18 @@ std::vector<float> floats(const wire::Section& s) {
 TEST_CASE("net/hub: a PING before HELLO gives the sender refusal") {
     Runner hub;
     Client peer;
-    World32 world{{&peer}};
+    World32 world(hub);
     REQUIRE(peer.connect(hub.url()));
-    REQUIRE(world.until([&] { return peer.open || peer.closed; }));
-    REQUIRE(peer.open);
+    world.peers.push_back(&peer);
+    REQUIRE(world.until([&] { return peer.open; }));
     peer.send(wire::Ping{1});
-    REQUIRE(world.until([&] { return peer.closed; }));
+    // The fatal refusal closes this peer. Poll it apart from the peers that must stay open.
+    world.peers.clear();
+    world.ends = 1;
+    REQUIRE(world.until([&] {
+        peer.poll();
+        return !peer.ended.empty();
+    }));
     const auto* error = peer.last<wire::Error>();
     REQUIRE(error);
     CHECK(error->code == CALIPER_NET_ERR_BAD_REQUEST);
@@ -1098,10 +1104,10 @@ const std::vector<std::string> kProgramCaps = {CALIPER_NET_CAP_PROGRAMS};
 TEST_CASE("net/hub: SUBSCRIBE, CONTROL and PROGRAM before attachment") {
     Runner hub(size_t(1) << 30, true);
     Client viewer;
-    World32 world{{&viewer}};
+    World32 world(hub);
     REQUIRE(viewer.connect(hub.url()));
-    REQUIRE(world.until([&] { return viewer.open || viewer.closed; }));
-    REQUIRE(viewer.open);
+    world.peers.push_back(&viewer);
+    REQUIRE(world.until([&] { return viewer.open; }));
     wire::Hello hello;
     hello.role = CALIPER_NET_ROLE_VIEWER;
     hello.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_PROGRAMS};
@@ -1132,15 +1138,15 @@ TEST_CASE("net/hub: SUBSCRIBE, CONTROL and PROGRAM before attachment") {
 TEST_CASE("net/hub: subscription count refusal") {
     Runner hub;
     SceneProducer producer;
-    World32 world{{&producer}};
+    World32 world(hub);
     REQUIRE(producer.connect(hub.url()));
+    world.peers.push_back(&producer);
     REQUIRE(world.until([&] { return producer.welcomed; }));
     auto viewer = scene_viewer(world, hub, {});
     REQUIRE(world.until([&] { return has_view(*viewer, "loss"); }));
     const uint32_t extra = CALIPER_NET_MAX_SUBSCRIPTIONS + 1;
     for (uint32_t sub = 1; sub <= extra; ++sub) subscribe(*viewer, sub, "loss");
-    REQUIRE(world.until([&] { return reply_of(*viewer, extra) || viewer->closed; }));
-    REQUIRE_FALSE(viewer->closed);
+    REQUIRE(world.until([&] { return reply_of(*viewer, extra) != nullptr; }));
     Json expected = Json::object();
     expected.set("code", CALIPER_NET_ERR_LIMIT);
     expected.set("message", "at most " + std::to_string(CALIPER_NET_MAX_SUBSCRIPTIONS) +
