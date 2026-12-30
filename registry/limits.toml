@@ -266,7 +266,7 @@ status = "active"
 class = "tuning"
 value = 500
 copies = [
-    { file = "src/app/pages/landing_screen.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
+    { file = "src/app/pages/landing_event_log.cpp", pattern = 'constexpr size_t kLogCap = (?P<value>\d+);' },
 ]
 
 [limit.metal_stats_run_ring]
