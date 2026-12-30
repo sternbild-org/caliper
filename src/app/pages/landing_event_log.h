@@ -1,5 +1,5 @@
 // Keep the recent activity of the start screen in arrival order.
-// The screen supplies the clock and draws the status bar and event window.
+// The status view reads the history and uses the same clock for event ages.
 #pragma once
 
 #include <string>
@@ -17,6 +17,7 @@ public:
         Kind kind = Kind::event;
     };
 
+    static double now_epoch();
     void append(Line line);
     const std::vector<Line>& lines() const { return lines_; }
     // The next append can invalidate the returned pointer.

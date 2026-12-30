@@ -17,6 +17,8 @@ inline constexpr float kPlate = 24.0f;   // primary_button's documented height
 // header with no body would put the bottomrule right on the midrule.
 inline constexpr ImVec2 kEmptyTableSize(0.0f, sternbild::metric::row * 2.0f + 2.0f);
 
+int grow_string(ImGuiInputTextCallbackData* data);
+bool any_popup_open();
 std::string title_case_word(std::string s);
 void cell_text(const char* text, ImFont* face, float size, ImU32 colour, bool right_align = false);
 void cell_wrapped(const char* text, ImFont* face, float size, ImU32 colour);
