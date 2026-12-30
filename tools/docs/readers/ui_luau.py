@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from tools.boundaries.native_source import strip_comments
-from tools.docs.generate_piece_reference import UI_DEFS_REL
+from tools.docs.generate_piece_reference import UI_DEFS_REL, script_types
 from tools.docs.readers import Table
 
 BACKEND = "src/runtime/interface_engine/ui_backend.h"
@@ -114,7 +114,7 @@ def source_views(declarations, records):
 
 
 def read(name: str, root: Path) -> Table:
-    text = (root / UI_DEFS_REL).read_text(encoding="utf-8")
+    text = script_types((root / UI_DEFS_REL).read_text(encoding="utf-8"))
     records = dict(re.findall(r"^export type (\w+) = (.*?)(?=^export type |^declare |\Z)", text, re.M | re.S))
     named = dict(re.findall(r"^declare (\w+): (\w+)$", text, re.M))
     if name == "area":
