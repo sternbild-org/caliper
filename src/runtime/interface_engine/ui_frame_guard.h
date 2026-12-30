@@ -58,7 +58,6 @@ public:
     const std::string& error() const { return limits_error_msg; }
     bool host_exceeded() const { return host_memory_exceeded; }
     std::size_t state_bytes() const { return state_bytes_used; }
-    std::size_t source_bytes() const { return loaded_source_bytes; }
     std::size_t command_bytes() const { return counts.cmd_buffer_bytes_used; }
 
 private:

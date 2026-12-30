@@ -434,6 +434,14 @@ TEST_CASE("runs panel: the Parameters and Arguments fields") {
     CHECK_FALSE(caliper_host::parse_run_params("lr=1 lr=2", &pairs, &problem));
     CHECK(problem == "Parameter lr is given twice.");
     CHECK_FALSE(caliper_host::parse_run_params("=1", &pairs, &problem));
+    // The limit of a name counts bytes, and a letter can take two of them.
+    std::string name = "n";
+    for (int letter = 0; letter < 31; ++letter) name += "\xc3\xa9";
+    REQUIRE(name.size() == cb::blueprint::limits::kTargetNameBytes);
+    REQUIRE(caliper_host::parse_run_params(name + "=1", &pairs, &problem));
+    CHECK(pairs == json::array({{{"name", name}, {"value", 1}}}));
+    CHECK_FALSE(caliper_host::parse_run_params(name + "\xc3\xa9=1", &pairs, &problem));
+    CHECK(problem == "A parameter name has at most 63 bytes of UTF-8.");
     CHECK_FALSE(caliper_host::parse_run_params("note=\"open", &pairs, &problem));
 
     std::vector<std::string> args;
@@ -641,18 +649,15 @@ TEST_CASE("runs panel: the layout at two window sizes") {
         CHECK(L.problem.bottom() <= L.window.bottom() - m.pad + 0.5f);
     }
 
-    // Both tables have space for rows in a small work area.
+    // The table has space for rows in a small work area.
     caliper_host::RunsPanelLayoutInput in;
     in.area = {0, 0, 900, 420};
     in.runs = 30;
-    in.metric_rows = 30;
     const caliper_host::RunsPanelLayout L = caliper_host::layout_runs_panel(in, m, measure);
     CHECK(L.hosted_rows.h >= m.row);
     CHECK(L.hosted_rows.h < in.runs * m.row);
-    CHECK(L.metric_rows.h >= m.row);
-    CHECK(L.metric_rows.h < in.metric_rows * m.row);
     CHECK(L.window.bottom() <= in.area.bottom());
-    CHECK(L.form_title.y > L.metric_rows.bottom());
+    CHECK(L.form_title.y > L.hosted_rows.bottom());
 
     // The minimum grows with the text scale.
     CHECK(caliper_host::RunsPanelMetrics::for_text_scale(2.0f).min_w == 2 * m.min_w);
@@ -662,7 +667,6 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
     FakeRunner runner;
     auto session = open_session(fresh_dir("runs-scroll") + "/workspace");
     session->set_model_runner(&runner);
-    auto metrics = std::make_shared<caliper_host::MetricsRunSnapshot>();
     std::vector<std::string> ids;
     constexpr int run_count = 30;
     for (int i = 1; i <= run_count; ++i) {
@@ -674,15 +678,13 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
         run.script = "train.py";
         run.managed = true;
         runner.runs.push_back(run);
-        metrics->rows.push_back({static_cast<std::uint64_t>(i), "metrics-" + id, "train/loss", {}});
     }
     RunsPanel panel;
-    panel.frame(session.get(), &runner, false, metrics);
+    panel.frame(session.get(), &runner);
     panel.set_open(true);
     const std::vector<std::string> shown = panel.visible_text();
     for (const std::string& id : ids) {
         CHECK(std::count(shown.begin(), shown.end(), id) == 1);
-        CHECK(std::count(shown.begin(), shown.end(), "metrics-" + id) == 1);
     }
 
     HeadlessUi ui;
@@ -701,11 +703,8 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
         return static_cast<ImGuiWindow*>(nullptr);
     };
     ImGuiWindow* hosted = find_child("##runs.hosted");
-    ImGuiWindow* metric_rows = find_child("##runs.metrics");
     REQUIRE(hosted != nullptr);
-    REQUIRE(metric_rows != nullptr);
     CHECK(hosted->ScrollMax.y > 0.0f);
-    CHECK(metric_rows->ScrollMax.y > 0.0f);
 
     caliper_host::RunsPanelMetrics m = caliper_host::RunsPanelMetrics::for_text_scale(look.text_scale);
     m.scrollbar = ImGui::GetStyle().ScrollbarSize;
@@ -717,16 +716,6 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
     const caliper_host::RunsPanelLayout layout =
         caliper_host::layout_runs_panel(panel.layout_input(area), m, ui_measure);
     ImGuiIO& io = ImGui::GetIO();
-    io.AddMousePosEvent((metric_rows->InnerClipRect.Min.x + metric_rows->InnerClipRect.Max.x) * 0.5f,
-                        (metric_rows->InnerClipRect.Min.y + metric_rows->InnerClipRect.Max.y) * 0.5f);
-    ui.frame(draw);
-    io.AddMouseWheelEvent(0.0f, -metric_rows->ScrollMax.y);
-    ui.frame(draw);
-    CHECK(metric_rows->Scroll.y == doctest::Approx(metric_rows->ScrollMax.y));
-    const float last_metric_y = metric_rows->DC.CursorStartPos.y + (run_count - 1) * m.row;
-    CHECK(last_metric_y >= metric_rows->InnerClipRect.Min.y);
-    CHECK(last_metric_y + m.row <= metric_rows->InnerClipRect.Max.y + 0.5f);
-
     io.AddMousePosEvent((hosted->InnerClipRect.Min.x + hosted->InnerClipRect.Max.x) * 0.5f,
                         (hosted->InnerClipRect.Min.y + hosted->InnerClipRect.Max.y) * 0.5f);
     ui.frame(draw);
@@ -744,17 +733,6 @@ TEST_CASE("runs panel: scrolling makes all 30 runs reachable") {
     tick(*session, panel, &runner);
     REQUIRE(runner.stops.size() == 1);
     CHECK(runner.stops.front().first == ids.back());
-}
-
-TEST_CASE("runs panel: instrument metrics show a run name, tag, step and value") {
-    RunsPanel panel;
-    auto metrics = std::make_shared<caliper_host::MetricsRunSnapshot>();
-    metrics->rows = {{1, "libtorch-cnn", "train/loss", caliper_host::MetricsRunSnapshot::Point{42, 0.125}}};
-    panel.set_open(true);
-    panel.frame(nullptr, nullptr, false, std::move(metrics));
-    const auto shown = panel.visible_text();
-    for (const char* t : {"libtorch-cnn", "train/loss", "42", "0.125"})
-        CHECK(std::find(shown.begin(), shown.end(), t) != shown.end());
 }
 
 TEST_CASE("runs panel: start and stop go through run.start and run.stop with the origin ui") {

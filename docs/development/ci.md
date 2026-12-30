@@ -11,7 +11,7 @@ Build checks the disk image on each push that starts it, even after a successful
 <!-- BEGIN checked build workflows -->
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) in the checkout. |
+| `Boundaries` | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries), [test design](testing.md#design-checks) and [unused code](#unused-code). |
 | `Build` | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender, the CPU build and Caliper Py. The [reach job](#reach-of-checks) joins the test inventories of the jobs. |
 | `Docs` | `.github/workflows/docs.yml` | Pull requests, merge groups and manual runs | Runs heading, generated-reference, stale-reference, unit-test, and strict MkDocs checks without publication. The check `docs` gives the result, also for a change that touches [no docs input](#documentation-checks). |
 | `Identity` | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
@@ -23,20 +23,19 @@ Build checks the disk image on each push that starts it, even after a successful
 | `Sanitizers` | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Runs `scope` on every pull request, skips native jobs for docs-only changes, and checks headless suites on Linux and platform suites on macOS. A pull request runs the Linux suites only ([Sanitizer Workflow](#sanitizer-workflow)). |
 | `Shaders` | `.github/workflows/shaders.yml` | Pull requests, merge groups and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, `tools/shaders/`, `src/compute/wgsl/src/pack.rs` or the generator test, plus manual runs | Uses the hosted Ubuntu toolchain and pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | `Site` | `.github/workflows/site.yml` | Pull requests that change `site/`, `examples/`, `registry/`, or the site check scripts, plus manual runs | Builds the examples page and opens the landing page in headless Chrome. |
-| `Unused Code` | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | `Browser views` | `.github/workflows/web.yml` | Each pull request and merge group with a change outside docs and the site, pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources, or packaging scripts, and manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel in the queue, on a fallback push or on request. |
 | `WGSL Library` | `.github/workflows/wgsl.yml` | Pull requests, merge groups and pushes to `main` that change `src/compute/wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
 <!-- END checked build workflows -->
 
-A new revision cancels earlier checks of the same pull request except in Boundaries and Layout. Independent manual and push runs keep separate results. Deploy Pages cancels a previous deployment when a new run starts. Release serializes uploads for each tag.
+A new revision cancels earlier checks of the same pull request except in Layout. Independent manual and push runs keep separate results. Deploy Pages cancels a previous deployment when a new run starts. Release serializes uploads for each tag.
 
 ## Workflow Selection and Merging
 
 GitHub checks identity, layout, boundaries, unused code, native scope and docs scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and the checks of Docs because links cross both sites.
 
-All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on each draft revision. Unused Code and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job compares three results of one run. A merge group checks the combined revision.
+All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on drafts with native changes. Boundaries and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job needs inventories from the same run. A merge group checks the combined revision.
 
-Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. The push filters still select fallback jobs. Unused Code calls the same checker directly on reviews, merge groups and fallback pushes.
+Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. The push filters still select fallback jobs. The `unused-scope` job of Boundaries calls the same checker directly on reviews, merge groups and fallback pushes.
 
 Interpretability, Shaders and WGSL Library use the push paths of each workflow for the merge group. GitHub has no path filter for `merge_group`. Thus the scope job compares the group base with the combined tree. The comparison includes both paths of a rename. Docs uses the same comparison for merge groups and for pull requests. The wheel job takes the views from its own run after the browser checks pass.
 
@@ -84,13 +83,43 @@ The [local real-model gate](testing.md#local-real-model-gate) of Testing runs ou
 
 The `macos-long` job uploads the parity metrics. On failure it also uploads the available captures.
 
+A failed upload can fail a required check when a package, the site or the check needs the artifact.
+The wheel and Deploy Pages need the WebAssembly files from `views`. The `boundaries` job needs each platform list from `sources`.
+The action `.github/actions/upload-report` gives a warning for other reports and keeps the result of the tests.
+The `reach` job fails if an inventory is absent and names that inventory.
+
 ## Reach of Checks
 
-Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job or the [local gate](testing.md#local-test-selection) that selects the item. The job log gives the result of a run.
+The [bound tables](code-conventions.md#bound-tables) show the preset and test selections. The Docs check compares each row with the declarations. A selection does not prove a pass. The Build summary gives the results for the current revision.
 
-The jobs `macos-release`, `macos-long`, `windows` and `linux` each run `tools/ci/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The `macos-release` job also reads the preset inheritance and the commands in the workflows. It asks pytest and Playwright to collect the tests, and it reads the unittest cases from the source. Thus a change of only docs cannot add a package to the native job. The browser check applies the workspace, project and tag filters of each job.
+### Preset Selection
 
-Download the four `inventory-*` artifacts into one folder to repeat the check. Run `python tools/ci/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
+The reader takes the preset names from `CMakePresets.json` and the job names from the workflow files. Each command selects its own preset type. A preset also selects its parents because it uses their settings. The check fails if no job selects a preset.
+
+<!-- BEGIN generated reach presets -->
+| CMake Preset | Job, Lane or Local Gate |
+|---|---|
+| `build preset debug` | Build / macos-debug |
+| `build preset release` | Build / macos-long, Build / macos-release, Build / windows |
+| `build preset release-notorch` | Build / sender, WGSL Library / build |
+| `configure preset debug` | Build / macos-debug |
+| `configure preset native` | Boundaries / sources, Build / linux, Build / macos-debug, Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
+| `configure preset release` | Boundaries / sources, Build / linux, Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
+| `configure preset release-notorch` | Boundaries / sources, Build / linux, Build / sender, WGSL Library / build |
+| `test preset diagnostics` | Build / macos-long, Build / macos-release, Build / sender, Build / windows, WGSL Library / build |
+| `test preset release` | Build / macos-long, Build / macos-release, Build / windows |
+| `test preset release-notorch` | Build / sender, WGSL Library / build |
+<!-- END generated reach presets -->
+
+### Test Selection
+
+[CTest Selection](testing.md#ctest-selection) lists the registrations and the commands that update the lists. The Linux jobs compare the lists with the configured trees before the report. Each new registration needs a row. Update the list and its table in the same change.
+
+The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. It also saves them for each example that the job builds against the installed SDK. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
+
+The `macos-release` job asks pytest and Playwright for their cases. It reads the unittest cases without imports because some tools need packages from other jobs. It also checks the browser projects, Node inputs, WebAssembly scripts, Rust tests and commands in local actions.
+
+Download the `inventory-*` artifacts of one run into one folder. Install the [documentation dependencies](setup-and-build.md#reference-generation-and-documentation-preview). Run `python tools/ci/check_reach.py report FOLDER` at the same revision. The report lists each preset or test with no job or local gate as `Unreached` and fails.
 
 ## Time Limits
 
@@ -118,7 +147,7 @@ The `macos-release` and `windows` jobs in `.github/workflows/build.yml` use thes
 1. Check out the repository and run `./init-submodules.sh`, which clears `third_party/` and build directories before submodule setup.
 2. Restore the shared LibTorch cache at `~/.cache/caliper/libtorch` and initialize `sccache`.
 3. Configure with `cmake --preset release`, `sccache` launchers, and external probe directories (`CALIPER_SDK_PROBE_DIR`, `CALIPER_EMBED_PROBE_DIR`, `CALIPER_CPP_PROBE_DIR`).
-4. Build with `cmake --build --preset release --parallel`. The core build compiles no instruments.
+4. Build with `cmake --build --preset release`. The core build compiles no instruments.
 5. Run CTest with `-LE '^(long|manual)$'`.
 6. Upload `Testing/Temporary/LastTest.log` on failure.
 7. Run the `sdk-instruments` action. It installs Caliper SDK and builds `examples/hello_world`. If the SDK includes LibTorch and the MNIST project exists, it also builds `examples/mnist`. The same script uses `caliper new demo-starter` and checks the new instrument against the installed SDK. The job requires its fixture test.
@@ -127,7 +156,7 @@ The `macos-debug` job builds the full `debug` preset because the default Arrow c
 
 The `macos-long` job runs the CTest entries with the label `long` and the browser cases with the tag `@long`. It has the configure step and the release build of `macos-release`. Thus it reads the same compiler archive, and it saves none. One CTest step runs the entries with `-L '^long$'`. The pixel comparison step then runs `caliper_draw_parity_dashboard_app` and `caliper_ui_parity_app`, because the browser cases read their output. Two more steps run the browser cases that need only the module. The first step uses SwiftShader, and the second step uses the GPU of the machine.
 
-Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs the cases without the tag, and both of its projects have such cases. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
+Each Playwright command fails if no case ran successfully (`web/check-results.mjs`). The job `views` runs cases without the tag in each of its three projects. Each command of `macos-long` names files with a tagged case, and earlier steps of the same job supply the inputs of that case. Thus no command has a selection in which each case skips.
 
 The required check `macos` runs no build. It reads the results of `macos-release`, `macos-debug`, `macos-long` and `macos-package`, and it passes if the four jobs pass. It also passes if the scope job excludes the change and the four jobs skip. A canceled run gives no result.
 
@@ -146,7 +175,7 @@ On a pull request, `Browser Fixtures and Module` can use the three Release WebAs
 
 The [Viewer test](testing.md#dashboard-viewer-acceptance) and [Browser Session Acceptance](testing.md#browser-session-acceptance) run the MNIST example on the selected GPU. The general CTest selection excludes both entries. The acceptance action requires a pass or the no-GPU report for each entry. A nonzero CTest exit fails the step.
 
-Hosted runners do not guarantee a GPU. GPU suites (`gfx`, `embed`, `torch`, `live`) exit with code 77 and report as skipped without a Metal or Vulkan device. On Windows, Caliper has no fallback renderer, so `caliper_gfx_tests`, drawing cases of `caliper_embed_tests`, `caliper_cli_shot_temp`, `caliper_cli_shot_data_dir`, and the offscreen run of `caliper_embed_install` skip with explicit reasons. The refusal suites (`caliper_cli_app_no_renderer`, `caliper_cli_shot_no_renderer`, `caliper_cli_app_renderer_gl`, `caliper_cli_shot_renderer_gl`, and `embed/refusal`) need no GPU and pass in `macos-release` and `windows`. Set `CALIPER_REQUIRE_GPU=1` on a dedicated GPU lane to make skips fail.
+Hosted runners do not guarantee a GPU. GPU suites (`gfx`, `embed`, `torch`, `live`) exit with code 77 and report as skipped without a Metal or Vulkan device. On Windows, Caliper has no fallback renderer, so `caliper_gfx_tests`, `caliper_embed_tests_gpu`, `caliper_cli_shot_temp`, `caliper_cli_shot_data_dir`, and the offscreen run of `caliper_embed_install` skip with explicit reasons. The refusal suites (`caliper_cli_app_no_renderer`, `caliper_cli_shot_no_renderer`, `caliper_cli_app_renderer_gl`, `caliper_cli_shot_renderer_gl`, and `embed/refusal`) need no GPU and pass in `macos-release` and `windows`. Set `CALIPER_REQUIRE_GPU=1` on a dedicated GPU lane to make skips fail.
 
 To reproduce a lane locally, run the same configure, build, and test commands. [Setup and Build](setup-and-build.md) covers prerequisites and toolchains.
 
@@ -180,7 +209,7 @@ The Sanitizers workflow runs on native changes, merge groups, manual requests an
 
 Since December 26, 2026, a pull request starts no Mac shard. Before that date, each change ran the five Mac shards two times: for its pull request and for its merge group. All pull requests share the hosted Mac runners. The merge group runs the shards on the combined revision, thus each change still passes them before it reaches `main`. A finding of a Mac shard now shows first in the merge queue, and the removal of that entry starts the entries behind it again. Thus a change of threads, locks, object lifetimes or memory ownership runs the matching Mac suite locally before its pull request opens.
 
-The `linux-asan` and `linux-tsan` jobs run on `ubuntu-24.04-arm`. They use Clang and the `release-notorch` preset. The first job runs AddressSanitizer and UndefinedBehaviorSanitizer. The second runs ThreadSanitizer. Both use the same `linux-dependencies` action as the Linux job in Build. Both jobs build `caliper_headless_tests` and run the CTest entries with the `headless` label. Each binary must report at least one doctest case. The Mac suppression file does not apply to Linux.
+The `linux-asan` and `linux-tsan` jobs run on `ubuntu-24.04-arm`. They use Clang and the `release-notorch` preset. The first job runs AddressSanitizer and UndefinedBehaviorSanitizer. The second runs ThreadSanitizer. Both use the same `linux-dependencies` action as the Linux job in Build. Both jobs build `caliper_headless_tests` and run the CTest entries with the `headless` label. These are the unit entries of each layer, from the protocol to the panes of the app, that need no GPU and no window. Each binary must report at least one doctest case. The Mac suppression file does not apply to Linux.
 
 The headless selection runs the camera press cases in `caliper_live_camera_tests` and the scene model cases in `caliper_scene_tests`. The font and window bar cases run in `caliper_layout_tests`, which also has the `module` label.
 
@@ -188,7 +217,15 @@ The Linux jobs use the system allocator because sanitizer runtimes must observe 
 
 The `landing` label selects `caliper_pages_tests` and `caliper_demo_workspace_tests`. Both headless suites hold the GPU lock because the start screen queries the device.
 
-The Mac jobs set `CALIPER_SANITIZER_PLATFORM_ONLY=ON`. CMake excludes portable test binaries from the default build and marks their CTest entries with `linux_sanitizer`. The Mac jobs skip this label in both the CPU and GPU steps. They retain platform services, Metal and suites with cases for both systems.
+The Mac jobs set `CALIPER_SANITIZER_PLATFORM_ONLY=ON`. CMake marks each portable CTest entry with `linux_sanitizer`, and it excludes a test binary from the default build when no other entry needs it. The Mac jobs skip this label in both the CPU and GPU steps. They retain platform services, Metal and suites with cases for both systems. They also skip the label `boundary`, because these source checks start no instrumented program.
+
+The `KEEP_MAC` option keeps `builder_mcp`, `caliper_stores_tests` and `caliper_layout_tests` in both sets of jobs. On the Mac, these suites also cover the endpoint, file descriptor and font code for that platform. The general GPU step sets `CALIPER_REQUIRE_GPU=1` for `caliper_device_metal`. If Metal supplies no device, the entry fails.
+
+The Linux sanitizer jobs run the native loader cases in `builder_loaders_python`. The separate `builder_loaders_python_host` entry runs the Python interpreter with no instrumented Caliper binary. The catalog suite `caliper_catalog_providers_tests` includes the audio cases. A separate `caliper_live_catalog_audio_tests` entry would repeat them.
+
+The `caliper_cpp_embed_abi_tests` entry needs the shared embed library. Only macOS and Windows build it. The Mac sanitizer jobs select the entry with the `embed` label.
+
+The Linux job in Build runs `caliper_wgsl_host` separately. This test compiles its own programs with ASan and UBSan. Its controls require sanitizer reports, which fail the native sanitizer jobs.
 
 Mac shards divide the suites of each sanitizer to shorten the run. In one job, ThreadSanitizer took 3948 seconds in the median of eight runs. AddressSanitizer took 2967 seconds in the merge queue run of December 24, 2026. The `main` shard runs the CPU tests and the other GPU tests. The `blueprint` shard runs the serial `blueprint_runtime` tests. ThreadSanitizer has a third shard, `stress`.
 
@@ -212,7 +249,7 @@ The `GPU suites` step passes `--require-gpu` with the job's part (`blueprint` or
 
 An absent report directory fails the job. Under ASan, the checker classifies only deliberate zero-page signals in `test_crash_guard.cpp` as expected crash-guard signals. Each unexpected report keeps its full stack trace and first Caliper frame in the job summary. `tools/sanitizers/sanitize-summary.py` also lists each distinct report with its first Caliper frame in the job summary.
 
-Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. On the Mac, an upload failure raises a warning and leaves the shard result unchanged because the checks already read the local files.
+Each shard attempts to upload its reports, logs, and JUnit files even if a test fails. A canceled run skips the upload. The artifacts are `sanitizer-linux-asan`, `sanitizer-linux-tsan`, `sanitizer-asan-main`, `sanitizer-asan-blueprint`, `sanitizer-tsan-main`, `sanitizer-tsan-blueprint`, and `sanitizer-tsan-stress`. A failed upload gives a warning and does not change the result, because the checks already read the local files.
 
 [Sanitizers and Thread Safety](testing.md#sanitizers-and-thread-safety) gives the suites that the `stress` shard repeats. The shard runs one pass and one repeat. This gives the threads another chance to change order without a time budget. A failed pass or a report fails the shard.
 
@@ -238,19 +275,21 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 `.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on each pull request that is ready for review. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
 
 ```sh
-python -m pytest -q -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
+python -m pytest -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
 
 ## Unused Code
 
 The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
-Each `sources` job uses `native-sources` and reads the CMake File API after configuration with `release-notorch`. The macOS job also configures the separate WebAssembly project with the shared Emscripten action. The `membership` job combines the three OS lists because each build selects different platform files.
+Each `sources` job uses `native-sources` and reads the CMake File API after configuration with `release-notorch`. The macOS job also configures the separate WebAssembly project with the shared Emscripten action. The required `boundaries` job combines the three OS lists because each build selects different platform files.
 
 The Linux configuration includes the CUDA tests. A second configuration covers the targets without Vulkan and Secret Service. Windows enables the builder to include its child process code. These jobs need no GPU because they inspect target membership without a build.
 
 The `unused-scope` job uses the scope checker of [Workflow Selection and Merging](#workflow-selection-and-merging) for pull requests, merge groups and fallback pushes to `main`.
-A docs-only change skips the `sources` and `membership` jobs, and thus it uses no macOS or Windows runner.
-The `unused` job runs Vulture and Knip for every change because the documentation folders also contain Python files.
+The required job checks the result of each dependency before it checks the code.
+Only pushes run the queue check. Only an explicit docs-only result permits a skip of `sources` and the CMake check.
+A failed scope check or platform job fails `boundaries`.
+The same job runs Vulture and Knip for each change because the documentation folders also contain Python files.
 
 Each native translation unit under `src/` must belong to a target.
 Headers can belong to a target directly, through a compile definition or through includes from a target source.
@@ -259,8 +298,8 @@ The device target names the CUDA source because the Windows build embeds its pre
 
 Vulture checks tracked Python files for unused imports and unreachable code.
 The check selects these two categories because a callback or a test fixture can require an argument that the function never reads.
-CI does not identify unused Python functions.
-Maintainers compare coverage reports from macOS and Linux, then check callers, public interfaces and callbacks by hand before they remove a function.
+The same run checks each [reason](code-conventions.md#file-shape-unused-code-and-repeated-code) against the module and the Vulture report.
+A missing constant or a stale reason fails the check. A new report of an unused function does not fail CI.
 
 Knip reads the root workspace and both packages.
 It starts at the Caliper JS bundles, the Caliper Web pages and the tests of both packages.
@@ -293,10 +332,20 @@ Run the commands from the repository root in a Python environment.
 | Check | Setup | Command |
 |---|---|---|
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
+| Native target links | Request `cache-v2` and `codemodel-v2` in `build/native/.cmake/api/v1/query/`. Copy `tools/boundaries/links/CMakeGraphVizOptions.cmake` to `build/native/`. Configure with `cmake --preset release-notorch -B build/native --graphviz=build/native/links.dot -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=tools/boundaries/links/project_targets.cmake`. | `python -m tools.boundaries.check links build/native` |
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
+| Acceptance calls | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `npm exec --offline --prefix tools/boundaries/web -- pyright --project tests/pyright.json` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 | Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.boundaries.check_test_design` |
+
+The link check reads the layer order from the `STRINGS` property of `CALIPER_TOP_LAYER` in the CMake cache.
+The CMake graph keeps the declared links in a cycle, where the codemodel can change the order of dependencies.
+The codemodel identifies the compiled sources of each target.
+The graph also shows dependencies from `$<TARGET_OBJECTS:...>` and `add_dependencies`, which follow the same layer order.
+The `BUILDSYSTEM_TARGETS` property identifies project targets, including interfaces without sources that the codemodel can omit.
+The check follows links through imported targets and other targets outside the layers.
+It excludes the separate CMake project in `web/wasm/`.
 
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
 The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
@@ -304,6 +353,11 @@ On a cache miss, the queue supplies the verified Python files to `main` for the 
 The installer verifies the checksum on every run, even when the cache supplies the files.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
+The check first resolves each include to the file of the tree that it names.
+An include directory of a target can complete a path, thus the text alone does not name the folder.
+A bare name and a path from an include directory meet the same rules as a path from `src/`.
+A name with more than one file meets the rule of each file.
+A bare name in angle brackets is a system header, and an include with no file in the tree keeps its text.
 The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
 When a layer permits only that interface, the check rejects headers outside the CMake property `PUBLIC_HEADER`.
 Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
@@ -316,6 +370,12 @@ Ruff checks the import order of new Python files with rule group `I`.
 The ESLint rule `import/no-restricted-paths` checks [TypeScript imports](code-conventions.md#file-placement-and-includes) across the entire Caliper JS package.
 The linter has a separate lock file because the parser needs TypeScript 5 and the web build uses TypeScript 7.
 The import plugin supports ESLint through version 9.
+
+Pyright reads `tests/acceptance` and `tests/support`. It compares each call with the signature of the function, and it finds names without a definition.
+The hosted jobs skip the drivers that need a supported GPU. Thus only this check finds a call that a change of a helper breaks there.
+A driver adds folders to its import path at run time, and `tests/pyright.json` names the same folders.
+The job does not install the packages of the drivers, such as PyTorch and Playwright. Pyright gives a warning for each absent package and does not check the calls into it.
+The check does not find an import of a name that a helper does not define.
 
 The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
 It counts each directive once, even when a condition spans lines or names more than one platform.
@@ -336,7 +396,11 @@ The [test design check](testing.md#design-checks) runs five scans and fails when
 
 ## Documentation Checks
 
-Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes, fragments, stylesheets and script imports. It also checks JavaScript syntax with Node. The check makes no request to other sites.
+Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
+
+The check also verifies relative script imports and uses Node to check JavaScript syntax. The hosted jobs send no request to other sites because the project cannot control their availability.
+
+For the local check of external links, run `python tools/site/check_site.py --external` after both builds. Use a trusted checkout because the command contacts the sites that the pages name. It requests each external document once and checks fragment targets in the HTML response. A failed request or a missing HTML anchor fails the check. The output names the source page and target.
 
 `.github/workflows/docs.yml` starts on each pull request, in each merge group and on request. It has three jobs:
 
@@ -352,7 +416,7 @@ The `check` job uses the dependencies pinned in `[project.optional-dependencies]
 - `python tools/docs/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
 - `python tools/registry/registry.py --check` checks generated files and listed literal copies against `registry/`. This includes the C++ rows, JSON table, Python bindings, TypeScript types and [Caliper MCP Commands](../reference/mcp-commands.md) from `registry/commands.toml`.
 - `python tools/docs/check_api_reference.py` checks that each public symbol has a reference page.
-- `python tools/docs/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
+- `python tools/docs/check_doc_references.py` checks the pages in `docs/` and the files `AGENTS.md`, `CONTRIBUTING.md` and `README.md`. It reports broken links and anchors, stale paths, unknown commands, unknown Caliper CLI subcommands and unknown Python symbols. It also checks each `tools/` path in an inline command.
 - `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py` and `test_check_test_design.py`, because both files need the linters.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
@@ -364,11 +428,13 @@ The module check requires a draw, a snapshot update and a pixel comparison for e
 
 The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
 
-These checks also cover independent mounts and access from another origin. The Playwright tests run in two steps on a hosted macOS runner without a GPU.
+These checks also cover independent mounts and access from another origin. The Playwright tests run in three steps on a hosted macOS runner without a GPU.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It excludes the `codec`, `controls` and `e2e` specifications in CI. The other specifications cover WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection and pixel readback.
 
-The second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
+The second step runs the seek and clip cases in the `audio` project. These cases wait for changes to the player or the cursor. The other audio cases require a minimum frame count.
+
+The third step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
 
 `tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The `macos-long` job selects it for the WebAssembly memory test and the fixed heatmaps. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
@@ -376,7 +442,7 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 On a push to `main`, the reusable workflow `.github/workflows/queue.yml` runs `tools/ci/queue_run.py`. The tool reads the GitHub Actions runs with the event `merge_group` and the full commit ID of the push. Then it reads the jobs of these runs. One group must have a successful result for each of the ten [required checks](#workflow-selection-and-merging).
 
-A change of only docs and the site skips `windows`, `linux` and `views`. The tool accepts these skipped checks only if the `macos-release` job of the same group skipped too. The `macos` check accepts that skip only after an explicit result of the scope job. An optional job does not change the decision. For example, `reach` starts after the required checks of Build and can end after the merge. The `wheel` job and Unused Code can also fail or end later.
+A change of only docs and the site skips `windows`, `linux` and `views`. The tool accepts these skipped checks only if the `macos-release` job of the same group skipped too. The `macos` check accepts that skip only after an explicit result of the scope job. An optional job does not change the decision. For example, `reach` starts after the required checks of Build and can end after the merge. The `wheel` job can also fail or end later.
 
 If a required result is absent, incomplete or unsuccessful, the push runs the original jobs and saves their caches directly. The same rule applies if GitHub cannot supply the runs or their jobs. A pull request, a manual run and an earlier commit cannot supply a queue result.
 
@@ -435,7 +501,7 @@ The archives `tsan-blueprint` of an older job have no reader. A restore takes on
 
 **Cost in the merge queue.** On a miss, the producer packs and uploads the objects after its last compile. Later tests in that job wait for the transfer. The debug measurement above gives an estimate of one set of objects before compression. The local cache limit includes space for restored objects. To measure the cost, compare the full duration of the same job and its pack and upload times across runs.
 
-**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
+**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 40 GB of caches (the cache limit of the repository settings on 28 December 2026). GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
 **Cache invalidation causes:**
 
@@ -466,9 +532,9 @@ The summary at the end of a job counts all compiles of the job, because `SCCACHE
 
 The action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to one folder for all configure steps of the job. The function `caliper_declare_archive` in `cmake/Dependencies.cmake` checks each required archive against its hash and gives `FetchContent` the local file.
 
-The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system.
+The action first looks for the newest cache for the runner operating system, architecture and pin hash. The hash covers `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. If no cache matches the pins, the action tries the newest cache for that system. If no shared cache exists, it tries the old prefix for the workflow and job on that system. The checkout of the `sender` job has no `arrow.cmake`, thus its pin hash never matches and it always takes the newest cache for its system.
 
-Only a successful job that adds an archive can supply the full folder for a save. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
+Only a successful job that adds an archive to the shared set can supply the full folder for a save. All archives from the old prefix are additions, thus a job that restores them can supply the first shared cache of its system. The `sender` job saves none, because the `linux` job follows it and uses the same archives. A push to `main` saves it directly. A merge group uses [Cache Transfer](#cache-transfer). The key includes the run ID, attempt, job ID and any shard name because GitHub cannot replace a cache.
 
 Two parallel jobs can each add a different archive to a copy of the same folder. A restore takes only the newest match. If a later job needs the other archive, it downloads that archive and keeps the first one. The next save from that job includes both archives. A change of pins or [cache eviction](#caches) can also require a download.
 

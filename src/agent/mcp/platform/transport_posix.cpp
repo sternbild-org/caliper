@@ -171,9 +171,8 @@ HttpResponse exchange(int port, const HttpRequest& request, const HttpLimits& li
             if (left_total == 0) return fail(caliper_codes::kHttpTimeout, "No complete answer from " + where + " in time.");
             wait_ms = std::min(wait_ms, left_total);
         }
-        // Silence is normal until the first event. Once the response starts,
-        // the transport must still complete that response.
-        if (!limits.follow_events || !buf.empty()) {
+        // Once the reply starts, every route must make progress.
+        if (!limits.unbounded_first_byte_wait || !buf.empty()) {
             if (watchdog.expired()) return fail(caliper_codes::kHttpReadTimeout, "The answer from " + where + " stalled.");
             wait_ms = std::min<int64_t>(wait_ms, watchdog.remaining_ms());
         }

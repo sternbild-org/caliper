@@ -667,17 +667,6 @@ void NetSender::publish(int64_t group, std::string view, uint64_t seq, uint64_t 
                         double vmin, double vmax, uint64_t stats_ptr, size_t stats_n, int64_t points_dims,
                         int64_t label_count, int64_t dtype, std::vector<int64_t> shape, uint64_t data_ptr,
                         size_t data_nbytes, uint64_t aux_ptr, size_t aux_n, std::string cadence_json,
-                        bool has_stamp, int64_t stamp_step, int64_t stamp_wall_ns) {
-    publish(group, std::move(view), seq, stamp_ns, kind, std::move(axes_json), std::move(tile_json), colormap,
-            flags, vmin, vmax, stats_ptr, stats_n, points_dims, label_count, dtype, std::move(shape), data_ptr,
-            data_nbytes, aux_ptr, aux_n, std::move(cadence_json), has_stamp, stamp_step, stamp_wall_ns, 0);
-}
-
-void NetSender::publish(int64_t group, std::string view, uint64_t seq, uint64_t stamp_ns, int64_t kind,
-                        std::string axes_json, std::string tile_json, int64_t colormap, uint64_t flags,
-                        double vmin, double vmax, uint64_t stats_ptr, size_t stats_n, int64_t points_dims,
-                        int64_t label_count, int64_t dtype, std::vector<int64_t> shape, uint64_t data_ptr,
-                        size_t data_nbytes, uint64_t aux_ptr, size_t aux_n, std::string cadence_json,
                         bool has_stamp, int64_t stamp_step, int64_t stamp_wall_ns, uint32_t sample_rate) {
     publish_snap(group, copy_snapshot(std::move(view), seq, stamp_ns, kind, std::move(axes_json),
                                      std::move(tile_json), colormap, flags, vmin, vmax, stats_ptr, stats_n,

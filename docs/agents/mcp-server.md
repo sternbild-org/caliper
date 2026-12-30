@@ -77,7 +77,7 @@ The other pages of this section say what the tools are for and how they work tog
 - [Interpretation Tools](interpretation.md) covers feature, trace and patch tools.
 - [Launch of an Instrument](http-api.md#post-v0instrumentsidlaunch) covers `app_launch`, which waits for your card when it starts the library of an instrument.
 
-`blueprint_new` and `blueprint_set_text` can hold a draft offscreen as a staged blueprint. While a staged edit of the open instrument waits, the window shows the instrument as before, with the data of its own sources. The values of its states and controls are the same for the window and the edit. `blueprint_check` then renders every panel offscreen at its exact layout rectangle and inspects runtime and layout telemetry. It reveals the staged blueprint when the check passes ([Offscreen Self-Check](instrument-design.md#offscreen-self-check)). For a timed wait, `caliper-mcp` adds its HTTP margin. A call that follows [events](run-control-and-events.md#events) has no deadline.
+`blueprint_new` and `blueprint_set_text` can hold a draft offscreen as a staged blueprint. While a staged edit of the open instrument waits, the window shows the instrument as before, with the data of its own sources. The values of its states and controls are the same for the window and the edit. `blueprint_check` then renders every panel offscreen at its exact layout rectangle and inspects runtime and layout telemetry. It reveals the staged blueprint when the check passes ([Offscreen Self-Check](instrument-design.md#offscreen-self-check)). The app sets the wait time for [events](run-control-and-events.md#events). A call that follows events has no deadline.
 
 For question-only briefs, `staged: true` drafts, and UI lint rules, read `caliper://docs/agents/instrument-design.md` first ([Instrument Design](instrument-design.md)). Name the published method (authors, venue, year) in `[instrument].description` and copy its exact formula, baseline, and parameter schedule verbatim. Never invent unreferenced `"exploratory"` ranges, window sizes, or custom formulas. Never bake model snapshots or tensor arrays into `ui.luau` (`piece.ui_lint_baked_data`), and bridge `live:probe.*` device tensors through `program_create`. Run batched `run.eval` sweeps dynamically at runtime, and retain the last valid `live:eval.*` output across frames during drags. Keep concurrent calls at `4` or fewer because Caliper API queues at most `8` requests (`max_pending = 8`, `mcp.app_busy`).
 
@@ -106,6 +106,14 @@ Approval behavior depends on the mode set for Caliper MCP clients in app setting
 No mode enables the tool `run_fork`, because Caliper [cannot fork a run](managed-runs.md#fork). The permission to start a run with `run_start` does not include a fork.
 
 The app saves the mode across restarts until you choose another. An approval card can also allow its command for this session or always until revoked in settings. The mode belongs to the app, and the command layer applies it to the token in `api.json`. No client request can choose or change it. Tool annotations always reflect the descriptor table: `readOnlyHint` is true only for a command with the effect `read`, and `destructiveHint` follows the `destructive` flag.
+
+### Request Waits
+
+Commands and the instrument list wait until the app takes the request. Caliper API sets no time limit for this wait except for `page.snapshot` and PNG capture. The ninth request in the [frame queue](http-api.md#threads-and-limits) gets 503 with `Retry-After: 1`. If the client needs a time limit, it must cancel the call itself.
+
+Cancellation or the end of the MCP connection ends the HTTP request. The app removes a queued request. A command that the frame thread already took still runs.
+
+The time limit for a new connection still applies. The 30-second silence limit still applies to writes, to reads after the first byte and to other requests. A 504 from `GET /v0/capture.png` gives `capture.timeout`.
 
 ## Resources
 

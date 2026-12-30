@@ -585,11 +585,6 @@ void Session::set_chat_agent(const std::string& agent_id) {
     impl_->chat_agent = agent_id;
 }
 
-std::string Session::chat_agent() const {
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    return impl_->chat_agent;
-}
-
 void Session::end_chat_session() {
     impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
@@ -722,11 +717,6 @@ std::shared_ptr<const FramePermissions> Session::permission_snapshot() const {
 
 AgentPermissionsChange Session::permission_change() const { return permission_snapshot()->change; }
 
-std::uint64_t Session::permission_change_serial() const {
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    return impl_->outside_serial;
-}
-
 void Session::dismiss_permission_change() {
     impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
@@ -734,7 +724,5 @@ void Session::dismiss_permission_change() {
     impl_->outside = {};
     impl_->outside_serial = next_notice_serial();
 }
-
-PermissionCodeRules Session::permission_code_rules() const { return permission_snapshot()->code_rules; }
 
 }  // namespace caliper_builder

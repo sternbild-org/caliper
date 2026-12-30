@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+from itertools import count
 
 from ._codes_gen import PROGRAM_IMPORT_REFUSED, PROGRAM_LAYER_REFUSED
 
@@ -76,8 +77,11 @@ def _median_or_none(xs):
     return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
 
 
+_INSTALLS = count()
+
+
 class _Program:
-    __slots__ = ("id", "decl", "wgsl", "sha256", "scene", "kind", "inputs", "output", "every_min",
+    __slots__ = ("id", "install", "decl", "wgsl", "sha256", "scene", "kind", "inputs", "output", "every_min",
                  "time_ms", "memory_mb", "handle", "state", "error", "warning", "runs", "last_step",
                  "last_attempt", "failed_passes", "last_failure", "output_valid",
                  "last_pass_ms", "pass_ms", "slow_every", "memory_bytes", "every", "t0", "bound", "pass_times",
@@ -90,6 +94,7 @@ class _Program:
         from . import _programs as _mod
 
         self.id = pid
+        self.install = next(_INSTALLS)   # its place in the order of installation, for each kind of program
         self.decl = decl
         self.wgsl = wgsl
         self.sha256 = sha256

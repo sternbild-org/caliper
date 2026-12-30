@@ -1,7 +1,9 @@
+// Checks source view data paths, picks and resource guards.
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm.h"
 

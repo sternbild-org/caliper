@@ -1,3 +1,4 @@
+// Provides process and image fixtures for blueprint screenshot tests.
 #pragma once
 #include "runtime/interface_engine/luau_checks.h"
 #include <stb_image.h>

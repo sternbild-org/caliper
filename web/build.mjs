@@ -103,13 +103,6 @@ const blueprintTemplate = fs.readFileSync(at('src/blueprint/index.html'), 'utf8'
 fs.writeFileSync(path.join(dist, 'blueprint.html'),
   blueprintTemplate.replace('/*@FONTS@*/', () => fonts).replace('/*@SCRIPT@*/', () => blueprintScript));
 
-if (process.argv.includes('--test')) {
-  await esbuild.build({
-    bundle: true, format: 'esm', target: 'es2022', logLevel: 'warning', sourcemap: 'inline',
-    entryPoints: [at('test/harness.ts')], outfile: at('test-dist/harness.js'),
-  });
-}
-
 const sizes = [
   ...['caliper-view.js', 'caliper-widget.js', 'caliper-controls-widget.js', 'index.html', 'blueprint.html'].map((f) => [f, path.join(dist, f)]),
   ['docs-embed/caliper-replay.js', path.join(docsEmbed, 'caliper-replay.js')],

@@ -41,8 +41,8 @@ class FakeTransport:
     def alloc(self, name, spec, slot, role, shape, dtype):
         return torch.zeros(shape, dtype=dtype, device=spec.device)
 
-    def reading_slot(self, name):
-        return -1
+    def claimed_slots(self, name):
+        return ()
 
     def publish(self, name, slot, meta):
         self.published.append({

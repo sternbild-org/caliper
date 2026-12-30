@@ -53,6 +53,7 @@ import warnings
 import weakref
 from dataclasses import dataclass, replace
 from http import HTTPStatus
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
@@ -68,6 +69,7 @@ from ._env_gen import (
 from ._machine_budget import control_queue_bytes
 from ._names_gen import PRODUCT_TITLES
 from ._net_ring import Group, NetRing, Pending, Retained, STAGE_SETS, ViewState, canonical
+from ._route_registry import ROUTES
 from ._ring import KIND_HEATMAP, KIND_POINTS, KIND_SERIES, SnapshotMeta, Slot
 
 if TYPE_CHECKING:
@@ -1494,9 +1496,6 @@ class NetTransport:
         import torch
         return torch.empty(shape, dtype=dtype, pin_memory=not _device.of(spec.device).host)
 
-    def reading_slot(self, name: str) -> int:
-        return -1
-
     def publish(self, name: str, slot: Slot, meta: SnapshotMeta) -> None:
         self.producer.deliver(meta.pending)
 
@@ -2331,6 +2330,12 @@ class NetServer:
                            for st in list(self.producer.hist)}}
 
     # -- lifetime -------------------------------------------------------------------
+    def set_interrupted(self, interrupted: bool) -> None:
+        self._interrupted = interrupted
+
+    def mark_exiting(self) -> None:
+        self._exiting = True
+
     def close(self) -> None:
         """Send queued output and BYE in order. Call abort() to interrupt a blocked close."""
         exc = sys.exception()
@@ -2422,8 +2427,7 @@ class NetServer:
 
 
 class NetRoute:
-    """The route caliper/__init__.py keeps for the server (as ``_Route``).
-    Series reach it through ``caliper._series_tap``, not its ring."""
+    """The registry holds this route for the server. Series use its tap."""
     sync = False
     taps_series = True
 
@@ -2448,8 +2452,7 @@ class NetRoute:
 # ===========================================================================
 def current_server() -> NetServer | None:
     """The running server, or None."""
-    import caliper
-    s = getattr(caliper, "_server", None)
+    s = ROUTES.server()
     return s if s is not None and not s.closed else None
 
 
@@ -2484,9 +2487,7 @@ def _add_route(s) -> None:
     global _producer
     route = NetRoute(s)
     s._route = route
-    caliper._extra_routes.append(route)
-    caliper._set_routes()
-    caliper._series_tap = s.ring.tap
+    ROUTES.admit(route)
     sc = sys.modules.get("caliper._scene")      # 3.2 draft: list the scenes made before
     if sc is not None:
         sc.attach_ring(s.ring)
@@ -2515,7 +2516,7 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
             scope = _stream_scope()
             s = _make_server(port, control)
             _add_route(s)
-        caliper._server = s
+        ROUTES.set_server(s)
         sf = StreamFile(s, scope)
         s._stream_file = sf
         s.producer.stream_file = sf
@@ -2541,8 +2542,8 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
 # the stream file: how the Caliper app on this machine finds serve()'s stream
 # ---------------------------------------------------------------------------
 class AppDataRefused(RuntimeError):
-    """A test or hidden run asked for the app-data folder without a data folder
-    of its own (app_data_dir())."""
+    """A test or hidden run asked for a data folder without one of its own
+    (app_data_dir())."""
 
 
 def _test_run_reason() -> str:
@@ -2561,18 +2562,23 @@ def _test_run_reason() -> str:
 def app_data_dir() -> str:
     """Caliper's app-data folder by the app's own rule (src/protocol/base/app_paths.cpp):
     $CALIPER_DATA_DIR when it is set and not empty, else the folder of the OS.
-    A test or hidden run never gets the folder of the OS: it raises
-    AppDataRefused, so that serve() and connect() fail with that message
-    rather than writing into your own app-data folder."""
+    A test or hidden run never gets the folder of the OS or a folder inside it:
+    it raises AppDataRefused, so that serve(), connect() and a window fail with
+    that message rather than writing into your own app-data folder."""
     d = os.environ.get(CALIPER_DATA_DIR)
-    if d:
+    why = _test_run_reason()
+    if d and not why:
         return d
     folder = _platform.host().app_folder(os.path.expanduser("~"), os.environ, os.getcwd)
-    why = _test_run_reason()
-    if why:
+    if not why:
+        return folder
+    if not d:
         raise AppDataRefused(f"caliper: {why} has no data folder of its own and would use your app-data "
                              f"folder {folder}; set {CALIPER_DATA_DIR} to a folder of its own")
-    return folder
+    if Path(d).resolve().is_relative_to(Path(folder).resolve()):
+        raise AppDataRefused(f"caliper: {why} was given a data folder inside your app-data folder, {d}; "
+                             f"set {CALIPER_DATA_DIR} to a folder of its own")
+    return d
 
 
 _streams = _platform.streams()
@@ -2751,12 +2757,7 @@ def _close_admission(server: NetServer) -> None:
     a fixed amount of work, even if another thread continues its training."""
     import caliper
     with caliper.LOCK:
-        route = getattr(server, "_route", None)
-        if route in caliper._extra_routes:
-            caliper._extra_routes.remove(route)
-            caliper._set_routes()
-        if caliper._series_tap == server.ring.tap:
-            caliper._series_tap = None
+        ROUTES.stop_admission(server)
 
 
 def _unroute(server: NetServer) -> None:
@@ -2774,5 +2775,4 @@ def _unroute(server: NetServer) -> None:
             with caliper.LOCK:
                 if _producer is server:
                     _producer = None
-                if getattr(caliper, "_server", None) is server:
-                    caliper._server = None
+                ROUTES.forget_server(server)

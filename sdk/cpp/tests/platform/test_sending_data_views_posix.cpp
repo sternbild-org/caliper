@@ -9,13 +9,48 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+
+struct Heatmap {
+    std::vector<int64_t> shape;
+    std::vector<float> values;
+    std::vector<double> stats;
+};
+
+// The heatmap of `tensor` that a subscriber receives when it requests no data view. `options` give the default.
+Heatmap show_and_read(Run& sess, caliper_test::TestViewer& viewer, uint32_t id, const caliper::TensorView& tensor,
+                      const std::string& view, const caliper::ShowOptions& options) {
+    REQUIRE(sess.show(tensor, view, options));  // makes the view
+    wire::Subscribe sub;
+    sub.sub = id;
+    sub.view = view;
+    sub.request_id = id;
+    REQUIRE(viewer.send(sub));
+    wire::ViewReply reply;
+    REQUIRE(viewer.wait_for<wire::ViewReply>(&reply, [&](const wire::ViewReply& r) { return r.request_id == id; }));
+    REQUIRE_MESSAGE(reply.error.is_null(), reply.error.dump());
+    REQUIRE(sess.show(tensor, view, options));
+    wire::Snapshot snapshot;
+    std::shared_ptr<const caliper_net::Bytes> raw;
+    REQUIRE(viewer.wait_for<wire::Snapshot>(
+        &snapshot, [&](const wire::Snapshot& s) { return s.sub == id && s.view == view; }, &raw));
+    REQUIRE(snapshot.data.is(CALIPER_NET_DTYPE_F32, 2));
+    Heatmap out{snapshot.data.shape, std::vector<float>(snapshot.data.size / sizeof(float)), snapshot.stats};
+    std::memcpy(out.values.data(), snapshot.data.data, snapshot.data.size);
+    return out;
+}
+
+}  // namespace
 
 TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosaic tiles") {
     Run sess;
@@ -47,7 +82,6 @@ TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosa
     s1.getter = [&]() { return caliper::TensorView::from_vector(b_data, {2, 3}); };
 
     caliper::OfferOptions offer_opts;
-    offer_opts.kind = caliper::ViewKind::Heatmap;
     offer_opts.rate_hz = 0.0;
     sess.offer("layers", {s0, s1}, offer_opts);
 
@@ -416,6 +450,190 @@ TEST_CASE("show() reconciles stale subscriber data_view on rank/shape change wit
     REQUIRE(viewer.wait_for<wire::Snapshot>(
         &sn3, [&](const wire::Snapshot& s) { return s.view == "conv1.act" && s.seq > seq2; }, &raw3));
     CHECK(sn3.data.shape == std::vector<int64_t>{3, 5});
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("a NaN value makes the result of its reduction and of its pooled cell NaN") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "nan_test";
+    sess.serve(serve_opts);
+
+    const float nan = std::nanf("");
+    // The operation, its result over 2, 3 and 4, and its results over 3, 5 and 7 and over 7 and 9.
+    struct Operation {
+        std::string name;
+        float reduced;
+        std::vector<float> pooled;
+    };
+    const std::vector<Operation> operations = {
+        {CALIPER_NET_REDUCE_MEAN, 3.0f, {5.0f, 8.0f}}, {CALIPER_NET_REDUCE_SUM, 9.0f, {}},
+        {CALIPER_NET_REDUCE_MAX, 4.0f, {7.0f, 9.0f}},  {CALIPER_NET_REDUCE_MIN, 2.0f, {3.0f, 7.0f}},
+        {CALIPER_NET_REDUCE_NORM, std::sqrt(29.0f), {}},
+    };
+    const std::vector<float> samples = {nan, 2.0f, 1.0f, 3.0f, 3.0f, 4.0f};
+    const std::vector<float> line = {nan, 3.0f, 5.0f, 7.0f, 9.0f};
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    uint32_t sub = 0;
+    for (const Operation& op : operations) {
+        CAPTURE(op.name);
+        caliper::ShowOptions reduce;
+        reduce.rate_hz = 0.0;
+        reduce.dims = {"row", "sample", "col"};
+        reduce.data_view_json = R"({"reduce":{"sample":")" + op.name + R"("}})";
+        const Heatmap reduced = show_and_read(sess, viewer, ++sub, caliper::TensorView::from_vector(samples, {1, 3, 2}),
+                                              "reduce " + op.name, reduce);
+        REQUIRE(reduced.shape == std::vector<int64_t>{1, 2});
+        CHECK(std::isnan(reduced.values[0]));
+        CHECK(reduced.values[1] == doctest::Approx(op.reduced));
+
+        if (op.pooled.empty()) continue;  // a pooled cell has no sum and no norm
+        caliper::ShowOptions pool;
+        pool.rate_hz = 0.0;
+        pool.dims = {"row", "col"};
+        pool.data_view_json = R"({"budget":{"max_extent":3,"pool":")" + op.name + R"("}})";
+        const Heatmap pooled = show_and_read(sess, viewer, ++sub, caliper::TensorView::from_vector(line, {1, 5}),
+                                             "pool " + op.name, pool);
+        REQUIRE(pooled.shape == std::vector<int64_t>{1, 3});
+        CHECK(std::isnan(pooled.values[0]));
+        CHECK(pooled.values[1] == op.pooled[0]);
+        CHECK(pooled.values[2] == op.pooled[1]);
+    }
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("a pooled heatmap reports the range of its values before the pool") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "range_test";
+    sess.serve(serve_opts);
+
+    // The mean of the two samples is -10, 20, 7 and 9. The samples alone reach from -110 to 120.
+    const std::vector<float> samples = {-110.0f, -80.0f, -93.0f, -91.0f, 90.0f, 120.0f, 107.0f, 109.0f};
+    caliper::ShowOptions plain;
+    plain.rate_hz = 0.0;
+    plain.dims = {"sample", "row", "col"};
+    plain.data_view_json = R"({"reduce":{"sample":"mean"},"budget":{"max_extent":2}})";
+
+    // Three channels leave one cell of the 2 by 2 mosaic empty.
+    const std::vector<float> channels = {-10.0f, 20.0f, 7.0f, 9.0f, 1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+    caliper::ShowOptions tiled;
+    tiled.rate_hz = 0.0;
+    tiled.dims = {"channel", "row", "col"};
+    tiled.data_view_json = R"({"tile":"channel","budget":{"max_extent":4}})";
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    const Heatmap pooled =
+        show_and_read(sess, viewer, 1, caliper::TensorView::from_vector(samples, {2, 1, 4}), "plain", plain);
+    CHECK(pooled.values == std::vector<float>{5.0f, 8.0f});
+    CHECK(pooled.stats == std::vector<double>{-10.0, 20.0});
+
+    const Heatmap mosaic =
+        show_and_read(sess, viewer, 2, caliper::TensorView::from_vector(channels, {3, 1, 4}), "tiled", tiled);
+    REQUIRE(mosaic.shape == std::vector<int64_t>{2, 4});
+    CHECK(std::vector<float>(mosaic.values.begin(), mosaic.values.begin() + 6) ==
+          std::vector<float>{5.0f, 8.0f, 1.0f, 1.0f, 2.0f, 2.0f});
+    CHECK(std::isnan(mosaic.values[6]));
+    CHECK(std::isnan(mosaic.values[7]));
+    CHECK(mosaic.stats == std::vector<double>{-10.0, 20.0});
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("the leading dims that a default data view neither reduces nor tiles get index 0") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "leading_test";
+    sess.serve(serve_opts);
+
+    // Two batches of three samples of one row with two columns. The mean of a batch is 2 and 4, then 20 and 40.
+    const std::vector<float> values = {1.0f,  3.0f,  2.0f,  4.0f,  3.0f,  5.0f,
+                                       10.0f, 30.0f, 20.0f, 40.0f, 30.0f, 50.0f};
+    const caliper::TensorView tensor = caliper::TensorView::from_vector(values, {2, 3, 1, 2});
+    caliper::ShowOptions options;
+    options.rate_hz = 0.0;
+    options.dims = {"batch", "sample", "row", "col"};
+    std::vector<int64_t> shape;
+    std::vector<float> shown;
+    SUBCASE("a reduction") {
+        options.data_view_json = R"({"reduce":{"sample":"mean"}})";
+        shape = {1, 2};
+        shown = {2.0f, 4.0f};
+    }
+    SUBCASE("a reduction with an index of its own") {
+        options.data_view_json = R"({"index":{"batch":1},"reduce":{"sample":"mean"}})";
+        shape = {1, 2};
+        shown = {20.0f, 40.0f};
+    }
+    // The mosaic of three samples has two columns of cells, thus its fourth cell is empty.
+    SUBCASE("a tile") {
+        options.data_view_json = R"({"tile":"sample"})";
+        shape = {2, 4};
+        shown = {1.0f, 3.0f, 2.0f, 4.0f, 3.0f, 5.0f};
+    }
+    SUBCASE("a tile with an index of its own") {
+        options.data_view_json = R"({"index":{"batch":1},"tile":"sample"})";
+        shape = {2, 4};
+        shown = {10.0f, 30.0f, 20.0f, 40.0f, 30.0f, 50.0f};
+    }
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    const Heatmap heatmap = show_and_read(sess, viewer, 1, tensor, "leading", options);
+    CHECK(heatmap.shape == shape);
+    REQUIRE(heatmap.values.size() >= shown.size());
+    CHECK(std::vector<float>(heatmap.values.begin(), heatmap.values.begin() + shown.size()) == shown);
+
+    viewer.close();
+    sess.close();
+}
+
+TEST_CASE("a histogram with a reduction keeps each other dim") {
+    Run sess;
+    caliper::ServeOptions serve_opts;
+    serve_opts.port = 0;
+    serve_opts.script = "histogram_test";
+    sess.serve(serve_opts);
+
+    const std::vector<float> values(2 * 3 * 2 * 2, 1.0f);
+    caliper::OfferSource source;
+    source.name = "activation";
+    source.dims = {"batch", "sample", "row", "col"};
+    source.sizes = {2, 3, 2, 2};
+    source.dtype = caliper::DType::F32;
+    source.getter = [&] { return caliper::TensorView::from_vector(values, {2, 3, 2, 2}); };
+    caliper::OfferOptions options;
+    options.kind = caliper::ViewKind::Histogram;
+    options.rate_hz = 0.0;
+    options.default_data_view_json = R"({"reduce":{"sample":"mean"}})";
+    sess.offer("distribution", {source}, options);
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    wire::Subscribe sub;
+    sub.sub = 1;
+    sub.view = "distribution";
+    sub.request_id = 1;
+    REQUIRE(viewer.send(sub));
+    wire::Snapshot snapshot;
+    std::shared_ptr<const caliper_net::Bytes> raw;
+    REQUIRE(viewer.wait_for<wire::Snapshot>(
+        &snapshot, [](const wire::Snapshot& s) { return s.view == "distribution"; }, &raw));
+    REQUIRE(snapshot.data.is(CALIPER_NET_DTYPE_F32, 1));
+    std::vector<float> counts(snapshot.data.size / sizeof(float));
+    std::memcpy(counts.data(), snapshot.data.data, snapshot.data.size);
+    CHECK(std::accumulate(counts.begin(), counts.end(), 0.0f) == 2 * 2 * 2);
 
     viewer.close();
     sess.close();

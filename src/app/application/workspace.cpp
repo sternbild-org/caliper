@@ -9,6 +9,7 @@
 #include "app/builder/blueprint_page.h"
 #include "app/builder/chat_pane.h"
 #include "app/builder/save_prompt.h"
+#include "app/pages/host_status_items.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
 #include "app/pages/workspace_restore.h"
@@ -52,11 +53,6 @@
 #endif
 
 namespace caliper_app {
-
-// The builder session's workspace (app_session_options()), whose
-// instruments/ folder the loader searches for blueprint-based instruments.
-// Before initialize(); reading it creates nothing.
-void CaliperApp::set_workspace(std::string dir) { workspace_dir_ = std::move(dir); }
 
 // The workspace at launch (launch_choice, recent_workspaces.h): the last
 // workspace, a project or a demo, reopens, as JetBrains reopens the last

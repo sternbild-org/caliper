@@ -90,6 +90,7 @@ inline constexpr const char* kPieceUiLintDiscreteFilterTable = caliper_codes::kP
 inline constexpr const char* kPieceUiLintRawColor = caliper_codes::kPieceUiLintRawColor;  // A UI piece uses a constant color instead of a theme token.
 inline constexpr const char* kPieceUiLintRawSpacing = caliper_codes::kPieceUiLintRawSpacing;  // A UI piece uses a pixel constant instead of a spacing token.
 inline constexpr const char* kPieceUiLintManualDrag = caliper_codes::kPieceUiLintManualDrag;  // A UI piece keeps handle or region capture state instead of a host gesture.
+inline constexpr const char* kPieceUiLintInvalidOptions = caliper_codes::kPieceUiLintInvalidOptions;  // table in ui.luau with a key that its declared type does not have, or with a value without a key
 inline constexpr const char* kPieceUiLintBakedData = caliper_codes::kPieceUiLintBakedData;  // table literal embeds more than 128 numeric constants instead of reading live tensors or calling run.eval
 inline constexpr const char* kPieceUiLintTextClipped = caliper_codes::kPieceUiLintTextClipped;  // rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance
 inline constexpr const char* kPieceUiLintTextOverlap = caliper_codes::kPieceUiLintTextOverlap;  // two distinct rendered text items in a UI panel collide with overlapping bounding boxes
@@ -125,6 +126,10 @@ std::string_view pick_region_source();
 // there is none. A released version never changes.
 std::vector<std::string_view> lib_modules();
 std::string_view lib_module(std::string_view name_at_version);
+// What the manifest check and the composer say of an import that names no lib
+// module, and of a second import of the module `name`.
+std::string unknown_import(std::string_view import);
+std::string second_import(std::string_view name);
 // One file of the built-in library (src/compute/programs/library/): its path
 // below library/, such as "lib/colormap/1.wgsl" or
 // "pieces/points/1/piece.toml", and its text. The build embeds the lib

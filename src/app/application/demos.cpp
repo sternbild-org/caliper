@@ -5,6 +5,7 @@
 #if CALIPER_WITH_BUILDER
 #include "app/application/demo_feature_probe.h"
 #include "app/builder/demo_open.h"
+#include "app/pages/demo_feature_guidance.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/workspace_restore.h"
 #include "app/platform/desktop.h"
@@ -412,7 +413,7 @@ void CaliperApp::request_launch_demo(const std::string& demo_id, const std::stri
         if (item.demo.id != demo_id) continue;
         if (!item.demo.launchable || !item.missing_features.empty()) {
             landing_.log("demo", demo->title, item.demo.launch_note.empty()
-                ? LandingScreen::demo_missing_feature_message(demo->title, item.missing_features) : item.demo.launch_note);
+                ? caliper_host::demo_missing_feature_message(demo->title, item.missing_features) : item.demo.launch_note);
             return;
         }
         if (item.checking || !item.installing_feature.empty() || item.demo.status == "Installing") return;

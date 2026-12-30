@@ -475,6 +475,24 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
     CHECK(pending["events"][0]["state"] == "requested");
     CHECK_FALSE(s->queue().approval_outcome(id));
 
+    // Before the decision, the caller and the person learn that the card waits. No other caller learns it.
+    const auto read = [&](CommandOrigin origin, const std::string& connection, const std::string& approval) {
+        CommandInvocation call;
+        call.name = "approval.result";
+        call.args = {{"approval", approval}};
+        call.origin = origin;
+        call.connection = connection;
+        return s->invoke(std::move(call));
+    };
+    for (const auto& early : {read(edit.origin, edit.connection, id), read(CommandOrigin::ui, "", id)}) {
+        CHECK(early.error.code == "command.needs_approval");
+        CHECK(early.approval == id);
+    }
+    CHECK(read(edit.origin, "second", id).error.code == "command.not_allowed");
+    CHECK(read(CommandOrigin::api, "", id).error.code == "command.not_allowed");
+    CHECK(read(edit.origin, edit.connection, "ap-999").error.code == "command.unknown_approval");
+    CHECK(s->registry().pending_approvals().size() == 1);
+
     std::string state, code;
     std::future<CommandResult> answer;
     SUBCASE("allow") {

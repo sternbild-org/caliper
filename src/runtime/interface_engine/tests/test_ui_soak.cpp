@@ -1,5 +1,7 @@
+// Checks retained MNIST results and heap use across repeated frames.
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm.h"
 

@@ -87,6 +87,7 @@ from ._scene_checks import (
 from ._scene_compose import _compose
 from ._scene_limits import _check_resource_limits, _frame_bytes
 from ._scene_records import Batch, Classes, Clear, Transform, _Spec
+from ._route_registry import ROUTES
 from ._scene_routes import _ensure_routes, _scene_routes, _watching, attach_ring as attach_ring
 from ._scene_snapshot import _snapshot
 from ._scene_state import (
@@ -128,8 +129,7 @@ def scene(name: str = "scene", *, space: str = "3d", up=None, units: str = "m", 
     if rate is not None:
         _interval(rate)
     vc = None if view_camera is None else _check_view_camera(view_camera, space)
-    import caliper
-    routes = caliper._routes or caliper._auto_routes()
+    routes = ROUTES.current() or ROUTES.auto_routes()
     st = _state_for(name, space, up, units, rate, vc)
     for sr in _scene_routes(routes):
         sr.ensure(st)
@@ -333,7 +333,7 @@ class Scene:
                                  f"indices must be (E, 2), got {tuple(it.shape)}")
             e = it.shape[0]
             if e > _wire.MAX_BATCH_POINTS:
-                raise ValueError(f"{e} edges, more than {_wire.MAX_BATCH_POINTS} in a batch")
+                raise ValueError(_wire.over_batch_limit(e, "edges", _wire.MAX_BATCH_POINTS))
             if color_per == _wire.COLOR_PER_STRIP:
                 raise ValueError("color_per='strip' needs strip_lengths")
             if color_per is None and colored:
@@ -351,7 +351,7 @@ class Scene:
                 rows_ok, rows = (lambda r: r == v), "V"
         elif strip_lengths is None:
             if v % 2:
-                raise ValueError(f"segments need an even number of vertices, got {v}")
+                raise ValueError(_wire.odd_segment_vertices(v))
             if color_per in (_wire.COLOR_PER_STRIP, _wire.COLOR_PER_EDGE):
                 raise ValueError(f"color_per={color_per!r} needs "
                                  f"{'strip_lengths' if color_per == 'strip' else 'indices'}")
@@ -376,10 +376,10 @@ class Scene:
                 if _device.of(sl.device).host and s_count:
                     total, low = int(sl.sum()), int(sl.min())
             if s_count > _wire.MAX_BATCH_ITEMS:
-                raise ValueError(f"{s_count} strips, more than {_wire.MAX_BATCH_ITEMS} in a batch")
+                raise ValueError(_wire.over_batch_limit(s_count, "strips", _wire.MAX_BATCH_ITEMS))
             if total is not None:
                 if s_count and low < 1:
-                    raise ValueError("every strip length is at least 1")
+                    raise ValueError(_wire.STRIP_LENGTH_REFUSED)
                 if total != v:
                     raise ValueError(f"the strip lengths add up to {total}, not to the {v} "
                                      "vertices of positions")
@@ -516,8 +516,7 @@ class Scene:
                 raise ValueError(f"corners must be (N, 4) as (x0, y0, x1, y1), got "
                                  f"{tuple(ct4.shape)}")
             if ct4.shape[0] > _wire.MAX_BATCH_ITEMS:
-                raise ValueError(f"{ct4.shape[0]} boxes, more than {_wire.MAX_BATCH_ITEMS} in a "
-                                 "batch")
+                raise ValueError(_wire.over_batch_limit(ct4.shape[0], "boxes", _wire.MAX_BATCH_ITEMS))
             c, h = None, None
             n = ct4.shape[0]
         else:
@@ -620,8 +619,7 @@ class Scene:
             if it.ndim != 2 or it.shape[1] != 3:
                 raise ValueError(f"indices must be (T, 3), got {tuple(it.shape)}")
             if it.shape[0] > _wire.MAX_BATCH_POINTS:
-                raise ValueError(f"{it.shape[0]} triangles, more than {_wire.MAX_BATCH_POINTS} "
-                                 "in a batch")
+                raise ValueError(_wire.over_batch_limit(it.shape[0], "triangles", _wire.MAX_BATCH_POINTS))
             extra["indices"] = it
         if normals is not None:
             nt = _array(normals, "normals", "float")
@@ -685,8 +683,7 @@ class Scene:
             if form is None:
                 raise ValueError("encoded image bytes must be one JPEG or PNG frame")
             if len(data) > _wire.MAX_ENCODED_BYTES:
-                raise ValueError(f"an encoded frame of {len(data)} bytes, more than "
-                                 f"{_wire.MAX_ENCODED_BYTES}")
+                raise ValueError(_wire.over_encoded_limit(len(data)))
             params.update(form=_wire.FORM_ENCODED, format=form)
             spec = _Spec(_wire.PART_IMAGE, None, None, None, 0, None, None, params,
                          encoded=data)

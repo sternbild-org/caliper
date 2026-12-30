@@ -61,23 +61,13 @@ PickFields ui_pick_fields(const std::string& panel, const nlohmann::json& fields
 // are left out.
 nlohmann::json pick_fields_json(const PickFields& fields);
 
-// One input of the dependency index: a control's value, a state variable, a
-// panel's last pick, the cursor, or the generation of a source.
+// One input that a reference reads: a control's value, a state variable, a
+// panel's last pick, or the cursor.
 struct InputKey {
-    enum class Kind { control, state, selection, cursor, source };
+    enum class Kind { control, state, selection, cursor };
     Kind kind = Kind::state;
     std::string id;
     bool operator<(const InputKey& o) const { return kind != o.kind ? kind < o.kind : id < o.id; }
-    bool operator==(const InputKey& o) const { return kind == o.kind && id == o.id; }
-};
-
-// One reader of references: a source step, a panel's options or slot, an
-// entity, an annotation, a bound text, or the params of a program.
-// `path` is its document path ("source[2].transform[0]", "panel[1].options").
-struct ReaderId {
-    std::string path;
-    bool operator<(const ReaderId& o) const { return path < o.path; }
-    bool operator==(const ReaderId& o) const { return path == o.path; }
 };
 
 class ValueStore {
@@ -140,18 +130,6 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-};
-
-// The readers of each input, built after each blueprint change.
-class DependencyIndex {
-public:
-    void rebuild(const blueprint::Blueprint& blueprint);
-    std::vector<ReaderId> readers_of(const InputKey& input) const;
-    // blueprint.reference_cycle: each cycle through a control's `follow` write.
-    std::vector<blueprint::Diagnostic> cycles() const;
-
-private:
-    std::map<InputKey, std::vector<ReaderId>> readers_;
 };
 
 }  // namespace caliper_builder

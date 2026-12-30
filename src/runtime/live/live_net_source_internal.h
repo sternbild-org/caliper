@@ -9,8 +9,10 @@
 #include "runtime/live/live_net_series_inbox.h"
 #include "runtime/live/live_net_snapshot_slots.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace caliper_live {
 
@@ -30,6 +32,10 @@ struct NetView : NetPublishedView {
     NetSeriesInbox series;
     NetSceneInbox scene;
 };
+
+inline bool has_cap(const std::vector<std::string>& caps, const char* cap) {
+    return std::find(caps.begin(), caps.end(), cap) != caps.end();
+}
 
 inline std::string str_or(const caliper_net::Json* j, const char* fallback) {
     return j && j->is_string() ? j->as_string() : std::string(fallback);

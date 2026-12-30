@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <core/blueprint/blueprint.h>
+#include <core/blueprint/state.h>
 
 namespace caliper_builder::blueprint::detail {
 
@@ -34,6 +35,16 @@ const std::vector<std::string>& control_kind_names();
 const std::vector<std::string>& control_option_names();
 // The values of a scene panel's option `up`.
 const std::vector<std::string>& scene_up_axes();
+// The fields of a pick (Pick Fields) and the type of the value of each.
+struct PickField {
+    const char* name;
+    StateType type;
+};
+const std::vector<PickField>& pick_fields();
+const PickField* find_pick_field(std::string_view name);  // nullptr for another name
+std::vector<std::string> pick_field_names();
+// The refusal of `name` where a pick in a panel gives the value.
+std::string unknown_pick_field(std::string_view name);
 bool contains(const std::vector<std::string>& list, std::string_view s);
 std::string join(const std::vector<std::string>& list);  // "a, b and c"
 
