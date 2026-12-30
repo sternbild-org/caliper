@@ -2592,6 +2592,26 @@ copies = [
     { file = "src/agent/mcp/loopback_http.h", pattern = 'std::size_t max_header_count = (?P<value>\d+);' },
 ]
 
+[limit.command_server_max_content_length_digits]
+summary = "Maximum number of digits in the Content-Length field of a command server request."
+source = "Input bound. Measure Content-Length field lengths and the cost to parse them for command requests."
+status = "active"
+class = "input_safety"
+value = 18
+copies = [
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr std::size_t kMaxContentLengthDigits = (?P<value>\d+);' },
+]
+
+[limit.command_server_listen_backlog]
+summary = "Number of pending connections that the command server asks the system to queue."
+source = "Input bound. Measure connection bursts and queue memory on each platform."
+status = "active"
+class = "input_safety"
+value = 64
+copies = [
+    { file = "src/core/session/platform/command_server_posix.cpp", pattern = 'constexpr int kPendingConnections = (?P<value>\d+);' },
+]
+
 [limit.command_server_max_drain_bytes]
 summary = "Maximum unread request bytes drained before CommandServer closes a refused connection."
 source = "8 MiB drain cap in src/core/session/platform/command_server_posix.cpp."

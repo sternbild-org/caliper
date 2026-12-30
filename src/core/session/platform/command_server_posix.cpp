@@ -455,7 +455,8 @@ struct CommandServer::Impl {
         std::size_t length = 0;
         const std::string cl = header(req, "content-length");
         if (!cl.empty()) {
-            if (cl.size() > 18) return error_response(413, "The body is larger than 1 MiB.");
+            constexpr std::size_t kMaxContentLengthDigits = 18;
+            if (cl.size() > kMaxContentLengthDigits) return error_response(413, "The body is larger than 1 MiB.");
             for (char c : cl)
                 if (!std::isdigit(static_cast<unsigned char>(c))) return error_response(400, "Content-Length is not a number.");
             length = static_cast<std::size_t>(std::stoull(cl));
@@ -689,7 +690,9 @@ Error CommandServer::start() {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(im.options.port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(fd, 64) != 0) {
+    // A larger queue accepts more connection bursts but uses more socket memory.
+    constexpr int kPendingConnections = 64;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(fd, kPendingConnections) != 0) {
         ::close(fd);
         return Error(caliper_codes::kServerPortTaken,
                      "The port " + std::to_string(im.options.port) + " cannot be bound on 127.0.0.1.");

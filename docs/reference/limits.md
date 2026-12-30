@@ -266,6 +266,8 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `ws_max_header_bytes` | `16384` | None | Maximum byte size of an HTTP request or response head in WebSocket and loopback HTTP. | 16 KiB header bound shared by ws.h, command_server.h, and loopback_http.h (HTTP 431 above). |
 | `ws_max_connections` | `1024` | None | Maximum concurrent TCP connections accepted by the WebSocket server. | Socket exhaustion guard in caliper_net::Options inside src/protocol/net/ws.h. |
 | `command_server_max_headers` | `100` | None | Maximum HTTP header fields accepted on one local HTTP request or response. | 100-header cap shared by command_server_posix.cpp and loopback_http.h. |
+| `command_server_max_content_length_digits` | `18` | None | Maximum number of digits in the Content-Length field of a command server request. | Input bound. Measure Content-Length field lengths and the cost to parse them for command requests. |
+| `command_server_listen_backlog` | `64` | None | Number of pending connections that the command server asks the system to queue. | Input bound. Measure connection bursts and queue memory on each platform. |
 | `command_server_max_drain_bytes` | `8388608` | None | Maximum unread request bytes drained before CommandServer closes a refused connection. | 8 MiB drain cap in src/core/session/platform/command_server_posix.cpp. |
 | `hub_max_viewers` | `256` | None | Maximum concurrent viewer WebSocket connections served by one hub. | 256-viewer hub cap documented in docs/python/stream-links.md and src/protocol/net/hub.h. |
 | `hub_max_producers` | `64` | None | Maximum concurrent live producer sessions accepted by one hub. | 64-producer hub cap in HubOptions inside src/protocol/net/hub.h. |
