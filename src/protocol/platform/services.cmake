@@ -39,3 +39,6 @@ else()
         target_sources(caliper_system PRIVATE ${_platform}/environment_${CALIPER_OS}.cpp)
     endif()
 endif()
+
+# A wrong link that the check of this pull request must reject.
+target_link_libraries(caliper_system PRIVATE caliper_gfx)
