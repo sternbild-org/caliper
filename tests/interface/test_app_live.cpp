@@ -219,7 +219,9 @@ std::string app_output(const Proc& app) {
 // Waits until the app's output holds `needle`, reading as it goes. False when the app ended or its
 // input script stopped first.
 bool app_says(Proc& app, const std::string& needle) {
-    return eventually(app, [&] { return app.text.find(needle) != std::string::npos; });
+    if (eventually(app, [&] { return app.text.find(needle) != std::string::npos; })) return true;
+    MESSAGE(app_output(app));
+    return false;
 }
 
 std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::string& script = {}) {
