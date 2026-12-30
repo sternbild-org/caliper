@@ -412,7 +412,7 @@ def test_the_app_draws_a_scene_from_caliper_serve(monkeypatch):
         line = app.wait_for(lambda l: l.startswith("[ui] where landscape "), count=2)
         assert line is not None, "\n".join(app.lines[-40:])
         where = Where(line)
-        # draw_scene in live_views_draw.cpp truncates each scaled dimension for the render target.
+        # draw_scene in live_scene_panel.cpp truncates each scaled dimension for the render target.
         assert where.area[2] > 0 and where.area[3] > 0
         assert where.target_px == (int(where.area[2] * where.scale), int(where.area[3] * where.scale))
 

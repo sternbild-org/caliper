@@ -15,7 +15,7 @@ TEST_CASE("a deferred key mask stays active until the frame takes it or cancels 
     marks.finish_key_mask_frame(false);
     CHECK_FALSE(marks.release_key_mask_frame());
     REQUIRE(marks.begin_key_mask_frame());
-    marks.commit_key_mask_frame();
+    marks.finish_key_mask_frame(true);
     CHECK_FALSE(marks.release_key_mask_frame());
 }
 

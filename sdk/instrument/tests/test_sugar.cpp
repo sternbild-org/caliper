@@ -1,3 +1,4 @@
+// Checks instrument descriptors and lifecycle calls across the C++ and C interfaces.
 #include <doctest/doctest.h>
 #include <caliper/caliper.hpp>
 #include <caliper/fixture_host.h>

@@ -296,6 +296,8 @@ def test_the_key_is_taken_and_every_override_removed():
     key, status = keyguard.take_key_from_environment(env)
     assert status == keyguard.KeyStatus.PRESENT and key.reveal() == FAKE_KEY
     assert env == {"HOME": "/home/you"}
+    env = dict.fromkeys(keyguard.OVERRIDE_ENV, "x")
+    assert keyguard.take_key_from_environment(env) == (None, keyguard.KeyStatus.MISSING) and env == {}
     assert FAKE_KEY not in repr(key) and FAKE_KEY not in str(key) and FAKE_KEY not in f"{key}"
     with pytest.raises(TypeError):
         import pickle

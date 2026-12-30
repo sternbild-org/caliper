@@ -5,9 +5,12 @@
 #include "cli/demo_catalog.h"
 #include "cli/demo_status.h"
 #include "cli/platform/tools.h"
+#include "core/workspace/workspace_files.h"
+#include "protocol/base/app_paths.h"
 #include "protocol/net/json.h"
 
 #include <filesystem>
+#include <map>
 #include <ostream>
 #include <string>
 #include <system_error>
@@ -22,6 +25,15 @@ namespace {
 void remove_empty_folder(const fs::path& path) {
     std::error_code ec;
     if (fs::is_directory(path, ec) && fs::is_empty(path, ec)) fs::remove(path, ec);
+}
+
+std::error_code prepare_model_folders(const fs::path& demo_dir) {
+    std::error_code ec;
+    for (const char* name : {"hf", "torch"}) {
+        fs::create_directories(demo_dir / "models" / name, ec);
+        if (ec) break;  // A successful call would clear the previous error.
+    }
+    return ec;
 }
 
 }  // namespace
@@ -46,8 +58,7 @@ bool DemoFolder::prepare_install(std::ostream& err) {
     std::error_code ec;
     created_runtime_root = !fs::exists(runtime_path, ec);
     rollback = true;
-    fs::create_directories(demo_dir / "models" / "hf", ec);
-    if (!ec) fs::create_directories(demo_dir / "models" / "torch", ec);
+    ec = prepare_model_folders(demo_dir);
     if (ec) err << "caliper: could not create " << demo_dir.string() << ": " << ec.message() << "\n";
     return !ec;
 }
@@ -58,9 +69,7 @@ void DemoFolder::keep_installation() {
 
 bool DemoFolder::prepare_update(std::ostream& err) const {
     // An update works in place. It never takes ownership of the existing tree.
-    std::error_code ec;
-    fs::create_directories(demo_dir / "models" / "hf", ec);
-    fs::create_directories(demo_dir / "models" / "torch", ec);
+    const std::error_code ec = prepare_model_folders(demo_dir);
     if (ec) err << "caliper: cannot prepare demo folders in " << demo_dir.string() << ": " << ec.message() << "\n";
     return !ec;
 }
@@ -70,6 +79,25 @@ int DemoFolder::remove(const DemoInstallOptions& opts, std::ostream& out, std::o
     if (!fs::exists(demo_dir, ec) && !fs::is_symlink(demo_dir, ec)) {
         err << "caliper: demo '" << demo.id << "' is not installed\n";
         return 1;
+    }
+
+    // The runtime and app data can share a workspace. Lock each existing
+    // checkpoint once and keep the handles until removal ends.
+    const auto app_workspace = fs::path(caliper::demo_workspaces_root()) / demo.id / "workspace";
+    std::map<fs::path, caliper_workspace::WorkspaceLock> locks;
+    for (const auto& workspace : {demo_dir, demo_dir / "workspace", app_workspace}) {
+        if (fs::exists(workspace / "session/.caliper-files.lock", ec)) {
+            const auto root = fs::canonical(workspace, ec);
+            if (!ec) locks.try_emplace(root, root, ec, "session", false);
+        }
+        if (ec == std::errc::resource_unavailable_try_again) {
+            err << "caliper: an app has demo '" << demo.id << "' open\n";
+            return 1;
+        }
+        if (ec) {
+            err << "caliper: could not check " << workspace.string() << ": " << ec.message() << "\n";
+            return 1;
+        }
     }
 
     emit_progress(opts, "Removing " + demo.title + "...");

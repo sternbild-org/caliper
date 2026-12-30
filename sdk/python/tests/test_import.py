@@ -73,3 +73,14 @@ def test_publish_module_alias():
     import caliper._publish as core_publish
     import caliper.interp._publish as interp_publish
     assert interp_publish is core_publish
+
+
+def test_package_exports_each_public_name_once():
+    import caliper
+
+    public = {}
+    exec("from caliper import *", public)
+    assert len(caliper.__all__) == len(set(caliper.__all__))
+    assert set(public) - {"__builtins__"} == set(caliper.__all__)
+    for name in caliper.__all__:
+        assert public[name] is getattr(caliper, name)

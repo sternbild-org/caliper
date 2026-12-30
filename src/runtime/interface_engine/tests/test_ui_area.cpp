@@ -1,8 +1,10 @@
+// Checks UI area layout, input isolation and recovery from nested scope faults.
 #include "../../../../tests/support/interface_engine/test_clock.h"
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm.h"

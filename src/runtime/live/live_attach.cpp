@@ -9,6 +9,7 @@
 #include "runtime/live/live_activity.h"
 #include "runtime/live/live_net_source.h"
 #include "compute/live/live_shm.h"
+#include "compute/live/live_stream_discovery.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -20,7 +21,6 @@ namespace caliper_live {
 namespace {
 constexpr uint64_t kRelistNs = 1000ull * 1000 * 1000;   // the list refreshes once a second
 constexpr uint64_t kStatsNs = 1000ull * 1000 * 1000;    // fps / latency over the last second
-constexpr const char* kAttachPrefix = "live_attach: ";
 }  // namespace
 
 // ---- row text ------------------------------------------------------------------
@@ -83,9 +83,10 @@ bool SessionList::refresh(bool force) {
     // The shared-memory sessions, then the caliper.serve() streams, newest
     // first together.
     std::string err;
-    std::vector<SessionEntry> streams;
+    std::vector<SessionEntry> runs, streams;
     const std::string r = root();
-    const bool sessions_ok = list_runs(r, &sessions_, &err);
+    const bool sessions_ok = list_runs(r, &runs, &err);
+    sessions_ = std::move(runs);   // empty after a failed scan
     if (!list_streams(r, &streams, sessions_ok ? &err : nullptr)) streams.clear();
     if (sessions_ok && err.empty()) error_.clear();
     else error_ = err;
@@ -158,7 +159,7 @@ bool Attachment::attach(caliper_host::HostRenderer* renderer, const std::string&
 
 bool Attachment::attach_url(caliper_host::HostRenderer* renderer, const std::string& url,
                             std::string* err, std::function<bool()> producer_runs) {
-    return attach_with(renderer, &caliper_core_live_attach_url, url, "live_attach_url: ", err, std::move(producer_runs));
+    return attach_with(renderer, &caliper_core_live_attach_url, url, kAttachUrlPrefix, err, std::move(producer_runs));
 }
 
 bool Attachment::attach_with(caliper_host::HostRenderer* renderer, const std::function<int(CaliperCore*, const char*)>& go,
@@ -187,7 +188,8 @@ bool Attachment::attach_with(caliper_host::HostRenderer* renderer, const std::fu
     window_ns_ = now_ns();
     activity_ = begin_viewer_activity("caliper: attached to a live session");
     refresh_status(/*reset_window=*/true);
-    unanswered_ = status_.pending && !caliper_live_stream(core_);
+    // A hub can answer before it has a producer for this session.
+    unanswered_ = status_.pending;
     if (!unanswered_) events_.push_back(Event::Attached);
     return true;
 }
@@ -205,13 +207,13 @@ int Attachment::poll() {
     const bool reset = t - window_ns_ >= kStatsNs;
     if (reset) window_ns_ = t;
     refresh_status(reset);
+    const auto* net = dynamic_cast<const NetSource*>(caliper_live_stream(core_));
     if (unanswered_ && !status_.pending) {
         unanswered_ = false;
-        events_.push_back(Event::Attached);
+        if (!net || status_.alive) events_.push_back(Event::Attached);
     }
     // A lost connection can resume. Only the source can distinguish
     // reconnection from a producer end.
-    const auto* net = dynamic_cast<const NetSource*>(caliper_live_stream(core_));
     const bool ended = net ? net->attachment_state() == NetSource::AttachmentState::ended : !status_.alive;
     if (ended && !ended_) {
         ended_ = true;

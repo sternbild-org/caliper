@@ -26,7 +26,7 @@ namespace caliper_host {
 namespace {
 
 // The folder of the WebAssembly files that draw the instrument page
-// (api_server.h, kBlueprintAssets): CALIPER_WEB_DIR
+// (api_server.h, kBlueprintAssets): CALIPER_WEB_DIR alone
 // when set, else web/ in the app bundle's Resources or beside the executable,
 // else, for a build folder inside the source tree (as the CMake presets make
 // it), the Python package's _web folder of that tree, where
@@ -35,9 +35,9 @@ namespace {
 std::string find_blueprint_assets_dir() {
     namespace fs = std::filesystem;
     std::vector<fs::path> tries;
-    if (const char* env = std::getenv(caliper_env::kWebDir); env && *env) tries.emplace_back(fs::path(env));
-    const std::string exe = caliper::executable_dir();
-    if (!exe.empty()) {
+    if (const char* env = std::getenv(caliper_env::kWebDir); env && *env) {
+        tries.emplace_back(env);
+    } else if (const std::string exe = caliper::executable_dir(); !exe.empty()) {
         tries.push_back(fs::path(exe) / ".." / "Resources" / "web");
         tries.push_back(fs::path(exe) / "web");
         tries.push_back(fs::path(exe) / ".." / "sdk" / "python" / "caliper" / "_web");
@@ -86,7 +86,6 @@ bool AppApi::start(const CommandLine& cl, const std::string& capture_unavailable
     o.log = [](const std::string& line) { caliper_host::StderrLine() << "[api] " << line; };
     auto server = std::make_unique<caliper_api::Server>(std::move(o));
     server->set_command_gateway(gateway_);
-    if (audio_lookup_) server->set_audio_lookup(audio_lookup_);
     if (!server->start(err)) {
         if (cl.api_port < 0)
             *err += "; is another Caliper running with --api? Choose a port with --api-port";
@@ -193,6 +192,10 @@ bool AppApi::viewer_link_possible(const std::string& instrument, std::string* wh
     if (caliper_api::blueprint_page_html().empty())
         return refuse(std::string("this build has no ") + std::string(caliper_names::kProductWebTitle));
     if (!viewer_instrument_id(instrument)) return refuse("the instrument's id cannot be a link");
+    // Without these files the page draws no instrument and cannot name the cause.
+    if (find_blueprint_assets_dir().empty())
+        return refuse("the app found no WebAssembly views. Run python3 tools/package/build_wasm.py, "
+                      "then build the app again");
     return true;
 }
 
@@ -220,7 +223,7 @@ void AppApi::stop() {
     if (!server_) return;
     // Every agent's file and token go with the API, and the browser session.
     while (!agent_files_.empty()) revoke_agent_file(agent_files_.front().path);
-    server_->end_session("the app stopped its API");
+    server_->end_session(caliper_api::Server::kStopped);
     server_->stop();
     server_.reset();
     if (!file_text_.empty()) caliper_net::remove_hub_file(file_, file_text_);

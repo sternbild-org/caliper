@@ -1,3 +1,4 @@
+// Collects completed key mask readbacks for native draws.
 #include "runtime/draw/key_mask.h"
 
 namespace caliper_draw {

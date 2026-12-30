@@ -7,9 +7,8 @@
 #                                  agent's context bundle
 #   caliper_builder_session_host   the strict loopback HTTP server of the
 #                                  command endpoints (POSIX; a stub on Windows)
-#   caliper-builder-host           a headless development tool that stands in
-#                                  for the app's command endpoints until the
-#                                  wiring
+#   caliper-builder-host           a test tool that stands in for the app's
+#                                  command endpoints
 if(NOT TARGET caliper_builder_loaders)
     message(STATUS "caliper_builder: the session module needs the loaders module and is skipped")
     return()
@@ -109,10 +108,12 @@ if(NOT MSVC)
     target_compile_options(caliper_builder_session_host PRIVATE -Wall -Wextra)
 endif()
 
-add_executable(caliper-builder-host platform/api_stand_in_${_session_api}.cpp)
-target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
-# The development host and core tests validate the format of fixture sources.
-target_include_directories(caliper-builder-host PRIVATE "${_caliper_repo_root}/tests")
+if(BUILD_TESTS)
+    # The tests start this host in place of the app's command endpoints.
+    add_executable(caliper-builder-host "${_caliper_repo_root}/tests/support/builder/platform/builder_host_${_session_api}.cpp")
+    target_link_libraries(caliper-builder-host PRIVATE caliper_builder_session_host)
+    target_include_directories(caliper-builder-host PRIVATE "${_caliper_repo_root}/tests")
+endif()
 
 caliper_builder_add_tests(session KEEP_MAC
     SOURCES
@@ -185,4 +186,12 @@ if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper_builder_session_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
+endif()
+# The stop test of the stand-in host is in the subprocess suite, because the hosted linux job runs that suite and does
+# not build the session suite.
+if(BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_builder_subprocess_tests PRIVATE tests/platform/test_stand_in_stop_linux.cpp)
+    add_dependencies(caliper_builder_subprocess_tests caliper-builder-host)
+    target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
+        CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>")
 endif()

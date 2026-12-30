@@ -1,3 +1,4 @@
+// SlotImage gives a view access to the texture and pixels of an image slot.
 // The image retains the slot through hover and the last UI submission that samples it.
 #pragma once
 

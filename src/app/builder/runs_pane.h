@@ -7,9 +7,8 @@
 // What it shows: a popup over the page, a share of the window, with the runs
 // of the model runner (ModelRunner::list()) as a table, one row each: Id,
 // State, Script, Parent, Step and Detail (the exit code, "stopping" or why
-// the run failed), with Stop when the run state permits it. The second
-// table shows runs from the metrics store and their latest scalar points. Under
-// both tables, the form of a start: Script (a field, and the workspace's Python
+// the run failed), with Stop when the run state permits it. Below the
+// table are the fields to start a run: Script (a field, and the workspace's Python
 // scripts as choices), Arguments, Parameters ("lr=0.01 momentum=0.9") and Id,
 // which holds a free ID from the name of the script.
 //
@@ -35,7 +34,6 @@
 
 #include <functional>
 #include <future>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,7 +45,6 @@ class Session;
 namespace caliper_host {
 
 struct BlueprintLook;
-struct MetricsRunSnapshot;
 
 // A rectangle of the layout, in the window's coordinates.
 struct RunsRect {
@@ -111,7 +108,6 @@ struct RunsPanelMetrics {
 struct RunsPanelLayoutInput {
     RunsRect area;                        // the work area the popup sits in
     int runs = 0;                         // hosted run rows
-    int metric_rows = 0;
     std::vector<std::string> scripts;     // the script choices, as their buttons read
     std::string card;                     // the card text; empty while no card is open
     bool problem = false;                 // a line for the last problem
@@ -125,7 +121,7 @@ struct RunsPanelLayout {
     static constexpr int kColumns = 6;    // Id, State, Script, Parent, Step, Detail
     float column_x[kColumns] = {};        // the left edge of each column
     float column_w[kColumns] = {};
-    RunsRect hosted_rows, metric_header, metric_rows;
+    RunsRect hosted_rows;
     RunsRect stop;                       // Position relative to the top of a hosted row
     RunsRect empty;                       // "No runs", when there are none
     RunsRect form_title;
@@ -158,10 +154,8 @@ public:
     // workspace is open), its model runner (null without one) and whether a
     // long command holds the session's registry. Reads the runs while the
     // panel is open, the session's card of the command in flight while the
-    // registry is free, and the answer of that command. The metrics snapshot
-    // comes from the catalog's background refresh.
-    void frame(caliper_builder::Session* session, caliper_builder::ModelRunner* runner, bool busy = false,
-               std::shared_ptr<const MetricsRunSnapshot> metrics = {});
+    // registry is free, and the answer of that command.
+    void frame(caliper_builder::Session* session, caliper_builder::ModelRunner* runner, bool busy = false);
     // The popup in the work area (x, y, w, h), while open.
     void draw(float x, float y, float w, float h, const BlueprintLook& look);
 
@@ -212,7 +206,6 @@ private:
     caliper_builder::ModelRunner* runner_ = nullptr;
     std::string workspace_;   // of the scripts read last
     std::vector<caliper_builder::RunEntry> runs_;
-    std::shared_ptr<const MetricsRunSnapshot> metrics_;
     std::vector<std::string> scripts_;
     std::string script_, args_, params_, id_;
     std::string card_;                 // the text of the session's card of the call in flight

@@ -261,8 +261,7 @@ Composed compose_derive(const blueprint::Piece& piece, const Resolved& resolved,
         const std::uint64_t most = std::uint64_t(pl::kCountMax) *
                                    (r.layout.element ? blueprint::narrow_per_word(*r.layout.element) : 1u);
         if (r.kind == blueprint::ResourceKind::buffer && (r.count == 0 || r.count > most))
-            return fail(refuse(kProgramBadResource, "The buffer " + r.id + " has a count outside 1 to " +
-                                                        std::to_string(most) + "."));
+            return fail(refuse(kProgramBadResource, blueprint::buffer_count_outside(r.id, most)));
         if (r.kind == blueprint::ResourceKind::texture &&
             (r.width == 0 || r.height == 0 || r.width > pl::kTextureSideMax || r.height > pl::kTextureSideMax))
             return fail(refuse(kProgramBadResource, "The texture " + r.id + " has a side outside 1 to 8,192."));

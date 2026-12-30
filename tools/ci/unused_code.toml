@@ -1,0 +1,13 @@
+[[vulture]]
+Name = "CAP_TEXT"
+File = "sdk/python/caliper/_wire_recordings.py"
+Class = "Provisional wire"
+Reason = "definition of the provisional wire 3.2, decided with the wire step of One Name per Concept"
+Caller = "No sender for the TEXT capability in Caliper Net 3.2."
+
+[[vulture]]
+Name = "TEXT_RETAIN_MIN"
+File = "sdk/python/caliper/_wire_recordings.py"
+Class = "Provisional wire"
+Reason = "definition of the provisional wire 3.2, decided with the wire step of One Name per Concept"
+Caller = "No sender for the TEXT retention rule in Caliper Net 3.2."

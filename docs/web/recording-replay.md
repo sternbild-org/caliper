@@ -20,6 +20,8 @@ A `.calrec` file holds concatenated binary frames of the [Caliper Net](../refere
 
 For each view, `ReplaySource` supplies the latest snapshot at or before the selected step. The view stays empty before its first snapshot. If you move back to a step before that snapshot, the view hides the previous picture. Static recordings are read-only. The viewer sends no events over the network.
 
+A series view shows its samples up to the selected step, each at its absolute index. The gaps in a decimated series stay empty. The timeline holds only recorded steps, and a sample without a step shows with the sample before it. If no sample of a series has a step, the sample indices are the steps.
+
 ## Static Page Setup
 
 Serve four asset groups from your web root over `https://` or loopback `http://` (`127.0.0.1` or `localhost`):

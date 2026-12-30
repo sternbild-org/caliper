@@ -85,7 +85,7 @@ struct Placer {
                 const float length = std::max(0.0f, total - gaps);
                 std::vector<float> mins;
                 for (const auto& c : n.children) {
-                    const BlueprintRect ms = blueprint_layout_min_size(c, m, &blueprint);
+                    const BlueprintRect ms = blueprint_layout_min_size(c, m, blueprint);
                     mins.push_back(across ? ms.w : ms.h);
                 }
                 std::vector<float> shares;
@@ -277,15 +277,11 @@ std::optional<float> blueprint_layout_fixed_height(const blueprint::LayoutNode& 
     return std::nullopt;
 }
 
-BlueprintRect blueprint_layout_min_size(const blueprint::LayoutNode& n, const BlueprintLayoutMetrics& m) {
-    return blueprint_layout_min_size(n, m, nullptr);
-}
-
-BlueprintRect blueprint_layout_min_size(const blueprint::LayoutNode& n, const BlueprintLayoutMetrics& m, const blueprint::Blueprint* blueprint) {
+BlueprintRect blueprint_layout_min_size(const blueprint::LayoutNode& n, const BlueprintLayoutMetrics& m, const blueprint::Blueprint& blueprint) {
     switch (n.kind) {
         case blueprint::LayoutNode::Kind::panel:
-            if (blueprint && !blueprint->find_panel(n.panel))
-                if (const blueprint::Control* c = blueprint->find_control(n.panel))
+            if (!blueprint.find_panel(n.panel))
+                if (const blueprint::Control* c = blueprint.find_control(n.panel))
                     return {0, 0, n.min ? std::round((float)(*n.min)[0] * m.char_w) : m.min_control_w,
                             control_height(*c, m)};
             if (n.min) return {0, 0, std::round((float)(*n.min)[0] * m.char_w), std::round((float)(*n.min)[1] * m.line_h)};
@@ -312,10 +308,6 @@ BlueprintRect blueprint_layout_min_size(const blueprint::LayoutNode& n, const Bl
         }
     }
     return {};
-}
-
-std::vector<float> blueprint_layout_shares(float length, const std::vector<float>& mins, double ratio) {
-    return blueprint_layout_shares(length, mins, ratio, {});
 }
 
 std::vector<float> blueprint_layout_shares(float length, const std::vector<float>& mins, double ratio,

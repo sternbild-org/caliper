@@ -282,7 +282,7 @@ The cursor has the same rule for the transport and for a step slider. The next r
 
 Caliper App and Caliper Web use the same draw order for the status strip, instrument and page cover. Each window checks the source phase of its visible panels in the frame. It also waits for its own GPU uploads and first draw. A panel in a hidden tab does not delay the cover.
 
-The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. The app and browser read them from the same frame.
+The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. After Detach, the page discards late evaluation replies from the previous attachment. The app and browser read notices from the same frame.
 
 A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
 

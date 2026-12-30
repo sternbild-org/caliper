@@ -16,7 +16,7 @@ flowchart LR
     pump -->|state updates| app
 ```
 
-Background threads perform socket reads and coalesced writes, and they encode snapshot and series frames. The caller thread encodes scene, control, and selection frames before it queues them. As a result, the producer loop never waits on a viewer.
+Background threads perform socket reads and coalesced writes, and they encode snapshot and series frames. The caller thread encodes control and selection frames before it queues them. It also encodes the scene frames that the connection takes at once. The pump thread of the session encodes the scene messages that wait. As a result, the producer loop never waits on a viewer.
 
 ## Direct Server and Hub Modes
 
@@ -32,6 +32,10 @@ When you call `serve()` without custom tokens, the session makes a random 16-byt
 During the handshake, the session and each viewer exchange `HELLO` and `WELCOME` flags under [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
 
 The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session has one control setting for both, and a call of `serve()` or `connect()` changes it only when its option `control` has a value. A new setting counts at once for each open connection. The session has one setting for GPU programs, which permits them at the start. The option `programs` of `serve()` and `connect()` changes it only when it has a value, and `enable_programs()` changes it directly. The session advertises `programs` while the setting permits them, and each open connection learns a new setting. A setting that permits no programs also removes the installed ones. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
+
+## Program Outputs
+
+The session publishes the output of a GPU program at `step()`. A tensor or pixels output is the view `program.<id>`, and a geometry output is a batch of its scene. A 2-D scene takes the first two columns of the positions. When a program writes colors and values, the scene takes the colors. When a view cannot take an output, the step continues and the program stays installed. The session then writes the reason to the standard error, one time for each program.
 
 ## Latest-Wins Snapshots and Data Views
 
