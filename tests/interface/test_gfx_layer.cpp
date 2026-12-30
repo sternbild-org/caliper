@@ -10,6 +10,7 @@
 #include "../support/gfx/generated_pipelines.h"
 #include "compute/gfx/webgpu_backend.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -647,6 +648,28 @@ TEST_CASE("gfx layer: readback is asynchronous and taken once") {
     CHECK_FALSE(s.gfx.read_texture(t, 3, 0, 2, 1));      // outside the texture
     Texture no_src = s.gfx.create_texture({4, 4, Format::RGBA8Unorm, kSampled});
     CHECK_FALSE(s.gfx.read_texture(no_src, 0, 0, 1, 1));
+}
+
+TEST_CASE("gfx layer: a write of one region keeps the other texels and stays inside the texture") {
+    RecordingBackend gfx;
+    Texture t = gfx.create_texture({4, 3, Format::RGBA8Unorm, kSampled | kCopyDstTex | kCopySrcTex});
+    std::vector<uint8_t> want(4 * 3 * 4, 7);
+    REQUIRE(gfx.write_texture(t, want.data(), 16));
+    std::vector<uint8_t> page(4 * 3 * 4);                // the caller's copy of the whole texture
+    for (size_t i = 0; i < page.size(); ++i) page[i] = uint8_t(i + 100);
+    gfx.take_stats();
+    REQUIRE(gfx.write_texture(t, 1, 1, 2, 2, page.data() + 16 + 4, 16));
+    CHECK(gfx.take_stats().bytes_copied_from_host == 2 * 2 * 4);
+    for (size_t row : {1, 2}) std::copy_n(page.begin() + row * 16 + 4, 8, want.begin() + row * 16 + 4);
+    const Readback rb = gfx.read_texture(t, 0, 0, 4, 3);
+    std::vector<uint8_t> out;
+    REQUIRE(gfx.wait(gfx.last_use(t)));
+    REQUIRE(gfx.take_readback(rb, &out));
+    CHECK(out == want);
+    CHECK_FALSE(gfx.write_texture(t, 3, 0, 2, 1, page.data(), 16));   // past the right edge
+    CHECK_FALSE(gfx.write_texture(t, 0, 2, 1, 2, page.data(), 16));   // past the bottom edge
+    CHECK_FALSE(gfx.write_texture(t, 0, 0, 0, 1, page.data(), 16));
+    CHECK_FALSE(gfx.write_texture(t, 0, 0, 2, 1, page.data(), 4));    // rows shorter than the region
 }
 
 TEST_CASE("gfx layer: import reports its route and the bytes it copied") {

@@ -11,6 +11,7 @@
 #include "runtime/interface_engine/ui_context.h"
 #include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_panel_publication.h"
 #include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
@@ -810,7 +811,7 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
     if (!rejoining) panel->linked_frame_ = ImGui::GetFrameCount();
     if (publish) {
         panel->promote(anchor.origin, anchor.surface, now, out);
-        if (frame_count) *frame_count = out.frames;
+        if (publication) publication->set_frame_count(out.frames);
     }
     const auto gate = caliper::source_gate(now.bound_sources, cursor_step(now));
     out.input_changed = mark_previous || panel->shown_.input_changed(now, gate);

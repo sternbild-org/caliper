@@ -45,7 +45,7 @@ Each host passes `LuauChecks` to `Session::open` and to blueprint validation. Th
 
 `src/app/builder/` holds the UI integration layer between the headless builder session and the ImGui window of the app. Its components cover `app_session.cpp`, `blueprint_page.cpp`, `app_providers.cpp`, `approval_cards.cpp`, `chat_pane.cpp`, `side_chat.cpp`, `inline_chat_surface.cpp`, `agent_settings.cpp`, `builder_pane`, and `runs_pane`. Keep pure blueprint, command, catalog, and session logic in `src/core/`, and keep ImGui rendering and frame-loop integration in `src/app/builder/` and `src/runtime/blueprint_runtime/`.
 
-Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. Both `src/runtime/renderer/` and `src/app/api/` use headers from `src/compute/live/`. The embed core and the tensor bridge use the renderer interfaces. The platform files in `protocol` implement the path and process interfaces in `base`. No two modules in `protocol`, `compute`, `gpu`, `runtime`, `agent`, or `app` include each other. One mutual include remains in `core`, between `text` tests and `blueprint`. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
+Under `src/`, `src/protocol/net/`, `src/compute/gfx/`, and `src/runtime/scene/` include no `pages`, `builder`, `live`, `blueprint_runtime`, or `embed` headers. Both `src/runtime/renderer/` and `src/app/api/` use headers from `src/compute/live/`. The embed core and the tensor bridge use the renderer interfaces. The platform files in `protocol` implement the path and process interfaces in `base`. No two modules in the same layer include each other. [Module Dependencies](system-architecture.md#module-dependencies) lists the directions that CI checks within each layer.
 
 `caliper_gfx` and `caliper_scene` compile both as native C++17 and with Emscripten for WebAssembly. The producer in `src/compute/producer/` uses `src/compute/gfx/`, `src/compute/programs/`, and `caliper::wgsl`, and never GLFW windows, ImGui, `libcaliper`, or the LibTorch C++ binary interface.
 
@@ -66,11 +66,17 @@ Two scripts check host hygiene. CI checks instrument names. The Windows include 
 Property 9 of [System Architecture](system-architecture.md#architecture-properties) applies to product code and tests alike. These rules apply it:
 
 - **File shape.** [Unit of a File](source-file-structure.md#unit-of-a-file) decides what one file holds, and [Split of a File](source-file-structure.md#split-of-a-file) gives the findings that start a split. The reviewer checks each file against both.
-- **Unused code.** Vulture checks Python and knip checks TypeScript for the unused code of property 9. A check confirms that every source file under `src/` belongs to a CMake target.
+- **Unused code.** Vulture checks Python and Knip checks TypeScript for the unused code of property 9. A check confirms that every source file under `src/` belongs to a CMake target.
 - **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides each block: it moves to one shared place, or it stays with a stated reason, such as two tests that read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
 - **Reach of checks.** A check builds or runs each part that the repository declares. Each CMake preset builds in a CI job. Each test belongs to the [Merge Run](testing.md#merge-run) or to the local real-model gate. Each build output names every input file that it copies or reads, thus a changed input builds it again. Each link of the site and the docs resolves in a check. A part that no check reaches gets a check or goes, because nobody knows whether it works.
 
 [CI](ci.md#unused-code) checks for unused code. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change adds no unused file and copies no existing code.
+
+Use one `[[vulture]]` row in `tools/ci/unused_code.toml` for each unused Python constant that the project keeps.
+Give its `Name`, source `File`, `Class`, `Reason` and `Caller`. If no caller exists, say why.
+The check fails if the module no longer defines the constant or Vulture no longer reports it.
+Remove the row when you remove the definition or add a caller.
+A reason cannot suppress an unused import, unreachable code, a Knip error or a CMake membership error.
 
 ## State Changes and Threads
 

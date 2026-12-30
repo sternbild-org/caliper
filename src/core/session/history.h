@@ -291,13 +291,6 @@ public:
     void select_run(const std::string& run);
     std::string run() const override;
     std::uint64_t retained_bytes() const;
-    struct RetainedView {
-        std::int64_t step = 0;
-        TensorData value;
-        std::uint32_t kind = 0;
-        std::vector<std::string> dims;
-    };
-    std::map<std::string, RetainedView> latest_views() const;
     // Clear the active run and all inactive runs.
     void clear();
 
@@ -316,14 +309,13 @@ public:
     // A series retains its newest scalar. configure() fills new source rings
     // from these snapshots, with the source's transforms and history depth.
     void append_view(const std::string& catalog_id, std::int64_t step,
-                     const TensorData& value, bool series = false,
-                     std::uint32_t kind = 0, std::vector<std::string> dims = {});
+                     const TensorData& value, bool series = false);
     // Reserve the payload of incomplete columns before assembly. Completed
     // tensors move from this reservation into the raw view under the same lock.
     bool reserve_frames(const std::string& catalog_id, std::uint64_t bytes);
     // Fill the archive from stamped frames, also when newer snapshots arrived
     // first. Backfill never starts an epoch or changes the live append boundary.
-    void refill_view(const std::string& catalog_id, std::uint32_t kind,
+    void refill_view(const std::string& catalog_id,
                      const std::map<std::int64_t, TensorData>& frames, std::uint64_t pending_bytes);
     void forget_view(const std::string& catalog_id);
     // select_run() and clear() advance the epoch. A frame can submit its
@@ -331,7 +323,7 @@ public:
     std::uint64_t epoch() const;
     // Apply corrections and append stamped samples under one lock. Ignore
     // INT64_MIN (no stamp). Return false for a frame of a previous epoch.
-    bool series_events(const std::string& catalog_id, std::uint32_t kind,
+    bool series_events(const std::string& catalog_id,
                        const SeriesCorrections& corrections, const std::vector<std::int64_t>& tail,
                        const std::vector<float>& tail_values, std::uint64_t seen_epoch);
     // Gives each ring over a stamped live series (the raw ring and each source
@@ -345,7 +337,7 @@ public:
     // `seen_epoch` is epoch() as the caller read it when it made the content:
     // when the owner changed the run or attachment, the
     // content can hold values of the epoch before, so nothing is written.
-    SeriesSync sync_series(const std::string& catalog_id, std::uint32_t kind,
+    SeriesSync sync_series(const std::string& catalog_id,
                            const std::vector<std::int64_t>& steps, const std::vector<float>& values,
                            std::size_t changed_from, std::uint64_t seen_epoch);
 
@@ -426,8 +418,7 @@ private:
     friend class InstrumentHistory;
 
     void append_to(const std::string& catalog_id, std::int64_t step, const TensorData& value,
-                   bool declared_only, bool retain_view = false,
-                   std::uint32_t kind = 0, std::vector<std::string> dims = {});
+                   bool declared_only, bool retain_view = false);
 
     struct Impl;
     // A view keeps the owner alive until it returns its read under the history lock.

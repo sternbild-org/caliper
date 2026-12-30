@@ -16,10 +16,11 @@
 #include "protocol/net/sha1.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
 #include "../support/test_temp.h"
 
 #include "core/commands/tests/agent_exposure.h"
-#include "mcp_child.h"
+#include "../support/mcp_child.h"
 
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>
@@ -1314,6 +1315,37 @@ TEST_CASE("api commands: an api call gets command.needs_approval at once and rea
     CHECK(get(port, "/v0/approvals/ap-999").value() ==
           json{{"approval", "ap-999"}, {"state", "unknown"}});
     CHECK(get(port, "/v0/approvals/a%2Fb").status == 400);
+}
+
+TEST_CASE("api commands: MCP cancellation removes a command before the frame takes it") {
+    SessionApp app;
+    const fs::path file = app.root / "api.json";
+    std::ofstream(file) << json{{"version", 1}, {"pid", ::getpid()}, {"port", app.port()},
+                                {"token", kMcpToken}, {"url", app.server->base_url()}}.dump();
+    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+    caliper_builder::mcp::test::McpChild child({"--api-file", file.string()});
+    REQUIRE(child.request("tools", "tools/list", json::object()).contains("result"));
+
+    // Keep the frame in the drain until the hub releases the request.
+    std::promise<void> entered, release;
+    app.session->queue().post_reply([&entered, gate = release.get_future().share()] {
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+    child.send({{"jsonrpc", "2.0"}, {"id", "waiting"}, {"method", "tools/call"},
+                {"params", {{"name", "catalog_list"}, {"arguments", json::object()},
+                            {"_meta", caliper_builder::mcp::test::modern_meta()}}}});
+    while (app.server->stats().pending == 0) std::this_thread::yield();
+    child.send({{"jsonrpc", "2.0"}, {"method", "notifications/cancelled"}, {"params", {{"requestId", "waiting"}}}});
+    while (app.server->stats().pending != 0) std::this_thread::yield();
+    // Let the hub finish the tick that removed the request before we read its counters.
+    REQUIRE(get(app.port(), "/v0/info").status == 200);
+    CHECK(app.server->stats().timeouts == 0);
+    release.set_value();
+    CHECK(child.request("after", "ping", json::object()).contains("result"));
+    CHECK(child.finish().success());
+    for (const auto& m : child.notes) CHECK(m.value("id", json()) != "waiting");
 }
 
 TEST_CASE("api commands: caliper-mcp drives a session through the app's API server") {

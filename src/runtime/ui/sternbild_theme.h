@@ -212,10 +212,6 @@ ImVec2 menu_padding();
 // Secondary action: a bare word in parchment, 1 px underline on hover.
 bool word_button(const char* label);
 
-// Honest disabled action: the word in faint, and the reason in faint beside it
-// ("Open folder…   not yet available"). Never a silent disabled control.
-void unavailable_action(const char* label, const char* reason);
-
 // Dense booktabs table (SPEC §6.9 in workstation density): wraps BeginTable with
 // no vertical rules, no zebra, header row drawn as labels over a `rule`
 // midrule, a `faint` toprule and bottomrule, rows metric::row tall, scrolling
@@ -231,14 +227,6 @@ void end_table();
 // false leaves the toprule out, for a table that sits right under a heading
 // whose own rule stands in for it.
 void table_header_row(bool top_rule = true, ImFont* ui_font = nullptr);
-
-// Whole-row hit target for the current row (call first, in column 0, then
-// ImGui::SameLine() and draw the cell). Selection uses a teal fill and rule.
-// Use row_text() for cell ink. Returns true on click and sets *double_clicked
-// on a double click.
-bool table_row_selectable(const char* id, bool selected,
-                          bool* double_clicked = nullptr);
-ImU32 row_text(bool selected, ImU32 rest = col::parchment);
 
 // Fixed strips. Each is a viewport side bar (ImGui::BeginViewportSideBar)
 // across the main viewport: the command bar at the top (ground, rule under)

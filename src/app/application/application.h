@@ -94,7 +94,6 @@ private:
     void start_frame_log();
     void log_frame(FrameTrace& trace);
 
-    void set_workspace(std::string dir);
     void reopen_at_launch();
     void configure_workspace_session(caliper_host::AppSession::Options so);
 
@@ -266,8 +265,8 @@ private:
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared
     caliper_host::InstrumentPage page_view_;  // the instrument page: bars, dock space, instrument
     bool popup_open_prev_ = false;    // a popup was open at the end of last frame
-    // F4 Attach to process: the live sessions the landing lists, the one
-    // attached session (hosted core) and what Activity names it by.
+    // The live sessions the landing lists (F4), the one attached session
+    // (hosted core) and what Activity names it by.
     caliper_live::SessionList sessions_;
     caliper_live::Attachment live_;
     caliper_host::StepRate step_rate_;   // of the attached run

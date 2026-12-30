@@ -33,6 +33,7 @@
 
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/interface_engine/ui_foreign_review_card.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/blueprint_runtime/view_header_format.h"
 
@@ -5417,9 +5418,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 caliper_ui::UiForeignReviewInfo info = scene_review->info;
                 info.allow_approve = !e.view.preview;
                 if (sliced_frames() && ui_states_->live) info.allow_approve = false;
-                std::vector<caliper_ui::UiWidgetRect> review_widgets;
-                const bool approved = caliper_ui::draw_ui_foreign_review_card(
-                    f.content.Min, f.content.Max, info, to_ui_look(L), &review_widgets, lp.id);
+                const auto [approved, review_widgets] = caliper_ui::draw_ui_foreign_review_card(
+                    f.content.Min, f.content.Max, info, to_ui_look(L), lp.id);
                 for (const auto& w : review_widgets) {
                     if (w.label == "Approve piece") {
                         ui_states_->foreign_approve_rects[lp.id] = ImRect(

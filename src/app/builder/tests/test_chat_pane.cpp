@@ -31,6 +31,7 @@
 #include <future>
 #include <sstream>
 #include <thread>
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_host;
@@ -191,6 +192,30 @@ TEST_CASE("chat pane: the settings file holds the agent and the custom command, 
     CHECK_FALSE(read_chat_settings(path, &r, &why));
     CHECK_FALSE(why.empty());
     CHECK(r.chat.agent.empty());
+}
+
+TEST_CASE("chat pane: a write that fails at the close keeps the previous settings file") {
+    const fs::path dir = fresh("chat-pane-late-failure");
+    const std::string path = (dir / "side-chat.json").string();
+    ChatPaneSettings s = stub_settings("--flag");
+    REQUIRE(write_chat_settings(path, s));
+    const std::string before = read_file(path);
+    s.chat.custom_name = "Another agent";
+    std::string why;
+    bool written;
+    {
+        const caliper_test::FileSizeLimit limit(8);
+        written = write_chat_settings(path, s, &why);
+    }
+    CHECK_FALSE(written);
+    CHECK(why == "cannot write " + path + ".tmp");
+    CHECK(read_file(path) == before);
+    CHECK_FALSE(fs::exists(path + ".tmp"));
+    // A folder with the name of the file: the replacement fails, and the temporary file goes too.
+    const std::string folder = (dir / "folder.json").string();
+    fs::create_directories(fs::path(folder) / "content");
+    CHECK_FALSE(write_chat_settings(folder, s, &why));
+    CHECK_FALSE(fs::exists(folder + ".tmp"));
 }
 
 TEST_CASE("chat pane: the Chat button and the column that leaves the canvas the rest of the page") {

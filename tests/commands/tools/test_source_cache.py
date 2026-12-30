@@ -29,12 +29,38 @@ def keys(workflow, job, shard=""):
         return key, prefixes.splitlines()
 
 
+def saves(matched, restored, added=()):
+    """Whether the save step supplies the folder after a restore of the key ``matched`` with these archives."""
+    steps = {step["id"]: step for step in yaml.safe_load(ACTION.read_text())["runs"]["steps"] if "id" in step}
+    with tempfile.TemporaryDirectory() as folder:
+        sources, output = Path(folder) / "caliper-sources", Path(folder) / "output"
+        sources.mkdir()
+        env = {**os.environ, "GITHUB_OUTPUT": str(output), "RUNNER_TEMP": folder,
+               "CALIPER_SOURCE_CACHE_DIR": str(sources), "MATCHED": matched, "PREFIX": "sources-Linux-ARM64-"}
+        for step, archives in (("before", restored), ("check", added)):
+            for name in archives:
+                (sources / name).touch()
+            subprocess.run(["bash", "-e", "-o", "pipefail", "-c", steps[step]["run"]], check=True, env=env)
+        return output.read_text() == "changed=true\n"
+
+
 class SourceCacheTest(unittest.TestCase):
+    def test_a_copy_from_the_old_job_cache_supplies_the_first_shared_save(self):
+        self.assertTrue(saves("sources-Build-linux-Linux-ARM64-pins-1-1", ["arrow", "volk"]))
+
+    def test_a_shared_copy_with_no_addition_is_not_saved_again(self):
+        for pins in ("pins", "other"):
+            self.assertFalse(saves(f"sources-Linux-ARM64-{pins}-1-1-linux", ["arrow", "volk"]))
+
+    def test_an_added_archive_supplies_a_save(self):
+        for matched, restored in (("sources-Linux-ARM64-pins-1-1-linux", ["arrow"]), ("", [])):
+            self.assertTrue(saves(matched, restored, ["volk"]))
+
     def test_other_workflows_can_restore_the_same_archives_before_the_job_fallback(self):
         key, _ = keys("Build", "macos-release")
-        _, prefixes = keys("Unused Code", "sources")
+        _, prefixes = keys("Boundaries", "sources")
         self.assertEqual(prefixes, ["sources-macOS-ARM64-pins-", "sources-macOS-ARM64-",
-                                    "sources-Unused-Code-sources-macOS-ARM64-"])
+                                    "sources-Boundaries-sources-macOS-ARM64-"])
         self.assertTrue(key.startswith(prefixes[0]))
 
     def test_parallel_jobs_and_shards_save_under_distinct_keys(self):

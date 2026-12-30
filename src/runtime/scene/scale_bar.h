@@ -1,6 +1,6 @@
 // scale_bar.h: the scale bar of a scene view (design/scenes.md, "The scale bar"): its length, its
 // label and when it shows. The view layer draws it with ImGui over the picture, natively and in a
-// browser alike (live/live_views_draw.cpp); this header is the one statement of the rule.
+// browser alike (live/live_scene_panel.cpp); this header is the one statement of the rule.
 //
 // The length is the longest of 1, 2 and 5 times a power of ten, in scene units, whose bar fits in
 // a fifth of the picture's width, so the bar takes 8 % to 20 % of the width. In 3-D the scale is

@@ -77,7 +77,6 @@ public:
     void fit(double aspect);               // to the scene's bounds, at the default angles in 3-D
     void orbit(float dx, float dy);
     void turn(double radians);             // the azimuth (the rotate tool)
-    void set_angles(double azimuth, double elevation);   // 3-D: the orbit's angles (tests)
     double radius() const { return radius_; }            // the fitted bounding sphere's radius
     void pan(float dx, float dy, float view_height);
     void zoom(float wheel, float mx, float my, double aspect);   // m: the pointer, -1 to 1

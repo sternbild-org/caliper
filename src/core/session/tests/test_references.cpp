@@ -1,5 +1,4 @@
-// The session tests of reference evaluation and the dependency index
-// (design/instrument-interface.md, Re-Evaluation).
+// Session tests for reference evaluation and substitution.
 #include <doctest/doctest.h>
 
 #include <core/session/chain_hooks.h>
@@ -272,66 +271,4 @@ TEST_CASE("references: references_key") {
     CHECK(two != one);
     REQUIRE(values.set_control("other", 7, CommandOrigin::ui, nullptr).ok());
     CHECK(references_key(reads, chain) == two);
-}
-
-// The index lists each reader of an input, and finds the cycle of a control that reads its own value.
-TEST_CASE("references: dependency index") {
-    const blueprint::Blueprint sp = parse(R"(
-[[state]]
-id = "token"
-type = "integer"
-min = 0
-max = 63
-
-[[state]]
-id = "w"
-type = "range"
-min = 0
-max = 10
-
-[[source]]
-id = "s1"
-catalog = "live:x"
-  [[source.transform]]
-  op = "slice"
-  axis = 0
-  index = { state = "token" }
-
-[[panel]]
-id = "h"
-primitive = "histogram"
-bind = { values = "s1" }
-
-[[control]]
-id = "tok"
-kind = "slider"
-bind = "state:token"
-)");
-    DependencyIndex index;
-    index.rebuild(sp);
-    auto paths = [&](InputKey::Kind kind, const std::string& id) {
-        std::vector<std::string> out;
-        for (const auto& r : index.readers_of(InputKey{kind, id})) out.push_back(r.path);
-        return out;
-    };
-    auto holds = [](const std::vector<std::string>& list, const std::string& path) {
-        return std::find(list.begin(), list.end(), path) != list.end();
-    };
-    CHECK(holds(paths(InputKey::Kind::state, "token"), "source[0].transform[0]"));
-    CHECK(holds(paths(InputKey::Kind::state, "token"), "control[0]"));
-    CHECK(holds(paths(InputKey::Kind::source, "s1"), "panel[0].bind.values"));
-    CHECK(index.cycles().empty());
-
-    const blueprint::Blueprint self = parse(R"(
-[[control]]
-id = "gain"
-kind = "slider"
-bind = "value"
-options = { min = { control = "gain" }, max = 10 }
-)");
-    DependencyIndex cyclic;
-    cyclic.rebuild(self);
-    const auto cycles = cyclic.cycles();
-    REQUIRE(cycles.size() >= 1);
-    CHECK(cycles[0].code == "blueprint.reference_cycle");
 }

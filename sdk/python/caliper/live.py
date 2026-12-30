@@ -5,17 +5,17 @@ memory (one segment per view, which has no name) plus three files in
 ``<data_root>/live/``: a lock that holds the session token, a socket that gives
 the segments to a viewer, and a session file (pid, script, start time, views,
 session token, protocol version). data_root = ``$CALIPER_DATA_DIR`` or Caliper's
-app-data folder. A viewer process (``caliper-viewer``, Caliper App's
-"Attach to process") lists the session files, attaches, and draws the newest
+app-data folder. A viewer process (``caliper-viewer``, or Caliper App with
+F4) lists the session files, attaches, and draws the newest
 completed snapshot of each view at up to 60 fps; it can detach again. Training
 never waits for it. Same user, local only, no network (caliper/live.h).
 
 :class:`SessionTransport` implements the ``Transport`` protocol of
-``caliper/_ring.py`` (attached / alloc / reading_slot / publish / remove). The
+``caliper/_ring.py`` (attached / alloc / claimed_slots / publish / remove). The
 snapshot ring itself (slot choice, rate limit, GPU event polling) is
-``caliper._ring.SnapshotRing``, and the public ``caliper.show`` routing lives in
-``caliper/__init__.py``; this module only knows where slots live and where a
-completed snapshot goes:
+``caliper._ring.SnapshotRing``. The public ``caliper.show`` function in
+``caliper/_stream_calls.py`` calls ``_dispatch`` in ``caliper/_snapshot_dispatch.py``.
+This module manages the slots and publishes completed snapshots.
 
 * ``alloc`` returns tensor aliases of a slot through DLPack. A buffer object
   carries its byte offset separately. A pointer addresses the region directly.
@@ -181,12 +181,6 @@ class _ClosedClient:
     def viewer(self):
         return (0, None)
 
-    def close(self) -> None:
-        pass
-
-    def remove_view(self, segment) -> None:
-        pass
-
     def add_view(self, *args, **kwargs):
         raise RuntimeError("caliper live session is closed")
 
@@ -347,24 +341,6 @@ class SessionTransport:
 
     _stream_source_device = staticmethod(_device.stream_source)
     _supports_stream = staticmethod(_device.supports_slots)
-
-    def reading_slot(self, name: str) -> int:
-        """The slot the viewer may still be reading, or -1. A points view can
-        hold two claims for about a frame (the current snapshot and the one it
-        superseded, until its last frame retired); while the client has not
-        published past the current one, the superseded one is returned (the
-        ring avoids the published slot anyway). :meth:`claimed_slots` gives
-        both."""
-        v = self._views.get(name)
-        if v is None:
-            return -1
-        r, prev = v.segment.claims()
-        if prev < 0 or prev == r:
-            return r
-        if r < 0:
-            return prev
-        p, _ = v.segment.published()
-        return prev if r == p else r
 
     def claimed_slots(self, name: str) -> tuple:
         """Every slot of ``name`` the viewer holds (0, 1 or 2 of them)."""

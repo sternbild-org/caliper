@@ -98,10 +98,14 @@ TEST_CASE("every command of the table says what it does, and the classes agree w
     for (const char* name : {"program.status", "piece.check", "piece.list", "piece.show", "program.read",
                              "intervene.points", "intervene.list"})
         CHECK(cmd(name).effect == CommandEffect::read);
-    // design/programmable-graphics.md: the piece commands that write the
-    // workspace's pieces/ folder change it as the loader commands do.
-    for (const char* name : {"piece.save", "piece.copy", "piece.update", "piece.remove"})
-        CHECK(cmd(name).effect == CommandEffect::change);
+    // design/programmable-graphics.md: piece.save and piece.update move pins of
+    // the open blueprint. The piece commands that write the workspace's pieces/
+    // folder alone change it as the loader commands do.
+    for (const char* name : {"piece.save", "piece.update"}) {
+        CHECK(cmd(name).effect == CommandEffect::edit);
+        CHECK(cmd(name).needs_approval);
+    }
+    for (const char* name : {"piece.copy", "piece.remove"}) CHECK(cmd(name).effect == CommandEffect::change);
     for (const char* name : {"intervene.set", "intervene.clear"}) CHECK(cmd(name).effect == CommandEffect::run);
     CHECK(command_effect_from_name("run") == CommandEffect::run);
     // Replacing the open blueprint is not a plain edit.
@@ -533,5 +537,5 @@ TEST_CASE("every command that the permission code can gate has a brief that name
             CHECK(d.summary.find("events.wait") != std::string::npos);
         }
     }
-    CHECK(checked == 49);
+    CHECK(checked == 51);
 }

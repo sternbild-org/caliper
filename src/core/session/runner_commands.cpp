@@ -10,6 +10,7 @@
 // sends the checkpoint or the stop action, and answers at once.
 #include <core/session/runner_commands.h>
 
+#include <core/blueprint/control.h>
 #include <core/loaders/paths.h>
 
 #include "core/names_gen.h"
@@ -159,10 +160,10 @@ std::string card_value(const json& v) {
     return v.dump();
 }
 
-// A parameter name as caliper.param takes it: 1 to 63 bytes, no control
-// characters.
+// A parameter name as caliper.param takes it: at least one byte, at most the
+// limit, no control characters.
 bool valid_param_name(const std::string& name) {
-    if (name.empty() || name.size() > 63) return false;
+    if (name.empty() || name.size() > blueprint::limits::kTargetNameBytes) return false;
     for (const unsigned char ch : name)
         if (ch < 0x20 || ch == 0x7f) return false;
     return true;
@@ -184,8 +185,8 @@ Error params_arg(const json& args, json* out) {
         const std::string name = p.is_object() ? str_arg(p, "name") : std::string();
         if (!valid_param_name(name) || !valid_utf8(name))
             return fail(caliper_codes::kCommandInvalidArgs,
-                        "A parameter name has 1 to 63 bytes of UTF-8 and no control characters, as caliper.param "
-                        "takes it.",
+                        "A parameter name has 1 to " + std::to_string(blueprint::limits::kTargetNameBytes) +
+                            " bytes of UTF-8 and no control characters, as caliper.param takes it.",
                         "args.params");
         const json v = p.value("value", json());
         if (!(v.is_number() || v.is_boolean() || v.is_string()))

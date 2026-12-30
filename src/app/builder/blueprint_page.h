@@ -49,6 +49,7 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
+#include "runtime/blueprint_runtime/scene_layer.h"
 #include <core/error.h>
 #include <core/session/page_tab.h>
 
@@ -186,14 +187,6 @@ public:
     bool tabs_busy(const SavePrompt& prompt) const;
 #endif
 
-    // What ⌘K opens (blueprint_key_action): the inline prompt inside the focused
-    // panel, which the widget agent's surface sets, and the page's command
-    // input. Unset, ⌘K does nothing there yet.
-    struct Seams {
-        std::function<void(const std::string& panel_id)> panel_prompt;
-        std::function<void()> page_command;
-    };
-    void set_seams(Seams seams);
     // The side chat (chat_pane.h): its toggle in the page bar beside ⌘K
     // Command, its column after the page's strips, its key, and the inline
     // surface's "Ask in chat", which opens it with the handoff draft. Null
@@ -366,8 +359,10 @@ public:
     // without the builder. With the app's builder session, a panel's
     // annotations, cursor line and bound texts read its values.
     // `session` gives the adopted session on the frame thread, or null.
+    // A scene of entities draws on `scene_layer`; without one, it draws on
+    // the device of an offscreen canvas of the renderer.
     static std::shared_ptr<PanelRenderSeam> make_panel_renderer(
-        std::function<caliper_builder::Session*()> session = nullptr);
+        std::function<caliper_builder::Session*()> session = nullptr, SceneLayer scene_layer = nullptr);
 
     struct Impl;
 
