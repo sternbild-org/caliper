@@ -10,7 +10,7 @@ This page describes two Caliper CLI subcommands. `caliper shot` writes a PNG of 
 
 `shot` draws the Caliper App page for one instrument without a window and writes the last frame as a PNG. The page has a page bar and a status bar. A strip above the status bar shows the jobs tray while a job runs or a failure stays on record.
 
-For a library instrument, `CALIPER_CHROMELESS=1` hides both bars and the strip. The dock space fills the area they leave, and each window docks by role. This setting has no effect on a blueprint page.
+In `shot`, `CALIPER_CHROMELESS=1` hides both bars and the strip for a library instrument and on a blueprint page. For a library instrument, the dock space fills the full canvas, and each window docks by role. On a blueprint page, the blueprint fills the full canvas.
 
 The strip appears after half a second of job activity. At 60 frames per second, allow more than 30 frames for a job that starts at launch.
 
