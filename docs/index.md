@@ -28,13 +28,13 @@ flowchart LR
 
 An **Instrument** is the single concept for anything Caliper App opens. An instrument written in C++ builds against Caliper SDK (`caliper-sdk`), loads through Instrument ABI, and draws UI with ImGui and ImPlot. An instrument written as a TOML blueprint with `caliper_blueprint = 4` declares sources, panels, controls, and sandboxed WGSL pieces without native code.
 
-Both forms open in the same workspace and attach to a live model run or inspect saved data. The builder assembles an instrument from live sources and panels by hand. Agents also create and edit instruments through the side chat, Caliper AI (`caliper-agent`), Caliper MCP (`caliper-mcp`), and Caliper API.
+A workspace holds only blueprint instruments. Blueprint instruments open in the workspace to attach to a live model run or inspect saved data. Library instruments open on a separate page outside the workspace and use host services directly. The builder assembles an instrument from live sources and panels by hand. Agents also create and edit instruments through the side chat, Caliper AI (`caliper-agent`), Caliper MCP (`caliper-mcp`), and Caliper API.
 
 ## Backends
 
-Caliper draws GPU tensors on native desktop backends and streams live views from headless Linux hosts. On macOS, Metal reads PyTorch MPS buffers directly in place without a CPU round trip. On Windows and on Linux with Vulkan, CUDA tensor updates go straight into Vulkan images. On Linux `aarch64`, Caliper Py can send CUDA snapshots to Caliper App or Caliper Web through `caliper._netio`. In a web browser, Caliper JS draws snapshots with WebGPU when available and Canvas 2D otherwise.
+Caliper draws GPU tensors on native desktop backends and streams live views from headless Linux hosts. On macOS, Metal reads PyTorch MPS buffers directly in place without a CPU round trip. On Windows and on Linux with Vulkan, CUDA tensor updates go straight into Vulkan images. On Linux `aarch64`, Caliper Py can send CUDA snapshots to Caliper App or Caliper Web through `caliper._netio`. In a browser, Caliper JS draws an eligible single view on WebGPU when the WebAssembly views and a WebGPU adapter are available. In other cases, it draws supported views with Canvas 2D and displays a notice for scenes ([WebGPU and Renderers](web/webgpu-and-renderers.md)).
 
-Caliper App provides no native fallback renderer. When neither Metal nor Vulkan starts, the app refuses with the backend name and cause ([No Fallback Renderer](instruments/rendering.md#no-fallback-renderer)). The app reports the active transfer path on every image and claims zero-copy only when that path ran ([Rendering](instruments/rendering.md)).
+Caliper App provides no native fallback renderer. When neither Metal nor Vulkan starts, the app refuses with the backend name and cause ([No Fallback Renderer](instruments/rendering.md#no-fallback-renderer)). The app records the active transfer path on each image update and claims zero-copy only when that path ran ([Rendering](instruments/rendering.md)). View windows display that path on screen only when you enable view diagnostics ([Host Variables](reference/folders-and-environment.md#host-variables)).
 
 ## Entry Points
 
@@ -53,7 +53,7 @@ Developers who arrive from GitHub can start at [Getting Started](introduction/ge
 | Run the full MNIST workflow | [MNIST](examples/mnist.md) | Desktop, browser, notebook, and agent intervention runs |
 | Build a C++ instrument | [Hello World](instruments/hello-world.md) | Minimal C++ instrument against Caliper SDK |
 | Train MNIST inside a C++ instrument | [MNIST Example](instruments/mnist-example.md) | LibTorch C++ instrument with live views and controls |
-| Read the C contract for instruments | [Instrument ABI](instruments/instrument-contract.md) | Lifecycle functions, manifest fields, and compatibility rules |
+| Read the C contract for instruments | [Instrument ABI](instruments/instrument-contract.md) | ABI structs, descriptor export, lifecycle functions, service lookup, and ABI macros |
 <!-- END checked navigation entry-points -->
 
 Core contributors start at [Development](development/index.md). The [Plan](roadmap/plan.md) gives the order of the work, and [Documentation](development/code-conventions.md#documentation) in Code Conventions gives the place of a proposal.
