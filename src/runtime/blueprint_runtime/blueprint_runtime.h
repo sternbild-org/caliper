@@ -355,8 +355,6 @@ public:
     // The same instrument now displays data from another scope. Keep its local layout and values.
     void reset_data_scope();
 
-    void set_limits(const PrepareLimits& limits) { limits_ = limits; invalidate(); }
-
     // The tab shown in each tabs node (blueprint_layout.h); the tab strips change it.
     BlueprintTabChoice& tabs() { return tabs_; }
 

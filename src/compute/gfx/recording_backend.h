@@ -37,7 +37,6 @@ public:
 
     struct Submitted { Serial serial; Frame frame; };
     const std::vector<Submitted>& submitted() const { return submitted_; }
-    void set_keep_frames(bool keep) { keep_frames_ = keep; }   // off for timing runs
     void clear_log() { ops_.clear(); submitted_.clear(); }
 
     void set_auto_complete(bool on) { auto_complete_ = on; }
@@ -85,7 +84,6 @@ private:
     std::vector<Tex> textures_;
     std::vector<std::vector<uint8_t>> readbacks_;
     std::vector<Serial> pending_;
-    bool keep_frames_ = true;
     bool auto_complete_ = true;
     double gpu_ms_ = -1;
 };

@@ -817,17 +817,6 @@ struct BlueprintPage::Impl {
         saved_id = id;
     }
 
-    // The workspace id of a blueprint saved at `path` (relative to the workspace,
-    // instruments/<id>/<file>), "" for one never saved or saved elsewhere.
-    static std::string saved_instrument(const std::optional<std::string>& path) {
-        if (!path) return {};
-        const std::filesystem::path p(*path);
-        auto it = p.begin();
-        if (it == p.end() || it->string() != "instruments") return {};
-        if (++it == p.end()) return {};
-        return it->string();
-    }
-
     // Open in browser: disabled, with the reason, while there is nothing
     // the browser's page can show.
     std::string browser_disabled() const {
