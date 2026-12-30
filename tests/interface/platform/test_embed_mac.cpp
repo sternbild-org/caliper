@@ -169,14 +169,14 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     CaliperCanvasDesc c = offscreen_desc(64, 64);
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (METAL image case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
     const int W = 40, H = 24;
@@ -201,7 +201,7 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
     caliper_core_frame(core);
 
-    caliper_core_shutdown(core);
+    owner.reset();
     mt.release(buf);
 }
 TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical bytes" * doctest::test_suite("gpu")) {
