@@ -371,21 +371,21 @@ The split matters because `libcaliper` is a static library, and its private depe
 
 ### `release-notorch` Preset
 
-`CMakePresets.json` has configure, build and test presets named `release-notorch`: binary dir `cmake-build-notorch`, `CMAKE_BUILD_TYPE=Release`, `BUILD_TESTS=ON`, `CALIPER_WITH_TORCH=OFF`, `CALIPER_WGSL_FROM_SOURCE=ON` and `USE_CUDA=OFF`. The Python extension builds against this configuration.
+`CMakePresets.json` has configure, build and test presets named `release-notorch`: binary dir `cmake-build-notorch`, `CMAKE_BUILD_TYPE=Release`, `BUILD_TESTS=ON`, `CALIPER_WITH_TORCH=OFF`, `CALIPER_WGSL_FROM_SOURCE=ON` and `USE_CUDA=OFF`. The Python extension builds against this configuration. On Linux, install the [build packages](../development/setup-and-build.md#linux-training-build) or pass `-DCALIPER_WITH_SECRET_SERVICE=OFF`. The test command excludes `long`, `manual` and `acceptance` entries, because acceptance tests need [staged extensions](../development/setup-and-build.md#caliper-py-extensions-and-caliper-viewer) of Caliper Py.
 
 <!-- recipe -->
 ```sh
 cmake --preset release-notorch
 cmake --build --preset release-notorch
-ctest --preset release-notorch
+ctest --preset release-notorch -LE '^(long|manual|acceptance)$'
 ./cmake-build-notorch/tests/caliper_embed_tests
 ```
 
-The default `cmake --preset release` configures with torch ON and uses the cached LibTorch 2.5.1. `libcaliper` still builds with zero torch symbols there.
+The default `cmake --preset release` configures with torch ON and uses the cached LibTorch 2.5.1. On Linux aarch64, pass [`CALIPER_TORCH_DIR`](../development/setup-and-build.md#libtorch-cache-and-fetchcontent-pins), because PyTorch 2.5.1 publishes no prebuilt archive for that architecture. `libcaliper` still builds with zero torch symbols there.
 
 ### Verification
 
-Run these checks in the torch-free tree `cmake-build-notorch`. Each count must be 0:
+Run these checks in the torch-free tree `cmake-build-notorch`. Check 3 uses `otool -L` on macOS, and `ldd <bin>` checks dynamic libraries on Linux. Each count must be 0:
 
 <!-- recipe -->
 ```text
@@ -396,7 +396,7 @@ $ nm <bin> | c++filt | grep -cE '[ (<,](at|c10|torch)::|_ZN3c10|_ZN2at|_ZN5torch
 $ grep -rnE '#\s*include\s*[<"](torch|ATen|c10)' --exclude=torch_submit.hpp src sdk/c/include
 ```
 
-A case-insensitive `torch` grep over the binaries gives false positives from DuckDB symbol names (`OperatorChildren`, `VectorChildIndex`), hence the namespace-anchored patterns. The `otool -L` output lists only system frameworks, libc++ and libobjc. In the torch build, `otool -L` on `libcaliper_embed.dylib` lists the same libraries.
+A case-insensitive `torch` grep over the binaries gives false positives from DuckDB symbol names (`OperatorChildren`, `VectorChildIndex`), hence the namespace-anchored patterns. On macOS, the `otool -L` output lists only system frameworks, libc++ and libobjc. In the macOS torch build, `otool -L` on `libcaliper_embed.dylib` lists the same libraries.
 
 ## Header Listing
 
