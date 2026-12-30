@@ -47,7 +47,7 @@ The remaining dimensions must fit the live view. A heatmap needs two dimensions 
 
 The producer applies the index and reduces dimensions in source order. It applies the budget before it assembles the mosaic. The Python snapshot plan applies the data view on the device of the tensor, for a local session and for the network route. Pooling covers each cell with the window of the adaptive pooling of torch. Points are sampled with a stride, point i being position floor(i × count / size), so the sample stays the same while the size does. A pooled or tiled heatmap reports the range of its data before pooling, with the empty cells left out, for autoscale.
 
-A data view that breaks a rule is refused with the error `bad_data_view` (`DataViewError` in Python), and the view keeps the data view it had. The same happens to a data view whose payload would not fit one frame of the protocol, such as a heatmap or image of 4096 by 4096. Its message names the largest `max_extent` that fits.
+A data view that breaks a rule is refused with the error `bad_data_view` (`DataViewError` in Python), and the view keeps the data view it had. The same happens to a data view whose payload would not fit one frame of the protocol. For example, a heatmap or image of 4096 by 4096 exceeds one frame. The refusal message for an oversized payload names the largest `max_extent` that fits.
 
 **Default and subscriptions.** The default data view of the view is what the window and the live session draw. It is also where the subscription of a viewer starts. Each subscription of a viewer, such as a widget or a browser tab, has its own data view. The subscription changes its data view with a request over the stream. Thus two viewers can show different heads of one view at once.
 
