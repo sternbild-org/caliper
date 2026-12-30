@@ -138,7 +138,7 @@ The package version file uses the CMake `SameMajorVersion` rule. The call `find_
 
 The build records how it built an instrument. `caliper_add_instrument()` copies the manifest that the author writes to the folder beside the built library and adds a `[build]` table to the copy ([Stamped Manifest](../instruments/sdk-package.md#stamped-manifest)). Nobody writes the `[build]` table by hand. It holds two keys:
 
-- `[build].sdk` is the Caliper SDK version that built the instrument. It is a record for diagnosis, and Caliper App never compares it. The epoch, the UI-stack hash, and service negotiation decide compatibility.
+- `[build].sdk` is the Caliper SDK version that built the instrument. It is a record for diagnosis, and Caliper App never compares it. Compatibility checks run in fixed order: Instrument ABI epoch, minimum host version, UI-stack hash, LibTorch version, required services, and stored data schema.
 - `[build].ui_stack` is a hash of the ImGui version number, the checked-out commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog, the `imconfig.h` and the UI-stack definitions that the instrument used ([UI-Stack Hash](../instruments/sdk-package.md#ui-stack-hash)). Uncommitted edits to those sources do not change it. The epoch number does not catch a mismatch such as a changed `imconfig`, and such a mismatch crashes the shared ImGui context. If the key is present and differs from the hash of the app, the app refuses the instrument before it opens the library. A manifest without the key, or a host built without a hash, is not checked.
 
 ### Instrument Versions and Requirements
@@ -168,6 +168,7 @@ The app searches in this order:
 2. The `instruments/` folder of the open workspace, which holds [blueprint-based instruments](../instruments/manifest.md#blueprint-based-instruments) only.
 3. The user instruments folder.
 4. The app bundle uses `Contents/PlugIns` if present. Otherwise the app checks `instruments/` beside the executable.
+5. In a build with the builder, Caliper App and `caliper dev` search `repo/instruments/` inside each installed external demo.
 
 Instruments written as blueprints and instruments with libraries share one set of ids, and the same rule compares their copies. An instrument written as a blueprint has no library. It passes when its blueprint file is in place and the app meets its `min_host` and blueprint format version (`4`).
 
