@@ -69,6 +69,8 @@ If a write fails, the Event Log reports `session.state_write` and the history st
 
 A loader file can reach disk before its checkpoint. The loader checks for `history.conflict` before undo changes the file. If the file differs, the command returns `history.undo_failed` and keeps the file.
 
+When `loader.create` or `loader.update` includes a run, Caliper saves the recipe and outputs together. If the run fails, Caliper keeps the previous outputs and reports the run error. The file and database keep the exact text of the previous recipe, even if that recipe has an error. If rollback fails, the reply names the recipe and gives the rollback error before the run error.
+
 Redo restores the loader recipes in a step and repeats the recorded runs. Redo never starts a Python script. If a run fails, the reply and the journal report the loader error. Caliper keeps the recipes, outputs and history position from before that step. The same step stays available for redo.
 
 For a new loader, a failed run leaves no recipe or outputs. For an update, undo restores the earlier recipe but keeps the outputs of the last run. If the run fails during redo, Caliper keeps that recipe and those outputs, even if the step includes other loader changes.

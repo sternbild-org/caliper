@@ -124,15 +124,15 @@ public:
     std::vector<std::string> granted_files() const;
     std::vector<std::string> granted_folders() const;
 
-    // All loader records in one redo step share a transaction. The writer
-    // sees the staged recipes and outputs. Other readers see the prior step.
-    Error begin_replay();
+    // One transaction covers a save with a run or a whole redo step.
+    // Only the writer sees the staged recipes and outputs until commit.
+    Error begin_step();
     // A file can fail after the rows commit. The drain still needs the new catalog.
-    struct ReplayResult {
+    struct StepResult {
         Error error;
         bool committed = false;
     };
-    ReplayResult finish_replay(bool publish);
+    StepResult finish_step(bool publish);
 
     // Validates the loader and its paths, writes loaders/<id>.loader.toml and
     // its caliper.loaders row. Its sources stay as the last run left them.
@@ -141,9 +141,9 @@ public:
     // and their derived tensors.
     Error remove(const std::string& id);
     // Runs a saved loader: replaces its sources atomically, or leaves the
-    // previous ones whole when it fails. The status is recorded either way,
-    // except for a Python loader refused for want of approval. With a
-    // control, a cancellation before the commit point rolls the run back.
+    // previous ones whole when it fails. A step also owns the run status.
+    // A standalone run records its status unless Python lacks approval.
+    // With a control, cancellation before the commit point rolls back the run.
     RunResult run(const std::string& id, const RunOptions& options = {});
 
     // For files the user dropped: grants each one outside the workspace (when

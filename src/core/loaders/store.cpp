@@ -300,9 +300,11 @@ struct LoaderStore::Impl {
 
     // The database transaction covers the rows and relations. A file can
     // change more than once in the same step. Only its last change counts.
-    struct Replay {
+    struct Step {
         std::map<fs::path, fs::path> files;  // Destination to temporary file, empty for deletion.
-        std::set<std::string> remove_python;
+        // A new Python run keeps its own folder until the commit. An
+        // empty path removes all prior runs after a native replacement.
+        std::map<std::string, fs::path> python;
 
         void remove(const fs::path& path) {
             auto& temp = files[path];
@@ -312,13 +314,8 @@ struct LoaderStore::Impl {
                 temp.clear();
             }
         }
-        ~Replay() {
-            std::error_code ec;
-            for (const auto& [path, temp] : files)
-                if (!temp.empty()) fs::remove(temp, ec);
-        }
     };
-    std::unique_ptr<Replay> replay;
+    std::unique_ptr<Step> step;
 
     fs::path ws() const { return fs::u8path(workspace); }
     fs::path loader_file(const std::string& id) const { return ws() / "loaders" / fs::u8path(id + kLoaderSuffix); }
@@ -443,7 +440,7 @@ struct LoaderStore::Impl {
     void remove_tensor(const LoadedSource& s) {
         if (!s.derived || s.data_file.empty() || !path_within(s.data_file, (ws() / "tensors").u8string())) return;
         std::error_code ec;
-        if (replay) replay->remove(fs::u8path(s.data_file));
+        if (step) step->remove(fs::u8path(s.data_file));
         else fs::remove(fs::u8path(s.data_file), ec);
     }
 
@@ -779,8 +776,8 @@ struct LoaderStore::Impl {
 
     void remove_python_outputs(const std::string& id) {
         if (!valid_id(id)) return;
-        if (replay) {
-            replay->remove_python.insert(id);
+        if (step) {
+            step->python[id].clear();
             return;
         }
         remove_unprotected(python_root(id));
@@ -905,7 +902,7 @@ struct LoaderStore::Impl {
     // ---- runs ----
 
     RunResult failed(const std::string& id, const std::string& now, Error e) {
-        // Failed status is a durable change to the loader record.
+        // The writer records the failure in the current transaction, if any.
         if (control && !control->commit()) {
             RunResult cancelled;
             cancelled.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
@@ -920,8 +917,8 @@ struct LoaderStore::Impl {
     using MakeSources =
         std::function<Error(std::vector<LoadedSource>*, std::vector<PendingFile>*, std::vector<std::string>*)>;
 
-    // A normal run owns its transaction. During redo, all runs in the step
-    // share the writer's transaction and leave their tensor files staged.
+    // A standalone run owns its transaction. A save with a run and a
+    // redo use the writer's transaction and leave tensor files staged.
     RunResult commit_run(const Loader& l, const std::string& now, const MakeSources& make) {
         RunResult res;
         const std::string& id = l.id;
@@ -932,7 +929,7 @@ struct LoaderStore::Impl {
             for (const PendingFile& p : pending) fs::remove(p.temp, ec);
         };
         const std::vector<LoadedSource> old = select_sources("\"loader\" = " + lit(id));
-        if (!replay) {
+        if (!step) {
             if (Error e = db->begin()) return failed(id, now, e);
         }
         Error err = [&]() -> Error {
@@ -957,17 +954,17 @@ struct LoaderStore::Impl {
             return set_status(id, now, Error());
         }();
         if (err) {
-            if (!replay) db->rollback();
+            if (!step) db->rollback();
             discard();
             return failed(id, now, err);
         }
         if (control && !control->commit()) {
-            if (!replay) db->rollback();
+            if (!step) db->rollback();
             discard();
             res.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
             return res;
         }
-        if (!replay) {
+        if (!step) {
             if (Error e = db->commit()) {
                 db->rollback();
                 discard();
@@ -976,7 +973,7 @@ struct LoaderStore::Impl {
         }
         std::set<std::string> kept;
         for (const PendingFile& p : pending) {
-            if (replay) replay->files[p.final] = p.temp;
+            if (step) step->files[p.final] = p.temp;
             else replace_file(p.temp, p.final);
             kept.insert(p.final.u8string());
         }
@@ -1128,7 +1125,9 @@ struct LoaderStore::Impl {
             remove_unprotected(kept);
             return r;
         }
-        prune_python(id, kept, false);
+        // Readers still use the previous files until the new rows commit.
+        if (step) step->python[id] = kept;
+        else prune_python(id, kept, false);
         return r;
     }
 
@@ -1143,9 +1142,9 @@ struct LoaderStore::Impl {
         auto fail = [&](Error e) { return failed(id, now, std::move(e)); };
         std::string text;
         fs::path file = loader_file(id);
-        if (replay) {
-            const auto staged = replay->files.find(file);
-            if (staged != replay->files.end()) file = staged->second;
+        if (step) {
+            const auto staged = step->files.find(file);
+            if (staged != step->files.end()) file = staged->second;
         }
         if (Error e = read_text(file, kMaxLoaderText, &text)) return fail(e);
         LoaderParse parsed = parse_loader(text);
@@ -1245,7 +1244,7 @@ StoreWriter::~StoreWriter() { release(); }
 
 void StoreWriter::release() {
     if (!state_) return;
-    if (state_->impl->replay) finish_replay(false);
+    if (state_->impl->step) finish_step(false);
     std::lock_guard<std::mutex> lock(state_->shared->mutex);
     state_->shared->home = std::move(state_->impl);
     state_.reset();
@@ -1291,38 +1290,49 @@ Error StoreWriter::grant(const std::string& path) {
 std::vector<std::string> StoreWriter::granted_files() const { return state_->impl->granted_files; }
 std::vector<std::string> StoreWriter::granted_folders() const { return state_->impl->granted_folders; }
 
-Error StoreWriter::begin_replay() {
+Error StoreWriter::begin_step() {
     auto& im = *state_->impl;
-    if (im.replay) return {};
-    auto replay = std::make_unique<LoaderStore::Impl::Replay>();
+    if (im.step) return {};
+    auto step = std::make_unique<LoaderStore::Impl::Step>();
     if (Error e = im.db->begin()) return e;
-    im.replay = std::move(replay);
+    im.step = std::move(step);
     return {};
 }
 
-StoreWriter::ReplayResult StoreWriter::finish_replay(bool publish) {
+StoreWriter::StepResult StoreWriter::finish_step(bool publish) {
     auto& im = *state_->impl;
-    auto replay = std::move(im.replay);
-    if (!replay) return {};
-    if (!publish) return {im.db->rollback()};
-    if (Error e = im.db->commit()) {
-        im.db->rollback();
-        return {std::move(e)};
-    }
-    // All rows now refer to the new files. One failure must not discard
-    // the other replacements when the batch releases its temporary files.
-    Error first;
-    for (const auto& [path, temp] : replay->files) {
-        if (temp.empty()) {
-            std::error_code ec;
+    auto step = std::move(im.step);
+    if (!step) return {};
+    Error first = publish ? im.db->commit() : im.db->rollback();
+    const bool committed = publish && !first;
+    if (publish && first) im.db->rollback();
+
+    // After a commit every row needs its file, even if another move fails.
+    // On rollback remove only the staged files and report a failed cleanup.
+    for (const auto& [path, temp] : step->files) {
+        std::error_code ec;
+        if (!committed) {
+            if (!temp.empty()) fs::remove(temp, ec);
+            if (ec && !first)
+                first = Error(caliper_codes::kLoaderIo, "The staged file could not be removed.", path.u8string());
+        } else if (temp.empty()) {
             fs::remove(path, ec);
             if (ec && !first) first = Error(caliper_codes::kLoaderIo, "The file could not be removed.", path.u8string());
         } else if (Error e = replace_file(temp, path)) {
             if (!first) first = std::move(e);
+            fs::remove(temp, ec);
         }
     }
-    for (const auto& id : replay->remove_python) im.remove_python_outputs(id);
-    return {std::move(first), true};
+    for (const auto& [id, kept] : step->python) {
+        if (!committed) {
+            if (!kept.empty()) remove_unprotected(kept);
+        } else if (kept.empty()) {
+            im.remove_python_outputs(id);
+        } else {
+            im.prune_python(id, kept, false);
+        }
+    }
+    return {std::move(first), committed};
 }
 
 Error StoreWriter::save(const Loader& loader) {
@@ -1338,8 +1348,8 @@ Error StoreWriter::save(const Loader& loader) {
     }
     const std::string text = write_loader(checked.loader);
     const fs::path file = im.loader_file(loader.id);
-    if (im.replay) {
-        auto& temp = im.replay->files[file];
+    if (im.step) {
+        auto& temp = im.step->files[file];
         temp = fs::u8path(file.u8string() + ".tmp");
         if (Error e = stage_text(file, temp, text)) return e;
     } else if (Error e = write_text_atomic(file, text)) {
@@ -1364,14 +1374,14 @@ Error StoreWriter::remove(const std::string& id) {
     if (!valid_id(id) || (!im.loader_row(id, nullptr) && !has_file)) {
         return Error(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + ".");
     }
-    if (!im.replay) {
+    if (!im.step) {
         if (Error e = im.db->begin()) return e;
     }
     Error e = im.remove_sources_of(id);
     if (!e) e = im.db->execute("DELETE FROM caliper.loaders WHERE \"id\" = " + lit(id));
-    if (im.replay) {
+    if (im.step) {
         if (e) return e;
-        im.replay->remove(im.loader_file(id));
+        im.step->remove(im.loader_file(id));
         im.remove_python_outputs(id);
         return {};
     }
