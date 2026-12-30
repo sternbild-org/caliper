@@ -14,7 +14,10 @@
 
 #include <doctest/doctest.h>
 
+#include <core/commands/command_table.h>
+#include <core/commands/schema.h>
 #include <core/session/blueprint_edit.h>
+#include <core/session/event.h>
 #include <core/session/page_snapshot.h>
 
 #include <cstdlib>
@@ -126,6 +129,31 @@ TEST_CASE("a plot click from the published frame puts one command in the outbox"
     CHECK(commands.front().source_panel == "bins");
     CHECK(commands.front().origin == cb::CommandOrigin::ui);
     CHECK(commands.front().args == json{{"panel", "bins"}, {"id", "peak"}, {"x", 1.25}, {"y", 3.0}});
+}
+
+TEST_CASE("a plot click on the live host sends a pick event that its schema accepts") {
+    namespace cb = caliper_builder;
+    struct Sent final : cb::EventSink {
+        std::vector<cb::Event> events;
+        std::uint64_t push(cb::Event event) override {
+            events.push_back(std::move(event));
+            return events.size();
+        }
+    } sent;
+    BlueprintLiveHost host;
+    host.events = &sent;
+    AnnotationInput(host).pick("bins", "peak", 1.25, 3.0);
+    REQUIRE(sent.events.size() == 1);
+    sent.events[0].seq = 1;
+    json event = cb::event_json(sent.events[0]);
+    CHECK(event["position"] == json::array({1.25, 3.0}));
+    const json schema = cb::find_command_descriptor("events.wait")->result["properties"]["events"]["items"];
+    const cb::Error fault = cb::validate_command_value(schema, event, "event");
+    CHECK_MESSAGE(fault.ok(), fault.where << ": " << fault.message);
+    for (const json& position : {json::array({0.5, 1.0, -2.0}), json(nullptr)}) {
+        event["position"] = position;
+        CHECK(cb::validate_command_value(schema, event, "event").ok());
+    }
 }
 
 // A bound text field reads an evaluation source by the rule of the resolver:

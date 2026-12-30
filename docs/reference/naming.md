@@ -36,7 +36,7 @@ Identifiers follow one separator rule for each domain. Every pattern below match
 | Environment Variables | `_` | `^CALIPER_[A-Z0-9]+(?:_[A-Z0-9]+)+$` | `CALIPER_DATA_DIR`, `CALIPER_METAL_STATS` | Environment variables start with `CALIPER_` and join uppercase area and name words with underscores. |
 | Instrument Identifiers | `., -` | `^ai\.caliperapp\.(?:test\.[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)$` | `ai.caliperapp.mnist`, `ai.caliperapp.hello-world`, `ai.caliperapp.test.throwing` | Instrument identifiers use `ai.caliperapp.` with dash words, and test identifiers use `ai.caliperapp.test.` with a name. |
 | CSS Custom Properties | `-` | `^--caliper-[a-z0-9]+(?:-[a-z0-9]+)*$` | `--caliper-ground`, `--caliper-bronze` | CSS custom properties start with `--caliper-` and join lowercase words with dashes. |
-| MCP Commands | `.` | `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$` | `instrument.save`, `panel.create` | Command-layer and Caliper MCP commands use `group.verb` with a dot between group and verb. |
+| MCP Commands | `.` | `^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$` | `instrument.save`, `panel.create` | Command-layer and Caliper MCP commands use `group.verb` with a dot between group and verb. The group has no underscore, because the first underscore of an MCP tool name separates the two parts. |
 
 ### Allowed Legacy Exceptions
 
