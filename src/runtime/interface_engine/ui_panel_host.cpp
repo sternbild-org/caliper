@@ -96,7 +96,8 @@ struct UiPanelHost::Impl {
     std::optional<UiForeignReviewInfo> foreign_review;
 
     UiPieceFrame::Host frame_host() {
-        return {*context, input, image_pool, scene_provider, publication.scene_sources(), program_id, vm.get(), limits};
+        return {*context, input, image_pool, scene_provider, publication.scene_sources(), publication.stages(),
+                program_id, vm.get(), limits};
     }
 };
 
@@ -418,11 +419,14 @@ UiPanelDrawOutput UiPanelHost::draw(
     const auto source_step = ui_cursor_step(input);
     if (!resuming)
         frame.start_sources(input, source_step, impl_->scene_provider, publication.scene_sources());
+    const auto& stages = publication.stages();
+    if (!resuming && stages.live_sources && !uses_stored_inputs(stages, current_snapshot))
+        publication.clear_scan();
     auto check_sources = [&] {
         caliper_load::Span span{"gate.decision", input.panel_id};
-        return frame.check_sources();
+        return stages.stage_gate(frame.check_sources());
     };
-    out.source_gate = check_sources();
+    out.source_gate = !resuming && stages.live_sources ? stages.live_sources->stored : check_sources();
     out.shown_step = publication.step();
     auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
         mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
@@ -496,7 +500,8 @@ UiPanelDrawOutput UiPanelHost::draw(
             frame.use_shown_sources(out.source_gate, *source_input);
             out.source_gate = check_sources();
         }
-        publication.prepare_script(frame, input, out.source_gate, *source_input);
+        publication.prepare_script(frame, current_snapshot, out.source_gate, *source_input);
+        if (stages.live_sources) frame.use_scan_sources(stages);
         impl_->context->create();
         impl_->context->prepare(parent);
         if (!impl_->context->fonts.prepare(*parent.imgui, *impl_->context->imgui)) {
@@ -668,7 +673,8 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (res.scan) {
-        const bool stale = publication.stage_scan(resuming, dispatch_snapshot, current_snapshot, res);
+        const bool stale = publication.stage_scan(resuming, dispatch_snapshot, current_snapshot, res,
+                                                  frame, impl_->scene_provider);
         frame.draw_backend()->finish_key_mask_frame(false);
         unwind_attempt(true);
         finish_piece_frame();

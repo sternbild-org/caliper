@@ -291,6 +291,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_anim.cpp
     ../src/runtime/interface_engine/tests/test_ui_area.cpp
     ../src/runtime/interface_engine/tests/test_ui_private_context.cpp
+    ../src/runtime/interface_engine/tests/test_ui_live_scan.cpp
     ../src/runtime/interface_engine/tests/test_ui_source_views.cpp
     ../src/runtime/interface_engine/tests/test_ui_unified_draw.cpp
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
@@ -351,6 +352,7 @@ caliper_headless_test(caliper_ui_tests TESTS caliper_ui_tests test_ui_audio)
 # and its own frame clock, thus a case can suspend a script at a selected frame.
 caliper_module_tests(ui_sliced SOURCES
     ../src/runtime/interface_engine/platform/worker_web.cpp
+    ../src/runtime/interface_engine/tests/test_ui_live_scan.cpp
     ../src/runtime/interface_engine/tests/test_ui_sliced.cpp
     LIBS caliper_ui_imgui)
 
