@@ -88,9 +88,6 @@ const SceneView* scene_view(const View& v);
 // Keep the scene's color target with this ImGui frame until the renderer consumes it.
 bool draw_scene_image(const SceneView& scene, ImDrawList& draw_list, ImVec2 p0, ImVec2 p1);
 
-// live_views_draw.cpp: the window of a scene view.
-void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v);
-
 // ---- A scene drawn into a rectangle (a scene panel of a blueprint, design/instruments.md) -------------
 
 // The entities of GPU programs in one live scene that a page does not take as they are, by the path in the

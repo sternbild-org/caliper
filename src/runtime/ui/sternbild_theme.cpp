@@ -50,7 +50,6 @@ constexpr float kPlatePadX     = tokens::space::s3;            // primary_button
 constexpr float kFocusOffset   = tokens::app::focus_offset;    // keyboard focus outline, outside the plate
 constexpr float kKeyPadX       = tokens::space::s2;            // key_button content inset
 constexpr float kChevronGap    = tokens::space::s1;            // header label to its sort chevron
-constexpr float kReasonGap     = tokens::space::s3;            // disabled action to its reason
 constexpr float kStripPadX     = tokens::space::s3;            // command bar / status bar side inset
 constexpr float kPaneInsetX    = tokens::space::s3;            // pane header title / shortcut inset
 constexpr float kMarkSize      = tokens::app::mark;            // the Caliper mark in the masthead
@@ -956,21 +955,6 @@ bool word_button(const char* label) {
     return pressed;
 }
 
-void unavailable_action(const char* label, const char* reason) {
-    // Honest disabled action: the action keeps its place and says why it
-    // cannot run, in plain sight rather than in a tooltip box. It takes the
-    // same frame-height line as a live word_button.
-    ImGui::PushFont(fonts().ui, font_size::ui);
-    ImGui::AlignTextToFramePadding();
-    ImGui::PopFont();
-    const float label_base = baseline_of(fonts().ui, font_size::ui);
-    const float reason_base = baseline_of(fonts().ui, font_size::ui_small);
-    text_run(fonts().ui, font_size::ui, label, col::faint, 0.0f);
-    ImGui::SameLine(0.0f, kReasonGap);
-    text_run(fonts().ui, font_size::ui_small, reason, col::faint, 0.0f,
-             ImMax(0.0f, label_base - reason_base));
-}
-
 // ---- Tables -----------------------------------------------------------------------
 
 bool begin_table(const char* id, int columns, ImVec2 size, ImGuiTableFlags extra) {
@@ -1109,42 +1093,6 @@ void table_header_row(bool top_rule, ImFont* ui_font) {
     if (top_rule) rule_h(dl, table->BorderX1, table->BorderX2, row_y1, col::faint);
     rule_h(dl, table->BorderX1, table->BorderX2, row_y2 - 1.0f, col::rule);
     ImGui::TablePopBackgroundChannel();
-}
-
-bool table_row_selectable(const char* id, bool selected, bool* double_clicked) {
-    const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
-    const float pad_y = ImGui::GetStyle().CellPadding.y;
-    const ImU32 hover = selected ? col::selection_surface : col::plate_hover;
-    ImGui::PushStyleColor(ImGuiCol_Header, col::selection_surface);
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, hover);
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, hover);
-    // Fitts: the hit target and the fill are the whole row, padding included.
-    // Selectable pads its box by half the item spacing above and below, so
-    // spacing of twice the cell padding makes the box exactly metric::row.
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing.x, 2.0f * pad_y));
-    const bool pressed = ImGui::Selectable(
-        id, selected,
-        ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick |
-            ImGuiSelectableFlags_AllowOverlap,
-        ImVec2(0.0f, metric::row - 2.0f * pad_y));
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(3);
-    if (selected && ImGui::IsItemVisible()) {
-        const ImVec2 min = ImGui::GetItemRectMin();
-        const bool in_table = ImGui::GetCurrentTable() != nullptr;
-        if (in_table) ImGui::TablePushBackgroundChannel();
-        rule_v(ImGui::GetWindowDrawList(), min.x, min.y, ImGui::GetItemRectMax().y,
-               styled(col::selection_mark));
-        if (in_table) ImGui::TablePopBackgroundChannel();
-    }
-    if (double_clicked)
-        *double_clicked = ImGui::IsItemHovered() &&
-                          ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-    return pressed;
-}
-
-ImU32 row_text(bool selected, ImU32 rest) {
-    return selected && rest == col::faint ? col::secondary : rest;
 }
 
 // ---- Strips -----------------------------------------------------------------------

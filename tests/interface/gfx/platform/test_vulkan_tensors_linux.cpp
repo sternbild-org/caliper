@@ -4,6 +4,7 @@
 // renderer show that no value crossed host memory.
 #include "support/gfx/cuda_block.h"
 #include "support/gfx/cuda_tensor.h"
+#include "support/gfx/held_stream.h"
 #include "support/gpu_skip.h"
 #include "gpu/colormaps/colormap_ref.h"
 #include "runtime/renderer/linux_vulkan.h"
@@ -28,49 +29,16 @@ using caliper_test::Backend;
 using caliper_test::blocks_ready;
 using caliper_test::CudaBlock;
 using caliper_test::CudaTensor;
+using caliper_test::HeldStream;
 using caliper_test::kBlockExport;
 using caliper_test::new_vk_backend;
 using caliper_test::on_direct_path;
+using caliper_test::Stream;
 using caliper_test::vk_backend;
 using caliper_test::vk_cuda_ready;
 using caliper_test::vk_draw_frame;
 
 namespace {
-
-struct Stream {
-    cudaStream_t stream = nullptr;
-    Stream() { REQUIRE(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) == cudaSuccess); }
-    Stream(const Stream&) = delete;
-    ~Stream() {
-        cudaStreamSynchronize(stream);
-        cudaStreamDestroy(stream);
-    }
-    void copy(cudadrv::CUdeviceptr to, const CudaTensor& from) {
-        REQUIRE(cudaMemcpyAsync(reinterpret_cast<void*>(to), from.t.data, from.bytes, cudaMemcpyDeviceToDevice,
-                                stream) == cudaSuccess);
-    }
-};
-
-// Work on this stream starts when the test opens the gate. CUDA runs the host functions of all
-// streams in one thread, thus a second held stream also starts behind the first one.
-struct HeldStream : Stream {
-    std::promise<void> gate;
-    std::shared_future<void> opened = gate.get_future().share();
-    bool open_ = false;
-
-    HeldStream() {
-        REQUIRE(cudaLaunchHostFunc(stream, [](void* p) { static_cast<HeldStream*>(p)->opened.wait(); }, this) ==
-                cudaSuccess);
-    }
-    ~HeldStream() {
-        open();
-        cudaStreamSynchronize(stream);
-    }
-    void open() {
-        if (!std::exchange(open_, true)) gate.set_value();
-    }
-    bool held() const { return cudaStreamQuery(stream) == cudaErrorNotReady; }
-};
 
 std::vector<float> ramp(int n, int generation) {
     std::vector<float> out(n);
@@ -559,6 +527,61 @@ TEST_CASE("gfx/Linux tensors: an imported allocation follows its stream at each 
     bk.bridge->release_allocation(allocation);
     bk.bridge->release_texture(id);
     CHECK(bk.renderer->copy_count().copies == copies.copies);
+}
+
+TEST_CASE("gfx/Linux tensors: a new font page and new glyphs never wait for a stream that holds work") {
+    if (!blocks_ready()) return;
+    Backend bk = new_vk_backend();
+    const MapSource first(24, 20, 0);
+    CudaBlock block(first.tensor.bytes);
+    REQUIRE(block.ok);
+    const auto id = first.texture(bk);
+    const auto allocation = bk.bridge->import_allocation(block.os_handle, block.size, kBlockExport.bridge_type);
+    REQUIRE(allocation != 0);
+    // The first frame of the renderer makes the page, and the next one adds glyphs to it.
+    int generation = 0;
+    for (const char* text : {"old", "gym"}) {
+        CAPTURE(text);
+        const MapSource next(first.w, first.h, ++generation);
+        HeldStream model;
+        model.copy(block.va, next.tensor);
+        auto t = described(next.tensor, model.stream);
+        t.data = nullptr;
+        REQUIRE(bk.bridge->update_texture_from_alloc(id, allocation, 0, &t));
+        bk.renderer->new_frame();
+        ImGui::GetBackgroundDrawList()->AddImage(ImTextureID(id), ImVec2(0, 0), ImVec2(32, 32));
+        ImGui::GetBackgroundDrawList()->AddText(ImVec2(0, 40), IM_COL32_WHITE, text);
+        const auto* page = ImGui::GetIO().Fonts->TexData;
+        CHECK(page->Status == (generation == 1 ? ImTextureStatus_WantCreate : ImTextureStatus_WantUpdates));
+        bk.renderer->render(64, 64);
+        CHECK(page->Status == ImTextureStatus_OK);
+        CHECK(model.held());
+        model.open();
+        CHECK(bk.readback(id, next.w, next.h) == next.pixels);
+    }
+    bk.bridge->release_allocation(allocation);
+    bk.bridge->release_texture(id);
+}
+
+TEST_CASE("gfx/Linux canvas: glyphs that a later frame adds to a font page draw as in a new page") {
+    if (!caliper_test::vulkan_available()) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    const auto capture = [](const Backend& bk, const char* text) {
+        REQUIRE(bk.renderer->window_capture_request());
+        bk.renderer->new_frame();
+        ImGui::GetBackgroundDrawList()->AddText(ImVec2(2, 2), IM_COL32_WHITE, text);
+        bk.renderer->render(64, 64);
+        std::vector<uint8_t> pixels;
+        int w = 0, h = 0;
+        auto got = HostRenderer::WindowCapture::Pending;
+        while (got == HostRenderer::WindowCapture::Pending) got = bk.renderer->window_capture_poll(&pixels, &w, &h);
+        REQUIRE(got == HostRenderer::WindowCapture::Ready);
+        return pixels;
+    };
+    const auto new_page = capture(new_vk_backend(), "gym");
+    const Backend bk = new_vk_backend();
+    const auto other = capture(bk, "old");
+    CHECK(capture(bk, "gym") == new_page);
+    CHECK(other != new_page);
 }
 
 TEST_CASE("gfx/Linux tensors: a refused import keeps no descriptor, and an accepted one keeps its own") {

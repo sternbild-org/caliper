@@ -21,7 +21,7 @@ import torch
 import caliper
 from caliper import _adapter, _net_ring
 from caliper import _programs as P
-from caliper import _programs_step
+from caliper import _programs_step, _snapshot_dispatch
 from caliper._programs_cadence import _every_ok
 from caliper._programs_types import _Program
 
@@ -179,7 +179,7 @@ def program_harness(monkeypatch):
             return prog
 
         ring_clock = _RingClock(sim)
-        monkeypatch.setattr(caliper, "time", ring_clock)
+        monkeypatch.setattr(_snapshot_dispatch, "time", ring_clock)
         monkeypatch.setattr(_net_ring, "time", ring_clock)
         monkeypatch.setattr(P, "_clock", sim.clock)
         monkeypatch.setattr(_adapter, "time", types.SimpleNamespace(sleep=sim.sleep))
@@ -205,8 +205,8 @@ def program_harness(monkeypatch):
 
         ring = _net_ring.NetRing()
         route = _FakeRoute(ring)
-        monkeypatch.setattr(caliper, "_routes", (route,))
-        monkeypatch.setattr(caliper, "_auto_routes", lambda: (route,))
+        monkeypatch.setattr(caliper._ROUTES, "current", lambda: (route,))
+        monkeypatch.setattr(caliper._ROUTES, "auto_routes", lambda: (route,))
 
         P._CAD.reset()
         p = make_program(prog_id, p_kind=kind, p_every=every, p_time_ms=time_ms, p_shape=shape)
@@ -337,7 +337,7 @@ def test_every_ok_edge_cases_and_other_program_kinds(monkeypatch):
     P._CAD.n = 3
     P._STATE["pass"] = None
     P._STATE["pass_budget"] = True
-    monkeypatch.setattr(caliper, "_routes", ())
+    monkeypatch.setattr(caliper._ROUTES, "current", lambda: ())
     P.views(ring)
     try:
         v_tensor = _net_ring.ViewState("program.t1", 1, 1)
@@ -402,13 +402,13 @@ def test_every_ok_edge_cases_and_other_program_kinds(monkeypatch):
         p_geom.last_attempt = 1
         assert not _every_ok(p_geom, 4)
 
-        # A secondary ring in caliper._routes outside P._VIEWS["ring"] must NOT trigger an early pass.
+        # A secondary ring in caliper._ROUTES.current() outside P._VIEWS["ring"] must NOT trigger an early pass.
         g_secondary = _net_ring.Group("program.t1", {}, "k_sec")
         g_secondary.subs[(_Link(), 3)] = types.SimpleNamespace(max_rate=60.0)
         v_tensor.groups["k_sec"] = g_secondary
         P.views(None)
         route = _FakeRoute(ring)
-        monkeypatch.setattr(caliper, "_routes", (route,))
+        monkeypatch.setattr(caliper._ROUTES, "current", lambda: (route,))
         assert not _every_ok(p_tensor, 13)
 
         # Fast path: first attempt or step counter reset always returns True.
@@ -655,7 +655,7 @@ def test_concurrent_subscribe_and_every_ok_no_deadlock(monkeypatch):
     P._STATE["pass"] = None
     P._STATE["pass_budget"] = True
     route = _FakeRoute(ring)
-    monkeypatch.setattr(caliper, "_routes", (route,))
+    monkeypatch.setattr(caliper._ROUTES, "current", lambda: (route,))
 
     p = _Program("race", {"output": {"kind": "tensor", "shape": [2, 2]}, "limits": {"every": 20}}, "", None, "")
     p.last_attempt = 1

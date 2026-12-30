@@ -798,6 +798,24 @@ TEST_CASE("gfx/Metal layer: a backend destroyed without a wait keeps its objects
     while (metal_backends_reaping() != before) std::this_thread::yield();
 }
 
+TEST_CASE("gfx/Metal layer: a write of one region keeps the other texels, direct and queued") {
+    std::unique_ptr<Backend> gfx = metal_layer();
+    if (!gfx) CALIPER_SKIP_NO_GPU("no Metal device");
+    // A render target has private storage, thus its writes go through the queue.
+    for (const uint32_t usage : {uint32_t(kSampled), uint32_t(kRenderTarget)}) {
+        CAPTURE(usage);
+        Texture t = gfx->create_texture({8, 4, Format::RGBA8Unorm, usage | kCopyDstTex | kCopySrcTex, "region"});
+        REQUIRE(bool(t));
+        std::vector<uint8_t> want(8 * 4 * 4, 7), page(8 * 4 * 4);
+        for (size_t i = 0; i < page.size(); ++i) page[i] = uint8_t(i + 100);
+        REQUIRE(gfx->write_texture(t, want.data(), 32));
+        REQUIRE(gfx->write_texture(t, 3, 1, 4, 2, page.data() + 32 + 12, 32));
+        for (size_t row : {1, 2}) std::copy_n(page.begin() + row * 32 + 12, 16, want.begin() + row * 32 + 12);
+        CHECK(first_diff(read_back(*gfx, t, 8, 4), want.data(), want.size()) == SIZE_MAX);
+        gfx->release(t);
+    }
+}
+
 TEST_CASE("gfx/Metal layer: a queued texture write reads only the rows the caller gave") {
     // A 16 x 4 RGBA8 render target (private, so every write is queued) written with a row pitch
     // of 256 needs 3 * 256 + 64 bytes from the caller. The data ends right at a page that cannot

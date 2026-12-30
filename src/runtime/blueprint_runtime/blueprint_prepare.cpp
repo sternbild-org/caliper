@@ -208,7 +208,7 @@ PanelState empty_state(const std::string& detail) { return {PanelStateKind::empt
 // ---- the primitives ------------------------------------------------------------
 
 // Min/max envelope of y over index order into about 2 * buckets points, as
-// the live series decimates (decimate_series in live_views_draw.cpp).
+// the live series decimates (decimate_series in live_plots.cpp).
 void decimate(SeriesLine& l, size_t buckets) {
     const size_t n = l.y.size();
     if (buckets == 0 || n <= 2 * buckets) return;

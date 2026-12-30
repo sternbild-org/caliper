@@ -41,8 +41,9 @@
 // attachment of the test and as one line `metrics <project> <test> <json>` (recordParityMetrics in
 // util.ts).
 //
-// The fixture comes from CALIPER_DRAW_PARITY_DIR (the folder the tool wrote), the WebAssembly views
-// from CALIPER_WASM_DIR, else sdk/python/caliper/_web. Where the app's side had no Metal device it wrote
+// The fixture comes from CALIPER_DRAW_PARITY_DIR (the folder the tool wrote). Both comparisons draw in the test
+// build of the module (tests/interface/browser_module), and the live path uses the module that ships, from
+// CALIPER_WASM_DIR, else sdk/python/caliper/_web. Where the app's side had no Metal device it wrote
 // the frames only. The browser then draws them and checks its refusals and the size of its pictures,
 // and the test ends as below, because no count of the app exists to compare. A test without the
 // fixture, the views or the app's pictures is reported as skipped with the reason, and it fails
@@ -64,6 +65,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
+import { testModule } from '../../tests/interface/browser_module/files.js';
 import { appSideMissing, recordParityMetrics, REPO, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 import { ColorStats, DELTA_E_JND, pixelDeltaE, sameColor } from './color.js';
 
@@ -240,9 +242,9 @@ test('the browser module draws the fixture of pieces as the app does, within the
   const appDrew = fs.existsSync(path.join(FIXTURE, 'app', 'report.txt'));
   const counts = appCounts(), appLines = appReport();
   const metrics: { programs: Record<string, unknown> } = { programs: {} };
-  const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  const site = await serve(WEB, testModule(info));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const got = await page.evaluate(async ({ base, frames, plan }) => {
       type M = { caliperStats?: Record<string, string>; caliperDrawParity?: Record<string, {
                    code: string; message: string; where: string; line: number; column: number;
@@ -404,7 +406,7 @@ test('the module draws the draw halves that PROGRAM and RESOURCE bring over its 
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
     }
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const programs = await page.evaluate(async ({ base, src, view, counts }) => {
       type M = { caliperStats?: Record<string, string>; _caliper_views_destroy(): void };
       const { preloadCaliperViews } = await import(base + 'caliper-views-loader.js');
@@ -632,9 +634,9 @@ test('the browser module draws the scene fixtures with the library pieces as the
   const total = Object.values(appPicks).reduce((sum, n) => sum + n, 0);
   expect(total, 'the picks that the app\'s fixtures hold').toBeGreaterThan(0);
   const metrics: { fixtures: Record<string, unknown>; shapes?: unknown; picks?: unknown } = { fixtures: {} };
-  const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  const site = await serve(WEB, testModule(info));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const got = await sceneRuns(page, site.origin, names.map((n) => ({ fixture: n, points: app[n].picks.map((p) => p.at) })), {});
     expect(got.why, 'the module started').toBe('');
     console.log(`[${info.project.name}] scene comparison on a ${got.adapter} device`);

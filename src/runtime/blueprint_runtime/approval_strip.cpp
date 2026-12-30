@@ -403,7 +403,6 @@ ApprovalStripLayout layout_approval_strip(const ApprovalLayoutInput& in, const A
 }
 
 const char* approval_approve_label(bool rules) { return rules ? kAllowOnce : kApprove; }
-const char* approval_session_label() { return kAllowSession; }
 const char* approval_detail_label(bool review, bool details) { return review ? kDiff : details ? kDetails : ""; }
 
 namespace {

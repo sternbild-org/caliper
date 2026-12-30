@@ -27,7 +27,7 @@ void AutoRange::remember(float a, float b, float* lo, float* hi) {
 
 // AUTO ends from stats[0..1] (the producer's GPU aminmax), fixed ends from the
 // snapshot. A non-finite AUTO range (an all-NaN tensor) keeps the previous
-// finite one; a flat AUTO range widens by +-0.5 (like _convert.py).
+// finite one; a flat range widens by +-0.5 (caliper/live_views.h).
 bool AutoRange::resolve(const CaliperLiveSnapshot& s, float* lo, float* hi,
                         std::string* why) {
     const bool amin = (s.flags & CALIPER_LIVE_APPLY_AUTO_VMIN) != 0;
@@ -49,18 +49,13 @@ bool AutoRange::resolve(const CaliperLiveSnapshot& s, float* lo, float* hi,
     }
     if (!amin && !std::isfinite(a)) { *why = "vmin must be finite"; return false; }
     if (!amax && !std::isfinite(b)) { *why = "vmax must be finite"; return false; }
-    if (amin || amax) {
-        remember(a, b, lo, hi);
-    } else {
-        *lo = a;
-        *hi = b;
-    }
+    remember(a, b, lo, hi);
     return true;
 }
 
 // Resolve the mapping range of a heatmap snapshot: AUTO ends from the GPU
 // aminmax, fixed ends from the publish metadata; non-finite stats keep the
-// previous finite range; a flat range widens by +-0.5 (like _convert.py).
+// previous finite range; a flat range widens by +-0.5 (docs/reference/data-messages.md).
 void AutoRange::resolve(const caliper_live::Snapshot& s, float* lo, float* hi) {
     const float st0 = s.stats && s.stats_count > 0 ? s.stats[0] : 0.0f;
     const float st1 = s.stats && s.stats_count > 1 ? s.stats[1] : 0.0f;

@@ -9,9 +9,11 @@
       "project": ["tests/support/browser/*.ts"]
     },
     "sdk/js": {
-      // The package build bundles index.ts and injects the DOM bindings without a source import.
-      "entry": ["node-dom.mjs", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
+      // The package build injects the DOM bindings and selects the WebAssembly adapter.
+      "entry": ["node-dom.mjs", "package-wasm.ts", "widget.ts", "controls-widget.ts", "docs-embed.ts", "tests/*.node.ts"],
       "project": ["**/*.ts", "*.mjs"],
+      // The prepack step uses the repository's Python interpreter, outside npm.
+      "ignoreBinaries": ["python3"],
       // The registry check compares this file with devices.toml even though no web client imports it.
       "ignoreFiles": ["devices.gen.ts"]
     },

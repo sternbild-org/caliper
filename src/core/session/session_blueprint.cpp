@@ -817,24 +817,12 @@ CommandOutput Session::Impl::blueprint_edit(const CommandContext& ctx) {
     if (!doc) return refused(no_open_blueprint());
     // An edit the person reviewed runs only as it was shown.
     const std::optional<Reviewed> shown = dry ? std::nullopt : take_reviewed(ctx.invocation);
-    if (shown && doc->id != shown->doc)
-        return fail(caliper_codes::kHistoryConflict,
-                    "Another blueprint was opened after the person was shown this change, so it was not applied; read "
-                    "the open blueprint and send the edit again.");
     BlueprintEdit e = edit_blueprint(doc->blueprint, ctx.invocation.name, args);
-    if (e.error && shown)
-        return fail(caliper_codes::kHistoryConflict,
-                    "The open blueprint changed after the person was shown this change, and it no longer applies: " +
-                        e.error.message + " (" + e.error.code + ")",
-                    e.error.where);
+    if (shown)
+        if (Error changed = reviewed_conflict(*shown, e.error, e.blueprint)) return CommandOutput::fail(changed);
     if (e.error) return refused(CommandOutput::fail(e.error));
     const std::string before_text = blueprint::to_toml(doc->blueprint);
     const std::string after_text = blueprint::to_toml(e.blueprint);
-    if (shown && change_lines(before_text, after_text) != shown->change)
-        return fail(caliper_codes::kHistoryConflict,
-                    "The open blueprint changed after the person was shown this change, and the change it would make "
-                    "now differs from the one they approved, so it was not applied; read the open blueprint and send "
-                    "the edit again.");
     const std::string label = blueprint_label();
     json result = std::move(e.result);
     result[cmd::BlueprintEditResult::kWarnings] = warnings_json(e.warnings);

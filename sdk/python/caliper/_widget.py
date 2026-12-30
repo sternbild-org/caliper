@@ -34,6 +34,7 @@ except ImportError as e:
         "caliper.widget() needs anywidget, which the notebook extra installs: "
         "pip install 'caliper[notebook]'") from e
 
+from ._route_registry import ROUTES
 from . import _assets
 
 KINDS = ("series", "heatmap", "image", "points", "histogram", "scene")   # scene: 3.2 draft
@@ -42,8 +43,7 @@ KINDS = ("series", "heatmap", "image", "points", "histogram", "scene")   # scene
 # ---------------------------------------------------------------------------
 # The seam between the widget and caliper.serve().
 #
-# caliper.serve() keeps its running server in the package attribute
-# ``caliper._server`` (None or absent while no server runs). The widget reads
+# caliper.serve() registers its listener in the route registry. The widget reads
 # the stream URL from that object, which has either
 #     stream_url: str          the ws:// stream URL with the watch token, or
 #     port: int, token: str    (the URL is then ws://127.0.0.1:<port>/v3/stream?token=<token>)
@@ -51,7 +51,7 @@ KINDS = ("series", "heatmap", "image", "points", "histogram", "scene")   # scene
 # ---------------------------------------------------------------------------
 def _current_stream_url() -> str | None:
     """The ws:// URL of the running server's stream, or None when none runs."""
-    server = getattr(sys.modules[__package__], "_server", None)
+    server = ROUTES.server()
     if server is None or getattr(server, "closed", False):
         return None
     url = getattr(server, "stream_url", None)
@@ -76,8 +76,7 @@ def _stream_url() -> str:
     serve()
     url = _current_stream_url()
     if not url:
-        raise RuntimeError("caliper.serve() returned, but no stream server is running "
-                           "(caliper._server is not set)")
+        raise RuntimeError("caliper.serve() returned, but no stream server is running")
     return url
 
 
@@ -228,5 +227,5 @@ def controls(*, height: int = 160):
         esm = _CONTROLS_MISSING
     src = _stream_url()                              # starts the server when none runs
     panel = _controls_class(esm)(src=src, height=int(height))
-    sys.modules[__package__]._server.producer.controls.add_panel(panel)
+    ROUTES.server().producer.controls.add_panel(panel)
     return panel

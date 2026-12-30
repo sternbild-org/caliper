@@ -21,7 +21,7 @@ from __future__ import annotations
 from . import _device
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Iterable, Protocol
 
 # Kinds (values shared with caliper/live.h CaliperLiveKind).
 KIND_HEATMAP = 1
@@ -92,8 +92,9 @@ class Transport(Protocol):
         """A contiguous torch tensor over CPU-readable shared memory the consumer
         can map, on spec.device through DLPack."""
 
-    def reading_slot(self, name: str) -> int:
-        """The slot the consumer may still be reading (claimed), or -1."""
+    def claimed_slots(self, name: str) -> Iterable[int]:
+        """Every slot of ``name`` that the consumer may still read. A points view can hold two for
+        about a frame."""
 
     def publish(self, name: str, slot: Slot, meta: SnapshotMeta) -> None:
         """Hand over a completed snapshot. Must not block on the GPU."""
@@ -237,10 +238,8 @@ class SnapshotRing:
     oldest first, newest completed wins. Nothing here waits for the GPU.
 
     Slot choice: a slot that is neither the view's last published one (the
-    consumer may pick it up next), nor one the consumer reads, nor pending; the
-    least recently written one. Claimed slots come from the optional
-    ``transport.claimed_slots(name)`` (every claim: a points view can hold two
-    for about a frame) when the transport has it, else ``reading_slot(name)``.
+    consumer may pick it up next), nor one the consumer claims
+    (``transport.claimed_slots(name)``), nor pending; the least recently written one.
     When none is free the snapshot is skipped (``ring_full``, also reported to
     the optional ``transport.count_drop(name)``): the GPU is behind and more
     copies would only slow the loop further.
@@ -261,8 +260,6 @@ class SnapshotRing:
         self.nslots = slots
         self.default_interval = rate_interval(rate)
         self.on_pending = on_pending           # called when a snapshot is left pending
-        self._claimed = (getattr(transport, "claimed_slots", None)
-                         or getattr(transport, "reading_slots", None))
         self._count_drop = getattr(transport, "count_drop", None)
         self._generation = getattr(transport, "_slot_generation", None)
         self._views: dict[str, _View] = {}
@@ -281,12 +278,12 @@ class SnapshotRing:
 
     # -- snapshots -------------------------------------------------------------------
     def _take_stream(self, name, device, now, make, args) -> bool:
-        from . import _publisher
+        from ._route_registry import ROUTES
         backend = _device.backend(device)
         stream = backend.current_stream(device)
         with backend.stream(stream):
             work = _StreamWrite(stream, backend.Event(), args)
-            _publisher.track_stream(work)
+            ROUTES.publisher().track_stream(work)
             try:
                 plan = make(*args)
                 return plan is not None and self.take(name, plan, now, _stream=work)
@@ -545,13 +542,11 @@ class SnapshotRing:
         nv.seq, nv.last = seq, last
         return nv
 
+    def _claimed(self, name: str) -> Iterable[int]:
+        return self.transport.claimed_slots(name)
+
     def _pick(self, name: str, v: _View):
-        busy = {v.published}
-        rs = self._claimed
-        if rs is not None:
-            busy.update(rs(name))
-        else:
-            busy.add(self.transport.reading_slot(name))
+        busy = {v.published, *self._claimed(name)}
         for idx, _, _ in v.pending:
             busy.add(idx)
         best = None
@@ -577,6 +572,9 @@ class Publisher:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._stop = False
+
+    def set_rings(self, rings: list[SnapshotRing]) -> None:
+        self.rings = rings
 
     def track_stream(self, work: _StreamWrite) -> None:
         self._stream.append(work)

@@ -244,9 +244,6 @@ class FakeTensor:
     def detach(self):
         return self
 
-    def cpu(self):
-        return self
-
     def float(self):
         return FakeTensor(self.array.astype(np.float32), "float32")
 
