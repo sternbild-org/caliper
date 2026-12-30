@@ -30,7 +30,7 @@ The table shows the commands in `caliper --help` for a build with the builder. T
 
 With `--url -`, Caliper reads one stream link from non-interactive standard input.
 
-Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
+Results go to standard output. Errors go to standard error and start with `caliper:`, except for [session commands](#session-commands). Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
 
 The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock orders the processes that write the stamp. The commands leave the stamp unchanged.
 
@@ -64,7 +64,9 @@ If standard input is a terminal, or the line is empty or invalid, Caliper exits 
 
 `--url <link>` or `--url=<link>` takes the link as an argument. Each user of the computer can read the arguments of a process, thus use this form only on a computer that you do not share.
 
-`caliper dev <folder>` starts the app with `<folder>` searched first, before any `--instruments` folders. The folder is usually an instrument's build folder, such as `build`, or its build output, `build/instruments` (see [Build Folders](#build-folders)). The `scanned` line in the Activity pane names the folder. If `<folder>` is not a folder, `dev` prints `caliper: not a folder: <folder>` and exits with 1 without starting the app. On macOS, return Home after a rebuild, then launch the instrument again. Its new host loads the rebuilt library. On Windows, quit and start `dev` again after each rebuild.
+`caliper dev <folder>` starts the app with `<folder>` searched first, before any `--instruments` folders. The folder is usually an instrument's build folder, such as `build`, or its build output, `build/instruments` (see [Build Folders](#build-folders)). The `scanned` line in the Activity pane names the folder. If `<folder>` is not a folder, `dev` prints `caliper: not a folder: <folder>` and exits with 1 without starting the app.
+
+On macOS and Linux with Vulkan, return Home after a rebuild, then launch the instrument again. Its new host loads the rebuilt library. On Windows, quit and start `dev` again after each rebuild.
 
 ### SSH Stream Attachment
 
@@ -134,7 +136,7 @@ In this mode the app starts as the test binaries that open hidden windows do ([T
 - The window is 1280 by 800 in screen coordinates on every display, unless `CALIPER_WINDOW_SIZE` sets another size. Thus captures have the same size everywhere, and the framebuffer is that size times the display's scale.
 - The app reads and writes no `imgui.ini`, so every run shows the layout of a first run and the saved layout stays as it is.
 - The app needs `CALIPER_DATA_DIR` because a hidden app never uses your own app-data folder. Without the variable it stops before it creates anything, prints `caliper: the hidden app (--hidden) has no data folder of its own ...` on standard error and exits with 1 ([App-Data Folder](folders-and-environment.md#app-data-folder)).
-- SIGINT and SIGTERM close the window as a click on its close button does, so full teardown runs and the app removes `api.json`. `CALIPER_EXIT_AFTER` works as usual.
+- SIGINT and SIGTERM close the window directly without a save prompt. Full teardown runs, and the app removes `api.json`. `CALIPER_EXIT_AFTER` works as usual.
 - `CALIPER_TEST_UI` sends mouse and key input to the live page or the blueprint page. With `--url`, a test attaches the hidden app to a stream and drives its run bar and its views as a person does.
 - `CALIPER_TEST_APPROVALS` names a file of decisions on the approval cards, such as `approve panel.create mcp` ([Host Variables](folders-and-environment.md#host-variables)). A test thus approves or denies an agent's held request as the person does.
 
@@ -157,6 +159,8 @@ The app, `caliper dev`, `caliper list` and `caliper shot` search these folders, 
 4. The shipped instruments folder beside the executable. Inside `Caliper.app` on macOS, Caliper App searches `Contents/PlugIns/` when that folder exists. Otherwise it searches `instruments/` beside the executable.
 
 The same folders, and the folders one level down, hold [blueprint-based instruments](../instruments/manifest.md#blueprint-search-order). The app, `caliper dev`, `caliper shot` and `caliper list` also search the `instruments/` folder of the builder's workspace ([Workspace](#workspace)) between items 2 and 3. The workspace is the folder of `--workspace`, else of `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder. They only read it, so a workspace that is not open yet is not created.
+
+In a build with the builder, Caliper App and `caliper dev` also search `repo/instruments/` inside each installed external demo after item 4. The commands `caliper list` and `caliper shot` do not search those demo folders.
 
 Caliper App resolves each development folder from items 1 and 2 as [Build Folders](#build-folders) describes. It searches a folder named twice once, at its first position, and skips empty entries. When several folders hold copies of one instrument id, the app loads the highest version that passes every check. At equal versions it loads the copy found first, and the other copies that pass are `SHADOWED`. [Several Copies of One Instrument](../development/compatibility-and-epochs.md#several-copies-of-one-instrument) states the rule, and [Folders and Environment](folders-and-environment.md) gives the folders on each platform.
 
@@ -215,7 +219,7 @@ Caliper App includes built-in demos such as `mnist`. The `examples` feature supp
 
 Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime (`<runtime>`) can be part of the installation, for example `<prefix>/share/caliper/`, or the [app-data folder](folders-and-environment.md#app-data-folder). Caliper App keeps the workspace in `<app_data>/demos/<id>/workspace/`. The variable `CALIPER_DATA_DIR` moves the app-data folder.
 
-Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches. The paths for `HF_HOME` and `TORCH_HOME` are `models/hf` and `models/torch`, respectively.
+Each external demo folder holds three isolated subdirectories, `demo.json`, and `env.sh`. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches, with `HF_HOME` in `models/hf` and `TORCH_HOME` in `models/torch`. The receipt `demo.json` records the installed state, and `env.sh` exports the environment paths. When `<runtime>` is the app-data folder, the demo folder also holds `workspace/` after you open the demo.
 
 `caliper demo remove <id>` deletes the repository, virtual environment and cached models. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
 
