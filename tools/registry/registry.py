@@ -547,7 +547,7 @@ class RegistryHandler:
     block_targets: tuple[BlockTarget, ...] = ()
     check_copies: Callable[[pathlib.Path, dict[str, Any]], list[str]] | None = None
     validate_paths: Callable[[pathlib.Path, dict[str, Any]], None] | None = None
-    check_documents: Callable[[dict[str, Any]], None] | None = None
+    check_documents: Callable[[dict[str, Any], bool], None] | None = None
     # Adds the other registry files that this registry file refers to.
     attach: Callable[[pathlib.Path, dict[str, Any]], dict[str, Any]] | None = None
 
@@ -3369,6 +3369,7 @@ def check_registries(
     selected: list[str] | None = None,
     *,
     include_index: bool | None = None,
+    documents: bool = True,
 ) -> list[str]:
     """Validate the selected registry files and report any generated or copy drift."""
     names = selected if selected is not None else resolve_registries(root)
@@ -3378,7 +3379,7 @@ def check_registries(
     rendered_full: dict[str, str] = {}
     for handler, data in loaded:
         if handler.check_documents is not None:
-            handler.check_documents(data)
+            handler.check_documents(data, documents)
         source_rel = f"{REGISTRY_DIR_REL}/{handler.name}.toml"
         for target in handler.full_targets:
             expected = target.render(data)
@@ -3484,6 +3485,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="fail when any generated copy or code copy drifted (default)",
     )
+    parser.add_argument(
+        "--without-json-schema-documents",
+        action="store_true",
+        help="check the command subset without the JSON Schema document checks that run in Docs",
+    )
     mode.add_argument(
         "--write",
         action="store_true",
@@ -3523,6 +3529,8 @@ def main(argv: list[str] | None = None) -> int:
 
     retired_mode = args.check_retired or args.retired_uses
     try:
+        if args.without_json_schema_documents and (args.write or retired_mode):
+            raise ValueError("--without-json-schema-documents applies only to --check")
         # Only registry/names.toml holds retired words, thus these modes take no other registry.
         if retired_mode and args.registry not in (None, "names"):
             raise ValueError("--check-retired and --retired-uses apply only to the names registry")
@@ -3559,7 +3567,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"All generated registry files are already up to date ({', '.join(selected)}).")
             return 0
-        issues = check_registries(root, selected, include_index=include_index)
+        issues = check_registries(
+            root, selected, include_index=include_index, documents=not args.without_json_schema_documents
+        )
     except (FileNotFoundError, ValueError, tomllib.TOMLDecodeError, subprocess.CalledProcessError) as exc:
         notes = getattr(exc, "__notes__", ())
         detail = f"{notes[0]}: {exc}" if notes else str(exc)
