@@ -8,7 +8,9 @@
 #include "runtime/draw/library_pieces.h"
 #include "runtime/draw/scene_compiler.h"
 #include "runtime/interface_engine/ui_panel_host.h"
+#include "runtime/live/live_panel_store.h"
 #include "runtime/live/live_scene.h"
+#include "runtime/live/live_views_scene.h"
 #include "runtime/live/ui_scene_host.h"
 
 #include "compute/programs/pieces.h"
@@ -830,6 +832,30 @@ struct Surface {
         ImGui::DestroyContext();
     }
 };
+
+TEST_CASE("A live scene returns to the caller window during its first compile") {
+    Surface surface;
+    Publication p(1, false);
+    CaliperCore core;
+    CaliperLiveViewsState store;
+    core.live_views = &store;
+    core.views_bare = true;
+    core.canvas_w = int(ImGui::GetIO().DisplaySize.x);
+    core.canvas_h = int(ImGui::GetIO().DisplaySize.y);
+    live::View panel("scene", live::kKindScene);
+    panel.scene = std::make_shared<live::SceneHolder>();
+    panel.scene->view = std::make_unique<live::SceneView>(p.backend, gfx::shaders::kWebgpuPrograms);
+
+    ImGui::NewFrame();
+    ImGui::Begin("caller");
+    auto* caller = ImGui::GetWindowDrawList();
+    live::draw_view(&core, &store, panel);
+    REQUIRE(panel.scene->view->compiling());
+    p.started();
+    CHECK(ImGui::GetWindowDrawList() == caller);
+    ImGui::End();
+    ImGui::Render();
+}
 
 TEST_CASE("RequestedProgramStatus") {
     namespace cb = caliper_builder;

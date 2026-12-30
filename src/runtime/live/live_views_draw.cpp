@@ -234,6 +234,7 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (sc->compiling() && !sc->imgui_texture()) {
         caliper_ui::draw_scene_wait(dl, p0, {p0.x + avail.x, p0.y + avail.y}, {}, true);
+        ImGui::End();
         return;
     }
     // 3-D: the box's back layer under the points, its front layer over them.

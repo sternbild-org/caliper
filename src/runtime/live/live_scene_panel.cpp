@@ -2,8 +2,8 @@
 #include "runtime/live/live_scene_panel.h"
 
 #include "runtime/embed/embed_core.h"
-#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/embed/render_stats.h"
+#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/live/live_panel_chrome.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
@@ -183,6 +183,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     const ImVec2 end(p0.x + avail.x, p0.y + avail.y);
     if (sc->waiting_for_frame()) {
         caliper_ui::draw_scene_wait(dl, p0, end, {}, sc->compiling());
+        ImGui::End();
         return;
     }
     draw_scene_image(*sc, *dl, p0, end);
