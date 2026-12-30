@@ -58,12 +58,24 @@ public:
     SceneTicket request(std::string key, Build build);
     // The generated shader table and all its referenced storage have static lifetime.
     SceneTicket generated(const caliper_gfx::ProgramDesc& program);
+    // All views of a device share the initial requests, including refusals.
+    bool prepare_scene(const std::function<std::vector<SceneTicket>()>& shapes,
+                       const caliper_gfx::ProgramDesc* programs);
     void device_lost() override;
     void join();
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+};
+
+// Generated compute programs share the same ticket until their owner releases the handles.
+struct SceneCompute {
+    SceneTicket ticket;
+    std::string error;
+    bool prepare(caliper_gfx::Backend&, const caliper_gfx::ProgramDesc&,
+                 caliper_gfx::Program&, caliper_gfx::Pipeline&);
+    bool pending() const { return ticket && !ticket->result(); }
 };
 
 // The backend owns the service. A view drops its ticket to withdraw from a shared compile.

@@ -6,6 +6,9 @@
 // the frame-budget warning and the removal of a hung program.
 #include "runtime/draw/draw_runtime.h"
 #include "runtime/draw/draw_runtime_impl.h"
+#if defined(CALIPER_SCENE_COMPILER)
+#include "runtime/draw/scene_compiler.h"
+#endif
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/draw/platform/region_program.h"
 
@@ -490,6 +493,8 @@ void release_objects(DrawRuntime::Impl& m) {
         if (p.program) g.release(p.program);
     }
     m.passes.clear();
+    m.compile.reset();
+    m.compiling = false;
     for (auto& s : m.slots) {
         if (s.buffer) g.release(s.buffer);
         if (s.tex) g.release(s.tex);
@@ -814,7 +819,7 @@ std::string merge_msl(const std::vector<std::string>& texts) {
 // Compiles one composed pass with caliper-wgsl and its bounds checks, then checks its reflection
 // (Check Order 6 and 7). Each reflected binding must match the pass header. Vulkan gets one
 // SPIR-V module per entry. Metal gets one merged MSL source.
-Verdict compile_pass(DrawRuntime::Impl& m, std::size_t k, const cp::Composed& c, DrawRuntime::Impl::PassSlot* out) {
+Verdict compile_pass(DrawRuntime::Impl& m, bool vulkan, std::size_t k, const cp::Composed& c, DrawRuntime::Impl::PassSlot* out) {
     const std::string where = pass_where(k);
     const cs::DrawPass& p = m.piece.draw->passes[k];
 #if defined(CALIPER_HAS_WGSL)
@@ -923,7 +928,6 @@ Verdict compile_pass(DrawRuntime::Impl& m, std::size_t k, const cp::Composed& c,
         entries.emplace_back(p.vertex ? *p.vertex : "caliper_fullscreen", CALIPER_WGSL_STAGE_VERTEX);
         entries.emplace_back(p.fragment, CALIPER_WGSL_STAGE_FRAGMENT);
     }
-    const bool vulkan = std::strcmp(m.gfx->caps().backend, "vulkan") == 0;
     const auto translate = vulkan ? caliper_wgsl_translate_spirv : caliper_wgsl_translate_msl;
     std::vector<std::string> texts;
     for (const auto& [name, stage] : entries) {
@@ -1019,16 +1023,8 @@ void plan_bindings(DrawRuntime::Impl& m, std::size_t k, DrawRuntime::Impl::PassS
 }
 
 // The render pipeline of a pass for one variant of the host target (bit 0 depth, bit 1 ID).
-gfx::Pipeline make_pipeline(DrawRuntime::Impl& m, std::size_t k, unsigned variant) {
-    const cs::DrawPass& p = m.piece.draw->passes[k];
-    DrawRuntime::Impl::PassSlot& s = m.passes[k];
-    if (p.kind == cs::PassKind::compute) {
-        gfx::ComputePipelineDesc d;
-        d.program = s.program;
-        d.entry = s.names[0].c_str();
-        d.label = s.label.c_str();
-        return m.gfx->create_compute_pipeline(d);
-    }
+gfx::RenderPipelineDesc render_desc(const cs::DrawPass& p, const DrawRuntime::Impl::PassSlot& s,
+                                    unsigned variant) {
     gfx::RenderPipelineDesc d;
     d.program = s.program;
     d.vertex_entry = s.names[0].c_str();
@@ -1046,8 +1042,81 @@ gfx::Pipeline make_pipeline(DrawRuntime::Impl& m, std::size_t k, unsigned varian
         d.depth_write = d.depth && depth == cs::DrawDepth::write;
     }
     d.label = s.label.c_str();
-    return m.gfx->create_render_pipeline(d);
+    return d;
 }
+
+gfx::Pipeline make_pipeline(DrawRuntime::Impl& m, std::size_t k, unsigned variant) {
+    const cs::DrawPass& p = m.piece.draw->passes[k];
+    DrawRuntime::Impl::PassSlot& s = m.passes[k];
+    if (p.kind == cs::PassKind::compute) {
+        gfx::ComputePipelineDesc d;
+        d.program = s.program;
+        d.entry = s.names[0].c_str();
+        d.label = s.label.c_str();
+        return m.gfx->create_compute_pipeline(d);
+    }
+    return m.gfx->create_render_pipeline(render_desc(p, s, variant));
+}
+
+gfx::ProgramDesc program_descriptor(DrawRuntime::Impl::PassSlot& s) {
+    for (std::size_t e = 0; e < s.entries.size(); ++e) s.entries[e].name = s.names[e].c_str();
+    gfx::ProgramDesc d;
+    d.label = s.label.c_str();
+    d.entries = s.entries.data();
+    d.entry_count = std::uint8_t(s.entries.size());
+    d.bindings = s.bindings.data();
+    d.binding_count = std::uint8_t(s.bindings.size());
+    d.wgsl = s.wgsl.c_str();
+    d.msl = s.msl.empty() ? nullptr : s.msl.c_str();
+    return d;
+}
+
+#if defined(CALIPER_SCENE_COMPILER)
+SceneResult prepare_passes(DrawRuntime::Impl& m, const std::vector<cp::Composed>& sources,
+                           const gfx::ProgramDesc* mask, bool vulkan, const SceneFactory& factory) {
+    SceneResult result;
+    for (std::size_t k = 0; k < sources.size(); ++k) {
+        auto& s = m.passes[k];
+        const auto& p = m.piece.draw->passes[k];
+        auto& pass = result.passes.emplace_back();
+        gfx::ProgramDesc desc;
+        if (m.region_mask_pass && *m.region_mask_pass == k) {
+            desc = *mask;
+            s.names.emplace_back(desc.entries[0].name);
+            s.bindings.assign(desc.bindings, desc.bindings + desc.binding_count);
+        } else {
+            s.wgsl = sources[k].text;
+            result.error = factory.translate(sources[k], [&] { return compile_pass(m, vulkan, k, sources[k], &s); });
+            if (!result.error.ok()) return result;
+            desc = program_descriptor(s);
+        }
+        std::string why;
+        pass.program = factory.program(desc, why);
+        if (!pass.program.object) {
+            result.error = refusal(cp::kProgramLayerRefused, why, pass_where(k));
+            return result;
+        }
+        const bool compute = p.kind == cs::PassKind::compute;
+        for (unsigned v = 0; v < pass.pipelines.size(); ++v) {
+            if (v && (compute || offscreen(p))) break;
+            if (!p.pick && (v & 2u)) {
+                pass.pipelines[v] = pass.pipelines[v & 1u];
+                continue;
+            }
+            pass.pipelines[v] = compute
+                ? factory.compute({{}, s.names.front().c_str(), desc.label}, pass.program, why)
+                : factory.render(render_desc(p, s, v), pass.program, why);
+            if (!pass.pipelines[v].object) {
+                result.error = refusal(cp::kProgramLayerRefused, why, pass_where(k));
+                return result;
+            }
+        }
+        pass.names = std::move(s.names);
+        pass.bindings = std::move(s.bindings);
+    }
+    return result;
+}
+#endif
 
 // The pipelines of every pass for a host variant; false with the program stopped when the
 // layer refuses one (an error of this program only).
@@ -1056,7 +1125,7 @@ bool ensure_pipelines(DrawRuntime::Impl& m, unsigned variant) {
         const cs::DrawPass& p = m.piece.draw->passes[k];
         const unsigned v = p.kind == cs::PassKind::compute || offscreen(p) ? 0u : variant;
         if (m.passes[k].pipelines[v]) continue;
-        m.passes[k].pipelines[v] = make_pipeline(m, k, v);
+        if (!m.compile) m.passes[k].pipelines[v] = make_pipeline(m, k, v);
         if (!m.passes[k].pipelines[v]) {
             stop(m, cp::kProgramLayerRefused,
                  "Stopped " + m.instance.program + ": the graphics layer refused the pipeline of " + pass_name(m, int(k)) +
@@ -1262,21 +1331,30 @@ Verdict DrawRuntime::decode(std::string_view declaration_json, std::string_view 
 
 Verdict DrawRuntime::install(const caliper_builder::blueprint::Piece& piece, const Instance& instance,
                              std::uint32_t pick_id) {
+    return begin_install(piece, instance, pick_id, false);
+}
+
+#if defined(CALIPER_SCENE_COMPILER)
+SceneTicket DrawRuntime::request_shape(gfx::Backend& backend, const cs::Piece& piece) {
+    DrawRuntime runtime(backend, false);
+    Instance instance;
+    instance.program = piece.name;
+    instance.from = cs::PieceFrom::library;
+    runtime.begin_install(piece, instance, 0, true);
+    return runtime.impl_->compile;
+}
+#endif
+
+Verdict DrawRuntime::begin_install(const cs::Piece& piece, const Instance& instance,
+                                   std::uint32_t pick_id, bool prepare_only) {
+    (void)prepare_only;
     remove();
     Impl& m = *impl_;
     m.piece = piece;
     m.instance = instance;
     m.pick_id = pick_id;
     m.status = DrawStatus{};
-    auto refuse = [&](Verdict v) {
-        m.status.state = DrawState::refused;
-        m.status.error = v;
-        m.status.pass = -1;
-        if (v.where.rfind("draw.passes[", 0) == 0) m.status.pass = std::atoi(v.where.c_str() + 12);
-        release_objects(m);
-        m.installed = false;
-        return v;
-    };
+    auto refuse = [&](Verdict v) { return refuse_install(std::move(v)); };
     const DrawChecks& c = m.checks;
     if (!c.manifest || !c.source || !c.resolve || !c.layout || !c.hash)
         return refuse(refusal(cp::kProgramNotBuilt, "The checks of pieces are not available."));
@@ -1413,7 +1491,47 @@ Verdict DrawRuntime::install(const caliper_builder::blueprint::Piece& piece, con
         }
         m.piece.draw->passes.push_back(region);
     }
+    const bool vulkan = std::strcmp(m.gfx->caps().backend, "vulkan") == 0;
     m.passes.resize(m.piece.draw->passes.size());
+#if defined(CALIPER_SCENE_COMPILER)
+    if (!m.webgpu && m.gfx->compile_device() &&
+        (m.gfx->scenes->compiler || std::strcmp(m.gfx->caps().backend, "recording") != 0)) {
+        std::vector<cp::Composed> sources(m.passes.size());
+        auto key = cp::canonical_manifest(piece);
+        for (std::size_t k = 0; k < sources.size(); ++k) {
+            auto& slot = m.passes[k];
+            slot.label = instance.program + " " + pass_where(k);
+            if (m.region_mask_pass && *m.region_mask_pass == k) continue;
+            auto& source = sources[k];
+            source = cp::compose_draw(m.piece, resolved, k, m.region_pass && k == *m.region_pass);
+            if (!source.verdict.ok()) return refuse(source.verdict);
+            key += std::to_string(source.text.size()) + ":" + source.text;
+        }
+        // The private copy contains the checked piece and empty resource slots only.
+        Impl inputs;
+        inputs.params_bytes = m.params_bytes;
+        inputs.counts_bytes = m.counts_bytes;
+        inputs.uses_key_mask = m.uses_key_mask;
+        inputs.slots = m.slots;
+        inputs.targets = m.targets;
+        inputs.buffers = m.buffers;
+        inputs.user_pass_count = m.user_pass_count;
+        inputs.piece = m.piece;
+        inputs.region_pass = m.region_pass;
+        inputs.region_mask_pass = m.region_mask_pass;
+        inputs.passes = m.passes;
+        m.compile = scene_compiler(*m.gfx)->request(std::move(key),
+            [inputs = std::move(inputs), sources = std::move(sources), mask, vulkan](const SceneFactory& factory) mutable {
+                return prepare_passes(inputs, sources, mask, vulkan, factory);
+            });
+        if (!m.compile) return refuse(refusal(cp::kProgramLayerRefused, "The graphics device closed."));
+        m.compiling = true;
+        if (prepare_only) return {};
+        if (!m.gfx->scenes->interactive) m.compile->wait();
+        poll_install();
+        return m.status.error;
+    }
+#endif
     for (std::size_t k = 0; k < m.passes.size(); ++k) {
         Impl::PassSlot& s = m.passes[k];
         s.label = instance.program + " " + pass_where(k);
@@ -1433,18 +1551,10 @@ Verdict DrawRuntime::install(const caliper_builder::blueprint::Piece& piece, con
         s.wgsl = composed.text;
         if (m.webgpu) {
             plan_bindings(m, k, &s);
-        } else if (Verdict v = compile_pass(m, k, composed, &s); !v.ok()) {
+        } else if (Verdict v = compile_pass(m, vulkan, k, composed, &s); !v.ok()) {
             return refuse(v);
         }
-        for (std::size_t e = 0; e < s.entries.size(); ++e) s.entries[e].name = s.names[e].c_str();
-        gfx::ProgramDesc d;
-        d.label = s.label.c_str();
-        d.entries = s.entries.data();
-        d.entry_count = std::uint8_t(s.entries.size());
-        d.bindings = s.bindings.data();
-        d.binding_count = std::uint8_t(s.bindings.size());
-        d.wgsl = s.wgsl.c_str();
-        d.msl = s.msl.empty() ? nullptr : s.msl.c_str();
+        const auto d = program_descriptor(s);
         s.program = m.gfx->create_program(d);
         if (!s.program)
             return refuse(refusal(m.webgpu ? cp::kProgramBrowserRefused : cp::kProgramLayerRefused,
@@ -1453,6 +1563,60 @@ Verdict DrawRuntime::install(const caliper_builder::blueprint::Piece& piece, con
                                   pass_where(k)));
     }
 
+    return install_resources();
+}
+
+Verdict DrawRuntime::refuse_install(Verdict v) {
+    auto& m = *impl_;
+    m.status.state = DrawState::refused;
+    m.status.error = v;
+    m.status.pass = -1;
+    if (v.where.rfind("draw.passes[", 0) == 0) m.status.pass = std::atoi(v.where.c_str() + 12);
+    release_objects(m);
+    m.installed = false;
+    return v;
+}
+
+bool DrawRuntime::compiling() const { return impl_->compiling; }
+
+bool DrawRuntime::poll_install() {
+#if defined(CALIPER_SCENE_COMPILER)
+    auto& m = *impl_;
+    if (!m.compiling) return true;
+    const auto result = m.compile->result();
+    if (!result) return false;
+    m.compiling = false;
+    if (!result->error.ok()) {
+        refuse_install(result->error);
+        return true;
+    }
+    for (std::size_t k = 0; k < m.passes.size(); ++k) {
+        auto& slot = m.passes[k];
+        const auto& pass = result->passes[k];
+        slot.names = pass.names;
+        slot.bindings = pass.bindings;
+        slot.program = m.gfx->adopt(pass.program);
+        if (slot.program) {
+            for (std::size_t v = 0; v < pass.pipelines.size(); ++v) {
+                if (!pass.pipelines[v].object) continue;
+                slot.pipelines[v] = m.gfx->adopt(slot.program, pass.pipelines[v]);
+                if (!slot.pipelines[v]) break;
+            }
+        }
+        if (!slot.program || !slot.pipelines[0] ||
+            (pass.pipelines[3].object && !slot.pipelines[3])) {
+            refuse_install(refusal(cp::kProgramLayerRefused, m.gfx->last_error(), pass_where(k)));
+            return true;
+        }
+    }
+    install_resources();
+#endif
+    return true;
+}
+
+Verdict DrawRuntime::install_resources() {
+    Impl& m = *impl_;
+    auto refuse = [&](Verdict v) { return refuse_install(std::move(v)); };
     // The objects of the prelude and the uniforms.
     gfx::Backend& g = *m.gfx;
     m.view = make_buffer(g, cp::kViewBytes, gfx::kUniform | gfx::kCopyDst, "caliper_view");
@@ -1757,6 +1921,12 @@ std::uint64_t DrawRuntime::presentation_uploads() const { return impl_->resource
 
 // ---- one frame ---------------------------------------------------------------------------
 
+bool DrawRuntime::waiting_for_resources() const {
+    const auto& m = *impl_;
+    if (m.status.state != DrawState::compiled && m.status.state != DrawState::running) return false;
+    return std::any_of(m.slots.begin(), m.slots.end(), [](const auto& slot) { return !slot.has_version; });
+}
+
 bool DrawRuntime::encode(std::vector<caliper_gfx::Frame>* frames, const FrameInputs& in, const HostTarget& target) {
     Impl& m = *impl_;
     // The counts describe this call alone: 0 until a record goes into a frame.
@@ -1770,8 +1940,7 @@ bool DrawRuntime::encode(std::vector<caliper_gfx::Frame>* frames, const FrameInp
     }
     if (m.late) return false;   // nothing piles up behind a frame that is not done
     if (!target.color || target.width == 0 || target.height == 0) return false;
-    for (const Impl::Slot& s : m.slots)
-        if (!s.has_version) return false;   // waiting for the run's resources
+    if (waiting_for_resources()) return false;
     gfx::Backend& g = *m.gfx;
     const cs::Draw& draw = *m.piece.draw;
 

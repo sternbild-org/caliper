@@ -92,12 +92,13 @@ struct GraphicsPipelines {
             return VkAttachmentReference{count++, a.initialLayout};
         };
         VkAttachmentReference colors[2]{add(color)};
-        if (id) colors[1] = add(Format::RG32Uint);
+        // A pick shader writes location one even when this target discards the ID.
+        colors[1] = id ? add(Format::RG32Uint) : VkAttachmentReference{VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED};
         VkAttachmentReference z{};
         if (depth) z = add(Format::Depth32Float);
         VkSubpassDescription subpass{};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount = id ? 2 : 1;
+        subpass.colorAttachmentCount = std::size(colors);
         subpass.pColorAttachments = colors;
         subpass.pDepthStencilAttachment = depth ? &z : nullptr;
         VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
@@ -187,7 +188,9 @@ struct GraphicsPipelines {
                 alpha ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
         }
         VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-        blend.attachmentCount = desc.id_target ? 2 : 1;
+        // Without independentBlend all slots must have the same state, even an unused one.
+        if (!desc.id_target) colors[1] = colors[0];
+        blend.attachmentCount = std::size(colors);
         blend.pAttachments = colors;
         VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         info.stageCount = uint32_t(std::size(stages));

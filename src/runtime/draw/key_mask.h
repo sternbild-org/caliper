@@ -1,6 +1,9 @@
 #pragma once
 
 #include "compute/gfx/gfx.h"
+#if defined(CALIPER_SCENE_COMPILER)
+#include "runtime/draw/scene_compiler.h"
+#endif
 #include "runtime/interface_engine/pick_mask.h"
 
 #include <map>
@@ -13,6 +16,9 @@ namespace caliper_draw {
 // One store per backend. GPU consumers share the buffer, CPU consumers share its last copy.
 class KeyMasks {
 public:
+    bool prepare();
+    const std::string& error() const { return error_; }
+
     struct Space {
         caliper_gfx::Buffer buffer;
         std::shared_ptr<caliper_pick::MaskSnapshot> snapshot = std::make_shared<caliper_pick::MaskSnapshot>();
@@ -74,6 +80,11 @@ private:
     void discard_captured(std::uint64_t id);
 
     caliper_gfx::Backend& gfx_;
+#if defined(CALIPER_SCENE_COMPILER)
+    SceneCompute compile_;
+#endif
+    const caliper_gfx::ProgramDesc* descriptor_ = nullptr;
+    std::string error_;
     caliper_gfx::Program program_;
     caliper_gfx::Pipeline pipeline_;
     caliper_gfx::Texture empty_ids_;

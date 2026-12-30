@@ -26,6 +26,8 @@ struct DrawRuntime::Impl {
 
     // ---- the installed program
     bool installed = false;
+    std::shared_ptr<class SceneCompile> compile;
+    bool compiling = false;
     caliper_builder::blueprint::Piece piece;
     Instance instance;
     std::uint32_t pick_id = 0;

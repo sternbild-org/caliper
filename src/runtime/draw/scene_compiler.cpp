@@ -2,11 +2,13 @@
 #include "runtime/draw/scene_compiler.h"
 
 #include "compute/programs/sandbox.h"
+#include "gpu/shaders/generated/programs.h"
 #include "protocol/base/load_log.h"
 
 #include <algorithm>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -63,6 +65,8 @@ struct SceneCompiler::Impl {
     };
     std::deque<Work> queue;
     std::map<std::string, std::weak_ptr<SceneCompile>> requests;
+    std::once_flag start_shapes, start_selection;
+    std::vector<SceneTicket> shapes, selection;
     std::thread worker;
 
     void run() {
@@ -76,7 +80,14 @@ struct SceneCompiler::Impl {
                 queue.pop_front();
             }
             if (work.ticket.expired()) continue;
-            auto result = std::make_shared<SceneResult>(work.build(factory));
+            auto result = std::make_shared<SceneResult>();
+            try {
+                *result = work.build(factory);
+            } catch (const std::exception& e) {
+                result->error = {caliper_builder::programs::kProgramLayerRefused, e.what(), {}};
+            } catch (...) {
+                result->error = {caliper_builder::programs::kProgramLayerRefused, "The scene compiler failed.", {}};
+            }
             {
                 std::lock_guard lock(mutex);
                 if (stopped) return;
@@ -136,6 +147,48 @@ SceneTicket SceneCompiler::generated(const gfx::ProgramDesc& program) {
     });
 }
 
+bool SceneCompiler::prepare_scene(const std::function<std::vector<SceneTicket>()>& shapes,
+                                  const gfx::ProgramDesc* programs) {
+    auto& m = *impl_;
+    std::call_once(m.start_shapes, [&] { m.shapes = shapes(); });
+    // A view without a generated table needs only the library pieces.
+    if (programs) {
+        std::call_once(m.start_selection, [&] {
+            using gfx::shaders::ProgramId;
+            for (auto id : {ProgramId::key_mask, ProgramId::colormap_texture})
+                m.selection.push_back(generated(programs[std::size_t(id)]));
+        });
+    }
+    auto ready = [](const auto& requests) {
+        for (const auto& ticket : requests)
+            if (ticket && !ticket->result()) return false;
+        return true;
+    };
+    return ready(m.shapes) && (!programs || ready(m.selection));
+}
+
+bool SceneCompute::prepare(gfx::Backend& backend, const gfx::ProgramDesc& desc,
+                           gfx::Program& program, gfx::Pipeline& pipeline) {
+    if (pipeline || !error.empty()) return bool(pipeline);
+    if (!ticket) ticket = scene_compiler(backend)->generated(desc);
+    if (!ticket) {
+        error = "The graphics device closed.";
+        return false;
+    }
+    if (!backend.scenes->interactive) ticket->wait();
+    const auto result = ticket->result();
+    if (!result) return false;
+    if (!result->error.ok()) {
+        error = result->error.message.empty() ? result->error.code : result->error.message;
+        return false;
+    }
+    const auto& pass = result->passes.front();
+    program = backend.adopt(pass.program);
+    if (program) pipeline = backend.adopt(program, pass.pipelines[0]);
+    if (!pipeline) error = backend.last_error();
+    return bool(pipeline);
+}
+
 void SceneCompiler::device_lost() {
     auto& m = *impl_;
     std::lock_guard lock(m.mutex);
@@ -155,7 +208,7 @@ void SceneCompiler::join() {
 }
 
 SceneCompiler* scene_compiler(gfx::Backend& backend) {
-    if (backend.compiler) return static_cast<SceneCompiler*>(backend.compiler.get());
+    if (backend.scenes->compiler) return static_cast<SceneCompiler*>(backend.scenes->compiler.get());
     const auto device = backend.compile_device();
     if (!device) return nullptr;
     static std::mutex mutex;
@@ -171,7 +224,7 @@ SceneCompiler* scene_compiler(gfx::Backend& backend) {
         service = std::make_shared<SceneCompiler>(scene_compile_factory(backend));
         weak = service;
     }
-    backend.compiler = service;
+    backend.scenes->compiler = service;
     return service.get();
 }
 
