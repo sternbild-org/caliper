@@ -109,11 +109,11 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
 
     if (!mnist_attachment || !core || !core->live_views) return;
     for (const auto& view : core->live_views->views) {
-        if (!view || view->kind != CALIPER_LIVE_KIND_SERIES || view->values.empty()) continue;
+        if (!view || view->kind != CALIPER_LIVE_KIND_SERIES || view->numeric.samples().empty()) continue;
         auto* sample = view->name == "accuracy" ? &readout.accuracy : view->name == "loss" ? &readout.loss : nullptr;
-        if (!sample || !std::isfinite(view->values.back())) continue;
+        if (!sample || !std::isfinite(view->numeric.samples().back())) continue;
         // The applied display value and its stamp describe the same series tail.
-        sample->emplace(RunSample{view->values.back(), {}});
+        sample->emplace(RunSample{view->numeric.samples().back(), {}});
         if (view->step >= 0) (*sample)->step = view->step;
     }
 }

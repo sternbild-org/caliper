@@ -242,7 +242,7 @@ test('the browser module draws the fixture of pieces as the app does, within the
   const metrics: { programs: Record<string, unknown> } = { programs: {} };
   const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const got = await page.evaluate(async ({ base, frames, plan }) => {
       type M = { caliperStats?: Record<string, string>; caliperDrawParity?: Record<string, {
                    code: string; message: string; where: string; line: number; column: number;
@@ -404,7 +404,7 @@ test('the module draws the draw halves that PROGRAM and RESOURCE bring over its 
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
     }
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const programs = await page.evaluate(async ({ base, src, view, counts }) => {
       type M = { caliperStats?: Record<string, string>; _caliper_views_destroy(): void };
       const { preloadCaliperViews } = await import(base + 'caliper-views-loader.js');
@@ -634,7 +634,7 @@ test('the browser module draws the scene fixtures with the library pieces as the
   const metrics: { fixtures: Record<string, unknown>; shapes?: unknown; picks?: unknown } = { fixtures: {} };
   const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const got = await sceneRuns(page, site.origin, names.map((n) => ({ fixture: n, points: app[n].picks.map((p) => p.at) })), {});
     expect(got.why, 'the module started').toBe('');
     console.log(`[${info.project.name}] scene comparison on a ${got.adapter} device`);

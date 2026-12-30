@@ -20,7 +20,7 @@ def _row(name: str, row: Any, keys: set[str]) -> None:
     if unknown := row.keys() - keys:
         raise ValueError(f"{CLI_TOML_REL}: {name} has unknown keys: {sorted(unknown)}")
     for key, value in row.items():
-        if key in {"aliases", "children", "parts", "required", "wrap_before"}:
+        if key in {"aliases", "children", "parts", "required", "wrap_before", "enum"}:
             if not isinstance(value, list) or not all(map(_text, value)) or len(set(value)) != len(value):
                 raise ValueError(f"{name}.{key} must list distinct words")
         elif key in {"builder", "repeat"} and type(value) is not bool:
@@ -34,7 +34,7 @@ def _parts(name: str, row: dict, options: dict) -> set[str]:
     for part in row["parts"]:
         if part in options:
             used.add(part)
-        elif not re.fullmatch(r"<[a-z]+>(?:\.\.\.)?|\[<[a-z]+>(?:\.\.\.)?\]", part):
+        elif not re.fullmatch(r"(\[)?<[a-z]+(?:\|[a-z]+)*>(?:\.\.\.)?(?(1)\])", part):
             raise ValueError(f"{name}: unknown option or invalid argument {part!r}")
     return used
 
@@ -54,12 +54,21 @@ def validate_cli(data: dict[str, Any]) -> None:
 
     options = data["options"]
     for flag, option in options.items():
-        _row(flag, option, {"value", "repeat", "default", "aliases", "children"})
+        _row(flag, option, {"value", "repeat", "default", "aliases", "children", "enum", "minimum", "maximum"})
         if not re.fullmatch(r"--[a-z][a-z0-9-]*", flag):
             raise ValueError(f"Invalid option name {flag!r}")
         for key in ("value", "default"):
             if key in option and not _text(option[key]):
                 raise ValueError(f"{flag}.{key} needs a single line of text")
+        if "value" not in option and option.keys() & {"enum", "minimum", "maximum"}:
+            raise ValueError(f"{flag} needs a value to constrain")
+        if option.get("enum") == []:
+            raise ValueError(f"{flag}.enum needs at least one choice")
+        for key in ("minimum", "maximum"):
+            if key in option and type(option[key]) is not int:
+                raise ValueError(f"{flag}.{key} must be an integer")
+        if "minimum" in option and "maximum" in option and option["minimum"] > option["maximum"]:
+            raise ValueError(f"{flag} has an empty range")
     for flag, option in options.items():
         for child in option.get("children", []):
             if child not in options or options[child].get("children"):
@@ -76,8 +85,9 @@ def validate_cli(data: dict[str, Any]) -> None:
         required = frozenset(row.get("required", []))
         if not required <= flags or not set(row.get("wrap_before", [])) <= flags:
             raise ValueError(f"{name}: required and wrap_before must refer to options of this invocation")
-        # Two forms of setup differ by a required flag.
-        signature = (verb, required)
+        # Two forms of setup differ by a required flag or by their arguments.
+        arguments = tuple(part.strip("[]") for part in row["parts"] if part not in options)
+        signature = (verb, required, arguments)
         if signature in seen:
             raise ValueError(f"{name}: duplicate invocation of {verb!r}")
         seen.add(signature)

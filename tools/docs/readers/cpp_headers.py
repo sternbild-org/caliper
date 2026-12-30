@@ -91,6 +91,8 @@ def _declarations(text, owner):
 
 
 def _calls(text, owner=""):
+    # The method table describes calls on an existing object. Construction, destruction
+    # and assignment belong to its lifetime and copy rules.
     for declaration in _declarations(text, owner):
         if "(" not in declaration or declaration.endswith(("= delete", "= default")):
             continue
@@ -100,6 +102,7 @@ def _calls(text, owner=""):
             continue
         if head == owner:
             continue
+        # A conversion operator names its result type after the operator keyword.
         if head.startswith("operator "):
             result, name = head.removeprefix("operator "), head
         else:
@@ -126,6 +129,10 @@ def read(name: str, root: Path) -> Table:
     if operation == "methods" and owner:
         columns = (f"Method on `{owner}`", "Return Type")
         rows = list(_calls((root / source).read_text(encoding="utf-8"), owner))
+    elif name == "attachments embed Core":
+        columns = ("Attachment Call",)
+        rows = [(f"core.{call}",) for call, _ in _calls((root / source).read_text(encoding="utf-8"), owner)
+                if call.startswith("attach")]
     elif operation == "entry_points" and not owner:
         columns = ("Entry Point",)
         source = Path(f"sdk/instrument/include/caliper/adapters/{header}.hpp")

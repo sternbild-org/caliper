@@ -4,10 +4,13 @@
 #include "protocol/caliper_codes.gen.h"
 #include "app/shell/desktop_settings.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "protocol/base/write_file.h"
 #include "protocol/env_gen.h"
 #include "core/names_gen.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
+
+#include <core/commands/permissions.h>
 
 #include <agent/sidecar/key_store.h>
 #include <agent/mcp/loopback_http.h>
@@ -24,6 +27,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -126,12 +130,9 @@ bool write_atomic(const std::string& path, const std::string& text, std::string*
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
     const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!(out << text)) {
-            if (why) *why = "cannot write " + fs::path(path).filename().string();
-            return false;
-        }
+    if (!caliper::write_complete_file(tmp, text)) {
+        if (why) *why = "cannot write " + fs::path(path).filename().string();
+        return false;
     }
     fs::rename(tmp, path, ec);
     if (ec) {
@@ -733,7 +734,9 @@ AgentSettingsLayout layout_in_window(const AgentSettingsLayoutInput& in, const A
             L.perm_note = {x0, y, pw, lines * m.line};
             y += lines * m.line + m.gap;
         }
-        const std::vector<std::string> modes = {"Ask", "Accept edits", "Read only", "Allow all"};
+        std::vector<std::string> modes;
+        for (const caliper_builder::AgentMode mode : caliper_builder::kAgentModes)
+            modes.push_back(caliper_builder::agent_mode_label(mode));
         auto mode_row = [&](WidgetRect* label, std::vector<WidgetRect>* buttons) {
             *label = {x0, y, m.label - m.gap, m.row};
             float x = fx;
@@ -751,7 +754,7 @@ AgentSettingsLayout layout_in_window(const AgentSettingsLayoutInput& in, const A
         mode_row(&L.chat_label, &L.chat_modes);
         mode_row(&L.mcp_label, &L.mcp_modes);
         L.rules_label = {x0, y, m.label - m.gap, m.row};
-        const float revoke = bw("Revoke");
+        const float revoke = bw(kRevokeRule);
         const int shown = std::min(in.rules, kMaxRulesShown);
         for (int i = 0; i < shown; ++i) {
             L.rules.push_back({fx, y, std::max(0.0f, x0 + pw - fx - revoke - m.gap), m.row});
@@ -2681,11 +2684,12 @@ std::vector<std::string> AgentSettings::visible_text() const {
     for (const char* s : {"Capabilities", "Tool calling", "Vision", "Context length", "Yes", "No", "Auto", "Probe"})
         out.push_back(s);
     if (has_permissions()) {
-        for (const char* s :
-             {"Permissions", "Side chat", "MCP clients", "Ask", "Accept edits", "Read only", "Allow all", "Saved rules"})
-            out.push_back(s);
+        for (const char* s : {"Permissions", kChatAgentLabel, kMcpAgentsLabel}) out.push_back(s);
+        for (const caliper_builder::AgentMode mode : caliper_builder::kAgentModes)
+            out.push_back(caliper_builder::agent_mode_label(mode));
+        out.push_back("Saved rules");
         const auto rules = permissions_.rules();
-        for (const auto& r : rules) out.push_back((r.first == "mcp" ? std::string("MCP clients") : r.first) + " " + r.second);
+        for (const auto& r : rules) out.push_back((r.first == "mcp" ? std::string(kMcpAgentsLabel) : r.first) + " " + r.second);
         if (rules.empty()) out.push_back("None");
         if (permissions_.note)
             if (const std::string note = permissions_.note(); !note.empty()) out.push_back(note);
@@ -3353,27 +3357,29 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
                         note.c_str(), nullptr, lay.perm_note.w);
             dl->PopClipRect();
         }
-        const char* names[] = {"ask", "accept_edits", "read_only", "allow_all"};
-        const char* words[] = {"Ask", "Accept edits", "Read only", "Allow all"};
         auto modes = [&](const WidgetRect& lr, const char* text, const std::vector<WidgetRect>& buttons, const char* who) {
             label(lr, text);
             const std::string now = permissions_.mode(who);
-            for (size_t i = 0; i < 4 && i < buttons.size(); ++i)
-                if (house_button(L, dl, buttons[i], (std::string("##perm.") + who + "." + names[i]).c_str(), words[i], true,
-                                 now == names[i], std::string("settings:") + who + ":" + names[i]))
-                    permissions_.set_mode(who, names[i]);
+            for (size_t i = 0; i < std::size(caliper_builder::kAgentModes) && i < buttons.size(); ++i) {
+                const caliper_builder::AgentMode mode = caliper_builder::kAgentModes[i];
+                const std::string name = caliper_builder::agent_mode_name(mode);
+                if (house_button(L, dl, buttons[i], (std::string("##perm.") + who + "." + name).c_str(),
+                                 caliper_builder::agent_mode_label(mode), true, now == name,
+                                 std::string("settings:") + who + ":" + name))
+                    permissions_.set_mode(who, name);
+            }
         };
-        modes(lay.chat_label, "Side chat", lay.chat_modes, "chat");
-        modes(lay.mcp_label, "MCP clients", lay.mcp_modes, "mcp");
+        modes(lay.chat_label, kChatAgentLabel, lay.chat_modes, "chat");
+        modes(lay.mcp_label, kMcpAgentsLabel, lay.mcp_modes, "mcp");
         label(lay.rules_label, "Saved rules");
         const auto rules = permissions_.rules();
         for (size_t i = 0; i < rules.size() && i < lay.rules.size(); ++i) {
-            const std::string agent = rules[i].first == "mcp" ? "MCP clients" : rules[i].first;
+            const std::string agent = rules[i].first == "mcp" ? kMcpAgentsLabel : rules[i].first;
             text_at(dl, L.ui, L.ui_size, ImVec2(lay.rules[i].x, lay.rules[i].y + ty), L.secondary, agent);
             const float ax = lay.rules[i].x + extent(L.ui, L.ui_size, agent).x + m.gap;
             text_at(dl, L.mono, L.mono_size, ImVec2(ax, lay.rules[i].y + ty), L.text, rules[i].second);
             if (i < lay.revokes.size() && permissions_.revoke &&
-                house_button(L, dl, lay.revokes[i], ("##perm.revoke." + std::to_string(i)).c_str(), "Revoke",
+                house_button(L, dl, lay.revokes[i], ("##perm.revoke." + std::to_string(i)).c_str(), kRevokeRule,
                              true, false, "settings:revoke:" + rules[i].first + ":" + rules[i].second))
                 permissions_.revoke(rules[i].first, rules[i].second);
         }

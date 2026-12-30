@@ -1,6 +1,7 @@
 // Draw images and resolve input in the displayed rectangle.
 #include "runtime/interface_engine/ui_imgui_images.h"
 
+#include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_imgui_pointer.h"
 #include "runtime/interface_engine/ui_raw_source.h"

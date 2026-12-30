@@ -1,3 +1,4 @@
+// Checks that Metal draws UI scene points in an offscreen panel.
 #define STBI_ONLY_PNG
 #include "runtime/interface_engine/luau_checks.h"
 #include <stb_image.h>

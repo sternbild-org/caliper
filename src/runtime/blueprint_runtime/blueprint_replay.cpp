@@ -1,13 +1,15 @@
 // Gesture replay checks the effect of inputs on an isolated blueprint runtime.
 #include "runtime/blueprint_runtime/blueprint_replay.h"
+#include "core/command_keys.gen.h"
 
 #include "core/session/events.h"
 #include "core/session/history.h"
 #include "core/session/values.h"
 #include "core/stores/export_service.h"
+#include "runtime/blueprint_runtime/blueprint_check_result.h"
 #include "runtime/blueprint_runtime/blueprint_link_deps.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "runtime/blueprint_runtime/blueprint_offscreen_canvas.h"
 #include "runtime/blueprint_runtime/blueprint_replay_source.h"
 
 #include <imgui_internal.h>
@@ -21,6 +23,8 @@
 #include <set>
 
 namespace caliper_host {
+
+namespace cmd = caliper_builder::cmd;
 
 namespace blueprint = caliper_builder::blueprint;
 
@@ -234,8 +238,12 @@ void BlueprintReplay::run(BlueprintOffscreen& canvas, int target_w, int target_h
                 return;
             }
             if (has_rect && (st.fx2 || st.fy2)) {
-                const float fx = std::clamp(static_cast<float>(st.fx2.value_or(st.fx.value_or(0.5))), 0.0f, 1.0f);
-                const float fy = std::clamp(static_cast<float>(st.fy2.value_or(st.fy.value_or(0.5))), 0.0f, 1.0f);
+                const float fx =
+                    std::clamp(static_cast<float>(st.fx2.value_or(st.fx.value_or(0.5))),
+                               cmd::BlueprintCheckGesture::kFx2Minimum, cmd::BlueprintCheckGesture::kFx2Maximum);
+                const float fy =
+                    std::clamp(static_cast<float>(st.fy2.value_or(st.fy.value_or(0.5))),
+                               cmd::BlueprintCheckGesture::kFy2Minimum, cmd::BlueprintCheckGesture::kFy2Maximum);
                 *ox = r.Min.x + fx * r.GetWidth();
                 *oy = r.Min.y + fy * r.GetHeight();
                 return;
@@ -247,8 +255,10 @@ void BlueprintReplay::run(BlueprintOffscreen& canvas, int target_w, int target_h
             return;
         }
         if (has_rect) {
-            const float fx = std::clamp(static_cast<float>(st.fx.value_or(0.5)), 0.0f, 1.0f);
-            const float fy = std::clamp(static_cast<float>(st.fy.value_or(0.5)), 0.0f, 1.0f);
+            const float fx = std::clamp(static_cast<float>(st.fx.value_or(0.5)), cmd::BlueprintCheckGesture::kFxMinimum,
+                                        cmd::BlueprintCheckGesture::kFxMaximum);
+            const float fy = std::clamp(static_cast<float>(st.fy.value_or(0.5)), cmd::BlueprintCheckGesture::kFyMinimum,
+                                        cmd::BlueprintCheckGesture::kFyMaximum);
             *ox = r.Min.x + fx * r.GetWidth();
             *oy = r.Min.y + fy * r.GetHeight();
             return;

@@ -1,3 +1,5 @@
+// Provides native frame clocks and serializes Luau analysis.
+// Native workers share a mutex for Luau analysis.
 #include "runtime/interface_engine/platform/schedule.h"
 
 #include <chrono>

@@ -1,3 +1,5 @@
+// Supplies clocks for UI budget measurements and live panel waits.
+// Each thread owns its clock overrides.
 #pragma once
 
 #include <chrono>
