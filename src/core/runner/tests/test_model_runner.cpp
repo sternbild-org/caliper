@@ -53,6 +53,7 @@
 #include <netinet/in.h>
 #include "protocol/net/tests/socket_reset.h"
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1963,8 +1964,14 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
     request.prompt = u8"native prompt marker: 'quotes' \"double\" $value $(literal)\n\u03bb";
     request.params = json{{"prompt", "parameter override"}};
     const std::string hold = w.ws + "/hold-inference";
+    struct ProbeLock {
+        int fd = -1;
+        ~ProbeLock() { if (fd >= 0) ::close(fd); }
+    } probe;
     if (check_fork) {
-        std::ofstream(hold) << "held";
+        probe.fd = ::open(hold.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+        REQUIRE(probe.fd >= 0);
+        REQUIRE(::flock(probe.fd, LOCK_EX) == 0);
         environment.set(caliper_env::kTestInferenceHold, hold);
     }
     cb::RunEntry entry;
@@ -1982,7 +1989,9 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
         fork.interventions = one_ablate();
         const auto fork_error = runner.fork(fork, &child_entry);
         REQUIRE_MESSAGE(!fork_error, fork_error.code << ": " << fork_error.message);
-        fs::remove(hold);
+        // A late probe sees no file. Release both probes that already opened it.
+        REQUIRE(fs::remove(hold));
+        REQUIRE(::flock(probe.fd, LOCK_UN) == 0);
         REQUIRE(runner.wait_for(state_is(child_entry.id, "exited")));
     }
     REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
