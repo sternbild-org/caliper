@@ -189,9 +189,11 @@ The shared doctest listener and the root pytest hook use the 60-second notice in
 
 The sanitizer build keeps the factor of four for old waits until Old Test Conversion removes their deadlines. [Old Tests](#old-tests) describes the remaining waits.
 
-The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for a binary with Mac platform cases. CMake keeps those binaries in both jobs. The sanitizer jobs exclude the `long`, `manual`, `acceptance`, `slow` and `soak` labels.
+The Linux jobs use the `headless` label for unit and command tests. Register a target with `caliper_headless_test` after its CTest entries. The builder test helper does this by default. Use `APP` for a builder test that needs the app. Use `KEEP_MAC` for an entry with Mac platform cases. The Mac jobs then run the entry too. Also use it for an entry that only the Mac build registers, because the Linux jobs do not have that entry. Use `KEEP_PROGRAM` when only other entries of the program need the Mac, such as its GPU or app entries. The Mac jobs then build the program and do not repeat the headless entry. The sanitizer jobs exclude the `long`, `manual`, `acceptance`, `slow`, `soak` and `boundary` labels.
 
-On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
+A headless entry selects no case that needs a GPU device, because a skipped entry fails the Linux jobs. Put such a case into the doctest suite `gpu`, and give that suite an entry of its own.
+
+On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv and zsh. On Ubuntu 24.04, also install `libstdc++-14-dev`. The hosted runner has this library, and Clang takes the newest one. Code can compile with version 13 and fail with version 14. Set `PYTHON` to the Python executable with the `interp` extra and the agent and loader dependencies. Run the commands from the repository root. Replace `asan` with `tsan` for ThreadSanitizer.
 
 Use Clang and not the GCC of Ubuntu. That GCC sets `_FORTIFY_SOURCE`, which replaces `siglongjmp` with `__longjmp_chk`. ThreadSanitizer does not see this jump and continues as if the signal handler still runs. Each job with a caught fault then gives false reports of a signal-unsafe call.
 
@@ -313,6 +315,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_builder_pane` | Native release |
 | `caliper_builder_pane_gpu` | Native release |
 | `caliper_catalog_providers_tests` | Native release |
+| `caliper_catalog_providers_tests_gpu` | Native release |
 | `caliper_chart_history_acceptance` | Local real model (Linux) |
 | `caliper_chat_pane` | Native release |
 | `caliper_chat_tests` | Native release |
@@ -379,6 +382,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_device_test_adapter` | Build / sender, DGX Spark |
 | `caliper_draw_parity_tests` | Native release |
 | `caliper_embed_tests` | Native release |
+| `caliper_embed_tests_gpu` | Native release |
 | `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
@@ -411,7 +415,6 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_launch_stages_py` | Native release |
 | `caliper_layout_tests` | Native release |
 | `caliper_live_camera_tests` | Native release |
-| `caliper_live_catalog_audio_tests` | Native release |
 | `caliper_live_components_tests` | Native release |
 | `caliper_live_net_values_tests` | Native release |
 | `caliper_live_panels_tests` | Native release |
@@ -757,7 +760,7 @@ Caliper App also uses the background activation policy with `--hidden` or `CALIP
 
 ## Caliper C++ View Part and Live Streaming
 
-`caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. It creates an offscreen core, loads the `hello_world` instrument, pumps frames, reads pixels back, shuts down, and checks the refusal gates.
+`caliper_embed_tests` drives the Caliper C++ view part (`libcaliper`) as a third-party embedder would. The entry checks the refusal gates, the services and the log of a core with no canvas, and it needs no GPU. The entry `caliper_embed_tests_gpu` attaches an offscreen canvas, loads the `hello_world` instrument, pumps frames, reads pixels back, and shuts down.
 
 `caliper_instrument_process_tests` checks the service proxies of an instrument process on macOS and Linux. The proxies must give the same runs, Arrow data, artifacts, log lines and jobs as the direct service tables. A child that exits must release its pending query.
 
@@ -1073,7 +1076,7 @@ A separate build adds one adapter folder and one registry row for a private devi
 
 ## GPU Tests
 
-A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
+A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
 

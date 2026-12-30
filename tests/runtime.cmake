@@ -93,7 +93,7 @@ if(TARGET caliper_metal_backend OR TARGET caliper_vulkan_backend)
 endif()
 caliper_module_tests(live_camera SOURCES src/runtime/live/tests/test_camera_press.cpp
     LIBS caliper_scene)
-caliper_module_tests(layout SOURCES src/runtime/ui/tests/test_dock_layout.cpp
+caliper_module_tests(layout KEEP_MAC SOURCES src/runtime/ui/tests/test_dock_layout.cpp
     src/runtime/ui/tests/test_work_area.cpp src/runtime/ui/tests/test_sternbild_fonts.cpp
     src/runtime/ui/tests/test_window_bars.cpp tests/interface/test_ui_recovery.cpp
     LIBS caliper_host_lib caliper::sdk_testing caliper_sternbild_ui nlohmann_json::nlohmann_json
@@ -121,6 +121,7 @@ if(TARGET caliper_builder_session)
     add_test(NAME caliper_piece_commands_tests COMMAND caliper_piece_commands_tests)
     # A diagnostic result ends this test, with no CTest deadline.
     set_tests_properties(caliper_piece_commands_tests PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_piece_commands_tests)
 endif()
 
 if(TARGET caliper_blueprint_runtime)
@@ -143,8 +144,7 @@ if(TARGET caliper_blueprint_runtime)
         LIBS caliper_blueprint_runtime)
 endif()
 
-# The state of a load. One case reads the attachment, which needs the whole runtime library. Thus this entry
-# is not in the headless group, and the sanitizer jobs of Linux do not build that library.
+# The state of a load. One case reads the attachment, which needs the whole runtime library.
 if(TARGET caliper_blueprint_runtime)
     add_executable(caliper_loading_tests src/runtime/loading/tests/test_loading.cpp
         src/runtime/loading/workspace_loading.cpp)
@@ -153,6 +153,7 @@ if(TARGET caliper_blueprint_runtime)
     add_test(NAME caliper_loading_tests COMMAND caliper_loading_tests)
     set_tests_properties(caliper_loading_tests PROPERTIES LABELS module TIMEOUT 0
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_loading_tests")
+    caliper_headless_test(caliper_loading_tests)
 endif()
 
 # ProgramSync is inline. The wire fixtures need the header and the codec,
