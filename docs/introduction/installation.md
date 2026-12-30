@@ -169,7 +169,7 @@ Run `caliper demo update` to move an installed demo to the commit that the activ
 
 You can also select demos at install time with `sh tools/package/install.sh --from dist/macos --demos <list>`. For an installed bundle, use its installer with `--runtime-only --demos <list>`. Pass `--accept-license` and `--no-models` with `--demos` for non-interactive setup in scripts or CI. Built-in `mnist` installs the `examples` Python feature, while external demo IDs install into `<runtime>/demos/<id>/`.
 
-Each external demo installs in `<runtime>/demos/<id>/`. The installer creates the model folders even with `--no-models`. Each demo folder holds three isolated subdirectories:
+Each external demo installs in `<runtime>/demos/<id>/`. The installer creates the model folders even with `--no-models`. When `<runtime>` is the app-data folder, the demo folder also holds `workspace/` after Caliper App opens the demo. The installer writes `demo.json` (the installation receipt), `env.sh` (the environment exports), and three isolated subdirectories:
 
 - `repo/`: The demo repository at the commit that Caliper pins.
 - `venv/`: An isolated virtual environment that `uv` builds with Caliper Py and the demo dependencies.
@@ -208,7 +208,7 @@ Use these steps to build the native executable and wheel separately.
 
 Caliper builds on macOS, Linux, and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, and Python 3.12 or later. The native presets and the wheel build require Rust because they build the runtime WGSL compiler from source.
 
-macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically. Linux requires a C++17 compiler, a Vulkan driver, and the packages in [Linux Training Build](../development/setup-and-build.md#linux-training-build) (or `-DCALIPER_WITH_SECRET_SERVICE=OFF`).
+macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically. Linux requires a C++17 compiler, a Vulkan driver, and the packages in [Linux Training Build](../development/setup-and-build.md#linux-training-build).
 
 <!-- by hand: This table compares the tools and dependencies required by each platform. -->
 | Platform or Tool | Requirement | Purpose |
@@ -248,7 +248,7 @@ cmake --install cmake-build-release --prefix "$HOME/caliper-sdk" --component sdk
 
 ### Caliper Py
 
-Caliper Py builds from the repository root through `scikit-build-core` and `nanobind`. Activate a Python 3.12 or later virtual environment before you build or install. The macOS wheel builds `libcaliper` and DuckDB. The Linux wheel builds the native network sender. Both builds reuse the build directory at `build/<wheel-tag>`. For CUDA training on DGX Spark, see [Linux Training Build](../development/setup-and-build.md#linux-training-build).
+Caliper Py builds from the repository root through `scikit-build-core` and `nanobind`. Activate a Python 3.12 or later virtual environment before you build or install. The macOS wheel builds `libcaliper` and DuckDB. The Linux wheel builds the local session client, the CUDA program runtime, and the native network sender. Both builds reuse the build directory at `build/<wheel-tag>`. For CUDA training on DGX Spark, see [Linux Training Build](../development/setup-and-build.md#linux-training-build).
 
 To include the WebAssembly views in the wheel, build them before you build the wheel. See [WebAssembly Views](../development/setup-and-build.md#webassembly-views).
 
