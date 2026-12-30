@@ -24,7 +24,7 @@ When `step()` runs, it executes three phases in deterministic order:
 
 1. Move every queued parameter value into its active value and increment each changed parameter version.
 2. Execute queued actions in FIFO order on the worker thread. Send each return text or error back to viewers that wait.
-3. If the run state is `RUN_PAUSING`, wait for earlier snapshots and series data to leave the producer, then enter `RUN_PAUSED`. After pause exits, run due GPU derive programs.
+3. If the run state is `RUN_PAUSING`, wait for earlier snapshots and series data to leave the producer, then enter `RUN_PAUSED`. After pause exits, compile and run due GPU programs, both one-pass programs and piece derive passes. Pieces without a derive half do not run.
 
 While paused inside `step()`, the checkpoint continues to apply new parameter edits and execute newly queued actions as soon as they arrive.
 
@@ -35,11 +35,17 @@ The control layer tracks five run states from startup to shutdown:
 ```mermaid
 flowchart TD
     none["RUN_NONE (Before First step)"] -->|first step| run["RUN_RUNNING"]
-    run -->|pause or Pause| pausing["RUN_PAUSING"]
+    none -->|session.pause with transport| pausing["RUN_PAUSING"]
+    run -->|session.pause or viewer PAUSE| pausing
+    run -->|viewer STEP N| stepping["RUN_STEPPING"]
     pausing -->|checkpoint waits| paused["RUN_PAUSED"]
-    paused -->|resume or last route loss| run
-    paused -->|Step N| stepping["RUN_STEPPING"]
-    stepping -->|N reaches 0| pausing
+    pausing -->|resume, close, last route loss, or grace expiry| run
+    pausing -->|viewer STEP N| stepping
+    paused -->|resume, close, last route loss, or grace expiry| run
+    paused -->|viewer STEP N| stepping
+    stepping -->|N reaches 0, session.pause, or viewer PAUSE| pausing
+    stepping -->|resume or close| run
+    stepping -->|viewer STEP N| stepping
 ```
 
 Before the first `step()` call, the session sits in `RUN_NONE`. In that initial state, viewer `PAUSE` and `STEP` requests return `unsupported`, while viewer parameter edits take effect immediately with no queue stage.
