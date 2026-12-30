@@ -157,7 +157,7 @@ std::pair<Value, bool> draw_value(ImGuiUiBackend& ui, ImGuiFieldRow& fields, UiS
             if (edits && edits->live && enabled && !editing_text) {
                 return live_track(*edits->live, track, id, value, current, lo, hi, format, flags, released);
             }
-            constexpr auto type = integer ? ImGuiDataType_S32 : ImGuiDataType_Double;
+            constexpr auto type = std::is_same_v<Value, int> ? ImGuiDataType_S32 : ImGuiDataType_Double;
             const bool changed = ImGui::SliderScalar(id, type, &current, &lo, &hi, format, flags);
             number = current;
             return changed;
