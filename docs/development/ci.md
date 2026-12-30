@@ -183,6 +183,8 @@ The `package-macos` action runs `tools/package/package_macos.py` on Apple Silico
 
 The script signs and verifies the staged app and the Caliper C++ libraries. It checks the minimum macOS version and writes the app archive, C++ archive, Caliper Py wheel, installer and `SHA256SUMS`. The [installation checks](testing.md#package-and-boundary-tests) verify the checksums and test the archive in a clean prefix.
 
+On success or failure, `macos-package` saves the redacted app output with line arrival times and the frame log from step 5 in `macos-package-app`.
+
 The `macos-image` job runs on manual starts of Build and on pushes to `main` that start Build. It runs even when the merge group passed. Pull requests and merge groups omit this job. The required check `macos` does not wait for it.
 
 Both `macos-image` and Release use the full action. It also creates, signs and verifies `Caliper-macos-arm64.dmg`, includes its checksum and tests installation from the mounted image. Only Release supplies the tested assets to the upload job. That job can update a draft and refuses to change a published release.

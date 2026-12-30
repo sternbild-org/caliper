@@ -67,3 +67,30 @@ class PackageManifest(unittest.TestCase):
             acceptance_packaged_install._validate_dist_dir(dist, disk_image=False)
             with self.assertRaisesRegex(acceptance_packaged_install.AcceptanceError, package_macos.DMG_NAME):
                 acceptance_packaged_install._validate_dist_dir(dist, disk_image=True)
+
+
+class PackagedAppOutput(unittest.TestCase):
+    def test_failure_and_file_share_the_timed_output_without_the_private_token(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "live-app.log"
+            script = (
+                "print('[api] Caliper API on private endpoint')\n"
+                "print('or open http://127.0.0.1/?token=planted-value')\n"
+                "print('[ui] stopped')\n"
+            )
+            with self.assertRaises(acceptance_packaged_install.AcceptanceError) as failure:
+                acceptance_packaged_install._run_ui_script(
+                    [sys.executable, "-c", script],
+                    env={"CALIPER_FRAME_LOG": str(root / "frames.tsv")},
+                    log_path=log,
+                    label="Test app",
+                )
+            output = log.read_text()
+            for text in (output, str(failure.exception)):
+                self.assertNotIn("planted-value", text)
+                self.assertNotIn("private endpoint", text)
+            self.assertIn(output.rstrip(), str(failure.exception))
+            first, last = output.splitlines()
+            self.assertRegex(first, r"^\[\+\d+\.\d{3} ms\] or open .*\?token=\.\.\.$")
+            self.assertRegex(last, r"^\[\+\d+\.\d{3} ms\] \[ui\] stopped$")

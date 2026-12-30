@@ -55,6 +55,7 @@ import zipfile
 from contextlib import suppress
 from pathlib import Path
 from threading import Thread
+from time import monotonic
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -162,6 +163,31 @@ def _text(log: ProcessLog) -> str:
     return redacted("\n".join(log.lines))
 
 
+class PackagedAppLog(AppLog):
+    """Use the same public lines for the file and for a failed check."""
+
+    done = False
+    refused: str | None = None
+
+    def __init__(self, app: subprocess.Popen[str], path: Path, start: float | None) -> None:
+        self.start = start
+        super().__init__(app, path.parent, path.name)
+
+    def _public(self, line: str) -> str | None:
+        arrival = monotonic()
+        line = super()._public(redacted(line))
+        if line is None:
+            return None
+        # Match the app's messages before the time prefix changes the line.
+        if line.startswith("[live] attach failed:"):
+            self.refused = line.rstrip("\n")
+        if line.rstrip("\n") == "[ui] done":
+            self.done = True
+        if self.start is None:
+            return line
+        return f"[+{(arrival - self.start) * 1000:.3f} ms] {line}"
+
+
 def _run_ui_script(
     cmd: list[str],
     *,
@@ -177,9 +203,10 @@ def _run_ui_script(
     The app reads the private `link` of its stream from the standard input (`--url -`).
     """
     _log(f"+ {label}")
+    start = monotonic() if "CALIPER_FRAME_LOG" in env else None
     app = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE if link else None, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True)
-    log = AppLog(app, log_path.parent, log_path.name)
+    log = PackagedAppLog(app, log_path, start)
     if link:
         with suppress(BrokenPipeError), app.stdin:   # the wait below names the early end of the app
             app.stdin.write(link + "\n")
@@ -190,19 +217,21 @@ def _run_ui_script(
     def script_done() -> bool:
         if training:
             training.check()
-        refused = next((line for line in log.lines if line.startswith("[live] attach failed:")), None)
-        _assert(refused is None, redacted(str(refused)))
-        return "[ui] done" in log.lines
+        _assert(log.refused is None, str(log.refused))
+        return log.done
 
+    failure = None
     try:
         log.wait_for("the end of the interface script", script_done, AcceptanceError)
         app.wait()
     except AcceptanceError as exc:
-        raise AcceptanceError(f"{label}: {exc}\noutput:\n{_text(log)}") from exc
+        failure = exc
     finally:
         end_processes(app)
         log.reader.join()
     output = _text(log)
+    if failure is not None:
+        raise AcceptanceError(f"{label}: {failure}\noutput:\n{output}") from failure
     _assert(app.returncode == 0, f"{label} exited with code {app.returncode}\noutput:\n{output}")
     _assert("[renderer] metal" in output, f"{label}: output missing '[renderer] metal':\n{output}")
     return output
@@ -1371,6 +1400,7 @@ def _step_mnist_and_finder_app(
     venv_python: Path,
     mnist_data_dir: Path,
     *,
+    frame_log: Path | None = None,
     expected_cli_bin_dir: Path | None = None,
     steps: int = 30,
     step_label: str = "Step 5: Running canonical MNIST + Finder-like Caliper.app attachment + ACP agent discovery",
@@ -1452,6 +1482,8 @@ def _step_mnist_and_finder_app(
             ),
         }
 
+        if frame_log is not None:
+            app_env["CALIPER_FRAME_LOG"] = str(frame_log)
         app_output = _run_ui_script(
             app_cmd,
             env=app_env,
@@ -2081,6 +2113,7 @@ def main(argv: list[str] | None = None) -> int:
             app_bundle=app_bundle,
             venv_python=venv_python,
             mnist_data_dir=mnist_data_dir,
+            frame_log=tmp_dir / "frames.tsv",
         )
         _step_clean_uninstall(
             dist_dir=dist_dir,
