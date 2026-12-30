@@ -19,6 +19,7 @@
 #include "support/gfx/draw_runtime_fixtures.h"
 
 #include <doctest/doctest.h>
+#include <imgui_internal.h>
 #include <implot.h>
 #include <implot3d.h>
 
@@ -356,6 +357,15 @@ void shape(live::SceneView& view, const char* path, bool lines = false) {
     REQUIRE_MESSAGE(view.apply(u, &why), why);
 }
 
+wire::SceneUpdate pinhole() {
+    wire::SceneUpdate camera;
+    camera.path = "eye";
+    camera.part = CALIPER_NET_PART_CAMERA;
+    for (const char* key : {"width", "height", "fx", "fy"}) camera.params.set(key, 64);
+    for (const char* key : {"cx", "cy"}) camera.params.set(key, 32);
+    return camera;
+}
+
 // The single worker publishes this ticket after all earlier requests have a result.
 void drain(gfx::Backend& backend) {
     auto fence = cd::scene_compiler(backend)->request("test fence", [](const auto&) { return cd::SceneResult{}; });
@@ -447,11 +457,7 @@ TEST_CASE("ClosedShapePipelines") {
         REQUIRE(next.render(64, 64, 1, 0, nullptr));
         CHECK(next.shape_counts().marks > 0);
         CHECK_FALSE(next.compiling());
-        wire::SceneUpdate camera;
-        camera.path = "eye";
-        camera.part = CALIPER_NET_PART_CAMERA;
-        for (const char* key : {"width", "height", "fx", "fy"}) camera.params.set(key, 64);
-        for (const char* key : {"cx", "cy"}) camera.params.set(key, 32);
+        const auto camera = pinhole();
         REQUIRE(next.apply(camera, nullptr));
         REQUIRE(next.look_through(camera.path, nullptr));
         wire::SceneUpdate overlay;
@@ -833,19 +839,24 @@ struct Surface {
     }
 };
 
-TEST_CASE("A live scene returns to the caller window during its first compile") {
+struct LiveScenePanel {
     Surface surface;
-    Publication p(1, false);
+    Publication p{1, false};
     CaliperCore core;
     CaliperLiveViewsState store;
-    core.live_views = &store;
-    core.views_bare = true;
-    core.canvas_w = int(ImGui::GetIO().DisplaySize.x);
-    core.canvas_h = int(ImGui::GetIO().DisplaySize.y);
-    live::View panel("scene", live::kKindScene);
-    panel.scene = std::make_shared<live::SceneHolder>();
-    panel.scene->view = std::make_unique<live::SceneView>(p.backend, gfx::shaders::kWebgpuPrograms);
+    live::View panel{"scene", live::kKindScene};
 
+    LiveScenePanel() {
+        core.live_views = &store;
+        core.views_bare = true;
+        core.canvas_w = int(ImGui::GetIO().DisplaySize.x);
+        core.canvas_h = int(ImGui::GetIO().DisplaySize.y);
+        panel.scene = std::make_shared<live::SceneHolder>();
+        panel.scene->view = std::make_unique<live::SceneView>(p.backend, kWebgpuPrograms);
+    }
+};
+
+TEST_CASE_FIXTURE(LiveScenePanel, "A live scene returns to the caller window during its first compile") {
     ImGui::NewFrame();
     ImGui::Begin("caller");
     auto* caller = ImGui::GetWindowDrawList();
@@ -855,6 +866,46 @@ TEST_CASE("A live scene returns to the caller window during its first compile") 
     CHECK(ImGui::GetWindowDrawList() == caller);
     ImGui::End();
     ImGui::Render();
+}
+
+TEST_CASE_FIXTURE(LiveScenePanel, "A camera choice during compilation applies to the first live picture") {
+    auto& io = ImGui::GetIO();
+    auto& view = *panel.scene->view;
+    const auto camera = pinhole();
+    REQUIRE(view.apply(camera, nullptr));
+
+    auto draw = [&] {
+        ImGui::NewFrame();
+        live::draw_view(&core, &store, panel);
+        ImGui::Render();
+    };
+    draw();
+    p.started();
+    const auto* window = ImGui::FindWindowByName(live::window_label(panel).c_str());
+    REQUIRE(window);
+    const ImVec2 center = window->InnerRect.GetCenter();
+    io.AddMousePosEvent(center.x, center.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    draw();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    draw();
+    const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+    REQUIRE(popups.Size == 1);
+    REQUIRE(popups.back().Window);
+    ImGui::ActivateItemByID(popups.back().Window->GetID("Look through eye"));
+    draw();
+    CHECK(view.looking_through() == camera.path);
+    CHECK(view.waiting_for_frame());
+    CHECK_FALSE(panel.geo_valid);
+    CHECK_FALSE(view.has_target());
+
+    p.release();
+    drain(p.backend);
+    draw();
+    REQUIRE(view.has_target());
+    CHECK(view.drawn_camera_text() == "pinhole");
+    CHECK(panel.geo_valid);
+    CHECK(panel.geo_text.find("through eye") != std::string::npos);
 }
 
 TEST_CASE("RequestedProgramStatus") {

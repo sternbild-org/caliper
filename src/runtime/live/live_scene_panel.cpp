@@ -168,6 +168,18 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         }
     }
 
+    // A right click that does not drag offers the scene's cameras to look through.
+    if (released && !g.moved && g.button == ImGuiMouseButton_Right && hovered) ImGui::OpenPopup("##caliper.scene.cameras");
+    if (ImGui::BeginPopup("##caliper.scene.cameras")) {
+        if (ImGui::MenuItem("Orbit", nullptr, sc->looking_through().empty())) sc->look_through("", nullptr);
+        const std::vector<std::string> cams = sc->cameras();
+        if (cams.empty()) ImGui::TextDisabled("No camera to look through");
+        for (const std::string& c : cams)
+            if (ImGui::MenuItem(("Look through " + c).c_str(), nullptr, sc->looking_through() == c))
+                sc->look_through(c, nullptr);
+        ImGui::EndPopup();
+    }
+
     // ---- GPU: compile and submit when something changed (S->paused freezes the view: the
     // source holds its messages, so nothing changes but the camera)
     const uint32_t clear = ImGui::GetColorU32(ImGuiCol_WindowBg) | 0xff000000u;
@@ -296,18 +308,6 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         dl->PushClipRect(p0, ImVec2(p0.x + avail.x, p0.y + avail.y), true);
         caliper_live_views::draw_scene_overlays(in);
         dl->PopClipRect();
-    }
-
-    // A right click that does not drag offers the scene's cameras to look through.
-    if (released && !g.moved && g.button == ImGuiMouseButton_Right && hovered) ImGui::OpenPopup("##caliper.scene.cameras");
-    if (ImGui::BeginPopup("##caliper.scene.cameras")) {
-        if (ImGui::MenuItem("Orbit", nullptr, sc->looking_through().empty())) sc->look_through("", nullptr);
-        const std::vector<std::string> cams = sc->cameras();
-        if (cams.empty()) ImGui::TextDisabled("No camera to look through");
-        for (const std::string& c : cams)
-            if (ImGui::MenuItem(("Look through " + c).c_str(), nullptr, sc->looking_through() == c))
-                sc->look_through(c, nullptr);
-        ImGui::EndPopup();
     }
 
     v.report_scene(p0, avail, sc->camera_text() + bar_text);
