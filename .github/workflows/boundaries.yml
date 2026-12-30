@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Only revisions of the same pull request supersede each other.
+  group: boundaries-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   queue:
     # Only the push can reuse a result. Reviews and merge groups keep the required check.
@@ -22,16 +27,165 @@ jobs:
       actions: read  # GitHub Actions REST requires read access to verify the merge group.
     uses: ./.github/workflows/queue.yml
 
-  boundaries:
+  # A docs-only change cannot change which target holds a source file, thus it
+  # needs no native runner. The checker that Build also calls holds the path rule.
+  unused-scope:
     needs: queue
     # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
-    if: ${{ !cancelled() && needs.queue.outputs.passed != 'true' }}
+    if: ${{ !cancelled() && (needs.queue.result != 'success' || needs.queue.outputs.passed != 'true') }}
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.decide.outputs.native }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # The decision compares the checkout with the event base.
+      - id: decide
+        name: Decide native build scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        # Only an explicit true or false can select the source checks. Fail on any other result.
+        # Locate sanitizer_expectations.py recursively under tools in BASE_SHA because older bases store it outside tools/sanitizers (e96add9a1d).
+        run: |
+          # The checker comes from the event base, thus a change cannot select its own jobs.
+          # An empty revision would read the checker of the change from the index.
+          checker="$(git ls-tree -r --name-only "${BASE_SHA:?Missing event base}" -- tools | grep '/sanitizer_expectations\.py$')"
+          result="$(git show "${BASE_SHA:?Missing event base}:${checker:?Missing sanitizer_expectations.py in event base}" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+          case "$result" in
+            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Invalid result from the path check."; exit 1 ;;
+          esac
+
+  # The native platforms select different sources. The File API reports
+  # target members after CMake resolves paths, variables and conditions.
+  sources:
+    needs: unused-scope
+    # The queue job skips reviews and merge groups. Keep an explicit condition along the whole chain.
+    if: ${{ !cancelled() && needs.unused-scope.result == 'success' && needs.unused-scope.outputs.native == 'true' }}
+    strategy:
+      fail-fast: false  # A failed platform must reach the required check without cancellation.
+      matrix:
+        os: [macos-15, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum version of Caliper Py.
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: restore
+      # Ninja needs the MSVC developer environment.
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      # The presets use Ninja. GLFW needs the window system headers at configure time.
+      - if: runner.os == 'Windows'
+        # Accept the unattended install and omit progress updates from the job log.
+        run: choco install ninja -y --no-progress
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libcurl4-openssl-dev libssl-dev libgl-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libsecret-1-dev \
+            dbus-daemon gnome-keyring  # CMake registers the Secret Service test with both programs.
+      - name: Native Targets
+        run: |
+          # Exercise the graph reader with the CMake version of each image.
+          cmake --version
+          python -m unittest tests/commands/tools/test_links.py
+          mkdir -p build/native/.cmake/api/v1/query
+          touch build/native/.cmake/api/v1/query/{codemodel-v2,cache-v2}
+          cp tools/boundaries/links/CMakeGraphVizOptions.cmake build/native/
+          # No src/ target requires LibTorch. Include the device tests even
+          # on a host without a GPU because this step only configures targets.
+          # Windows leaves the builder off by default. Its model runner
+          # owns the Windows child process source.
+          # The codemodel can omit project interfaces with no source files.
+          native=(-B build/native --graphviz=build/native/links.dot -DCALIPER_WITH_BUILDER=ON
+                  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=tools/boundaries/links/project_targets.cmake)
+          opts=("${native[@]}")
+          if [[ "$RUNNER_OS" == Linux ]]; then opts+=(-DCALIPER_TEST_VULKAN_CUDA=ON); fi
+          cmake --preset release-notorch "${opts[@]}"
+          python -m tools.boundaries.check links build/native
+          python tools/ci/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # A build without Vulkan selects the renderer fallback. A build
+            # without Secret Service selects the unavailable key store.
+            cmake --preset release-notorch "${native[@]}" \
+              -DCALIPER_WITH_VULKAN=OFF -DCALIPER_TEST_VULKAN_CUDA=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
+            python -m tools.boundaries.check links build/native
+            python tools/ci/check_cmake_membership.py --build build/native >> "$RUNNER_OS.txt"
+          fi
+      # The browser has a separate CMake project. Configure it once with
+      # the compiler that produces the WebAssembly views.
+      - id: emsdk
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/main-cache
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/emscripten
+      - name: WebAssembly Targets
+        if: runner.os == 'macOS'
+        run: |
+          # emcmake needs the compiler environment in this shell.
+          source "$EMSDK/emsdk_env.sh"
+          mkdir -p build/web/.cmake/api/v1/query
+          touch build/web/.cmake/api/v1/query/codemodel-v2
+          emcmake cmake -G Ninja -S web/wasm -B build/web
+          python tools/ci/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: members-${{ runner.os }}
+          retention-days: 1  # Only boundaries in this run reads the lists.
+          path: ${{ runner.os }}.txt
+          # The default warn accepts an absent platform list, but membership requires every list.
+          if-no-files-found: error
+      # main-cache requests a handoff only for a queue miss after the job populates the cache.
+      - if: steps.emsdk.outputs.handoff-key != ''
+        uses: ./.github/actions/save-cache
+        with:
+          key: ${{ steps.emsdk.outputs.handoff-key }}
+          path: ${{ steps.emsdk.outputs.path }}
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+
+  boundaries:
+    needs: [queue, unused-scope, sources]
+    # GitHub skips dependents of skipped jobs by default. Only a verified push can omit this check.
+    if: ${{ !cancelled() && (needs.queue.result != 'success' || needs.queue.outputs.passed != 'true') }}
     # The checks need Git and the linters, with no product build or GPU.
     runs-on: ubuntu-latest
     env:
       # The merge tree can differ from either parent. Use the event's base.
       BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
+      - name: Require the source lists for native changes
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE: ${{ needs.queue.result }}
+          SCOPE: ${{ needs.unused-scope.result }}
+          NATIVE: ${{ needs.unused-scope.outputs.native }}
+          SOURCES: ${{ needs.sources.result }}
+        # Only pushes run queue. Only an explicit docs-only result skips the platform jobs.
+        run: |
+          case "$EVENT/$QUEUE" in
+            push/success|pull_request/skipped|merge_group/skipped) ;;
+            *) exit 1 ;;
+          esac
+          case "$SCOPE/$NATIVE/$SOURCES" in
+            success/true/success|success/false/skipped) ;;
+            *) exit 1 ;;
+          esac
       # The import order and test design checks need the event base. Full
       # history keeps that base available even for a merge group.
       - uses: actions/checkout@v7
@@ -96,3 +250,22 @@ jobs:
           python -m tools.boundaries.check_test_design --base "${BASE:?}"
       - name: Check Boundary Fixtures
         run: python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py
+      - if: needs.unused-scope.outputs.native == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: members-*
+          path: members
+          merge-multiple: true  # Put the three platform lists in one directory.
+      - name: Check Unused Code
+        env:
+          NATIVE: ${{ needs.unused-scope.outputs.native }}
+        # Docs can contain Python files. Only target membership depends on native scope.
+        run: |
+          python -m pip install --group unused
+          python tools/ci/check_unused_python.py
+          npm ci --ignore-scripts
+          npm run unused
+          if [[ "$NATIVE" == true ]]; then
+            python tests/commands/tools/test_cmake_membership.py
+            python tools/ci/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
+          fi

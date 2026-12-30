@@ -26,7 +26,6 @@
 
 #include "protocol/base/machine_budget.h"
 #include "core/session/retained_evaluation.h"
-#include "../../../sdk/c/include/caliper/live_net.h"
 
 #include <algorithm>
 #include <cmath>
@@ -397,8 +396,6 @@ struct StepHistory::Impl {
         bool raw_view = false;
         bool archive = false;   // complete frames retained for late bindings
         bool series = false;
-        std::uint32_t kind = 0;
-        std::vector<std::string> dims;
         RingPlan plan;
         std::vector<TensorTransform> steps;   // the prefix, parsed
         std::int64_t depth = 0;               // after the budget
@@ -1006,7 +1003,7 @@ struct StepHistory::Impl {
 
     // The raw ring of a stamped live series, made when absent, with the depth that the
     // project and the open blueprint ask now; true when a depth grew.
-    bool series_raw_ring(const std::string& catalog_id, std::uint32_t kind) {
+    bool series_raw_ring(const std::string& catalog_id) {
         if (catalog_id.rfind("live:", 0) != 0) return false;
         auto raw = rings.find(catalog_id);
         // Wire protocol limit: CALIPER_NET_MAX_VIEWS is 256 per session.
@@ -1024,8 +1021,6 @@ struct StepHistory::Impl {
         }
         if (raw == rings.end()) return false;
         raw->second.series = true;
-        raw->second.kind = kind;
-        raw->second.dims.clear();
         const std::int64_t want = raw_request(catalog_id);
         if (want <= raw->second.plan.requested) return false;
         raw->second.plan.requested = want;
@@ -1283,7 +1278,6 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
         const auto step = record.full_step;
         const TensorData& frame = record.full;
         raw->values.set(step, frame);
-        raw->kind = CALIPER_NET_KIND_HEATMAP;
         raw->shape = frame.shape();
         raw->dtype = frame.dtype();
         const bool resized = !raw->depth || frame.nbytes() > raw->step_bytes;
@@ -1439,15 +1433,6 @@ std::uint64_t StepHistory::retained_bytes() const {
     return total;
 }
 
-std::map<std::string, StepHistory::RetainedView> StepHistory::latest_views() const {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    std::map<std::string, RetainedView> out;
-    for (const auto& [key, ring] : impl_->rings)
-        if (ring.raw_view && !ring.values.empty())
-            out.emplace(key.id, RetainedView{ring.values.rbegin()->first, ring.values.rbegin()->second, ring.kind, ring.dims});
-    return out;
-}
-
 void StepHistory::clear() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     ++impl_->epochs;
@@ -1490,18 +1475,18 @@ void StepHistory::append_series(const std::string& catalog_id, std::int64_t step
 }
 
 void StepHistory::append_view(const std::string& catalog_id, std::int64_t step,
-                              const TensorData& value, bool series, std::uint32_t kind, std::vector<std::string> dims) {
+                              const TensorData& value, bool series) {
     if (is_owned_evaluation_catalog(catalog_id)) {
         const auto measured = evaluation_frame_step(value);
         if (!measured || *measured < 0 || series) return;
         step = *measured;
     }
-    if (!series) return append_to(catalog_id, step, value, false, true, kind, std::move(dims));
+    if (!series) return append_to(catalog_id, step, value, false, true);
     if (value.numel() == 0) return;
     TensorResult one = TensorData::allocate(DType::f32, {});
     if (one.error) return;
     *reinterpret_cast<float*>(one.tensor.mutable_data()) = static_cast<float>(value.element(value.numel() - 1));
-    append_to(catalog_id, step, one.tensor, true, true, kind, {});
+    append_to(catalog_id, step, one.tensor, true, true);
 }
 
 bool StepHistory::reserve_frames(const std::string& catalog_id, std::uint64_t bytes) {
@@ -1536,7 +1521,7 @@ void StepHistory::forget_view(const std::string& catalog_id) {
     impl_->publish_ids();
 }
 
-void StepHistory::refill_view(const std::string& catalog_id, std::uint32_t kind,
+void StepHistory::refill_view(const std::string& catalog_id,
                               const std::map<std::int64_t, TensorData>& frames, std::uint64_t pending_bytes) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->pending_bytes = pending_bytes;
@@ -1546,7 +1531,6 @@ void StepHistory::refill_view(const std::string& catalog_id, std::uint32_t kind,
     raw.raw_view = raw.archive = raw.plan.declared = true;
     raw.plan.catalog = catalog_id;
     raw.plan.requested = blueprint::limits::kHistorySteps;
-    raw.kind = kind;
     if (first) raw.depth = raw.plan.requested;
     // Merge whole matrices by stamp. Every direct binding shares the same
     // immutable allocation. A late column never rewinds other sources.
@@ -1575,13 +1559,13 @@ std::uint64_t StepHistory::epoch() const {
     return impl_->epochs;
 }
 
-bool StepHistory::series_events(const std::string& catalog_id, std::uint32_t kind,
-                                        const SeriesCorrections& corrections, const std::vector<std::int64_t>& tail,
-                                        const std::vector<float>& tail_values, std::uint64_t seen_epoch) {
+bool StepHistory::series_events(const std::string& catalog_id,
+                                const SeriesCorrections& corrections, const std::vector<std::int64_t>& tail,
+                                const std::vector<float>& tail_values, std::uint64_t seen_epoch) {
     constexpr std::int64_t absent = std::numeric_limits<std::int64_t>::min();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (impl_->epochs != seen_epoch) return false;
-    bool resized = impl_->series_raw_ring(catalog_id, kind);
+    bool resized = impl_->series_raw_ring(catalog_id);
     std::vector<Impl::Ring*> targets;
     for (auto& [id, r] : impl_->rings)
         if (r.plan.catalog == catalog_id && r.plan.declared) targets.push_back(&r);
@@ -1637,7 +1621,7 @@ bool StepHistory::series_events(const std::string& catalog_id, std::uint32_t kin
     return true;
 }
 
-SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t kind,
+SeriesSync StepHistory::sync_series(const std::string& catalog_id,
                                     const std::vector<std::int64_t>& steps, const std::vector<float>& values,
                                     std::size_t changed_from, std::uint64_t seen_epoch) {
     SeriesSync out;
@@ -1648,7 +1632,7 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
         out.skipped = true;
         return out;
     }
-    bool resized = impl_->series_raw_ring(catalog_id, kind);
+    bool resized = impl_->series_raw_ring(catalog_id);
     std::vector<Impl::Ring*> targets;
     for (auto& [id, r] : impl_->rings)
         if (r.plan.catalog == catalog_id && r.plan.declared) targets.push_back(&r);
@@ -1730,7 +1714,7 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
 }
 
 void StepHistory::append_to(const std::string& catalog_id, std::int64_t step, const TensorData& value,
-                            bool declared_only, bool retain_view, std::uint32_t kind, std::vector<std::string> dims) {
+                            bool declared_only, bool retain_view) {
     if (!value.valid()) return;
     std::lock_guard<std::mutex> lock(impl_->mutex);
     bool resized = false;
@@ -1740,8 +1724,6 @@ void StepHistory::append_to(const std::string& catalog_id, std::int64_t step, co
         const bool evaluation = caliper::is_on_demand_catalog(catalog_id);
         if (auto* raw = impl_->raw_ring(catalog_id)) {
             raw->series = declared_only;
-            raw->kind = kind;
-            raw->dims = std::move(dims);
             for (const auto& [id, ring] : impl_->rings)
                 if (!evaluation && !ring.raw_view && ring.plan.catalog == catalog_id &&
                     ring.plan.requested > raw->plan.requested) {

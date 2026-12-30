@@ -187,14 +187,6 @@ public:
     bool tabs_busy(const SavePrompt& prompt) const;
 #endif
 
-    // What ⌘K opens (blueprint_key_action): the inline prompt inside the focused
-    // panel, which the widget agent's surface sets, and the page's command
-    // input. Unset, ⌘K does nothing there yet.
-    struct Seams {
-        std::function<void(const std::string& panel_id)> panel_prompt;
-        std::function<void()> page_command;
-    };
-    void set_seams(Seams seams);
     // The side chat (chat_pane.h): its toggle in the page bar beside ⌘K
     // Command, its column after the page's strips, its key, and the inline
     // surface's "Ask in chat", which opens it with the handoff draft. Null

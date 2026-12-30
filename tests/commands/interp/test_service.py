@@ -194,7 +194,7 @@ def test_resource_stop_terminates_queue_and_cancels_actions():
         route.detach()
 
 
-def _command_table_trace_defaults() -> tuple[str, float, float]:
+def _command_table_trace_defaults() -> tuple[str, float, float, int]:
     import json
     from pathlib import Path
 
@@ -210,13 +210,18 @@ def _command_table_trace_defaults() -> tuple[str, float, float]:
     assert len(matches) == 1
     cmd = matches[0]
     props = cmd["args"]["properties"]
-    return cmd["name"], float(props["node_threshold"]["default"]), float(props["edge_threshold"]["default"])
+    return (
+        cmd["name"],
+        float(props["node_threshold"]["default"]),
+        float(props["edge_threshold"]["default"]),
+        props["update_interval"]["default"],
+    )
 
 
 def test_trace_without_thresholds_uses_command_table_defaults(actual, monkeypatch):
     published = {}
     monkeypatch.setattr("caliper.interp._publish._TENSORS", published)
-    trace_cmd, expected_node, expected_edge = _command_table_trace_defaults()
+    trace_cmd, expected_node, expected_edge, _ = _command_table_trace_defaults()
     controls, transport = _controls.Controls(), Transport()
     route = controls.attach(transport)
     register_service(actual, controls=controls)
@@ -249,10 +254,35 @@ def test_trace_without_thresholds_uses_command_table_defaults(actual, monkeypatc
         unregister_service(actual, controls=controls)
 
 
+def test_trace_without_update_interval_uses_command_table_default(actual, monkeypatch):
+    monkeypatch.setattr("caliper.interp._publish._TENSORS", {})
+    trace_cmd, _, _, default = _command_table_trace_defaults()
+    controls, transport = _controls.Controls(), Transport()
+    route = controls.attach(transport)
+    register_service(actual, controls=controls)
+
+    def trace(step, **params):
+        # One feature a batch and fewer targets than features, thus the interval decides the selection.
+        request = {"prompt": "carrot", "max_targets": 6, "batch_size": 1, **params}
+        assert call(route, trace_cmd, request, step)["status"] == "queued"
+        assert actual.step(step) == 1
+        reply = transport.replies[-1]
+        assert reply.status == "ok", reply.error
+        return reply.result["settings"]["update_interval"], {node["id"] for node in actual.graph.nodes}
+
+    try:
+        omitted = trace(1)
+        assert omitted[0] == default
+        assert trace(2, update_interval=default) == omitted
+        assert trace(3, update_interval=2 * default)[0] == 2 * default
+    finally:
+        unregister_service(actual, controls=controls)
+
+
 def test_service_rejects_show_more_and_publishes_feature_examples(actual, monkeypatch):
     published = {}
     monkeypatch.setattr("caliper.interp._publish._TENSORS", published)
-    _, expected_node, expected_edge = _command_table_trace_defaults()
+    _, expected_node, expected_edge, _ = _command_table_trace_defaults()
 
     bad = actual._retrace({"prompt": "carrot", "show_more": True}, 1)
     assert bad is not None and bad[0] == "error"

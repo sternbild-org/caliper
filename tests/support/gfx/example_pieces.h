@@ -2,10 +2,7 @@
 // and ring_arcs (arcs drawn instanced with additive blending, again into a half-size
 // target, and a bloom of that target), their files, and one recorded version of each
 // published resource, computed on the CPU from a fixed pattern, thus no training runs.
-//
-// The draw tests reach the render graph through these pieces. Where the checks of pieces
-// (programs/pieces.h) answer program.not_built in the tree, the stand-ins below take their
-// place: the resolution of imports, the storage layout of WGSL, and a hash of the files.
+// The draw tests reach the render graph through these pieces.
 #pragma once
 
 #include <compute/programs/pieces.h>
@@ -15,7 +12,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -345,8 +341,6 @@ inline cs::Piece ring_arcs() {
     return p;
 }
 
-// ---- stand-ins for the checks of pieces ---------------------------------------------------------
-
 // The resolution of imports as Imports of the plan states it: the modules' text in the order of
 // `imports`, and the author's files with "::" rewritten to "__".
 inline cp::Resolved resolve(const cs::Piece& piece) {
@@ -375,53 +369,6 @@ inline cp::Resolved resolve(const cs::Piece& piece) {
         r.files[name] = t;
     }
     return r;
-}
-
-// The storage layout of WGSL for the field types of a piece.
-inline cp::Verdict layout(const cs::Layout& l, cp::ElementLayout* out) {
-    auto size_align = [](const std::string& t, std::uint32_t* size, std::uint32_t* align) {
-        if (t == "f32" || t == "i32" || t == "u32") *size = 4, *align = 4;
-        else if (t == "vec2<f32>" || t == "vec2<u32>") *size = 8, *align = 8;
-        else if (t == "vec4<f32>" || t == "vec4<u32>") *size = 16, *align = 16;
-        else return false;
-        return true;
-    };
-    cp::ElementLayout e;
-    std::vector<cs::Field> f = l.fields;
-    if (l.element) f = {{"value", *l.element}};
-    std::uint32_t offset = 0;
-    e.align = 4;
-    for (const cs::Field& field : f) {
-        std::uint32_t size = 0, align = 0;
-        if (!size_align(field.type, &size, &align)) {
-            cp::Verdict v;
-            v.code = cp::kProgramBadLayout;
-            v.message = "bad type " + field.type;
-            return v;
-        }
-        offset = (offset + align - 1) / align * align;
-        e.fields.push_back({field.name, field.type, offset, size});
-        offset += size;
-        e.align = std::max(e.align, align);
-    }
-    e.stride = (offset + e.align - 1) / e.align * e.align;
-    *out = e;
-    return {};
-}
-
-// A hash of the manifest's name and version and of the files, in place of piece_hash().
-inline std::string hash(const cs::Piece& piece) {
-    std::uint64_t h = 1469598103934665603ull;
-    auto mix = [&](const std::string& s) {
-        for (unsigned char c : s) h = (h ^ c) * 1099511628211ull;
-    };
-    mix(piece.name + "@" + std::to_string(piece.version));
-    for (const auto& [name, text] : piece.files) mix("--- " + name + "\n" + text);
-    char hex[17];
-    std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
-    std::string out = "sha256:";
-    for (int i = 0; i < 4; ++i) out += hex;
-    return out;
 }
 
 // ---- the recorded resources ---------------------------------------------------------------------

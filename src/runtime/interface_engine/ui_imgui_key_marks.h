@@ -31,7 +31,6 @@ public:
     std::shared_ptr<const caliper_pick::MaskSnapshot> key_mask_snapshot(std::string_view space);
     bool begin_key_mask_frame();
     void defer_commit();
-    void commit_key_mask_frame();
     bool release_key_mask_frame();
     void finish_key_mask_frame(bool commit);
     std::uint64_t key_mask_readback_bytes() const;

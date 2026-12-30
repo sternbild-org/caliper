@@ -4,6 +4,7 @@
 #include "../../../../tests/support/interface_engine/test_clock.h"
 #include "../../../../tests/support/interface_engine/test_tooltip_output.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"

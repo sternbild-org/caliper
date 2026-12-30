@@ -21,7 +21,7 @@ It speaks the chat completions API (streamed, as Server-Sent Events) and
   `max_context_length`.
 - `require_key` answers 401 to a request without that bearer key.
 - **Ollama's own chat API.** `POST /api/chat` answers as Ollama does, in lines
-  of JSON (or one object without streaming), with the same model behaviour:
+  of JSON, with the same model behavior:
   thinking in `thinking`, tool calls with their arguments as objects (without
   ids when `native_ids` is False), a 400 `{"error": ...}` for a refusal, and
   `done_reason` and the token counts in the last line. Its requests are kept
@@ -197,9 +197,6 @@ class FakeOpenAI:
                         self._json(400, {"error": error})
                         return
                     lines = fake.native_lines(fake.reply(view), body.get("model", ""))
-                    if not body.get("stream", True):
-                        self._json(200, fake.native_whole(lines))
-                        return
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson")
                     self.end_headers()
@@ -339,16 +336,6 @@ class FakeOpenAI:
                     "done_reason": "length" if reply.get("finish") == "length" else "stop",
                     "prompt_eval_count": self.prompt_tokens.pop(0) if self.prompt_tokens else 11, "eval_count": 3})
         return out
-
-    @staticmethod
-    def native_whole(lines: list[dict]) -> dict:
-        message = {"role": "assistant", "content": "", "thinking": "", "tool_calls": []}
-        for line in lines:
-            m = line.get("message") or {}
-            message["content"] += m.get("content", "")
-            message["thinking"] += m.get("thinking", "")
-            message["tool_calls"] += m.get("tool_calls", [])
-        return {**lines[-1], "message": {k: v for k, v in message.items() if v}}
 
     def close(self) -> None:
         self.server.shutdown()

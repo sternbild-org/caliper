@@ -25,7 +25,7 @@ requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUD
 # Keep the device in the collection on every host. Its mark selects the
 # local GPU gate even when the hosted Python cannot open an MPS device.
 DEVICES = ["cpu", pytest.param("mps", marks=(pytest.mark.gpu, requires_mps))]
-ACCELERATORS = [DEVICES[1], pytest.param("cuda", marks=(pytest.mark.gpu, requires_cuda))]
+ACCELERATORS = [DEVICES[1], pytest.param("cuda", marks=(pytest.mark.gpu(device="cuda"), requires_cuda))]
 
 # Suites and cases that need hardware or services absent on a GPU-less hosted runner.
 # Applying these markers here keeps sdk/python/tests selectable as a whole in CI without

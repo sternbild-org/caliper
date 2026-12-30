@@ -101,9 +101,9 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal`, `cancelled` or `error` with its close code sets the ended state. BYE `shutdown` does not, because the owner of the stream can start again. A hub states the end of a producer in the run list. | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
 | Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
-| Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
+| Caliper API request | `Server` | The HTTP answer | Only PNG capture and `page.snapshot` have a 5,000 ms frame deadline. A disconnect removes queued requests. A command that the frame took still runs. |
 | Stand-in command server request | `CommandServer` | The HTTP answer | The queue answers each command. A follow ends when the socket becomes readable. |
-| Stop pipe of the stand-in host | The process, through `src/core/session/platform/api_stand_in_posix.cpp` | The exit of the process. A signal handler can still write on another thread after the main loop ends, thus no thread closes the pipe. | None |
+| Stop pipe of the stand-in host | The process, through `tests/support/builder/platform/builder_host_posix.cpp` | The exit of the process. A signal handler can still write on another thread after the main loop ends, thus no thread closes the pipe. | None |
 | Caliper MCP input | The MCP client | The end of the standard input | The end of the input is the stop signal of the server. The server then waits 2,000 ms for calls that run. |
 | Instrument frame socket | `MetalSession` or `VulkanSession` | The half close asks the child to end | A failed read ends the child loop. |
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
@@ -144,7 +144,7 @@ The Python sender examines blocked output one time for each write interval. It t
 
 At a workspace change and at quit, the frame thread submits `session.close`. It draws frames and drains replies until the session ends. The table gives the subsequent calls.
 
-<!-- by hand: The cleanup calls in src/app/application, api_stand_in_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
+<!-- by hand: The cleanup calls in src/app/application, tests/support/builder/platform/builder_host_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
 | Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
@@ -190,7 +190,7 @@ The column Orderly End says if the release runs only in a destructor, in an exit
 | Instrument surface textures in the app | `MetalSession` or `VulkanSession` | The destructor, with no wait on Metal | Yes | The same |
 | Producer runtime in a script: device, queue, backend, and a retained Metal buffer of each imported tensor (`src/compute/producer/`) | The script process | `caliper_producer_destroy`. Its objects go to a completed handler and not to a wait. | Yes | The same. A script is the process that tests kill most often. |
 | Shared Metal buffer of Caliper Py (`sdk/python/src/shared_buffer.cpp`) | The script process | The capsule deleter. The device stays for the life of the process. | Yes | The same |
-| Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `vkDeviceWaitIdle` at shutdown, and a release list by completed serial. The next texture of the same size takes the [objects that CUDA shares](platform-and-memory.md#memory-of-released-textures). | Yes | The same. On a failed wait the code keeps the objects until process exit. |
+| Window renderer on Vulkan for Linux (`src/runtime/renderer/platform/linux_vulkan.cpp`) | The frame thread | `VulkanFrameSubmission` tracks the completed serial. `VulkanUiTextures` releases each unused image. The renderer calls `vkDeviceWaitIdle` at shutdown. The next texture of the same size takes the [objects that CUDA shares](platform-and-memory.md#memory-of-released-textures). | Yes | The same. On a failed wait the code keeps the objects until process exit. |
 | Vulkan instance on Linux (`src/compute/gfx/vulkan_device.cpp`) | The process | None. The next device uses the instance again. | No. The instance stays until the process ends. | The same |
 | Window renderer on Vulkan for Windows (`src/runtime/renderer/platform/vulkan_renderer_win.cpp`) | The frame thread | The renderer releases textures after the fence of the last frame or the wait for an idle device. | Yes | The same |
 | CUDA host storage of a script (`src/compute/device/cuda/cuda_storage.cpp`) | The script process | A retire queue that the next allocation or the close empties. A failed dispose keeps the pages. | Yes | The driver frees the registered memory of the dead process. |

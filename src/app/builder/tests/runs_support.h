@@ -13,7 +13,6 @@
 #include "runtime/loading/load_progress.h"
 #include <core/source_gate.h>
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
-#include "runtime/catalog_providers/metrics_catalog.h"
 #include "core/runner/model_runner.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "runtime/ui/sternbild_fonts.h"

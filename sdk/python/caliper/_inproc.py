@@ -97,14 +97,9 @@ class WindowTransport:
         self._bufs[(name, slot, role)] = buf
         return t
 
-    def reading_slot(self, name: str) -> int:
-        return -1 if self._closed else self.core.reading_slot(name)
-
     def claimed_slots(self, name: str) -> list:
         """Every slot of ``name`` the core may still read (see _native.mm)."""
         return [] if self._closed else self.core.reading_slots(name)
-
-    reading_slots = claimed_slots
 
     def publish(self, name: str, slot: Slot, meta: SnapshotMeta) -> None:
         if self._closed:
@@ -223,6 +218,9 @@ class Window:
         self._closed = False
 
     # -- the synchronous mode -----------------------------------------------------
+    def mark_frame(self, now: float) -> None:
+        self._last_frame = now
+
     def complete(self, name: str) -> None:
         """Wait for the update of view ``name`` and request a frame if one is due."""
         self.ring.flush(name)

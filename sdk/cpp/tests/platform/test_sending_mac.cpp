@@ -1,7 +1,5 @@
 #include "sending_support.h"
 
-bool network_viewer_starts_training() { return true; }
-
 TEST_CASE("libcaliper_cpp.dylib links no GPU, window, or LibTorch frameworks") {
     const std::string cmd = std::string("otool -L \"") + CALIPER_CPP_LIB_PATH + "\"";
     FILE* pipe = popen(cmd.c_str(), "r");

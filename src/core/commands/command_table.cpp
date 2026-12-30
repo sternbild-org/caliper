@@ -91,7 +91,7 @@ std::string command_table_json_text() {
 }
 
 std::vector<std::pair<std::string, std::string>> command_table_open_paths() {
-    return {{"blueprint.get", "result.json"}, {"panel.create", "args.bind"},
+    return {{"blueprint.get", "result.json"}, {"blueprint.get", "result.progress"}, {"panel.create", "args.bind"},
             {"panel.patch", "args.patch.bind"}, {"panel.patch", "result.panel.bind"},
             {"panel.data", "result.data"},
             // Blueprint v4 lets each vendor define the keys in a transform's x table.

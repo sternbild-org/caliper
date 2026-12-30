@@ -2080,8 +2080,18 @@ TEST_CASE("Live Stroke Evidence follows the run on a session page") {
                 if (source.contains("evaluation_id")) ids.insert(source.at("evaluation_id"));
             return ids;
         };
-        // The catalog serves the newest packet of the model, as after its arrival.
-        catalog->restore();
+        // The stream still serves the accepted packet when the person clears the pad.
+        const auto& packet = watch->outcome.frame;
+        caliper_host::LiveCatalog::ViewFrame view;
+        view.name = cb::parse_catalog_id(pen->bindings.full.catalog).name;
+        view.kind = CALIPER_LIVE_KIND_HEATMAP;
+        view.has_payload = true;
+        view.shape = packet.shape();
+        view.data = packet.data();
+        view.payload_bytes = packet.nbytes();
+        view.step = watch->outcome.stamp;
+        view.updates = 1;
+        catalog->apply(true, run.session, {view});
         draw();
         REQUIRE(results() == std::set{id('a')});
         Pen::edit(*pen, input(), 'a', 0, "clear", 0);

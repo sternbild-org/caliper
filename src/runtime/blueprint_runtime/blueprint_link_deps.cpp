@@ -122,7 +122,6 @@ std::string format_mutated_keys(const std::set<caliper_builder::InputKey>& keys,
             case caliper_builder::InputKey::Kind::control: out += "control." + k.id; break;
             case caliper_builder::InputKey::Kind::selection: out += "selection." + k.id; break;
             case caliper_builder::InputKey::Kind::cursor: out += "cursor"; break;
-            case caliper_builder::InputKey::Kind::source: out += "source." + k.id; break;
         }
     }
     for (const std::string& sp : spaces) {

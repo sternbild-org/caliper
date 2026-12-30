@@ -54,6 +54,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
 """
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_tensor_program_publishes_its_array_and_reads_new_params_at_the_next_pass(run):
     net, opt, _, shown = run
     item = P.install("t", DECL, AFFINE, sha256="ab")
@@ -76,6 +77,7 @@ def test_a_tensor_program_publishes_its_array_and_reads_new_params_at_the_next_p
     assert shown[-1] == ("removed", "program.t")
 
 
+@pytest.mark.gpu(hosted=True)
 def test_finish_preserves_a_parameter_bound_programs_step_value(run, monkeypatch):
     import types
 
@@ -106,6 +108,7 @@ def test_finish_preserves_a_parameter_bound_programs_step_value(run, monkeypatch
     torch.testing.assert_close(shown[-1][1], before)
 
 
+@pytest.mark.gpu(hosted=True)
 def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monkeypatch):
     """Rule G2: a program that did not run at the run's last step takes its pass there before the
     run announces its finished state, so that the finished state follows the program's output."""
@@ -189,6 +192,7 @@ def _pause():
     ctl._wait()
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_pause_announces_its_state_after_the_held_steps_programs(held_state_announcements):
     """A paused run announces its state only after the programs of the held step ran, so a reader
     that sees the paused state reads the held step's output, as a debugger reports stopped only
@@ -197,6 +201,7 @@ def test_a_pause_announces_its_state_after_the_held_steps_programs(held_state_an
     assert runs == 1 and first == published + 1   # the held step's output came first
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_single_step_announces_its_pause_after_the_held_steps_programs(held_state_announcements):
     """One step in the stepping state, then paused: the same order holds, because the step's
     checkpoint pauses through the same wait."""
@@ -214,6 +219,7 @@ def test_a_single_step_announces_its_pause_after_the_held_steps_programs(held_st
     assert runs == 1 and first == published + 1
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_pause_waits_for_an_output_drain_on_another_thread(held_state_announcements, monkeypatch):
     """When another thread drains program output at the moment the run pauses, the first try to
     run the held step's programs returns early; the pause tries again, as its wait loop does, and
@@ -236,6 +242,7 @@ def test_a_pause_waits_for_an_output_drain_on_another_thread(held_state_announce
     assert runs == 1 and first == published + 1
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_pause_after_the_held_steps_programs_ran_runs_them_not_again(held_state_announcements):
     """A pause that comes in the hold of a paced run, after the programs of the step ran, keeps
     their output and runs them not again, as a finish does."""
@@ -243,6 +250,7 @@ def test_a_pause_after_the_held_steps_programs_ran_runs_them_not_again(held_stat
     assert runs == 0 and first == published
 
 
+@pytest.mark.gpu(hosted=True)
 def test_an_interrupt_before_the_paused_state_releases_the_run(run, monkeypatch):
     """An interrupt while the held step's programs run, before the paused state is announced,
     releases the run, so it does not read pausing while the training goes on."""
@@ -280,6 +288,7 @@ def _waiting_input(monkeypatch):
     monkeypatch.setattr(_programs_step, "_refresh", waits)
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_pause_with_a_program_whose_input_waits_announces(held_state_announcements, monkeypatch):
     """A program that cannot run at the held step, because its input has no tensor, does not hold
     the paused state: it was tried with the fence and the output drain free."""
@@ -288,6 +297,7 @@ def test_a_pause_with_a_program_whose_input_waits_announces(held_state_announcem
     assert runs == 0 and first == published
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_program_that_raises_at_every_try_does_not_hold_the_pause(held_state_announcements, monkeypatch):
     """A try that raises is a try: the paused state is announced after it."""
     from caliper import _programs_step
@@ -338,6 +348,7 @@ def _finish_announcements(run, monkeypatch, before=None):
     return published, first, P.status()[0]["runs"] - ran, before_announce
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_finish_with_a_program_whose_input_waits_announces(run, monkeypatch):
     """The finish shares the held-step loop: a program whose input waits does not hold the
     finished state."""
@@ -346,6 +357,7 @@ def test_a_finish_with_a_program_whose_input_waits_announces(run, monkeypatch):
     assert runs == 0 and first == published
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_finish_without_an_early_return_announces_after_one_try(run, monkeypatch):
     """With the output drain free and no request at the fence, the finish runs the held step's
     programs in one try and announces, as before the held-step loop."""
@@ -353,6 +365,7 @@ def test_a_finish_without_an_early_return_announces_after_one_try(run, monkeypat
     assert runs == 1 and first == published + 1 and tries == 1
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_tensor_program_supports_more_than_four_axes(run):
     net, opt, _, shown = run
     decl = {"inputs": [{"var": "w", "source": "live:fc.weight"}],
@@ -369,6 +382,7 @@ def test_a_tensor_program_supports_more_than_four_axes(run):
     assert shown[-1] == ("removed", "program.t5")
 
 
+@pytest.mark.gpu(hosted=True)
 def test_a_tensor_program_supports_more_than_one_million_elements(run):
     net, opt, _, shown = run
     decl = {"inputs": [{"var": "w", "source": "live:fc.weight"}],
