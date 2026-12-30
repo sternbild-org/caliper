@@ -3,6 +3,7 @@
 // does not read its expectation from the core. A missing device reports a GPU skip.
 #include "embed_host.h"
 #include "interface/embed_fixture.h"
+#include "support/core_owner.h"
 #include <dlfcn.h>
 
 namespace caliper_test {
@@ -57,7 +58,8 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     const int W = 64, H = 48;
     CaliperCanvasDesc c = offscreen_desc(W, H);
@@ -65,7 +67,6 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (METAL view case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
     const size_t bytes = (size_t)W * H * sizeof(float);
@@ -159,7 +160,7 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     CHECK(vi.height == H / 2);
     CHECK(std::string(vi.path) == "compute-imported");
 
-    caliper_core_shutdown(core);   // releases the view's texture + import
+    owner.reset();   // releases the view's texture + import
     mt.release(buf1);
     mt.release(buf2);
 }
