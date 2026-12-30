@@ -259,6 +259,7 @@
     "caliper_ui_tests",
     "caliper_ui_tests_long",
     "caliper_ui_vector_tests",
+    "caliper_uninstall_linux",
     "caliper_wgsl_host",
     "caliper_wgsl_tests",
     "caliper_widget_app",

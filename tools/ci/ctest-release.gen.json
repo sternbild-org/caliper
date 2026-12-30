@@ -362,6 +362,7 @@
     "caliper_ui_tests": [],
     "caliper_ui_tests_long": [],
     "caliper_ui_vector_tests": [],
+    "caliper_uninstall_linux": [],
     "caliper_vulkan_graphics_tests": [
       "spark"
     ],

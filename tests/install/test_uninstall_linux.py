@@ -90,7 +90,8 @@ class LinuxUninstallTest(unittest.TestCase):
         receipt = self.runtime / ".install-files"
         self.assertEqual(stat.S_IMODE(receipt.stat().st_mode), 0o640)
         record = receipt.read_bytes().split(b"\n", 1)[1]
-        self.assertEqual(record, b"".join(name.encode() + b"\0" for name in sorted(package)))
+        private = {"share/caliper/venv/", "share/caliper/python/", "share/caliper/.uv-cache/"}
+        self.assertEqual(record, b"".join(name.encode() + b"\0" for name in sorted(package | private)))
 
     def test_upgrade_keeps_a_recorded_file_outside_the_prefix(self):
         old = self.put(self.entry.parent / "bin/libold.so")
@@ -108,6 +109,34 @@ class LinuxUninstallTest(unittest.TestCase):
         self.assertEqual(external.read_text(), "keep")
         record = (self.runtime / ".install-files").read_bytes().split(b"\n", 1)[1]
         self.assertIn(b"bin/libold.so", record.split(b"\0"))
+
+    def test_uninstall_keeps_recorded_commands_outside_the_prefix(self):
+        self.invoke("--no-modify-path")
+        commands = self.home / "commands"
+        (self.prefix / "bin").rename(commands)
+        (self.prefix / "bin").symlink_to(commands)
+        external = commands / "caliper"
+        external.write_text("keep")
+        other = self.put(self.runtime / "wheels/caliper-other.whl")
+
+        self.invoke("--uninstall", script=self.runtime / "install.sh")
+        self.assertTrue(external.is_file())
+        self.assertEqual(external.read_text(), "keep")
+        self.assertEqual(other.read_text(), "original")
+        self.assertFalse((self.runtime / "wheels/caliper-1.whl").exists())
+
+    def test_uninstall_refuses_an_installation_record_outside_the_prefix(self):
+        self.invoke("--no-modify-path")
+        shared = self.home / "shared"
+        (self.prefix / "share").rename(shared)
+        (self.prefix / "share").symlink_to(shared)
+        record = shared / "caliper/.install-files"
+        before = record.read_bytes()
+
+        self.invoke("--uninstall", "--prefix", self.prefix, success=False)
+        self.assertEqual(record.read_bytes(), before)
+        self.assertTrue((shared / "caliper/venv/bin/python").exists())
+        self.assertTrue((self.prefix / "bin/caliper").exists())
 
     def test_upgrade_replaces_only_the_recorded_wheel(self):
         self.invoke("--no-modify-path")
@@ -228,8 +257,7 @@ class LinuxUninstallTest(unittest.TestCase):
         alias = self.home.parent / "alias"
         alias.symlink_to(self.home)
         self.env["HOME"] = str(alias)
-        other = self.put(self.home / "commands/mine")
-        self.prefix.mkdir()
+        other = self.put(self.prefix / "commands/mine")
         (self.prefix / "bin").symlink_to(other.parent)
         self.invoke()
         profile = self.home / ".profile"

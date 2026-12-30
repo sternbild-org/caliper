@@ -16,8 +16,6 @@ namespace caliper_live_views {
 struct View;
 
 void draw_view(CaliperCore* core, CaliperLiveViewsState* S, View& v);
-// The text of a view's header after its name ("1,000 points  3-D  10 classes"), as the header draws it.
-std::string info_text(const CaliperCore* core, const View& v);
 // The f32 clip-from-world matrix of a points view's camera at its render target's size, as the
 // draws get it from the scene core (hover, lasso and the browser's self-check project with it).
 bool points_mvp(const View& v, float out[16]);
