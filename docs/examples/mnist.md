@@ -16,7 +16,7 @@ Pass `--watch-activations` to publish activation views. Filter interventions als
 
 ## Recorded Run
 
-This Caliper Web replay loads `examples/mnist/recording/recording.calrec`, a full first-epoch run recorded at every step, and renders in WebGPU. Play advances from random weights one step per frame, and Reset returns every view to the first step. A browser without WebGPU shows a static screenshot with a notice that gives the reason.
+This Caliper Web replay loads `examples/mnist/recording/recording.calrec`, a full first-epoch run, and renders in WebGPU. Scalar curves, filters, and the weight histogram record at every step, while `conv1.act` and `embedding` record at probe steps. Play advances from random weights one step per frame, and Reset returns every view to the first step. A browser without WebGPU shows a static screenshot with a notice that gives the reason.
 
 <div>
 <script type="module" src="../../assets/caliper-replay/caliper-replay.js"></script>
