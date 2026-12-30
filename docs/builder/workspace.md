@@ -10,7 +10,7 @@ Caliper App, `caliper dev`, and `caliper shot` hold one builder session for a wo
 
 ## Session Lifecycle
 
-The session costs nothing at start-up. The app opens a workspace that `--workspace` or `CALIPER_WORKSPACE` names on a worker thread, once it has drawn its first frame. It creates the folder and its layout when they are missing. The default workspace opens only when something first needs it, such as a command through Caliper API. Without either option the app can still reopen a recent project or demo. When the workspace is open, standard error says so with the time it took, and the Activity pane shows a `workspace` line:
+The session costs nothing at start-up. The app opens a workspace that `--workspace` or `CALIPER_WORKSPACE` names on a worker thread, once it has drawn its first frame. It creates the folder and its layout when they are missing. The default workspace opens only when something first needs it, such as a command through Caliper API. Without either option the app can still reopen a recent project or demo. When the workspace is open, standard error says so with the time it took, and the Event Log shows a `workspace` line:
 
 <!-- output: Caliper App workspace open diagnostic. -->
 ```text
@@ -69,11 +69,11 @@ Use `instrument.list` to see each saved instrument and its origin, read-only sta
 
 Every successful `instrument.open` shows the blueprint page. It makes no difference whether the command came from the command script, Caliper API, or an agent through Caliper MCP (`caliper-mcp`). An agent's `blueprint.new` or `blueprint.open` shows the page too, so you see the blueprint whose edits you review.
 
-One exception applies when a library instrument's page is showing. An agent never ends your running library instrument, so the blueprint opens in the session and the library instrument's page stays. Activity says `agent opened` with the blueprint's title and how to reach it. The status bar names the blueprint as `instrument <title> open`. Click **Home**, then open the project to show the blueprint.
+One exception applies when a library instrument's page is showing. An agent never ends your running library instrument, so the blueprint opens in the session and the library instrument's page stays. The Event Log says `agent opened` with the blueprint's title and how to reach it. The status bar names the blueprint as `instrument <title> open`. Click **Home**, then open the project to show the blueprint.
 
 In all other cases, the page of the instrument shown before goes, as with Home. The blueprint runtime draws the blueprint in the work area, from the data that the workspace's loaders made. The page bar holds Home. The tab of the open instrument names the page. When no tab names it, as with a new instrument before its first save, the page bar shows the title.
 
-The status bar shows the renderer and the device, the workspace's folder name, and the numbers of panels and sources. It adds `unsaved` when the open blueprint changed since it was saved. The jobs tray keeps its place above the status bar. The window's title becomes `Caliper - <title>`, and the Activity pane shows an `open` line.
+The status bar shows the renderer and the device, the workspace's folder name, and the numbers of panels and sources. It adds `unsaved` when the open blueprint changed since it was saved. The jobs tray keeps its place above the status bar. The window's title becomes `Caliper - <title>`, and the Event Log shows an `open` line.
 
 A click inside a panel focuses it, and its frame turns bronze. Press Esc to clear a panel's focus. Click **Home** to go to the landing screen.
 
