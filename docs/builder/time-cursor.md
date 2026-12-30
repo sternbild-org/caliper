@@ -38,7 +38,7 @@ The network transport retains stamped snapshots and published resources before t
 Point history keeps older values when a source changes shape. A window uses only the newest contiguous run with one shape.
 Thus arrivals between frames remain available within the history limits.
 
-While the script calls `caliper.step()` in Caliper Py, a live source updates only on the pass steps of the shared cadence, a few times a second on a fast run. The gaps between kept steps are thus as wide as the steps between two passes. A watched series still delivers every value. See [Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence).
+While the script calls `caliper.step()` in Caliper Py, a live source updates only on the pass steps of the shared cadence. Under that cadence, the source updates a few times a second on a fast run. The gaps between kept steps are thus as wide as the steps between two passes. A watched series still delivers every value. See [Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence).
 
 <!-- BEGIN generated schemas history -->
 | Limit | Value |
