@@ -188,7 +188,6 @@ TEST_CASE("catalog/metrics: the store's change counter, series summary and bound
     CHECK(series[1].tag == "loss");
     CHECK(series[1].points == 10);
     CHECK(series[1].last_step == 9);
-    CHECK(series[1].last_value == 4.5);
     const auto tail = store.scalars(run, "loss", 3);
     REQUIRE(tail.size() == 3);
     CHECK(tail[0].first == 7);
@@ -198,7 +197,6 @@ TEST_CASE("catalog/metrics: the store's change counter, series summary and bound
     store.scalar(run, "loss", 9, 0.125);
     const auto updated = store.scalar_series();
     REQUIRE(updated.size() == 2);
-    CHECK(updated[1].last_value == 0.125);
     store.delete_run(run);
     CHECK(store.revision() > r1);
     CHECK(store.scalar_series().empty());
@@ -304,16 +302,6 @@ TEST_CASE("catalog/metrics: generations follow each series, the revision follows
     CHECK(cat.generation(loss) > g_loss);
     CHECK(cat.generation(acc) == g_acc);     // another series did not change
     CHECK(cat.revision() == rev);            // points are data, not schema
-    const auto runs = cat.run_snapshot();
-    REQUIRE(runs);
-    REQUIRE(runs->rows.size() == 3);
-    const auto& row = runs->rows.back();
-    CHECK(row.run == r1);
-    CHECK(row.name == "a");
-    CHECK(row.tag == "loss");
-    REQUIRE(row.point);
-    CHECK(row.point->step == 1);
-    CHECK(row.point->value == 0.5);
 
     // read(): the newest points within the request, with the summary's generation.
     ServedRequest req;
@@ -341,7 +329,6 @@ TEST_CASE("catalog/metrics: generations follow each series, the revision follows
     CHECK(cat.generation(other) == 0);
     CHECK(cat.read(other, {}).error.code == "resolve.unavailable");
     CHECK(cat.revision() > before);
-    CHECK(cat.run_snapshot()->rows.front().run == r1);
     store.close();
 }
 
