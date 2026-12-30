@@ -31,7 +31,7 @@ Each struct carries a `release` callback. The producer fills a struct and sets `
 
 ### Tabular Boundary
 
-Instrument ABI is a frozen C contract. No third-party type can appear in a service header, because the instrument and Caliper App would then need to agree on the version and layout of that library. Thus no DuckDB or Arrow C++ type crosses the boundary. Both sides compile their own copy of the same frozen structs and interoperate by layout alone. DuckDB exports its results as these structs, so a SQL result reaches an instrument through `data.v1` with no conversion.
+Instrument ABI is a frozen C contract. A third-party type in a service header would require the instrument and Caliper App to agree on the version and layout of that library. Thus no third-party type can appear in a service header. As a result, no DuckDB or Arrow C++ type crosses the boundary. Both sides compile their own copy of the same frozen structs and interoperate by layout alone. DuckDB exports its results as these structs, so a SQL result reaches an instrument through `data.v1` with no conversion.
 
 ### Vendored Header
 
