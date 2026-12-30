@@ -4,12 +4,12 @@ import math
 
 import pytest
 import torch
-from conftest import DEVICES
 
 from caliper import _wire
 from caliper._scene_records import _Spec
 from caliper._scene_snapshot import _snapshot
 from caliper._scene_state import SceneState
+from conftest import DEVICES
 
 
 def test_arrow_snapshot_keeps_the_origins_and_bounds_of_both_ends():
