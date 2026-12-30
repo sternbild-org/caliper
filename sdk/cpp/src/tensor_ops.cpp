@@ -1051,18 +1051,33 @@ std::vector<std::string> default_dim_names(size_t rank, int64_t kind) {
     return out;
 }
 
+// Index 0 on the leading dims that a data view neither reduces nor tiles, until the kind fits.
+// A histogram takes any number of dims and thus gets no index.
+Json leading_index(const SourceDesc& src, int64_t kind, const Json* reduce, const Json* tile) {
+    Json index = Json::object();
+    if (kind != CALIPER_NET_KIND_HEATMAP && kind != CALIPER_NET_KIND_IMAGE && kind != CALIPER_NET_KIND_POINTS)
+        return index;
+    const std::string tile_dim = tile && tile->is_string() ? tile->as_string() : std::string();
+    const size_t need = kind == CALIPER_NET_KIND_POINTS ? 1 : tile_dim.empty() ? 2 : 3;
+    std::vector<std::string> kept;
+    for (const auto& dim : src.dims)
+        if (!reduce || !reduce->is_object() || !reduce->find(dim)) kept.push_back(dim);
+    size_t excess = kept.size() > need ? kept.size() - need : 0;
+    for (const auto& dim : kept) {
+        if (excess == 0) break;
+        if (dim == tile_dim) continue;
+        index.set(dim, int64_t(0));
+        --excess;
+    }
+    return index;
+}
+
 Json auto_default_data_view(const OfferDesc& offer) {
     if (offer.default_view.is_object() && offer.default_view.size() > 0) return offer.default_view;
-    if (offer.sources.empty() || offer.kind == CALIPER_NET_KIND_SERIES ||
-        offer.kind == CALIPER_NET_KIND_HISTOGRAM)
-        return Json::object();
-    const SourceDesc& src = offer.sources[0];
-    const size_t need = (offer.kind == CALIPER_NET_KIND_POINTS) ? 1 : 2;
-    if (src.dims.size() <= need) return Json::object();
     Json dv = Json::object();
-    Json idx = Json::object();
-    for (size_t i = 0; i + need < src.dims.size(); ++i) idx.set(src.dims[i], int64_t(0));
-    dv.set("index", std::move(idx));
+    if (offer.sources.empty()) return dv;
+    Json index = leading_index(offer.sources[0], offer.kind, nullptr, nullptr);
+    if (index.size() > 0) dv.set("index", std::move(index));
     return dv;
 }
 
@@ -1112,10 +1127,8 @@ Json resolve_data_view(const OfferDesc& offer, const Json& request, size_t serie
 
     if (offer.sources.empty()) throw DataViewError("this view has no source with data yet");
     const SourceDesc* src = &offer.sources[0];
-    bool explicit_source = false;
     if (const Json* sv = dv.find("source"); sv && !sv->is_null()) {
         if (!sv->is_string()) throw DataViewError("source must be a string");
-        explicit_source = request.is_object() && request.find("source") != nullptr;
         src = nullptr;
         for (const auto& s : offer.sources) {
             if (s.name == sv->as_string()) {
@@ -1126,29 +1139,14 @@ Json resolve_data_view(const OfferDesc& offer, const Json& request, size_t serie
         if (!src) throw DataViewError("no source '" + sv->as_string() + "'");
     }
 
-    // If the caller omitted "index", derive the default index for the selected source
-    // (dropping any dim that the request tiles or reduces).
-    const bool explicit_index = request.is_object() && request.find("index") != nullptr;
-    if (!explicit_index) {
-        Json auto_idx = Json::object();
-        const size_t need = (offer.kind == CALIPER_NET_KIND_POINTS) ? 1 : 2;
-        std::string req_tile;
-        if (const Json* tv = dv.find("tile"); tv && tv->is_string()) req_tile = tv->as_string();
-        const Json* req_red = dv.find("reduce");
-        if (src->dims.size() > need) {
-            size_t to_index = src->dims.size() - need;
-            if (!req_tile.empty() && to_index > 0) --to_index;
-            for (size_t i = 0; i < src->dims.size() && auto_idx.size() < to_index; ++i) {
-                const std::string& dn = src->dims[i];
-                if (dn == req_tile) continue;
-                if (req_red && req_red->is_object() && req_red->find(dn)) continue;
-                auto_idx.set(dn, int64_t(0));
-            }
-        }
-        if (explicit_source || !req_tile.empty() || (req_red && req_red->is_object() && req_red->size() > 0)) {
-            dv.set("index", std::move(auto_idx));
-        }
-    }
+    // The index of the default fits the source, the reduction and the tile of the default. A request that
+    // names one of them and no index gets the index that fits its own.
+    const auto names = [&](const char* key) {
+        const Json* value = request.is_object() ? request.find(key) : nullptr;
+        return value && !value->is_null() && !(value->is_object() && value->size() == 0);
+    };
+    if (!(request.is_object() && request.find("index")) && (names("source") || names("reduce") || names("tile")))
+        dv.set("index", leading_index(*src, offer.kind, dv.find("reduce"), dv.find("tile")));
 
     std::map<std::string, int64_t> sizes;
     for (size_t i = 0; i < src->dims.size(); ++i) sizes[src->dims[i]] = src->sizes[i];

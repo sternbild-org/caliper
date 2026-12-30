@@ -80,7 +80,7 @@ if(BUILD_TESTS)
              tests/test_app_client.cpp tests/test_process.cpp)
     endif()
     # The process fixtures use pipes and child processes without an ACP peer.
-    caliper_builder_add_tests(mcp SOURCES ${_mcp_test_sources} LIBS caliper_builder_mcp caliper_subprocess)
+    caliper_builder_add_tests(mcp KEEP_MAC SOURCES ${_mcp_test_sources} LIBS caliper_builder_mcp caliper_subprocess)
     add_dependencies(caliper_builder_mcp_tests caliper-mcp)
     target_compile_definitions(caliper_builder_mcp_tests PRIVATE
         CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")

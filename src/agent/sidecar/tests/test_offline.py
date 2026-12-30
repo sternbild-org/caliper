@@ -130,17 +130,19 @@ def test_a_loopback_openai_compatible_server_still_works_offline(caliper):
 def test_the_providers_refuse_to_be_built_offline():
     import httpx2
 
-    from caliper.agent.claude import ClaudeProvider
+    from caliper.agent.capabilities import claude_facts
+    from caliper.agent.claude import API_BASE_URL, ClaudeProvider
     from caliper.agent.keyguard import Secret
     from caliper.agent.offline import OfflineError, check_provider, is_stub_transport, offline
     from caliper.agent.openai_compat import OpenAICompatProvider
     from caliper.agent.stub_transport import StubTransport
 
     assert offline()  # conftest turns the switch on for this process
+    facts = claude_facts(None, API_BASE_URL)
     with pytest.raises(OfflineError) as caught:
-        ClaudeProvider(Secret(FAKE_KEY))
+        ClaudeProvider(Secret(FAKE_KEY), facts=facts)
     assert caught.value.code == "agent.offline"
-    ClaudeProvider(Secret(FAKE_KEY), transport=StubTransport({"steps": []}))   # the project's stub is allowed
+    ClaudeProvider(Secret(FAKE_KEY), facts=facts, transport=StubTransport({"steps": []}))   # the project's stub is allowed
     # Any other transport is not a stub: a real one, or one dressed as the stub.
 
     class LookAlike(StubTransport):
@@ -149,7 +151,7 @@ def test_the_providers_refuse_to_be_built_offline():
     for transport in (httpx2.AsyncHTTPTransport(), LookAlike({"steps": []})):
         assert not is_stub_transport(transport)
         with pytest.raises(OfflineError):
-            ClaudeProvider(Secret(FAKE_KEY), transport=transport)
+            ClaudeProvider(Secret(FAKE_KEY), facts=facts, transport=transport)
     with pytest.raises(OfflineError):
         OpenAICompatProvider("https://models.invalid/v1", "m", None)
     with pytest.raises(OfflineError):

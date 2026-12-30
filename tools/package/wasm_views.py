@@ -1,6 +1,7 @@
-"""The files of Caliper's views compiled to WebAssembly (web/wasm), shared by
-tools/package/build_wasm.py and tools/package/fetch_wasm.py: their names, the checks a
-copy must pass, and where the copies go.
+"""The WebAssembly views for Caliper Py and Caliper JS.
+
+build_wasm.py and fetch_wasm.py share the names, checks and destinations.
+The npm prepack step uses the same checks before it copies the views into Caliper JS.
 
 The three files are build outputs and are not checked in. They go into
 sdk/python/caliper/_web/, where PYTHONPATH=sdk/python and a wheel built from this tree
@@ -22,6 +23,9 @@ PIN_FILE = ROOT / "web" / "wasm" / "emscripten-version.txt"
 # glue and the module (both written by Emscripten). The loader travels with the
 # other two because it is the module's interface to the page.
 FILES = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")
+# The test build of the module (build_wasm.py --tests): the same three names. The browser tests that need its
+# exports read this folder, whatever the build folder is, and no package holds it.
+TESTS = ROOT / "web" / "wasm" / "build" / "tests"
 # Everything the module is compiled from. A build of one commit serves every
 # later commit that changes none of these paths. The Browser views workflow
 # runs when any of them changes, and fetch_wasm.py relies on that.
@@ -111,3 +115,12 @@ def describe(folder: Path) -> str:
         return str(folder.resolve().relative_to(ROOT))
     except ValueError:
         return str(folder)
+
+
+if __name__ == "__main__":
+    # App builds can use Canvas 2D alone. Only the archive requires the complete set.
+    assets = {name: (PACKAGE_WEB / name).read_bytes() for name in FILES if (PACKAGE_WEB / name).is_file()}
+    errors = problems(assets)
+    if errors:
+        raise SystemExit(f"{', '.join(errors)}. Run tools/package/build_wasm.py before npm pack.")
+    install(assets, [ROOT / "sdk" / "js" / "dist" / "wasm"])

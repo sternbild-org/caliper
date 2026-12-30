@@ -35,8 +35,4 @@ struct ViewGateStatus {
 std::string humanize_source_name(std::string_view key);
 ViewGateStatus evaluate_view_reason(const ReasonLineInput& in);
 
-inline std::string format_reason_line(const ReasonLineInput& in) {
-    return evaluate_view_reason(in).reason_line;
-}
-
 }  // namespace caliper_alive

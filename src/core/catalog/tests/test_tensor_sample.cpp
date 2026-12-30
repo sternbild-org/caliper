@@ -1,6 +1,7 @@
 // Tests of sample_tensor(): statistics, slices, every dtype, non-finite
 // values, the stride beyond 2^26 elements and hostile sizes.
 #include <core/catalog/tensor_sample.h>
+#include <core/commands/command_table.h>
 
 #include <doctest/doctest.h>
 
@@ -73,6 +74,37 @@ TEST_CASE("the default box fits 64 per axis and 4096 values") {
             product *= c;
         }
         CHECK(product <= SampleLimits::max_slice_values);
+    }
+}
+
+TEST_CASE("the help of catalog.sample gives the default box of a tensor") {
+    const std::vector<std::int64_t> shape = {2, 2, 64};
+    const auto b = bytes_of(std::vector<float>(2 * 2 * 64));
+    const auto r = cb::sample_tensor(CatalogDtype::f32, shape, b.data(), b.size());
+    REQUIRE(r.error.ok());
+    // The whole tensor is inside the bounds of a box, and the last axis is still cut.
+    CHECK(r.slice.shape == std::vector<std::int64_t>{2, 2, 16});
+    const auto full = cb::sample_tensor(CatalogDtype::f32, shape, b.data(), b.size(), {}, shape);
+    REQUIRE(full.error.ok());
+    CHECK(full.slice.shape == shape);
+    CHECK(full.slice.values.size() == 2 * 2 * 64);
+
+    const std::string help = cb::find_command_descriptor("catalog.sample")->args["properties"]["count"]["description"];
+    CHECK_MESSAGE(help.find("such as " + std::to_string(r.slice.shape.back()) + " for " + std::to_string(shape.size()) +
+                            " axes") != std::string::npos,
+                  help);
+    // The rule in the help: one limit for every axis, the largest that keeps the box inside both bounds.
+    CHECK_MESSAGE(help.find("the largest size that keeps the full box within these bounds") != std::string::npos, help);
+    for (std::size_t rank = 1; rank <= cb::CatalogLimits::max_rank; ++rank) {
+        const std::int64_t limit = cb::default_slice_count(std::vector<std::int64_t>(rank, 1000)).front();
+        const auto box = [&](std::int64_t side) {
+            std::int64_t values = 1;
+            for (std::size_t i = 0; i < rank; ++i) values *= side;
+            return values;
+        };
+        CAPTURE(rank);
+        CHECK(box(limit) <= SampleLimits::max_slice_values);
+        CHECK((limit == SampleLimits::max_slice_axis || box(limit + 1) > SampleLimits::max_slice_values));
     }
 }
 

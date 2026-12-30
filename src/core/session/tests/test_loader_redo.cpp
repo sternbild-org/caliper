@@ -6,6 +6,7 @@
 #include <core/loaders/store.h>
 
 #include "protocol/caliper_codes.gen.h"
+#include "support/builder/loader_records.h"
 
 #include <doctest/doctest.h>
 
@@ -95,6 +96,8 @@ TEST_CASE("loader redo preserves the prior recipe and table when a grouped updat
 
     // Undo restores the recipe. The materialized table still holds the last run.
     const auto record = f.s->store().get("scores").record;
+    const auto source = f.s->store().describe("table:scores");
+    REQUIRE(source.error.ok());
     const std::string recipe_path = f.ws + "/loaders/scores.loader.toml";
     const auto recipe = read_text(recipe_path);
     const auto description = ok(*f.s, "loader.describe", {{"id", "scores"}});
@@ -104,7 +107,8 @@ TEST_CASE("loader redo preserves the prior recipe and table when a grouped updat
     REQUIRE(sample.at("rows").at(0).at(0) == 42);
 
     check_failed_redo(f);
-    CHECK(f.s->store().get("scores").record.to_json() == record.to_json());
+    caliper_test::check_loader_row(f.s->store().get("scores").record, record);
+    caliper_test::check_loader_row(f.s->store().describe("table:scores").source, source.source);
     CHECK(read_text(recipe_path) == recipe);
     CHECK(ok(*f.s, "loader.describe", {{"id", "scores"}}) == description);
     CHECK(ok(*f.s, "catalog.sample", {{"id", "table:scores"}}) == sample);

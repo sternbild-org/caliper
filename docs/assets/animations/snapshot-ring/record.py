@@ -471,7 +471,7 @@ def main() -> int:
         viewer.terminate()
         viewer.wait(10)
         return 3
-    ring = caliper._session_route.ring
+    ring = caliper._ROUTES.session().ring
 
     calls: list[dict] = []
     watched_records: list[dict] = []

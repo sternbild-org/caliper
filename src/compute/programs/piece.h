@@ -135,11 +135,6 @@ inline const char* tensor_read_type(std::string_view dtype) {
     return f ? "f32" : i ? "i32" : "u32";
 }
 
-// The bytes of one element of a tensor dtype, 0 for a text that is not one type of kTensorDtypes.
-inline std::uint32_t tensor_dtype_bytes(std::string_view t) {
-    return t == "u8" ? 1u : t == "u16" ? 2u : (t == "f32" || t == "i32" || t == "u32") ? 4u : 0u;
-}
-
 // The only file names of a piece folder besides piece.toml and sample/.
 inline constexpr std::array<const char*, 4> kPieceFiles{"common.wgsl", "derive.wgsl", "draw.wgsl", "ui.luau"};
 

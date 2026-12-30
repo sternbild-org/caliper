@@ -1946,7 +1946,7 @@ TEST_CASE("live_views/scene: a 2-D scene has no up-axis segments and an exact sc
     MESSAGE("2-D: the bar says ", bar.label, " over ", bar.pixels, " px");
     CHECK(bar.label.find("at target") == std::string::npos);
     const double upp = 2.0 * std::get<cs::PanZoom>(sv->camera()).half_height / v->geo_area[3];
-    // Half-pixel bound matches whole-pixel rounding of a drawn scale bar (src/runtime/live/live_views_draw.cpp).
+    // Half-pixel bound matches whole-pixel rounding of a drawn scale bar (src/runtime/live/live_scene_panel.cpp).
     CHECK(std::fabs(bar.pixels - bar.length / upp) <= 0.5);
     if (const char* dir = std::getenv(caliper_env::kTestShots); dir && *dir) {
         std::vector<uint8_t> px(900 * 640 * 4);

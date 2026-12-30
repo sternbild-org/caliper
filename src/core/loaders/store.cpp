@@ -217,19 +217,6 @@ struct PendingFile {
 
 }  // namespace
 
-json LoaderRecord::to_json() const {
-    auto opt = [](const std::string& s) { return s.empty() ? json(nullptr) : json(s); };
-    return {{"id", id},
-            {"title", title},
-            {"recipe", recipe},
-            {"created_at", created_at},
-            {"updated_at", updated_at},
-            {"last_run_at", opt(last_run_at)},
-            {"last_status", last_status},
-            {"last_error_code", opt(last_error_code)},
-            {"last_error_message", opt(last_error_message)}};
-}
-
 json LoadedSource::to_json() const {
     json j;
     j["id"] = id;
@@ -253,15 +240,6 @@ json LoadedSource::to_json() const {
     j["warnings"] = warnings;
     j["updated_at"] = updated_at;
     return j;
-}
-
-json LoadedSource::storage_json() const {
-    auto opt = [](const std::string& s) { return s.empty() ? json(nullptr) : json(s); };
-    return {{"table_mode", opt(table_mode)},
-            {"tensor", opt(tensor)},
-            {"data_file", opt(data_file)},
-            {"data_offset", data_offset},
-            {"derived", derived}};
 }
 
 namespace {

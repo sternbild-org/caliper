@@ -928,6 +928,7 @@ resolve_linux_layout() {
     SOURCE_RUNTIME="$SCRIPT_DIR/share/caliper"
   fi
   [ -x "$SOURCE_RUNTIME/bin/uv" ] || die "bundled uv is missing from $SOURCE_RUNTIME/bin"
+  # The archive carries one wheel for its Python ABI. A second match would make the choice ambiguous.
   set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
   [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
   wheel="$1"
@@ -976,6 +977,7 @@ setup_runtime() {
     "$uv" venv --python 3.12 "$RUNTIME_DIR/venv"
   fi
 
+  # The lock supplies all dependencies. Without it, uv must resolve them from the wheel.
   if [ "${CALIPER_INSTALL_SKIP_LOCK:-0}" = 1 ]; then
     set --
   else
@@ -989,6 +991,7 @@ setup_runtime() {
     install_cuda_mnist "$uv" "$python"
     DEMOS=""
   fi
+  # A replacement wheel can keep its version. Copy its files because the cache can disappear after installation.
   "$uv" pip install --python "$python" --compile-bytecode --link-mode copy \
     --reinstall-package caliper "$@" "$wheel"
 }
@@ -1189,6 +1192,7 @@ is_linux_package() {
 }
 
 do_install() {
+  # The installed app can set up its runtime without a release archive or a new command in the prefix.
   if [ "$RUNTIME_ONLY" -eq 0 ]; then
     "$STAGE_RELEASE"
   fi

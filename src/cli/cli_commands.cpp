@@ -210,7 +210,7 @@ int run_command(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
         options.origin = "api";
     }
     options.endpoint = std::move(api.endpoint);
-    cb::mcp::AppClient client(std::move(options), [](const std::string&) {});
+    cb::mcp::AppClient client(std::move(options), {});
     try {
         auto answer = client.post(d->name, request.args);
         if (!request.async) answer = follow(client, *d, std::move(answer), err);

@@ -58,9 +58,9 @@ def test_missing_anywidget_names_the_extra():
 
 @pytest.fixture
 def server(monkeypatch):
-    """A stand-in for caliper.serve()'s server, through the seam caliper._server."""
+    """A stand-in for caliper.serve()'s server, through the route registry."""
     srv = types.SimpleNamespace(port=40123, token="tok/en")
-    monkeypatch.setattr(caliper, "_server", srv, raising=False)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: srv)
     return srv
 
 
@@ -87,10 +87,10 @@ def test_widget_esm_is_the_packaged_module(server):
 @needs_anywidget
 def test_stream_url_seam(monkeypatch):
     from caliper._widget import _current_stream_url
-    monkeypatch.setattr(caliper, "_server", None, raising=False)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: None)
     assert _current_stream_url() is None
     srv = types.SimpleNamespace(port=1, token="a", stream_url="ws://127.0.0.1:2/v3/stream?token=b")
-    monkeypatch.setattr(caliper, "_server", srv)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: srv)
     assert _current_stream_url() == "ws://127.0.0.1:2/v3/stream?token=b"
     srv.closed = True
     assert _current_stream_url() is None
@@ -98,13 +98,14 @@ def test_stream_url_seam(monkeypatch):
 
 @needs_anywidget
 def test_widget_starts_serve_when_no_server_runs(monkeypatch):
-    monkeypatch.setattr(caliper, "_server", None, raising=False)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: None)
     calls = []
 
     def serve(port=0):
         calls.append(port)
-        caliper._server = types.SimpleNamespace(port=40999, token="t")
-        return caliper._server
+        server = types.SimpleNamespace(port=40999, token="t")
+        monkeypatch.setattr(caliper._ROUTES, "server", lambda: server)
+        return server
     monkeypatch.setattr(caliper, "serve", serve, raising=False)
     w = caliper.widget("loss")
     assert calls == [0]
@@ -115,7 +116,7 @@ def test_widget_starts_serve_when_no_server_runs(monkeypatch):
 
 @needs_anywidget
 def test_widget_without_a_server(monkeypatch):
-    monkeypatch.setattr(caliper, "_server", None, raising=False)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: None)
     monkeypatch.delattr(caliper, "serve", raising=False)
     with pytest.raises(RuntimeError, match=r"caliper\.serve\(\)"):
         caliper.widget("loss")
@@ -169,7 +170,7 @@ def test_repr_hides_the_token(server):
 @needs_anywidget
 def test_missing_widget_module_names_the_build_command(tmp_path):
     code = ("import types, caliper\n"
-            "caliper._server = types.SimpleNamespace(port=1, token='t')\n"
+            "with caliper.LOCK: caliper._ROUTES.set_server(types.SimpleNamespace(port=1, token='t'))\n"
             "try:\n    caliper.widget('loss')\n"
             "except FileNotFoundError as e:\n    print(e)\n")
     r = run_python(code, **{CALIPER_WEB_DIR: str(tmp_path)})

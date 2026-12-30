@@ -1116,10 +1116,6 @@ CommandResult Session::invoke(CommandInvocation invocation) {
 
 CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }
 bool Session::has_command_jobs() const { return impl_->jobs->active(); }
-bool Session::history_job_open() const {
-    // A shared claim conflicts only with the exclusive claim of a history job.
-    return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
-}
 void Session::request_clear_finished_jobs() {
     submit_window_action(WindowAction::clear_jobs, [this] {
         impl_->jobs->clear_finished();

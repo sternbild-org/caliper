@@ -6,7 +6,9 @@
 #   python tools/package/build_wasm.py
 #
 # The output is caliper-views.wasm and its JavaScript glue caliper-views.js,
-# an ES module whose default export is createCaliperViews(moduleArgs).
+# an ES module whose default export is createCaliperViews(moduleArgs). The target
+# caliper-views-tests (build_wasm.py --tests) links the same objects with the tests of the
+# module that need its backend, into the folder tests of the build folder.
 cmake_minimum_required(VERSION 3.22)
 project(caliper_views_web C CXX)
 
@@ -174,7 +176,8 @@ target_compile_definitions(caliper_page_runtime PRIVATE
 target_link_libraries(caliper_page_runtime PUBLIC caliper_view_layer PRIVATE tomlplusplus::tomlplusplus)
 
 # ---- the module ----------------------------------------------------------------
-add_executable(caliper-views
+# Its objects are apart from the link, because the test build below links the same objects.
+add_library(caliper_views_module OBJECT
     src/main.cpp
     src/net_source.cpp
     src/source_poll.cpp
@@ -182,22 +185,17 @@ add_executable(caliper-views
     src/web_input.cpp
     src/page_style.cpp
     src/fonts.cpp
-    src/gfx_selftest.cpp
-    src/scene_selftest.cpp
-    src/points_parity.cpp
     src/web_programs.cpp
     src/web_interface_engine.cpp
-    src/draw_parity.cpp
-    src/scene_parity.cpp
     src/page_runtime.cpp
 )
 # fonts.cpp embeds the native app's faces from the design token package (C23 #embed).
 set_source_files_properties(src/fonts.cpp PROPERTIES
     COMPILE_OPTIONS "--embed-dir=${_sternbild_fonts_dir};-Wno-c23-extensions"
     OBJECT_DEPENDS "${_sternbild_fonts_dir}/IBMPlexSansCondensed-Regular.ttf;${_sternbild_fonts_dir}/SourceCodePro-Regular.ttf")
-target_compile_options(caliper-views PRIVATE -fwasm-exceptions)
-target_link_libraries(caliper-views PRIVATE caliper_page_runtime caliper_view_layer caliper_wire caliper_system caliper_audio_config websocket.js)
-target_link_options(caliper-views PRIVATE
+target_compile_options(caliper_views_module PRIVATE -fwasm-exceptions)
+target_link_libraries(caliper_views_module PUBLIC caliper_page_runtime caliper_view_layer caliper_wire caliper_system caliper_audio_config websocket.js)
+target_link_options(caliper_views_module PUBLIC
     --use-port=emdawnwebgpu
     -fwasm-exceptions
     -sMODULARIZE=1
@@ -213,13 +211,34 @@ target_link_options(caliper-views PRIVATE
     -sMAXIMUM_MEMORY=2048MB
     -sERROR_ON_UNDEFINED_SYMBOLS=1
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$UTF8ToString,$stringToNewUTF8,$stringToUTF8OnStack,$stackSave,$stackRestore,$specialHTMLTargets"
-    "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_caliper_views_set_data_view,_caliper_views_set_toggle,_caliper_views_reset_view,_caliper_views_set_link,_caliper_views_gfx_selftest,_caliper_views_scene_selftest,_caliper_views_draw_parity,_caliper_views_scene_parity,_caliper_views_points_parity,_caliper_views_colormap_keys,_caliper_views_feed_program,_caliper_views_feed_resource,_caliper_views_set_cursor,_caliper_views_clear_resources,_caliper_views_feed_frame,_caliper_views_select,_caliper_views_set_starting,_caliper_views_feed_ui_piece,_caliper_views_feed_ui_data,_caliper_views_feed_ui_state,_caliper_views_feed_ui_audio,_caliper_views_page_apply,_caliper_views_page_request,_caliper_views_page_info,_caliper_views_page_stats,_caliper_views_page_connection,_caliper_views_page_reply,_caliper_views_destroy"
+    "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_caliper_views_set_data_view,_caliper_views_set_toggle,_caliper_views_reset_view,_caliper_views_set_link,_caliper_views_feed_program,_caliper_views_feed_resource,_caliper_views_set_cursor,_caliper_views_clear_resources,_caliper_views_feed_frame,_caliper_views_select,_caliper_views_set_starting,_caliper_views_feed_ui_piece,_caliper_views_feed_ui_data,_caliper_views_feed_ui_state,_caliper_views_feed_ui_audio,_caliper_views_page_apply,_caliper_views_page_request,_caliper_views_page_info,_caliper_views_page_stats,_caliper_views_page_connection,_caliper_views_page_reply,_caliper_views_destroy"
     "-sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString,stringToNewUTF8,HEAPU8"
 )
 if(CALIPER_WEB_CLOSURE AND CMAKE_BUILD_TYPE STREQUAL "Release")
-    target_link_options(caliper-views PRIVATE --closure=1)
+    target_link_options(caliper_views_module PUBLIC --closure=1)
 endif()
+add_executable(caliper-views)
+target_link_libraries(caliper-views PRIVATE caliper_views_module)
+set_target_properties(caliper-views PROPERTIES LINKER_LANGUAGE CXX)   # it has no source of its own
+
+# ---- the test build ------------------------------------------------------------
+# The module with the exports of its tests (EMSCRIPTEN_KEEPALIVE in module_tests.cpp), for the browser tests
+# that draw on its backend and read its targets. Its files have the names of the module's files, thus the
+# loader loads either. No package holds them.
+set(_tests "${CALIPER_ROOT}/tests/interface/browser_module")
+set(_tests_out "${CMAKE_CURRENT_BINARY_DIR}/tests")
+add_executable(caliper-views-tests EXCLUDE_FROM_ALL
+    ${_tests}/module_tests.cpp
+    ${_tests}/gfx_selftest.cpp
+    ${_tests}/scene_selftest.cpp
+    ${_tests}/points_parity.cpp
+    ${_tests}/draw_parity.cpp
+    ${_tests}/scene_parity.cpp)
+target_include_directories(caliper-views-tests PRIVATE src)
+target_link_libraries(caliper-views-tests PRIVATE caliper_views_module)
+set_target_properties(caliper-views-tests PROPERTIES OUTPUT_NAME caliper-views RUNTIME_OUTPUT_DIRECTORY "${_tests_out}")
 
 # A loader edit does not relink the module. Track both files as CMake inputs.
 configure_file(caliper-views-loader.js caliper-views-loader.js COPYONLY)
+configure_file(caliper-views-loader.js "${_tests_out}/caliper-views-loader.js" COPYONLY)
 configure_file(demo.html demo.html COPYONLY)
