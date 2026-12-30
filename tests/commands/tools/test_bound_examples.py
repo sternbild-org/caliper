@@ -23,7 +23,7 @@ class BoundExamples(unittest.TestCase):
         self.modules = self.enterContext(patch.object(example_checks, "iter_modules", return_value=[]))
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve()
         self.page = self.write("docs/sample.md", PLAIN)
         self.write(".github/workflows/docs.yml", "jobs: {scope: {with: {filter: 'tests/** examples/**'}}}")
         self.write(".github/workflows/pages.yml", "on: {push: {paths: ['tests/**', 'examples/**']}}")
