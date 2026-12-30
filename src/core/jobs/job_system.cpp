@@ -2,6 +2,7 @@
 // under the job lock. A refusal or failure ends the job with its reason.
 #include "core/jobs/job_system.h"
 #include "core/end.h"
+#include "core/jobs/job_control.h"
 #include "core/platform/crash_guard.h"
 #include <algorithm>
 #include <atomic>
@@ -99,6 +100,7 @@ struct JobSystem::Job {
 
     uint64_t id = 0;
     std::shared_ptr<JobOwner> owner;
+    std::shared_ptr<caliper_builder::JobControl> control;
     std::string label;
     std::atomic<bool> running{true};
     std::atomic<bool> failed{false};
@@ -120,8 +122,12 @@ struct JobSystem::Job {
         return true;
     }
 
+    static Job& from(const CaliperJobControl* ctl) {
+        return *reinterpret_cast<const ControlBlock*>(ctl)->job;
+    }
+
     static void update(const CaliperJobControl* ctl, float frac, const char* msg) {
-        auto& job = *reinterpret_cast<const ControlBlock*>(ctl)->job;
+        auto& job = from(ctl);
         // A fault in the instrument string can jump out of this callback.
         // Copy it before the lock or the failure report would deadlock.
         std::string text = msg ? msg : "";
@@ -140,6 +146,8 @@ struct JobSystem::Job {
     void cancel(EndReason reason = EndReason::cancelled) {
         std::lock_guard<std::mutex> lock(mutex);
         if (ended || block.cancelled.load()) return;
+        // A close can reach the control before the Jobs tray requests cancellation.
+        if (control && (control->cancelled() || !control->cancel())) return;
         cancel_reason = reason;
         block.cancelled.store(true);
     }
@@ -179,6 +187,19 @@ JobSystem::Submission JobSystem::submit(std::string label, std::function<void()>
                  /*guarded=*/false, nullptr);
 }
 
+JobSystem::Submission JobSystem::submit(std::string label, HostJob job) {
+    if (!job.work) return {0, "The job has no function."};
+    auto control = job.control;
+    return start(std::move(label), [job = std::move(job)](const CaliperJobControl* ctl) {
+        if (job() != EndReason::cancelled) return;
+        auto& worker = Job::from(ctl);
+        std::lock_guard<std::mutex> lock(worker.mutex);
+        // The owner can interrupt the wait directly when it closes the session.
+        if (!worker.block.cancelled.load()) worker.cancel_reason = EndReason::shutdown;
+        worker.observed_cancel.store(true);
+    }, /*guarded=*/false, nullptr, std::move(control));
+}
+
 uint64_t JobSystem::submit_guarded(std::string label, CaliperJobFn fn,
                                    void* user) {
     if (!fn) return 0;
@@ -187,7 +208,8 @@ uint64_t JobSystem::submit_guarded(std::string label, CaliperJobFn fn,
 }
 
 JobSystem::Submission JobSystem::start(std::string label, std::function<void(const CaliperJobControl*)> fn,
-                                      bool guarded, std::shared_ptr<JobOwner> owner) {
+                                      bool guarded, std::shared_ptr<JobOwner> owner,
+                                      std::shared_ptr<caliper_builder::JobControl> control) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (stopped_) return {0, "The job system is closed."};
     if (owner && owner->closing_) return {0, "The instrument is closing."};
@@ -195,6 +217,7 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
     auto job = std::make_unique<Job>();
     job->id = caliper_builder::next_job_id();
     job->owner = std::move(owner);
+    job->control = std::move(control);
     job->label = std::move(label);
     job->block.ctl.struct_size = sizeof(CaliperJobControl);
     job->block.ctl.cancelled = &Job::cancelled;
