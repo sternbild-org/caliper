@@ -1,6 +1,6 @@
 # Instrument Debugging
 
-Caliper App on macOS loads each instrument library into a separate `caliper-instrument-host` process. To debug initialization, start LLDB in wait mode before you open the instrument. A `Debug` build of the dylib carries your symbols. As a result, the debugger steps through source lines and hits breakpoints inside `on_init`, `on_frame`, and `on_cleanup`.
+Caliper App on macOS and Linux with Vulkan loads each instrument library into a separate `caliper-instrument-host` process. To debug initialization, start LLDB in wait mode before you open the instrument. A `Debug` build of the library carries your symbols. As a result, the debugger steps through source lines and hits breakpoints inside `on_init`, `on_frame`, and `on_cleanup`.
 
 ```mermaid
 flowchart LR
@@ -10,13 +10,13 @@ flowchart LR
     dbg --> bp["Breakpoints bind"]
 ```
 
-Breakpoints in the instrument bind after the instrument host loads the library. `caliper shot`, Windows, and embed hosts load the library into their own process.
+Breakpoints in the instrument bind after the instrument host loads the library. Linux builds without Vulkan, `caliper shot`, Windows, and embed hosts load the library into their own process.
 
 ## Instrument Host Process
 
-On macOS, Caliper App always starts `caliper-instrument-host` for a library instrument. This rule also applies to `caliper dev`. Each child loads one library and owns its UI contexts, jobs, and Metal device. The child sends complete frames to the page. No environment switch selects the old in-process path.
+On macOS and Linux with Vulkan, Caliper App always starts `caliper-instrument-host` for a library instrument. This rule also applies to `caliper dev`. Each child loads one library and owns its UI contexts, jobs, and Metal or Vulkan device. The child sends complete frames to the page. No environment switch selects the old in-process path.
 
-The child serves all IDs in the [service catalog](services/service-catalog.md). If the manifest or library descriptor requires an unknown service, the app refuses the launch with `app.instrument_process_service`. Blueprint instruments, Windows, and embed hosts use their usual execution paths.
+The child serves all IDs in the [service catalog](services/service-catalog.md). If the manifest or library descriptor requires an unknown service, the app refuses the launch with `app.instrument_process_service`. Blueprint instruments, Linux builds without Vulkan, Windows, and embed hosts use their usual execution paths.
 
 If the child crashes, select **Restart** on the fault card in the Inspector. The new process loads the library from disk. You can replace the library with a new build before you select **Restart**. If the child sends no frames, the app shows **Stop** and continues to accept commands. You can wait or stop the process. The app has no automatic timeout for a stalled frame.
 
@@ -30,7 +30,7 @@ The `app.stop_instrument` command stops the process for the specified manifest I
 
 Build both Caliper App and your instrument with debug info. The app builds with the `debug` preset in your Caliper checkout. The instrument builds in its own folder against the installed Caliper SDK with `-DCMAKE_BUILD_TYPE=Debug`, as in [Hello World](hello-world.md#build). Start Caliper App with Caliper CLI (`caliper dev`) and the instrument build folder to load your debug build first.
 
-On macOS, start LLDB in wait mode before you open the instrument. The `-w` option waits for a future process, and `-n` gives its exact executable name. Do not launch Caliper App under the debugger. Then you skip the startup of the app.
+On macOS and Linux with Vulkan, start LLDB in wait mode before you open the instrument. The `-w` option waits for a future process, and `-n` gives its exact executable name. Do not launch Caliper App under the debugger. Then you skip the startup of the app.
 
 **LLDB (command line)**
 
@@ -52,7 +52,7 @@ At the `(lldb)` prompt, set breakpoints by function name, then continue. Open th
 
 **CLion**
 
-On macOS, use **Run ▸ Attach to Process…**, filter for `caliper-instrument-host`, and pick the process for the open instrument. On Windows, attach to `caliper` instead. Set breakpoints in your instrument source as usual. CLion resolves them when the dylib is mapped in.
+On macOS and Linux with Vulkan, open **Run ▸ Attach to Process…** and pick the `caliper-instrument-host` process. On Windows and Linux builds without Vulkan, attach to `caliper` instead. Set breakpoints in your instrument source as usual. CLion resolves them when the library loads.
 
 ## Host Logging
 
@@ -69,20 +69,21 @@ bool on_init(caliper::Host& host) override {
 
 Host logging goes to the same sink as the diagnostics of Caliper App, which are the launch console and the dev-mode tail. On macOS and on Linux with Vulkan, the log proxy sends each line from the instrument host to the app. The app writes the manifest ID of the instrument before the text, as in `[ai.caliperapp.hello-world] hello_world.on_init`. Logging keeps working when the dylib's stdio has no terminal, as in a bundled app. Declare `caliper.log.v1` in the `required` list of your manifest, as the Hello World instrument does.
 
-When the loader turns an instrument away, the diagnostic is on the **landing screen** and not in the console. The instrument's row in the Instruments section shows its status: `REFUSED`, `FAILED` or `QUARANTINED`. When you select the row, the Inspector shows the reason under Status and beside the disabled **Launch** button (see [Refusal Messages](../reference/refusal-messages.md)). The reason is one of these:
+When the loader turns an instrument away, the diagnostic is on the **landing screen** and not in the console. The instrument's row in the Instruments section shows its status: `REFUSED`, `FAILED` or `QUARANTINED`. When you select the row, the Inspector shows the reason under Status and beside the disabled **Launch** button (see [Refusal Messages](../reference/refusal-messages.md)). Common reasons include these:
 
 - A missing or malformed manifest
 - An `id` or `version` that disagrees with the descriptor
 - An unmet required service
 - An Instrument ABI epoch mismatch
+- A host version, UI-stack hash, LibTorch version, data schema, library file, descriptor, lifecycle, or blueprint check failure
 
 The same rows name the fault for instruments that crashed and were quarantined. The Event Log shows each `launch failed` and `QUARANTINED` event with the instrument's name. If an instrument does not appear at all, run `caliper check` on its folder. It lists every manifest there, with the status and reason that Caliper App gives, and opens no window ([Instrument Commands](../reference/instrument-commands.md#caliper-check)).
 
-A background job that faults or throws prints one line on the stderr of its host, for example `[jobs] job #3 "train" failed: SIGSEGV (invalid memory access)`. The instrument host inherits the app's stderr on macOS. The jobs tray marks the job `FAILED` with the reason until you press `clear finished`. Activity logs a `job failed` row. If an entry point of the instrument submitted the job, the loader also quarantines the instrument. The status then reads `crashed in background job "train": <reason>` (see [`caliper.jobs.v1`](services/caliper-jobs-v1.md)).
+A background job that faults or throws prints one line on the stderr of its host, for example `[jobs] job #3 "train" failed: SIGSEGV (invalid memory access)`. The instrument host inherits the app's stderr on macOS and Linux with Vulkan. The jobs tray marks the job `FAILED` with the reason until you press `clear finished`. The Event Log records a `job failed` row. If an entry point of the instrument submitted the job, the loader also quarantines the instrument. The status then reads `crashed in background job "train": <reason>` (see [`caliper.jobs.v1`](services/caliper-jobs-v1.md)).
 
-When a fault interrupts UI code in an in-process host, the instrument host unwinds what the instrument left open and prints what it closed. An example is `[ui] unwound after an instrument fault: Missing End() x2, ImPlot: missing EndPlot()`. On macOS, host exit instead destroys the instrument UI contexts.
+When a fault interrupts UI code in in-process Caliper App or `caliper shot`, Caliper unwinds open UI calls and prints what it closed. An example is `[ui] unwound after an instrument fault: Missing End() x2, ImPlot: missing EndPlot()`. On macOS and Linux with Vulkan, host exit destroys the instrument UI contexts instead.
 
-**In-process restart.** On Windows, a C++ exception permits an in-process restart. Select the instrument and click **Restart** in the Inspector. The app releases the old instance and launches a fresh one. Restart reuses the loaded library, so it runs the same code. To run a rebuilt library, quit and start the app again. Do the same after any signal, when the Inspector says `restart Caliper to reload`. On macOS, Restart always starts a new process and loads the current library from disk.
+**In-process restart.** On Windows, a C++ exception permits an in-process restart. Select the instrument and click **Restart** in the Inspector. The app releases the old instance and launches a fresh one. Restart reuses the loaded library, so it runs the same code. To run a rebuilt library, quit and start the app again. Do the same after any signal, when the Inspector says `restart Caliper to reload`. On macOS and Linux with Vulkan, Restart always starts a new process and loads the current library from disk.
 
 ## Data Location
 

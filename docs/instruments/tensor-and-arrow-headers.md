@@ -8,7 +8,7 @@ Caliper SDK provides two interchange headers: `caliper/tensor.h` for tensors and
 
 An instrument passes a `CaliperTensor` into a service. No service returns one by value, but `alloc_shared` fills an output `CaliperTensor`. These services take it:
 
-- [`caliper.metrics.v1`](services/caliper-metrics-v1.md): `image()` accepts a CPU-resident, contiguous, HWC `u8` tensor.
+- [`caliper.metrics.v1`](services/caliper-metrics-v1.md) and its revision `v1_1`: `image()` accepts a CPU-resident, contiguous, HWC `u8` tensor.
 - [`caliper.tensor_bridge.v1`](services/caliper-tensor-bridge-v1.md) and its revisions `v1_1` and `v1_2`: they turn a tensor on any supported device into a texture.
 
 ### Types
@@ -17,7 +17,7 @@ An instrument passes a `CaliperTensor` into a service. No service returns one by
 
 ## Arrow Header
 
-[`caliper.data.v1`](services/caliper-data-v1.md) returns tabular results as structures of the [Arrow C data interface](https://arrow.apache.org/docs/format/CDataInterface.html). The interface is a specification and not a library, so no Arrow library type crosses the contract.
+[`caliper.data.v1`](services/caliper-data-v1.md) and [`caliper.metrics.v1_1`](services/caliper-metrics-v1.md#calipermetricsv1_1) return tabular results as structures of the [Arrow C data interface](https://arrow.apache.org/docs/format/CDataInterface.html) and its companion C stream interface. The interface is a specification and not a library, so no Arrow library type crosses the contract.
 
 ### Overview
 
@@ -35,7 +35,7 @@ Instrument ABI is a frozen C contract. No third-party type can appear in a servi
 
 ### Vendored Header
 
-The definitions in `caliper/arrow_c.h` are a verbatim copy of the specification. The doc comments are Caliper's. The header is the only header that [`data_v1.h`](services/caliper-data-v1.md) can include, because the frozen `data.v1` struct references `ArrowArrayStream*`.
+The definitions in `caliper/arrow_c.h` are a verbatim copy of the specification. The doc comments are Caliper's. The header is the only Caliper header that [`data_v1.h`](services/caliper-data-v1.md) includes, because the frozen `data.v1` struct references `ArrowArrayStream*`. `metrics_v1_1.h` also includes it for `query()`.
 
 The header uses `#pragma once` and the `ARROW_C_DATA_INTERFACE` and `ARROW_C_STREAM_INTERFACE` guards of the specification. Thus another vendored copy of these definitions, for example inside DuckDB or torch, can share a translation unit with this header. The first copy that the compiler includes wins, and the other copies compile to nothing.
 

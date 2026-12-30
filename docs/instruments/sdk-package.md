@@ -138,7 +138,7 @@ With `TORCH`, `caliper_add_instrument()` does these steps:
 
 - It fails at configure time when the package has no libtorch.
 - It finds libtorch at `CALIPER_TORCH_DIR`, and it fails unless the version equals `CALIPER_TORCH_VERSION`.
-- It links libtorch. On macOS it also sets the build rpath to the `lib` folder of libtorch and links `libobjc`, which the torch adapter needs.
+- It links libtorch. On macOS and Linux it sets the build rpath to the `lib` folder of libtorch. On macOS it also links `libobjc`, which the torch adapter needs.
 - It copies no libtorch DLL on Windows, because the Caliper App executable carries them and an instrument never brings a second copy.
 
 A process holds one libtorch, thus an instrument links the version of Caliper App or none (see [Caliper C++ View Part](../introduction/architecture.md#caliper-c-view-part)). See [MNIST Example](mnist-example.md#manifest-and-build) for a complete standalone build with `TORCH`.
