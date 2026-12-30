@@ -373,6 +373,7 @@
     "caliper_widget_surface": [],
     "caliper_widget_surface_agent": [],
     "caliper_widget_surface_gpu": [],
+    "caliper_workspace_tests": [],
     "test_audio_engine": [],
     "test_ui_audio": []
   }
