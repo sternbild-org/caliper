@@ -27,11 +27,11 @@ Custom visualizations declare compute and draw stages as portable pieces. [Piece
 
 ## Python
 
-Scripts import Caliper Py to publish live tensors, scenes, and run controls. [Caliper Py Reference](../python/caliper-lib-api.md) documents every public function, class, and call signature in the package.
+Scripts import Caliper Py to publish live tensors, scenes, and run controls. [Caliper Py Reference](../python/caliper-lib-api.md) describes package constants, types, native attributes, environment variables, and threading rules. It links to separate pages for public functions, classes, and call signatures.
 
 ## Packages and Dependencies
 
-Caliper ships Caliper App, Caliper Py, Caliper Web, Caliper C++, and Caliper SDK. [Packages and Dependencies](packages-and-dependencies.md) lists each shipped deliverable, every Python extra, and every pinned external dependency.
+Caliper ships Caliper App, Caliper Py, Caliper JS, Caliper C++, and Caliper SDK. [Packages and Dependencies](packages-and-dependencies.md) lists each shipped deliverable, every Python extra, and every pinned external dependency.
 
 ## Registry
 
