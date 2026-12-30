@@ -8,7 +8,7 @@ The `caliper` executable is the first embedder. The second is `examples/embed_ho
 
 This page describes the Caliper C++ view part interface, not Instrument ABI. Instruments link Caliper SDK (`caliper::sdk`) and use [Instrument ABI](../instruments/instrument-contract.md) (`caliper/abi.h`) and [C++ Sugar](../instruments/cpp-sugar.md). The header `caliper/embed.h` sits on a separate include root, so an instrument cannot `#include <caliper/embed.h>`. If both packages share one prefix, the header remains reachable as `<caliper-embed/caliper/embed.h>` through the `include/` root of Caliper SDK. Install the two packages into separate prefixes for full separation.
 
-The Caliper C++ view part runs with Metal on Apple Silicon and with Vulkan and an `HWND` on Windows. `CALIPER_EMBED_API_VERSION` is 2, and the interface version is `2.2.0` (`CALIPER_EMBED_VERSION_MAJOR = 2`, `MINOR = 2`, `PATCH = 0`, as [Versions](#versions) explains).
+The Caliper C++ view part runs with Metal on Apple Silicon and with Vulkan and an `HWND` on Windows. On Linux with Vulkan, `libcaliper` also runs with offscreen canvas attachment. `CALIPER_EMBED_API_VERSION` is 2, and the interface version is `2.2.0` (`CALIPER_EMBED_VERSION_MAJOR = 2`, `MINOR = 2`, `PATCH = 0`, as [Versions](#versions) explains).
 
 ## Core Calls
 
@@ -66,7 +66,7 @@ The Caliper C++ view part owns the instrument canvas end to end. The embedder su
 <!-- by hand: This table compares the responsibilities of the embedder and the core. -->
 | Concern | Owner | Note |
 |---|---|---|
-| Process event loop | **Embedder** | `caliper_core_frame` does one frame and returns, with no polling and no vsync wait |
+| Process event loop | **Embedder** | `caliper_core_frame` runs one frame and returns. It polls instrument process state and can wait for a drawable, swapchain image, or GPU frame completion. |
 | Native window / view handle | **Embedder** | `NSView*` / `HWND` passed to `attach_canvas` |
 | Input events | **Embedder** translates, core consumes | Your GLFW, AppKit or wx event becomes a `CaliperInputEvent`. No toolkit types cross. |
 | ImGui context (one per canvas) | **Caliper C++** | The embedder never touches ImGui state |
@@ -88,7 +88,7 @@ The signal handlers of the guard are installed once per process. They pass fault
 - **Instrument log lines reach `log_fn`.** When the embedder sets `log_fn`, the instrument `caliper.log.v1` service routes there with the prefix `[instrument] `. Core diagnostics (renderer choice, refusals, crash text) arrive untagged. With `log_fn` unset, both go to stderr. The core calls `log_fn` from the frame thread for its own lines and from any thread for instrument lines. A sink that touches shared UI state must marshal to its UI thread.
 - **Windows `HWND` window mode has no automated test.** `caliper_cpp_embed_tests` covers macOS hidden-window mode automatically, while Windows `HWND` window mode has no automated test. Run `embed_host` to check a visible windowed canvas on either platform. The offscreen `read_pixels` tests check byte-exactness on both backends.
 - **Windows CI tests the `caliper-embed` package.** On Windows, `caliper_embed_install` installs the package, builds `examples/embed_host`, and runs `embed_host.exe` with `CALIPER_EMBED_OFFSCREEN=1`. Without a GPU, `attach_canvas` fails and the test skips the offscreen instrument run.
-- **No fallback renderer.** The core embeds Metal on macOS and Vulkan on Windows. When that renderer cannot start, `attach_canvas` returns 0 and `last_error` names the renderer and reason, starting with `attach_canvas: the Metal renderer could not start (no Metal device)` and stating that no fallback renderer exists. The core stays usable. `CALIPER_RENDERER=gl` asks for the removed OpenGL renderer, and `caliper_core_create` returns `NULL` for it ([Renderer Refusals](../reference/refusal-messages.md#renderer-refusals)).
+- **No fallback renderer.** The core embeds Metal on macOS, Vulkan on Windows, and offscreen Vulkan in `libcaliper` on Linux. When that renderer cannot start, `attach_canvas` returns 0, sets `last_error` with the renderer and reason, and leaves the core usable. On macOS and Windows, that message also states that no fallback renderer exists. On Linux, it ends after the reason. `CALIPER_RENDERER=gl` asks for the removed OpenGL renderer, and `caliper_core_create` returns `NULL` for it ([Renderer Refusals](../reference/refusal-messages.md#renderer-refusals)).
 - **METAL views do not copy tensor bytes.** The cost of a view update on the METAL path does not grow with the tensor size ([Device Paths](#device-paths)).
 
 All calls except the any-thread services below belong to one thread, the one that calls `caliper_core_frame`.
@@ -297,7 +297,7 @@ The header defines these feature macros and client flags:
 
 `libcaliper` is a static library over a dozen more, among them the Metal or Vulkan backend, DuckDB, ImGui, ImPlot and GLFW. If the package shipped those archives, every embedder would link all of them. Their symbols would then sit beside the embedder copies of the same libraries.
 
-The package ships one shared library instead, `caliper_embed`, built from `libcaliper` and everything behind it. It exports only the C functions that `embed.h`, `live.h` and `live_views.h` declare. An embedder keeps its own ImGui, GLFW or DuckDB apart from the core copies. The frameworks that the core needs (Metal, QuartzCore, Cocoa, IOKit, CoreVideo) are load commands of the library, not link items of the embedder.
+The package ships one shared library instead, `caliper_embed`, built from `libcaliper` and everything behind it. It exports only the C functions that `embed.h`, `live.h` and `live_views.h` declare. An embedder keeps its own ImGui, GLFW or DuckDB apart from the core copies. The frameworks that the core needs (Metal, QuartzCore, Foundation, Cocoa, IOKit, CoreVideo) are load commands of the library, not link items of the embedder.
 
 On Windows, the export list omits the `caliper_live_*` client and discovery calls, which exist on macOS and Linux only. The `caliper` executable, the test binaries and the Python extension still link the static `libcaliper`.
 
@@ -329,7 +329,7 @@ CALIPER_EMBED_OFFSCREEN=1 CALIPER_EMBED_INSTRUMENTS=<instruments> \
     <work>/embed_host-build/embed_host ai.caliperapp.hello-world
 ```
 
-The test `caliper_embed_install` (label `embed`) runs this whole path in a work folder, with `HOME` and the user instruments folder inside it. When the canvas cannot attach, as on a machine without a GPU, the test reports Skipped, and `CALIPER_REQUIRE_GPU=1` makes that a failure. `CALIPER_EMBED_PROBE_DIR` sets the work folder.
+The test `caliper_embed_install` (label `embed`) runs this whole path in a work folder, with `HOME` and the user instruments folder inside it. When the canvas cannot attach, as on a machine without a GPU, the test reports Skipped, and `CALIPER_REQUIRE_GPU=1` makes that a failure. The CMake cache variable `CALIPER_EMBED_PROBE_DIR` sets the work folder at configure time.
 
 ## Torch-Free Build
 
@@ -359,7 +359,9 @@ The builder has a platform-specific default.
 |---|---|---|
 | `CALIPER_WITH_BUILDER` | `${_caliper_builder_default}` | The default is `ON` except on Windows. The builder links `caliper_draw_host`, `caliper_builder_blueprint` and `caliper_ui_vm` into `libcaliper` and `caliper_embed`. It adds the DuckDB JSON extension to the core, the embed library and the `caliper` executable. |
 
-Three `FetchContent` downloads run in `cmake/Dependencies.cmake`: `sternbild_tokens` (`sternbild::tokens`), `tomlplusplus` (`caliper_host_lib`), and `doctest` (`caliper::sdk_testing` and tests). With `CALIPER_WITH_BUILDER` on, `cmake/Dependencies.cmake` also downloads `nlohmann/json`. When `CALIPER_BUILD_runtime` is on, `CMakeLists.txt` and `src/runtime/interface_engine/CMakeLists.txt` download `luau` (`0.748`, for `caliper_ui_vm` and pieces) and `nlohmann/json`.
+In `cmake/Dependencies.cmake`, `FetchContent` downloads `sternbild_tokens` (`sternbild::tokens`), `tomlplusplus` (`caliper_host_lib`), and `doctest` (`caliper::sdk_testing` and tests). With `CALIPER_WITH_BUILDER` on, `cmake/Dependencies.cmake` also downloads `nlohmann/json`. On Windows, it also downloads `zlib`, `curl`, `vulkan-headers`, `volk`, and `glslang`. On Linux with `CALIPER_WITH_VULKAN` on, `caliper_fetch_vulkan()` downloads `vulkan-headers` and `volk`.
+
+When `CALIPER_BUILD_runtime` is on, `CMakeLists.txt` and `src/runtime/interface_engine/CMakeLists.txt` download `luau` (for `caliper_ui_vm` and pieces) and `nlohmann/json`. On macOS and on Linux with `caliper_vulkan_backend`, `src/runtime/instrument_process/arrow.cmake` also downloads `apache_arrow`. [Packages and Dependencies](../reference/packages-and-dependencies.md) lists the pinned archives from `cmake/Dependencies.cmake`.
 
 The wheel build sets `CALIPER_BUILD_PYTHON` ON. It sets `CALIPER_WITH_TORCH`, `CALIPER_BUILD_INSTRUMENTS`, `CALIPER_BUILD_EXAMPLES`, `BUILD_TESTS`, and `USE_CUDA` OFF, and it sets `CALIPER_WITH_BUILDER` and `CALIPER_WGSL_FROM_SOURCE` ON. It builds only the `_native`, `_live`, `_netio`, `_producer`, and `caliper-viewer` targets, and only `_netio`, `_live`, and `_producer` on Linux.
 
