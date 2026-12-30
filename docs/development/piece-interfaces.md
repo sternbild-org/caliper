@@ -674,7 +674,13 @@ When a UI piece completes a frame, the page applies its `state.set` and `cursor.
 
 ### Option and Record Types
 
-The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). `piece.check` rejects unknown keys or mismatched field types before any panel frame executes. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
+The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). Before any panel frame executes, `piece.check` rejects a field with the wrong type, a key that the type does not declare, and a value without a key. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
+
+A call takes its option table or a `TensorData` table in the call, from a variable with the declared type, or from a variable with no declared type. Declare the type of the variable if the script sets a field with fixed text values after it makes the table. Declare `{ GestureMark }` or `{ TableHeaderSwatch }` for a variable that holds a list of these records.
+
+`piece.check`, `piece.update` and `piece.save` refuse an unknown key with `piece.ui_lint_invalid_options` at the place of the key. The rule reads a table in the call, a table with a declared type, and a local table that has no declared type. It also reads the fields that the script sets later in this local table. A saved piece with an unknown key still draws, and `blueprint.validate` and `blueprint.check` return the code as a warning.
+
+The rule does not read a table of type `any`, or a table with no declared type that comes from a function, a loop or a field. For these tables, some calls refuse an unknown key when they draw, and the other calls ignore it.
 
 `CanvasInput` also provides `pressed`, `dragging`, `buttons_pressed`, `origin_x`, `origin_y`, and `hit`, and `ImageInput` omits those six fields. On the left mouse button, `pressed` is `true` on the button-down frame, while `clicked` is `true` only on release without drag. `origin_x` and `origin_y` record the press position inside the canvas box, and `dragging` is `true` during an active left-button drag. `hit` holds the topmost hit ID from the previous frame of that canvas, or `nil` when no shape matched.
 

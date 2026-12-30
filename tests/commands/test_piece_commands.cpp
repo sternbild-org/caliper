@@ -172,6 +172,69 @@ TEST_CASE("pieces: piece.update writes the next version, and saved versions neve
     CHECK(modules == std::set<std::string>{"camera@1", "colormap@1", "easing@1", "pick@1", "pick@2"});
 }
 
+static blueprint::Panel ui_panel(const std::string& id) {
+    blueprint::Panel panel;
+    panel.id = id;
+    panel.primitive = blueprint::Primitive::ui;
+    return panel;
+}
+
+TEST_CASE("pieces: a new piece with an unknown key is refused, and a saved one gives a warning") {
+    std::string ws;
+    auto s = piece_session("piece_unknown_key", &ws);
+    const std::string luau =
+        "return { draw = function(_ctx: UiContext): ()\n"
+        "    if scene.begin('v', 64, 64, { half_heigth = 2 }) then scene.finish() end\n"
+        "end }\n";
+    const std::string code = "piece.ui_lint_invalid_options";
+    const json piece = {{"name", "misspelled"}, {"version", 1}, {"ui", {{"frame_ms", 16.0}}}, {"files", {{"ui", luau}}}};
+
+    const json checked = ok(*s, "piece.check", {{"piece", piece}});
+    CHECK(checked["ok"] == false);
+    REQUIRE(checked["messages"].size() == 1);
+    const json& message = checked["messages"][0];
+    CHECK(message["severity"] == "error");
+    CHECK(message["code"] == code);
+    CHECK(message["file"] == "ui.luau");
+    CHECK(message["line"] == 2);
+    CHECK(message["column"] == 35);
+    CHECK(message["message"].get<std::string>().find("half_height") != std::string::npos);
+    CHECK(err(*s, "piece.update", {{"piece", piece}}) == code);
+    CHECK_FALSE(fs::exists(ws + "/pieces/misspelled"));
+    const json unchanged = check_piece_json(caliper_ui::luau_checks(), piece, false, nullptr);
+    CHECK(unchanged["ok"] == true);
+    CHECK(unchanged["messages"][0]["severity"] == "warning");
+
+    // Files on the disk stand for a version from before this rule.
+    blueprint::PieceParse parsed = blueprint::piece_from_json_value(piece, "");
+    REQUIRE(parsed.ok());
+    blueprint::Piece saved = std::move(parsed.piece);
+    saved.hash = programs::piece_hash(saved);
+    fs::create_directories(ws + "/pieces/misspelled/1");
+    write_text(ws + "/pieces/misspelled/1/piece.toml", blueprint::piece_to_toml(saved));
+    write_text(ws + "/pieces/misspelled/1/ui.luau", luau);
+    blueprint::Blueprint bp;
+    bp.version = blueprint::kFormatVersion;
+    bp.instrument.title = "Saved";
+    bp.panels.push_back(ui_panel("main"));
+    bp.programs.emplace_back();
+    bp.programs.back().id = "main_ui";
+    bp.programs.back().panel = "main";
+    bp.programs.back().piece = blueprint::PieceRef{"misspelled", 1, saved.hash, blueprint::PieceFrom::workspace};
+    const json validated = ok(*s, "blueprint.validate", {{"text", blueprint::to_toml(bp)}});
+    CHECK(validated["valid"] == true);
+    int warnings = 0;
+    for (const json& w : validated["warnings"]) warnings += w["code"] == code ? 1 : 0;
+    CHECK(warnings == 1);
+
+    bp.pieces.push_back(saved);
+    bp.pieces.back().name = "inline_piece";
+    bp.pieces.back().hash = programs::piece_hash(bp.pieces.back());
+    bp.programs.back().piece = blueprint::PieceRef{"inline_piece", 1, "", blueprint::PieceFrom::inline_piece};
+    ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(bp)}});
+    CHECK(err(*s, "piece.save", {{"name", "inline_piece"}}) == code);
+}
+
 TEST_CASE("pieces: piece.update writes a sample whose bytes match its shape") {
     std::string ws;
     auto s = piece_session("piece_sample", &ws);
@@ -1332,10 +1395,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         sv.type = blueprint::StateType::number;
         sv.default_value = 0.0;
         bp.states.push_back(sv);
-        blueprint::Panel panel;
-        panel.id = "main";
-        panel.primitive = blueprint::Primitive::ui;
-        bp.panels.push_back(panel);
+        bp.panels.push_back(ui_panel("main"));
         bp.pieces.push_back(piece);
         blueprint::Program prog;
         prog.id = "main_ui";

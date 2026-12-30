@@ -29,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 LUAU_FASTINT(DebugLuauTypeFunctionRuntimeHeapLimit)
 LUAU_DYNAMIC_FASTFLAG(LuauGcHeapShrinkFix)
@@ -119,7 +120,7 @@ UiCheckResult check_and_compile_ui_piece(
         StrictConfigResolver config_resolver;
 
         Luau::FrontendOptions options;
-        options.retainFullTypeGraphs = false;
+        options.retainFullTypeGraphs = true;  // find_invalid_options reads the types
         options.runLintChecks = false;
 
         AnalysisLock analysis_lock;
@@ -233,6 +234,9 @@ UiCheckResult check_and_compile_ui_piece(
 
         if (const Luau::SourceModule* sm = frontend.getSourceModule(kUiModuleName); sm && sm->root) {
             out.analysis = analyze_ui_piece_ast(sm->root);
+            const Luau::ModulePtr module = frontend.moduleResolver.getModule(kUiModuleName);
+            for (UiLintFinding& finding : find_invalid_options(sm->root, *module, frontend.globals.globalTypes))
+                out.analysis.lint.push_back(std::move(finding));
             out.lint = out.analysis.lint;
         }
     } catch (const Luau::InternalCompilerError& e) {
