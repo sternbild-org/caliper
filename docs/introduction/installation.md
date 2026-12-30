@@ -206,14 +206,15 @@ Use these steps to build the native executable and wheel separately.
 
 ### Requirements
 
-Caliper builds on macOS and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, and Python 3.12 or later. The native presets and the wheel build require Rust because they build the runtime WGSL compiler from source.
+Caliper builds on macOS, Linux, and Windows with standard native toolchains. Every platform requires Git, CMake 3.20 or later, Ninja, and Python 3.12 or later. The native presets and the wheel build require Rust because they build the runtime WGSL compiler from source.
 
-macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically.
+macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, and the Metal compiler (`xcrun --find metal`). Windows requires Visual Studio 2022 (MSVC v143) in an x64 developer prompt and a Vulkan driver. An optional CUDA Toolkit enables CUDA tensor paths on Windows, while CMake fetches Vulkan headers, `volk`, and `glslang` automatically. Linux requires a C++17 compiler, a Vulkan driver, and the packages in [Linux Training Build](../development/setup-and-build.md#linux-training-build) (or `-DCALIPER_WITH_SECRET_SERVICE=OFF`).
 
 <!-- by hand: This table compares the tools and dependencies required by each platform. -->
 | Platform or Tool | Requirement | Purpose |
 |---|---|---|
 | macOS | macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line Tools, Metal compiler | Native Metal backend and PyTorch MPS |
+| Linux | GCC or Clang, Vulkan driver, optional CUDA Toolkit, [build packages](../development/setup-and-build.md#linux-training-build) | Native Vulkan backend and optional CUDA interop |
 | Windows | Visual Studio 2022 (MSVC v143), Vulkan driver, optional CUDA Toolkit | Native Vulkan backend and optional CUDA interop |
 | Build tools | Git, CMake 3.20 or later, Ninja | Submodules, CMake presets, and native builds |
 | Python | Python 3.12 or later, `pip` or `uv` | Caliper Py and example scripts |
@@ -221,7 +222,7 @@ macOS requires macOS 14 (Sonoma) or later on Apple Silicon, Xcode Command Line T
 
 ### Caliper App
 
-Initialize all third-party Git submodules from the repository root before the first configure. Use a fresh clone for `init-submodules.sh` because it removes existing submodules and build folders. Run it on macOS or Git Bash. On Windows Command Prompt, run `init-submodules.bat`. Then configure and compile the `release` preset.
+Initialize all third-party Git submodules from the repository root before the first configure. Use a fresh clone for `init-submodules.sh` because it removes existing submodules and build folders. Run it on macOS, Linux, or Git Bash. On Windows Command Prompt, run `init-submodules.bat`. Then configure and compile the `release` preset. On Linux aarch64, set [`CALIPER_TORCH_DIR`](../development/setup-and-build.md#libtorch-cache-and-fetchcontent-pins) first or use `release-notorch` below.
 
 <!-- recipe -->
 ```sh
@@ -230,7 +231,7 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-The built executable lands at `cmake-build-release/caliper` on macOS and `cmake-build-release\caliper.exe` on Windows. Use the `release-notorch` preset instead when you need only the app and no LibTorch instruments or torch tests. That preset sets `CALIPER_WITH_TORCH=OFF` and skips the LibTorch download.
+The built executable lands at `cmake-build-release/caliper` on macOS and Linux, and at `cmake-build-release\caliper.exe` on Windows. Use the `release-notorch` preset instead when you need only the app and no LibTorch instruments or torch tests. That preset sets `CALIPER_WITH_TORCH=OFF`, skips the LibTorch download, and writes the executable to `cmake-build-notorch/caliper` (`cmake-build-notorch\caliper.exe` on Windows).
 
 <!-- recipe -->
 ```sh
