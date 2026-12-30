@@ -322,7 +322,7 @@ Run the commands from the repository root in a Python environment.
 | C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
 | Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
-| Acceptance calls | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `tools/boundaries/web/node_modules/.bin/pyright --project tests/pyright.json` |
+| Acceptance calls | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `npm exec --offline --prefix tools/boundaries/web -- pyright --project tests/pyright.json` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 | Test design | `npm ci --prefix tools/boundaries/web --ignore-scripts` and Ruff from `pyproject.toml` | `python -m tools.boundaries.check_test_design` |
 
@@ -395,7 +395,7 @@ The `check` job uses the dependencies pinned in `[project.optional-dependencies]
 - `python tools/docs/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
 - `python tools/registry/registry.py --check` checks generated files and listed literal copies against `registry/`. This includes the C++ rows, JSON table, Python bindings, TypeScript types and [Caliper MCP Commands](../reference/mcp-commands.md) from `registry/commands.toml`.
 - `python tools/docs/check_api_reference.py` checks that each public symbol has a reference page.
-- `python tools/docs/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
+- `python tools/docs/check_doc_references.py` checks the pages in `docs/` and the files `AGENTS.md`, `CONTRIBUTING.md` and `README.md`. It reports broken links and anchors, stale paths, unknown commands, unknown Caliper CLI subcommands and unknown Python symbols. It also checks each `tools/` path in an inline command.
 - `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py` and `test_check_test_design.py`, because both files need the linters.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
