@@ -1,4 +1,4 @@
-// live_attach.h: "Attach to process" for a host that owns its window and its
+// live_attach.h: the attach to a live session for a host that owns its window and its
 // renderer (the Caliper app's landing and live page; host-internal C++).
 //
 // Two pieces, both thin over the live core so the protocol lives in one place:
@@ -26,6 +26,7 @@
 #pragma once
 
 #include "protocol/caliper_codes.gen.h"
+#include "compute/live/discovery.h"
 #include "compute/live/live_source.h"
 
 #include <cstdint>
@@ -159,7 +160,7 @@ inline constexpr char kAttachUrlPrefix[] = "live_attach_url: ";
 class Attachment {
 public:
     enum class Event {
-        Attached,   // the script admitted this viewer, or attach_url() succeeded
+        Attached,   // the script admitted this viewer or the producer of a stream link answered
         Refused,    // the script refused the attach, and refusal() states why
         Ended,      // the script exited or died; its last frames stay drawn
         Detached,   // detach(): views released, the script's attached() is false

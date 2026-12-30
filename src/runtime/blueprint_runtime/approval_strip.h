@@ -193,7 +193,6 @@ ApprovalStripLayout layout_approval_strip(const ApprovalLayoutInput& in, const A
 // "Allow interventions on head for this session"; for
 // "intervene.clear:head", "Always allow clearing the interventions on head".
 const char* approval_approve_label(bool rules);
-const char* approval_session_label();
 std::string approval_session_label(const std::string& rule);
 std::string approval_always_label(const std::string& rule);
 

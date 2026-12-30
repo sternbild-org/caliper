@@ -600,13 +600,6 @@ void PointsScene::turn(double radians) {
     if (Orbit* o = std::get_if<Orbit>(&camera_)) o->azimuth += radians;
 }
 
-void PointsScene::set_angles(double azimuth, double elevation) {
-    if (Orbit* o = std::get_if<Orbit>(&camera_)) {
-        o->azimuth = azimuth;
-        o->elevation = elevation;
-    }
-}
-
 void PointsScene::cue_values(float* att_ref, float* fade_w0, float* fade_w1) const {
     *att_ref = *fade_w0 = *fade_w1 = 0.0f;
     const Orbit* o = std::get_if<Orbit>(&camera_);

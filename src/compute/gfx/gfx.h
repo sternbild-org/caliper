@@ -349,7 +349,6 @@ public:
     // to a multiple of 256 bytes, so a 192-byte block takes 256 and the 4,112-byte colormap block 4,352.
     uint32_t uniform(const void* data, uint32_t size);
     void draw(const DrawRecord& record) { records_.push_back(record); }
-    void reserve(size_t draws, size_t arena_bytes);
     void reset(const RenderTarget& target);       // empties the list and keeps its capacity
 
     const RenderTarget& target() const { return target_; }
@@ -467,7 +466,11 @@ public:
 
     // Ordered before the next submit, after the submits already made (queue order).
     bool  write_buffer(Buffer b, uint64_t offset, const void* data, uint64_t size);
-    bool  write_texture(Texture t, const void* data, uint32_t row_pitch);
+    bool  write_texture(Texture t, const void* data, uint32_t row_pitch);   // the whole texture
+    // One region of a texture that has contents. `data` starts at the first texel of the region.
+    // After a refused write, the texture needs a write of the whole.
+    bool  write_texture(Texture t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                        uint32_t row_pitch);
     // False when all buffer and texture writes have completed. Other backends use the queue fence.
     virtual bool uploads_pending() const { return true; }
     // With kCapPersistentMap: a host_visible buffer's memory, or an import's when the CPU can read
@@ -528,7 +531,6 @@ protected:
     const PipelineInfo&  pipeline_info(Pipeline p) const;
     const BindGroupInfo& bind_group_info(BindGroup g) const;
     const BufferInfo&    buffer_info(Buffer b) const;
-    const TextureInfo&   texture_info(Texture t) const;
 
     // ---- Hooks, one set per backend (decision 1). Each runs after the core validated the call
     // and allocated the handle; slot is handle_slot(handle). A hook that fails sets *error and
@@ -548,8 +550,8 @@ protected:
     virtual void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
                                  bool in_use) = 0;
     // False with the reason when the upload failed; the texture then keeps no new contents.
-    virtual bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool in_use,
-                                  std::string* error) = 0;
+    virtual bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                                  uint32_t row_pitch, bool in_use, std::string* error) = 0;
     virtual void* on_mapped(uint32_t slot) = 0;
     // Fills route, bytes_copied and reason; the core sets the handle, path and the stats.
     virtual bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) = 0;
@@ -566,7 +568,6 @@ protected:
     virtual uint64_t on_imgui_texture_id(uint32_t slot) = 0;
 
 private:
-    bool refuse(std::string reason);   // sets last_error(), returns false (core.cpp)
     std::unique_ptr<Core> core_;
     std::shared_ptr<const void> lifetime_ = std::make_shared<int>(0);
 };

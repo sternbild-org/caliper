@@ -1,3 +1,5 @@
+"""Download a model snapshot from Hugging Face Hub into the demo's model folder."""
+
 import sys
 
 from huggingface_hub import snapshot_download

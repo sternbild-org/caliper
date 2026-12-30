@@ -75,8 +75,6 @@ struct WidgetTarget {
     nlohmann::json preview_scope() const;
 };
 
-const char* widget_target_kind_name(WidgetTarget::Kind kind);
-
 // Why the agent sent a request to the side chat (the sidecar's handoff tool).
 struct WidgetHandoff {
     std::string kind;     // build_from_scratch, loader, project_code, explanation, another_target, outside_scope
@@ -106,8 +104,6 @@ struct WidgetAgentEvent {
     long long output_tokens = 0;
     caliper_builder::Error error;         // failed, exited
 };
-
-const char* widget_agent_event_name(WidgetAgentEvent::Kind kind);
 
 // One model the agent's session offers (its `model` config option).
 struct WidgetModelChoice {

@@ -1137,9 +1137,15 @@ OFFERED = {"id": 4, "name": "acts", "kind": 1, "sources": [
 @pytest.fixture
 def routes(ctl, monkeypatch):
     monkeypatch.setenv("CALIPER_SESSION", "0")
-    monkeypatch.setattr(caliper, "_auto_tried", False)
-    t = Fake()
-    return t, ctl.attach(t)
+    with caliper.LOCK:
+        tried = caliper._ROUTES.auto_tried()
+        caliper._ROUTES.set_auto_tried(False)
+    try:
+        t = Fake()
+        yield t, ctl.attach(t)
+    finally:
+        with caliper.LOCK:
+            caliper._ROUTES.set_auto_tried(tried)
 
 
 def test_items_keyword_on_the_view_calls(ctl, routes):
@@ -1544,7 +1550,7 @@ def server(monkeypatch):
     port = types.SimpleNamespace(add_panel=panels.append)
     srv = types.SimpleNamespace(port=40123, token="tok/en", panels=panels,
                                 producer=types.SimpleNamespace(controls=port))
-    monkeypatch.setattr(caliper, "_server", srv, raising=False)
+    monkeypatch.setattr(caliper._ROUTES, "server", lambda: srv)
     return srv
 
 

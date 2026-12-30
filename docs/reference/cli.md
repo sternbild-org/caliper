@@ -13,13 +13,15 @@ The table shows the commands in `caliper --help` for a build with the builder. T
 | `caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden] [--workspace <dir>]` |
 | `caliper list [--instruments <dir>]... [--workspace <dir>]` |
 | `caliper check <folder>` |
-| `caliper install <folder>` |
+| `caliper install <folder|manifest>` |
 | `caliper new <name> [<dir>]` |
 | `caliper build <folder>` |
 | `caliper info` |
 | `caliper shot [--instruments <dir>]... --launch <id> [--size <W>x<H>] [--frames <N>] --out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--workspace <dir>]` |
 | `caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]` |
-| `caliper setup [<feature>...] [--list] [--python] [--json]` |
+| `caliper setup [--list] [--json]` |
+| `caliper setup <feature>...` |
+| `caliper setup --python` |
 | `caliper setup --remove <feature>...` |
 | `caliper demo [list | install <id> | update [<id>] | remove <id>] [--accept-license] [--no-models] [--json]` |
 | `caliper <group> <verb> [--help] [--input-json <object>] [--async] [--api-token-file <file>]` |
@@ -215,7 +217,7 @@ Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime 
 
 Each external demo folder holds three isolated subdirectories. `repo/` holds the demo repository at the commit that Caliper pins. `venv/` holds a virtual environment that `uv` builds with Caliper Py and the demo dependencies. `models/` stores model weights and caches. The paths for `HF_HOME` and `TORCH_HOME` are `models/hf` and `models/torch`, respectively.
 
-`caliper demo remove <id>` deletes the repository, virtual environment and cached models. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
+`caliper demo remove <id>` deletes the repository, virtual environment and cached models. The command removes nothing while an app has the demo open. If the managed runtime is separate from app data, the workspace and its files stay in app data. If the managed runtime is the app-data folder, the command deletes the workspace too.
 
 External demos require explicit license acceptance before installation or update starts. In an interactive terminal, `caliper demo` displays the license notice and asks for confirmation before it downloads code or weights. Pass `--accept-license` in scripts or CI to accept the terms without a prompt. Pass `--no-models` to stop after repository checkout and environment setup, before model downloads start. `caliper demo update` moves an installed external demo to the commit that the active Caliper version pins.
 

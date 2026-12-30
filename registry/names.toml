@@ -337,9 +337,9 @@ copies = [
 [kinds.mcp_command]
 title = "MCP Commands"
 separator = "."
-pattern = '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'
+pattern = '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'
 examples = ["instrument.save", "panel.create"]
-summary = "Command-layer and Caliper MCP commands use `group.verb` with a dot between group and verb."
+summary = "Command-layer and Caliper MCP commands use `group.verb` with a dot between group and verb. The group has no underscore, because the first underscore of an MCP tool name separates the two parts."
 source = "src/core/commands/command_table.json defines every command name in `group.verb` form for the builder and Caliper MCP."
 status = "active"
 copies = [

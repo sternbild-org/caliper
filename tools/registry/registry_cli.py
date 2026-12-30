@@ -34,7 +34,7 @@ def _parts(name: str, row: dict, options: dict) -> set[str]:
     for part in row["parts"]:
         if part in options:
             used.add(part)
-        elif not re.fullmatch(r"<[a-z]+>(?:\.\.\.)?|\[<[a-z]+>(?:\.\.\.)?\]", part):
+        elif not re.fullmatch(r"(\[)?<[a-z]+(?:\|[a-z]+)*>(?:\.\.\.)?(?(1)\])", part):
             raise ValueError(f"{name}: unknown option or invalid argument {part!r}")
     return used
 
@@ -85,8 +85,9 @@ def validate_cli(data: dict[str, Any]) -> None:
         required = frozenset(row.get("required", []))
         if not required <= flags or not set(row.get("wrap_before", [])) <= flags:
             raise ValueError(f"{name}: required and wrap_before must refer to options of this invocation")
-        # Two forms of setup differ by a required flag.
-        signature = (verb, required)
+        # Two forms of setup differ by a required flag or by their arguments.
+        arguments = tuple(part.strip("[]") for part in row["parts"] if part not in options)
+        signature = (verb, required, arguments)
         if signature in seen:
             raise ValueError(f"{name}: duplicate invocation of {verb!r}")
         seen.add(signature)

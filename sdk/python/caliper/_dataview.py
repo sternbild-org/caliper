@@ -640,6 +640,12 @@ class _Entry:
         self.library = False        # read through a getter of the library's own (watch's weights)
         self.updated = set()        # sources that a caliper.update call read (rule G2)
 
+    def mark_updated(self, source) -> None:
+        self.updated.add(source)
+
+    def mark_updated_sources(self) -> None:
+        self.updated.update(src for src, s in list(self.sources.items()) if s.get is not None and not s.live)
+
     def specs(self) -> tuple:
         return tuple(s for s in (src.spec() for src in self.sources.values()) if s is not None)
 

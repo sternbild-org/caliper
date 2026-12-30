@@ -227,13 +227,15 @@ struct Submission {
         transition(texture, layout);
     }
 
-    void copy_to_image(VkBuffer buffer, VkDeviceSize offset, uint32_t row_length, Image& dst) {
+    void copy_to_image(VkBuffer buffer, VkDeviceSize offset, uint32_t row_length, Image& dst,
+                       const VkRect2D& region) {
         transition(dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkBufferImageCopy copy{};
         copy.bufferOffset = offset;
         copy.bufferRowLength = row_length;
         copy.imageSubresource = {dst.aspect, 0, 0, 1};
-        copy.imageExtent = dst.extent;
+        copy.imageOffset = {region.offset.x, region.offset.y, 0};
+        copy.imageExtent = {region.extent.width, region.extent.height, 1};
         device->vk.vkCmdCopyBufferToImage(command, buffer, dst.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     }
 
@@ -522,24 +524,26 @@ protected:
         std::memcpy(static_cast<uint8_t*>(objects_->buffers[slot].mapped) + offset, data, size_t(size));
     }
 
-    bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool, std::string* reason) override {
+    bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                          uint32_t row_pitch, bool, std::string* reason) override {
         on_poll();
         auto& image = objects_->graphics->images[slot];
-        // Refuse use of the image until the caller retries the failed upload.
+        const bool whole = w == image->extent.width && h == image->extent.height;
+        // Refuse use of the image until the caller writes the whole of it after a failed upload.
         auto& error = image->upload_error;
-        error.clear();
         auto failed = [&] { *reason = error; return false; };
+        if (whole) error.clear();
+        else if (!error.empty()) return failed();
         auto submission = begin_submission(0, &error);
         if (!submission) return failed();
         submission->upload = image;
-        const size_t row = size_t(image->extent.width) * format_bytes(image->format);
-        if (!objects_->device->allocate(submission->staging, row * image->extent.height,
-                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &error)) return failed();
+        const size_t row = size_t(w) * format_bytes(image->format);
+        if (!objects_->device->allocate(submission->staging, row * h, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &error))
+            return failed();
         auto* dst = static_cast<uint8_t*>(submission->staging.mapped);
         const auto* src = static_cast<const uint8_t*>(data);
-        for (size_t y = 0; y < image->extent.height; ++y)
-            std::memcpy(dst + y * row, src + y * row_pitch, row);
-        submission->copy_to_image(submission->staging.buffer, 0, 0, *image);
+        for (size_t i = 0; i < h; ++i) std::memcpy(dst + i * row, src + i * row_pitch, row);
+        submission->copy_to_image(submission->staging.buffer, 0, 0, *image, {{int32_t(x), int32_t(y)}, {w, h}});
         if (!queue_submission(std::move(submission), &error)) return failed();
         return true;
     }
@@ -607,7 +611,8 @@ protected:
             } else if (const auto* copy = std::get_if<CopyPass>(&pass)) {
                 auto& dst = image(copy->dst);
                 const auto& src = objects_->buffers[handle_slot(copy->src.id)];
-                submission->copy_to_image(src.buffer, copy->offset, copy->row_pitch / format_bytes(dst.format), dst);
+                submission->copy_to_image(src.buffer, copy->offset, copy->row_pitch / format_bytes(dst.format), dst,
+                                          {{0, 0}, {dst.extent.width, dst.extent.height}});
             } else if (const auto* render = std::get_if<RenderPass>(&pass)) {
                 const auto arena = render->list.arena();
                 if (arena.size)

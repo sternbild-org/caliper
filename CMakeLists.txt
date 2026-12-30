@@ -561,6 +561,9 @@ set(CALIPER_LIVE_SOURCES
 # The Linux renderer adds these sources from a different CMake directory.
 set(CALIPER_LIVE_VALUE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_decode.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_control_exchange.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_outbox.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_program_mailbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_publication.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_resource_inbox.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/live/live_net_scene_inbox.cpp"
@@ -585,7 +588,7 @@ if(APPLE)
     # on the mutex annotations of a libc++ that needs it, and a newer libc++ ignores it. A source property
     # reaches only the targets of this directory, thus a source of a target in a subdirectory needs the same
     # two calls in its own CMakeLists.txt.
-    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE})
+    set(CALIPER_THREAD_SAFETY_SOURCES ${CALIPER_LIVE_NET_SOURCE} src/runtime/live/live_net_outbox.cpp)
     if(CMAKE_OBJCXX_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${CALIPER_THREAD_SAFETY_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
             "-Wthread-safety" "-Werror=thread-safety")
@@ -741,6 +744,7 @@ if(CALIPER_WITH_BUILDER)
         target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
+        caliper_headless_test(caliper_gfx_draw_tests)
     endif()
     # The blueprint kind in the loader (src/runtime/instrument_host/instrument_blueprint.h): with the
     # builder, caliper_host_lib validates a blueprint-based instrument's blueprint with
@@ -922,6 +926,24 @@ set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/platform/recent_lock_${_recent_api}.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_filter.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/demo_feature_guidance.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/host_status_items.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_event_log.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_command_editor.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_navigation.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_observations.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_recent_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_demo_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_instrument_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_session_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_project_form.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_controls.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_projects_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_demo_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_instruments_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_sessions_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_project_form_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_run_preview.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_status_view.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
@@ -1115,6 +1137,7 @@ if(BUILD_TESTS)
         endif()
         if(TARGET caliper_embed_tests)
             target_sources(caliper_embed_tests PRIVATE
+                src/runtime/live/tests/test_live_net_source.cpp
                 tests/interface/test_eval_reconnect.cpp tests/interface/test_stream_start.cpp)
         endif()
     endif()
@@ -1246,7 +1269,7 @@ if(BUILD_TESTS)
 endif()
 
 if(CALIPER_WITH_BUILDER)
-    # UBSan checks virtual calls in ui_imgui.cpp. Standalone UI tests need
+    # UBSan checks virtual calls in caliper_ui_imgui. Standalone UI tests need
     # the RunControl type information from run_control.cpp at link time.
     target_link_libraries(caliper_ui_imgui PRIVATE "$<LINK_ONLY:caliper_builder_session>")
     # The graphics integration tests need both the draw host and the app fixtures.
@@ -1316,6 +1339,7 @@ if(TARGET caliper_builder_session)
         endif()
         add_test(NAME caliper_app_session COMMAND caliper_app_session_tests "--test-case-exclude=*hidden app*")
         set_tests_properties(caliper_app_session PROPERTIES LABELS "builder" TIMEOUT 0 RUN_SERIAL TRUE)
+        caliper_headless_test(caliper_app_session_tests KEEP_PROGRAM TESTS caliper_app_session)
         # The whole route of an outside agent against the hidden app: Caliper
         # API's command endpoints build, open, render and capture a dashboard,
         # and caliper-mcp calls a command tool (tests/interface/test_app_route.cpp).
@@ -1324,7 +1348,7 @@ if(TARGET caliper_builder_session)
             target_link_libraries(caliper_app_route_tests PRIVATE caliper_builder_test_main caliper_test_support
                 caliper_builder_acp caliper_builder_duckdb)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
-                ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
+                ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
             # The Linux feed source has the same interface but supplies no channels.
             target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"

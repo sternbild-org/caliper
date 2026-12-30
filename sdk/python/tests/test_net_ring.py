@@ -9,7 +9,7 @@ import torch
 pytest.importorskip("websockets")
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("inside_tick", [False, True])
 def test_cuda_series_copy_records_completion_on_its_stream(inside_tick):
