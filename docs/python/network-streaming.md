@@ -52,7 +52,7 @@ The producer computes tensor reductions. See the MPS measurements in [Platform a
 
 Each snapshot carries the newest state of one view together with a sequence number. The sender delivers one data frame at a time per connection and keeps at most one pending snapshot per subscription. When a newer snapshot arrives before the previous one leaves, the newer snapshot replaces the pending one. A slow viewer receives fewer frames rather than stale frames, and producer memory stays bounded.
 
-Producer state updates for controls, selections per item space, view lists, unrequested program states, and session lists also coalesce in place while a slow socket drains. Slow viewers thus stay connected instead of a disconnect with close code 1008.
+Five kinds of producer state updates also coalesce in place while a slow socket drains. They are updates for controls, selections per item space, view lists, unrequested program states, and session lists. Slow viewers thus stay connected instead of a disconnect with close code 1008.
 
 Series use deltas. Scene resources also have their own delivery order. Each series message carries an absolute start index and a bounded chunk of values. A hub can send part of a series again after a change to a value with a step stamp. The sender combines pending values, but a slow subscriber can miss values that expire from the ring.
 
