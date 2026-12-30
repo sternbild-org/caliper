@@ -648,7 +648,8 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
     CaliperCoreDesc d = base_desc();
     std::string root_str = root.string();
     d.data_dir = root_str.c_str();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // Drive a metrics write so the store is exercised (opened at create).
@@ -659,13 +660,14 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
     metrics->end_run(run);
 
     bool db_under_root = fs::exists(root / "metrics.duckdb");
-    caliper_core_shutdown(core);
+    owner.reset();
     CHECK(db_under_root);   // routed under the embedder's directory, not default
 
     // --- data_dir NULL: the default root is used, and the override did NOT leak ---
     CaliperCoreDesc d2 = base_desc();
     d2.data_dir = nullptr;
-    CaliperCore* core2 = caliper_core_create(&d2);
+    owner = caliper_test::create_core(d2);
+    CaliperCore* core2 = owner.get();
     REQUIRE(core2 != nullptr);
 
     // After a shut-down override, path resolution is back to the OS default:
@@ -674,7 +676,7 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
     bool default_restored = (def_path.find(root_str) == std::string::npos);
     CHECK(default_restored);
 
-    caliper_core_shutdown(core2);
+    owner.reset();
     fs::remove_all(root, ec);
 }
 
