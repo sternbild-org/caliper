@@ -42,7 +42,7 @@ The concept pages explain the target layout, transports, zero-copy tensor views,
 
 - [Package Components](package-components.md): Boundaries between `Caliper::Caliper`, `Caliper::Embed`, `caliper::embed`, `<caliper/torch.hpp>`, and Caliper SDK.
 - [Live Sessions](live-streaming.md): `Session` and `default_session()`, POSIX shared memory on macOS and Linux, slot rings, and non-wait writes.
-- [Zero-Copy Tensors](zero-copy-tensors.md): `TensorView` factories for CPU and Metal buffers, `caliper::from_torch`, and lazy GPU derive programs.
+- [Zero-Copy Tensors](zero-copy-tensors.md): `TensorView` factories for CPU and Metal buffers, `caliper::from_torch`, and lazy GPU programs.
 - [Network Streaming](network-streaming.md): Caliper Net wire protocol 3.2 over WebSocket, direct servers, hub links, latest-wins snapshots, and series history.
 - [Run Control](run-control.md): `step()` checkpoints, `pause()` and `resume()`, `ParamHandle<T>`, `ActionHandle`, `ItemSpace`, and pause route lifetime.
 - [Embedded Views](embedded-views.md): In-process canvases through `caliper::embed::Core`, native windows, offscreen targets, and PNG export.
