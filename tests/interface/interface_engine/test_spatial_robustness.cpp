@@ -156,11 +156,6 @@ struct Harness {
     }
     caliper_ui::UiFrameResult last;
 
-    int tag_of_last_request() const {
-        REQUIRE_FALSE(sent.empty());
-        return sent.back().args.at("tag").get<int>();
-    }
-
     static std::size_t up_down_count(const caliper_ui::UiCommandCall& call) { return call.args.at("expand").at("affine").at("dy").size(); }
 
     // The reply to a request. Every grid point predicts class 3, except that the left-right shift index 9 (+1.5 px)

@@ -1,7 +1,9 @@
+// Checks coordinate transforms and input across canvas, plot and scene draws.
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_vm.h"
 

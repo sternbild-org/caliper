@@ -1504,7 +1504,8 @@ def _step_mnist_and_finder_app(
         )
         _assert(
             catalog_resp.get("isError") is not True,
-            f"MCP catalog_list returned an error: {json.dumps(catalog_resp, indent=2)}",
+            f"MCP catalog_list returned an error: {json.dumps(catalog_resp, indent=2)}\n"
+            f"Caliper.app output:\n{app_output}",
         )
         structured = catalog_resp.get("structuredContent")
         entries = structured.get("entries") if isinstance(structured, dict) else None

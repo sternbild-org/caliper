@@ -49,43 +49,21 @@ struct SlotImage {
 };
 
 // The child creates an exportable slot with a framebuffer for the pass of its
-// SlotWriter. export_slot() returns a new descriptor, or -1. The caller sends
-// it with send_reply(), which closes it.
+// canvas renderer (linux_vulkan.h), which draws each frame into the slot.
+// export_slot() returns a new descriptor, or -1. The caller sends it with
+// send_reply(), which closes it.
 std::unique_ptr<SlotImage> create_slot(std::shared_ptr<caliper_gfx::VulkanDevice> device, VkExtent2D extent,
                                        VkRenderPass pass, std::string* error);
 int export_slot(const SlotImage& slot);
+// Records the release of the drawn slot to VK_QUEUE_FAMILY_EXTERNAL, behind the
+// pass that drew it. The child sends the ready reply only after the GPU drew the
+// frame, where the Mac child calls waitUntilCompleted.
+void release_slot(const SlotImage& slot, VkCommandBuffer command);
 
 // The app imports the descriptor into an identical image. This call owns the
 // descriptor: a successful import gives it to the driver, and a failure closes it.
 std::shared_ptr<SlotImage> import_slot(std::shared_ptr<caliper_gfx::VulkanDevice> device, VkExtent2D extent,
                                        int fd, std::string* error);
-
-// The child records each frame in one pass with the format and sample count of
-// the offscreen canvas pass (linux_vulkan_targets.h), thus the ImGui pipeline of
-// the canvas can draw in it. finish() releases the slot to
-// VK_QUEUE_FAMILY_EXTERNAL and waits for the fence with no limit, where the Mac
-// child calls waitUntilCompleted.
-class SlotWriter {
-public:
-    static std::unique_ptr<SlotWriter> create(std::shared_ptr<caliper_gfx::VulkanDevice> device,
-                                              std::string* error);
-    SlotWriter(const SlotWriter&) = delete;
-    SlotWriter& operator=(const SlotWriter&) = delete;
-    ~SlotWriter();
-
-    VkRenderPass pass() const { return pass_; }
-    // The command buffer inside the cleared pass, or VK_NULL_HANDLE.
-    VkCommandBuffer begin(const SlotImage& slot, const VkClearColorValue& clear);
-    bool finish(const SlotImage& slot);
-
-private:
-    explicit SlotWriter(std::shared_ptr<caliper_gfx::VulkanDevice> device) : device_(std::move(device)) {}
-    std::shared_ptr<caliper_gfx::VulkanDevice> device_;
-    VkRenderPass pass_ = VK_NULL_HANDLE;
-    VkCommandPool pool_ = VK_NULL_HANDLE;
-    VkCommandBuffer command_ = VK_NULL_HANDLE;
-    VkFence fence_ = VK_NULL_HANDLE;
-};
 
 // The app acquires each new front slot from VK_QUEUE_FAMILY_EXTERNAL on the
 // renderer queue, from the display thread. A fence signal from vkQueueSubmit
@@ -113,7 +91,7 @@ private:
 
 // Sends one reply. A descriptor goes only with the first bytes, and this call
 // closes it after the send, also after a failure. Linux has no SO_NOSIGPIPE,
-// thus each send uses MSG_NOSIGNAL, as in src/protocol/net/ws.cpp.
+// thus each send uses MSG_NOSIGNAL, as in src/protocol/net/platform/sockets_posix.h.
 bool send_reply(int socket, const Reply& reply, int fd);
 
 // The app reads the frame socket only through receive(), because recv() on

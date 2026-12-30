@@ -28,10 +28,6 @@ namespace {
 
 using nlohmann::json;
 
-constexpr std::size_t kMaxFormatChars = 1024;   // limits::kFormatChars
-constexpr std::size_t kMaxFields = 16;          // limits::kFormatFields
-constexpr std::size_t kMaxOutputChars = 1024;
-constexpr int kMaxPrecision = 20;
 constexpr const char* kDash = "\xE2\x80\x93";        // U+2013, the value is missing
 constexpr const char* kEllipsis = "\xE2\x80\xA6";    // U+2026, the output was cut
 

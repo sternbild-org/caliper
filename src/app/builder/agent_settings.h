@@ -362,6 +362,12 @@ FirstLaunchLayout layout_first_launch_setup(const FirstLaunchLayoutInput& in, co
 
 // ---- the component ----------------------------------------------------------------------
 
+// The words of the permissions, in this section and in the notes and the notice of
+// app_session.h: the two kinds of agent, and the button that ends a saved rule.
+inline constexpr const char* kChatAgentLabel = "Side chat";
+inline constexpr const char* kMcpAgentsLabel = "MCP clients";
+inline constexpr const char* kRevokeRule = "Revoke";
+
 // What the Permissions section reads and changes, through the session
 // (Session::agent_mode() and its neighbours). "chat" and "mcp" name whose
 // mode; a mode is "ask", "accept_edits", "read_only" or "allow_all". Unset

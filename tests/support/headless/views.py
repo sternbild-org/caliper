@@ -51,14 +51,6 @@ def received(page: Page, view: str) -> float:
     return page.evaluate(f"(n) => ({RECEIVED})(({FIND})(n).debugState())", view)
 
 
-def snapshots_pass(page: Page, view: str, k: int, timeout: float | None = None,
-                   check: Callable[[], None] | None = None) -> None:
-    """Waits until the view has received k more snapshots (see _wait_function for `check`)."""
-    want = received(page, view) + k
-    _wait_function(page, f"([n, want]) => ({RECEIVED})(({FIND})(n).debugState()) >= want",
-                   [view, want], timeout, check)
-
-
 def drawn(page: Page, view: str, frames: int = 2, timeout: float | None = None,
           check: Callable[[], None] | None = None) -> None:
     """Waits until the view has drawn what it holds. The element's own views

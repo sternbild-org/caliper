@@ -88,7 +88,7 @@ On the first call, omit both `session` and `cursor`. On each later call, pass bo
 
 Each workspace session numbers its events from 1. A cursor thus has a meaning only in its own session. If the session ID is absent or different, the command returns `events.other_session` with the current identity in `error.session`. Then read again without a cursor.
 
-The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
+The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. For other calls, the app honors the requested wait time after the frame thread takes the request. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
 
 A call can also ask for a snapshot of the [pending approvals, jobs and app state](../reference/wire-protocol.md#command-events). A snapshot returns immediately and replaces the read after a cursor. It ignores the event limit because it must be complete.
 
@@ -218,5 +218,6 @@ If `replacement` names a new ID, follow that ID because the content now needs a 
 If the snapshot omits your ID, the command can already have a result.
 Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
 Its `response` contains the original command result or error.
+Before the decision, the command gives `command.needs_approval` with the same ID in `error.approval`, thus the card still waits.
 Check `response.ok` even after `allowed` because execution can fail.
 If you lose events, request a new snapshot before you continue.

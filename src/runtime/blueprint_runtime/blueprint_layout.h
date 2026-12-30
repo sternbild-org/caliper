@@ -102,11 +102,10 @@ struct BlueprintLayout {
 // or whose index is out of range, shows its first tab.
 using BlueprintTabChoice = std::map<std::string, int>;
 
-// The minimum size of a node. With the blueprint, a leaf that names a control
-// has the minimum of a control: min_control_w by its height.
-BlueprintRect blueprint_layout_min_size(const caliper_builder::blueprint::LayoutNode& node, const BlueprintLayoutMetrics& m);
+// The minimum size of a node. A leaf that names a control has the minimum of a
+// control: min_control_w by its height.
 BlueprintRect blueprint_layout_min_size(const caliper_builder::blueprint::LayoutNode& node, const BlueprintLayoutMetrics& m,
-                              const caliper_builder::blueprint::Blueprint* blueprint);
+                              const caliper_builder::blueprint::Blueprint& blueprint);
 // The height a node takes in a vertical split when everything in it is a
 // control: a control leaf's height, the tallest child of a horizontal split
 // of such nodes, the children of a vertical one with their gaps. Empty when
@@ -124,12 +123,11 @@ BlueprintLayout compute_blueprint_layout(const caliper_builder::blueprint::Layou
 // after the gaps: two children with `ratio`, more children equally, each at
 // least its minimum while the length allows, else in proportion to the
 // minimums. Whole pixels that sum to the length.
-std::vector<float> blueprint_layout_shares(float length, const std::vector<float>& mins, double ratio);
-// The same with the weights of a split's `shares`, one per child: each child
+// `weights` holds a split's `shares`, one per child: each child
 // takes its weight's part of the length, a child whose part falls below its
 // minimum keeps the minimum, and the others share the rest again by their
-// weights. Empty weights, or a count that differs from the minimums', give
-// the function above.
+// weights. Empty weights, or a count that differs from the minimums', leave
+// `ratio` or the even split in place.
 std::vector<float> blueprint_layout_shares(float length, const std::vector<float>& mins, double ratio,
                                       const std::vector<double>& weights);
 

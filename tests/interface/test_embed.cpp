@@ -6,9 +6,10 @@
 // canvas, double attach) that must fail HONESTLY, never crash.
 //
 // One CaliperCore per process (v0), so every case pairs create with shutdown.
-// The pixel cases skip when no Metal device is present (offscreen attach
-// fails) — counted and reported as Skipped, a failure under
-// CALIPER_REQUIRE_GPU=1 (../support/gpu_skip.h), mirroring the gfx suite.
+// The cases that attach a canvas are the doctest suite `gpu`, with an entry of
+// their own. They skip when the machine has no device (offscreen attach fails):
+// counted and reported as Skipped, a failure under CALIPER_REQUIRE_GPU=1
+// (../support/gpu_skip.h), mirroring the gfx suite.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "embed_fixture.h"
 #include "platform/embed_host.h"
@@ -114,7 +115,8 @@ TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
     caliper_core_shutdown(core);
 }
 
-TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown") {
+TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown" *
+          doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -157,7 +159,7 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
     caliper_core_shutdown(core);
 }
 
-TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its renderer") {
+TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its renderer" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCanvasDesc c = offscreen_desc(16, 16);
     for (int canvas = 1; canvas <= 32; ++canvas) {
@@ -207,7 +209,7 @@ void record_fault(void*, const char* id, const char*) {
 }
 }  // namespace
 
-TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_init)") {
+TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_init)" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -245,7 +247,7 @@ TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_ini
 }
 
 #ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
-TEST_CASE("embed/reload: load a different id after active swaps instruments") {
+TEST_CASE("embed/reload: load a different id after active swaps instruments" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -288,7 +290,7 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments") {
 }
 #endif
 
-TEST_CASE("embed/reload: a failed load after an active instrument leaves NO instrument") {
+TEST_CASE("embed/reload: a failed load after an active instrument leaves NO instrument" * doctest::test_suite("gpu")) {
     g_fault_count = 0;
     g_last_fault_id.clear();
 
@@ -363,7 +365,7 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
 // byte-stable across hosts. DELTA from §7's literal ideal: bridge-upload layer,
 // not the final windowed composite (stated in the L2b report).
 TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact "
-          "vs the shared CPU reference") {
+          "vs the shared CPU reference" * doctest::test_suite("gpu")) {
     using namespace caliper_host;
 
     CaliperCoreDesc d = base_desc();
@@ -680,10 +682,17 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
 namespace {
 std::mutex  g_log_mu;
 std::string g_log_capture;
-void capture_log_fn(void*, int /*level*/, const char* msg) {
+int         g_instrument_log_level = -1;   // the level of the last "[instrument] " line
+void capture_log_fn(void*, int level, const char* msg) {
     std::lock_guard<std::mutex> lk(g_log_mu);
-    g_log_capture += (msg ? msg : "");
+    const std::string line = msg ? msg : "";
+    if (line.rfind("[instrument] ", 0) == 0) g_instrument_log_level = level;
+    g_log_capture += line;
     g_log_capture += "\n";
+}
+int instrument_log_level() {
+    std::lock_guard<std::mutex> lk(g_log_mu);
+    return g_instrument_log_level;
 }
 std::string drain_log_capture() {
     std::lock_guard<std::mutex> lk(g_log_mu);
@@ -724,6 +733,29 @@ TEST_CASE("embed/log: with log_fn installed, a log.v1 line reaches the sink "
     caliper_core_shutdown(core);
 }
 
+// The host treats a level outside 0 to 3 as CALIPER_LOG_INFO (caliper/services/log_v1.h), also for the log_fn.
+TEST_CASE("embed/log: log_fn receives each declared level, and INFO for a level outside the range") {
+    CaliperCoreDesc d = base_desc();
+    d.log_fn = &capture_log_fn;
+    CaliperCore* core = caliper_core_create(&d);
+    REQUIRE(core != nullptr);
+
+    auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
+    REQUIRE(log != nullptr);
+
+    const std::pair<int, int> levels[] = {{-1, CALIPER_LOG_INFO},  {CALIPER_LOG_DEBUG, CALIPER_LOG_DEBUG},
+                                          {4, CALIPER_LOG_INFO},   {CALIPER_LOG_INFO, CALIPER_LOG_INFO},
+                                          {99, CALIPER_LOG_INFO},  {CALIPER_LOG_WARN, CALIPER_LOG_WARN},
+                                          {-99, CALIPER_LOG_INFO}, {CALIPER_LOG_ERROR, CALIPER_LOG_ERROR}};
+    for (const auto& [given, expected] : levels) {
+        CAPTURE(given);
+        log->log(static_cast<CaliperLogLevel>(given), "level probe");
+        CHECK(instrument_log_level() == expected);
+    }
+
+    caliper_core_shutdown(core);
+}
+
 TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path unchanged)") {
     CaliperCoreDesc d = base_desc();   // no log_fn: the caliper exe configuration
     CaliperCore* core = caliper_core_create(&d);
@@ -745,7 +777,7 @@ TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path uncha
 }
 
 TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sink, "
-          "not stderr") {
+          "not stderr" * doctest::test_suite("gpu")) {
     reset_log_capture();
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
@@ -854,7 +886,7 @@ TEST_CASE("embed/views: colormap_lut ABI == the bridge's internal LUTs") {
 }
 
 TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs the "
-          "CPU colormap reference") {
+          "CPU colormap reference" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -904,7 +936,7 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
 }
 
 
-TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing else") {
+TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing else" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);
@@ -942,7 +974,7 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
     caliper_core_shutdown(core);
 }
 
-TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean") {
+TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
     CaliperCore* core = caliper_core_create(&d);
     REQUIRE(core != nullptr);

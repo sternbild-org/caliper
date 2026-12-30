@@ -10,7 +10,6 @@
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
 
-#include <algorithm>
 #include <string>
 
 namespace caliper_builder::mcp {
@@ -68,9 +67,6 @@ Error status_error(const HttpResponse& r, const std::string& what) {
                     what};
         case 403: return {caliper_codes::kMcpForbidden, api_name + " refused the request (403): " + msg, what};
         case 503: return {caliper_codes::kMcpAppBusy, "The app is busy or closing (503): " + msg + ". Retry in a moment.", what};
-        case 504:
-            return {caliper_codes::kMcpAppTimeout, "The app did not take the request in time (504): " + msg + ". Retry in a moment.",
-                    what};
         default:
             return {caliper_codes::kMcpHttpError, api_name + " answered " + std::to_string(r.status) + ": " + msg, what};
     }
@@ -286,6 +282,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/info";
     } else if (d.name == "app.instruments") {
         route = Route::instruments;
+        limits.unbounded_first_byte_wait = true;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/instruments";
     } else {
         auto answer = post(d.name, args, cancel, turn_id);
@@ -305,6 +302,8 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     const HttpResponse& r = s.response;
 
     if (route == Route::capture) {
+        if (r.status == 504)
+            return tool_error_result({caliper_codes::kCaptureTimeout, server_message(r), req.method + " " + req.target});
         if (r.status == 501)
             return tool_error_result({caliper_codes::kCaptureUnavailable,
                                       "The renderer cannot capture this frame. " + server_message(r),
@@ -340,18 +339,8 @@ CommandResult AppClient::post(const std::string& name, const json& args, const s
     req.body = dump(args);
     req.headers.push_back({"Content-Type", "application/json"});
     req.headers.push_back({"X-Caliper-Origin", options_.origin});
-    if (name == "events.wait" && args.contains("follow") && args["follow"] == true) {
-        // A job can take longer than any transport silence window.
-        limits.follow_events = true;
-    } else if (name == "events.wait") {
-        // A long poll (design/instruments.md, Long Poll): the app holds
-        // the call up to timeout_s, 10 when absent and 60 at most, and
-        // the client waits that long plus the margin of an API v0 call.
-        const auto t = args.find("timeout_s");
-        const double wait_s = t != args.end() && t->is_number() ? std::clamp(t->get<double>(), 0.0, 60.0) : 10.0;
-        limits.read_timeout_ms = static_cast<int>(wait_s * 1000.0) + std::max(options_.app_timeout_ms, 0);
-        limits.total_timeout_ms = 0;
-    }
+    // The frame thread and the command layer can both wait without socket traffic.
+    limits.unbounded_first_byte_wait = true;
     if (!turn_id.empty() && options_.origin == "mcp")
         req.headers.push_back({"X-Caliper-Turn", command_sha256_hex(turn_id)});
     auto sent = send(req, limits, cancel);

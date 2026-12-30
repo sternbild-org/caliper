@@ -55,10 +55,12 @@ endif()
 add_library(caliper_platform STATIC src/core/platform/device_query.cpp)
 target_link_libraries(caliper_platform PRIVATE caliper_device)
 if(APPLE)
-    # The event tap measures input on the Mac and retains Cocoa objects with ARC.
-    add_library(caliper_mouse_latency STATIC src/core/platform/mouse_latency_mac.mm)
+    # The AppKit pressure monitor retains Cocoa objects with ARC.
+    add_library(caliper_mouse_latency STATIC
+        src/core/platform/mouse_latency.cpp
+        src/core/platform/mouse_latency_mac.mm)
     target_include_directories(caliper_mouse_latency PUBLIC ${PROJECT_SOURCE_DIR}/src)
-    target_compile_options(caliper_mouse_latency PRIVATE -fobjc-arc)
+    target_compile_options(caliper_mouse_latency PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(caliper_mouse_latency PRIVATE glfw imgui "-framework Cocoa")
     target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_mac.mm)
     target_link_libraries(caliper_platform PRIVATE caliper_stores
@@ -122,7 +124,7 @@ if(BUILD_TESTS)
     else()
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_linux.cpp)
     endif()
-    caliper_module_tests(stores SOURCES src/core/stores/tests/test_metrics_store.cpp
+    caliper_module_tests(stores KEEP_MAC SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp src/core/stores/tests/test_store_lock.cpp
         src/core/stores/tests/test_sql_example.cpp LIBS caliper_stores caliper_test_run_marker)

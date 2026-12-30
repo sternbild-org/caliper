@@ -17,7 +17,6 @@
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
-#include <backends/imgui_impl_vulkan.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -25,7 +24,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <memory>
 #include <string>
 #include <thread>
@@ -34,9 +32,6 @@ using namespace caliper_host;
 
 namespace caliper_surface {
 namespace {
-
-// The clear color of the Mac child.
-constexpr VkClearColorValue kClear{{0.05f, 0.05f, 0.08f, 1.0f}};
 
 enum class RequestRead { complete, closed, failed };
 
@@ -93,8 +88,6 @@ int serve(char** argv) {
     if (!device || !device_ids(*device, ids) || ids != expected)
         fault("The instrument process opened a different Vulkan device than the app.");
     std::string error;
-    auto writer = SlotWriter::create(device, &error);
-    if (!writer) fault(error);
     services_set_renderer(renderer.get());
     std::string service_error;
     if (!service::start_client(STDIN_FILENO, &service_error)) fault(service_error);
@@ -157,7 +150,7 @@ int serve(char** argv) {
         if (!slot || slot->extent.width != size.width || slot->extent.height != size.height) {
             // The fence of the last frame ended each use of the old image.
             slot.reset();
-            slot = create_slot(device, size, writer->pass(), &error);
+            slot = create_slot(device, size, vulkan->canvas_pass(), &error);
             if (!slot) fault("Could not create the instrument surface.");
             descriptor = export_slot(*slot);
             if (descriptor < 0) fault("Could not transfer the instrument surface.");
@@ -167,28 +160,13 @@ int serve(char** argv) {
         io.DisplaySize = {r.x, r.y};
         io.DisplayFramebufferScale = {r.scale_x, r.scale_y};
         if (r.frame.delta_sec > 0) io.DeltaTime = r.frame.delta_sec;
-        // This frame draws outside the canvas render, thus the canvas records no
-        // last use of a sampled texture. That is safe only because each frame
-        // waits for its fence before the next canvas_new_frame().
         renderer->canvas_new_frame();
         layout.apply(dock_space_over_work_area(0, ImGuiDockNodeFlags_PassthruCentralNode));
         layout.begin_instrument_frame();
         if (!loader.frame(index, r.frame)) fault(loader.at(index).status_text);
         layout.end_instrument_frame();
-        ImGui::Render();
-        auto cmd = writer->begin(*slot, kClear);
-        if (!cmd) fault("Could not record the instrument frame.");
-        // The ImGui backend calls volk globals. The renderer binds them to its
-        // device for each use (Display::bind), and an instrument can load
-        // another device during its frame.
-        if (volkGetLoadedInstance() != device->instance) volkLoadInstanceOnly(device->instance);
-        if (volkGetLoadedDevice() != device->device) volkLoadDevice(device->device);
-        try {
-            ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
-        } catch (const std::exception& e) {
-            fault(e.what());
-        }
-        if (!writer->finish(*slot)) fault("Vulkan could not draw the instrument frame.");
+        const auto release = [&slot](VkCommandBuffer command) { release_slot(*slot, command); };
+        if (!vulkan->canvas_render_to({slot->framebuffer, slot->extent, release}, error)) fault(error);
         ready.captures_escape = io.WantTextInput || ImGui::IsPopupOpen(nullptr,
             ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
         if (!send_reply(STDIN_FILENO, ready, descriptor)) break;
@@ -200,7 +178,6 @@ int serve(char** argv) {
     loader.close_all();
     // Each frame waited for its fence, thus the device is idle for these objects.
     for (auto& slot : slots) slot.reset();
-    writer.reset();
     device.reset();
     services_set_renderer(nullptr);
     renderer->canvas_shutdown();
