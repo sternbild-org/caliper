@@ -65,7 +65,9 @@ class ReachTests(unittest.TestCase):
         cases.assert_any_call("web", ["--project=webgpu", "--grep", "@long", "test/view.spec.ts"])
 
     @patch.object(check_reach, "tracked", return_value=[])
-    @patch.object(check_reach, "browser_cases", return_value=["js-scene.spec.ts:1:1", "js-scene.spec.ts:2:1"])
+    @patch.object(check_reach, "browser_cases", return_value=[
+        "[swiftshader] › js-scene.spec.ts:1:1 › draws", "[swiftshader] › js-scene.spec.ts:2:1 › reports",
+    ])
     def test_only_the_browser_archive_check_reaches_the_installed_scene(self, cases, _tracked):
         command = "node tools/package/check-js.mjs"
         rows = check_reach.browser_suites([
@@ -73,7 +75,7 @@ class ReachTests(unittest.TestCase):
             ("views", command + " --browser"),
             ("other", "node other.mjs --browser"),
         ])
-        for case in cases.return_value:
+        for case in ("js-scene.spec.ts:1:1 › draws", "js-scene.spec.ts:2:1 › reports"):
             self.assertEqual(rows["tests/install/" + case], {"views"})
         cases.assert_any_call("tests/install", ["--project=swiftshader", "js-scene.spec.ts"])
 

@@ -148,7 +148,8 @@ def browser_suites(steps):
             if line.lstrip().startswith("node "):
                 args = shlex.split(line, comments=True)
                 if args[:2] == ["node", "tools/package/check-js.mjs"] and "--browser" in args[2:]:
-                    for case in browser_cases("tests/install", ["--project=swiftshader", "js-scene.spec.ts"]):
+                    for entry in browser_cases("tests/install", ["--project=swiftshader", "js-scene.spec.ts"]):
+                        _, case = browser_entry(entry)
                         covered["tests/install/" + case].add(job)
                 continue
             if "npm run test:browser " not in line and "npx playwright test " not in line:
