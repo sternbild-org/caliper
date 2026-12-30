@@ -25,7 +25,7 @@ cmake --install cmake-build-notorch --prefix <prefix> --component cpp
 
 Both `caliper_producer_shared` and `caliper_embed` install optionally when built, so a headless build of `caliper_cpp` alone also installs cleanly. On Apple Silicon macOS, release archives also distribute the prebuilt prefix as `Caliper-cpp-macos-arm64.tar.gz`. Extracting that archive into `<dir>` creates a top-level `caliper-cpp/` prefix folder, so pass `-DCMAKE_PREFIX_PATH=<dir>/caliper-cpp` to CMake. The `cpp` component places these files under `<prefix>`:
 
-<!-- by hand: The install() rules in cmake/CaliperPackage.cmake select files and target outputs. -->
+<!-- by hand: The install() rules in cmake/CaliperPackage.cmake and src/compute/device/metal/CMakeLists.txt select files and target outputs. -->
 | Destination | Install Rule | Output Name or Files | Contents |
 |---|---|---|---|
 | `lib/` | `LIBRARY` | `caliper_cpp` | Headless C++17 sender, `libcaliper_cpp.dylib` on macOS or `libcaliper_cpp.so` on Linux |
@@ -36,10 +36,12 @@ Both `caliper_producer_shared` and `caliper_embed` install optionally when built
 | `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_device.hpp, run_link.hpp` | Device and run interfaces |
 | `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_tensor.hpp` | Tensor adapter |
 | `include/caliper-cpp/caliper/detail/` | `FILES` | `local_stream.hpp, torch_stream.hpp` | Linux stream headers |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `torch_submit.hpp` | Metal queue hook for LibTorch on macOS |
 | `lib/` | `LIBRARY OPTIONAL` | `caliper_embed` | macOS view runtime `libcaliper_embed.dylib` |
 | `lib/` | `ARCHIVE OPTIONAL` | `caliper_embed` | Windows import library `caliper_embed.lib` |
 | `bin/` | `RUNTIME OPTIONAL` | `caliper_embed` | Windows view runtime `caliper_embed.dll` |
 | `include/caliper-cpp/caliper/` | `FILES` | `embed.hpp, rgba_image.hpp, embed.h, live.h, live_views.h, tensor.h, arrow_c.h` | C++17 wrapper and C headers when the build defines the embed target on macOS or Windows |
+| `include/caliper-cpp/caliper/detail/` | `FILES` | `png.hpp` | PNG encoder header for the same target |
 | `include/caliper-cpp/caliper/services/` | `DIRECTORY` | `sdk/instrument/include/caliper/services/` | Service headers for the same target |
 | `lib/cmake/Caliper/` | `EXPORT` | `CaliperTargets.cmake` | Sender target |
 | `lib/cmake/Caliper/` | `FILES` | `CaliperConfig.cmake, CaliperConfigVersion.cmake` | Package configuration and version |
