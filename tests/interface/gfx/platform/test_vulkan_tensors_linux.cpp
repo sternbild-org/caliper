@@ -78,6 +78,37 @@ struct MapSource {
     }
 };
 
+// A renderer with no window, beside the renderer of the test window and on its device.
+struct Canvas {
+    ImGuiContext* window = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    std::unique_ptr<HostRenderer> renderer = make_vulkan_renderer();
+    std::unique_ptr<TensorBridge> bridge;
+    Backend backend;
+
+    Canvas() {
+        ImGui::SetCurrentContext(context);
+        REQUIRE(renderer->canvas_init(nullptr, HostRenderer::CANVAS_OFFSCREEN, 64, 64));
+        bridge = std::make_unique<TensorBridge>(*renderer);
+        backend.bridge = bridge.get();
+        backend.renderer = renderer.get();
+        backend.readback = [this](CaliperTextureId id, int w, int h) { return renderer->debug_readback_rgba8(id, w, h); };
+    }
+    Canvas(const Canvas&) = delete;
+    ~Canvas() {
+        bridge.reset();
+        renderer->canvas_shutdown();
+        ImGui::DestroyContext(context);
+        ImGui::SetCurrentContext(window);
+    }
+    void draw(CaliperTextureId id) {
+        ImGui::GetIO().DisplaySize = ImVec2(64, 64);
+        renderer->canvas_new_frame();
+        ImGui::GetBackgroundDrawList()->AddImage(ImTextureID(id), ImVec2(0, 0), ImVec2(64, 64));
+        renderer->canvas_render();
+    }
+};
+
 // The memory that this renderer shares with CUDA. While `full` is set, Vulkan refuses each new allocation of
 // it, and the release of one ends that.
 struct SharedMemory {
@@ -197,13 +228,35 @@ TEST_CASE("gfx/Linux tensors: an update follows its stream, and neither the call
     CHECK(bk.renderer->copy_count().bytes == copies.bytes);
 }
 
+TEST_CASE("gfx/Linux tensors: the first texture of a renderer never waits for a stream that holds work") {
+    if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
+    Backend bk = new_vk_backend();
+    MapSource first(64, 48, 0), second(40, 30, 1);
+    HeldStream model;
+    Stream instrument;
+    const auto id = first.texture(bk, instrument.stream);
+    vk_draw_frame(bk.renderer, id);
+    CHECK(bk.readback(id, first.w, first.h) == first.pixels);
+    CHECK(model.held());
+    {
+        // A panel capture starts a second renderer in a frame of the first one.
+        Canvas canvas;
+        const auto other = second.texture(canvas.backend, instrument.stream);
+        canvas.draw(other);
+        CHECK(canvas.backend.readback(other, second.w, second.h) == second.pixels);
+        CHECK(model.held());
+        // The release of its objects waits for each stream.
+        model.open();
+        canvas.backend.bridge->release_texture(other);
+    }
+    bk.bridge->release_texture(id);
+}
+
 TEST_CASE("gfx/Linux tensors: a texture can go while its kernel still waits") {
     if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
     Backend bk = new_vk_backend();
     const int w = 256, h = 256;
-    MapSource source(w, h, 0), other(8, 8, 1);
-    // The first image of a renderer loads the kernels, and CUDA waits for each stream in that call.
-    const auto kept = other.texture(bk);
+    MapSource source(w, h, 0);
     {
         HeldStream stream;
         bk.bridge->release_texture(source.texture(bk, stream.stream));
@@ -216,8 +269,7 @@ TEST_CASE("gfx/Linux tensors: a texture can go while its kernel still waits") {
     vk_draw_frame(bk.renderer, 0);
     const auto id = source.texture(bk);
     CHECK(bk.readback(id, w, h) == source.pixels);
-    CHECK(bk.readback(kept, other.w, other.h) == other.pixels);
-    for (const auto texture : {id, kept}) bk.bridge->release_texture(texture);
+    bk.bridge->release_texture(id);
 }
 
 TEST_CASE("gfx/Linux tensors: the release of a repeated size never waits for a stream that holds work") {
@@ -477,6 +529,61 @@ TEST_CASE("gfx/Linux tensors: an imported allocation follows its stream at each 
     CHECK(bk.renderer->copy_count().copies == copies.copies);
 }
 
+TEST_CASE("gfx/Linux tensors: a new font page and new glyphs never wait for a stream that holds work") {
+    if (!blocks_ready()) return;
+    Backend bk = new_vk_backend();
+    const MapSource first(24, 20, 0);
+    CudaBlock block(first.tensor.bytes);
+    REQUIRE(block.ok);
+    const auto id = first.texture(bk);
+    const auto allocation = bk.bridge->import_allocation(block.os_handle, block.size, kBlockExport.bridge_type);
+    REQUIRE(allocation != 0);
+    // The first frame of the renderer makes the page, and the next one adds glyphs to it.
+    int generation = 0;
+    for (const char* text : {"old", "gym"}) {
+        CAPTURE(text);
+        const MapSource next(first.w, first.h, ++generation);
+        HeldStream model;
+        model.copy(block.va, next.tensor);
+        auto t = described(next.tensor, model.stream);
+        t.data = nullptr;
+        REQUIRE(bk.bridge->update_texture_from_alloc(id, allocation, 0, &t));
+        bk.renderer->new_frame();
+        ImGui::GetBackgroundDrawList()->AddImage(ImTextureID(id), ImVec2(0, 0), ImVec2(32, 32));
+        ImGui::GetBackgroundDrawList()->AddText(ImVec2(0, 40), IM_COL32_WHITE, text);
+        const auto* page = ImGui::GetIO().Fonts->TexData;
+        CHECK(page->Status == (generation == 1 ? ImTextureStatus_WantCreate : ImTextureStatus_WantUpdates));
+        bk.renderer->render(64, 64);
+        CHECK(page->Status == ImTextureStatus_OK);
+        CHECK(model.held());
+        model.open();
+        CHECK(bk.readback(id, next.w, next.h) == next.pixels);
+    }
+    bk.bridge->release_allocation(allocation);
+    bk.bridge->release_texture(id);
+}
+
+TEST_CASE("gfx/Linux canvas: glyphs that a later frame adds to a font page draw as in a new page") {
+    if (!caliper_test::vulkan_available()) CALIPER_SKIP_NO_GPU("no Vulkan ICD");
+    const auto capture = [](const Backend& bk, const char* text) {
+        REQUIRE(bk.renderer->window_capture_request());
+        bk.renderer->new_frame();
+        ImGui::GetBackgroundDrawList()->AddText(ImVec2(2, 2), IM_COL32_WHITE, text);
+        bk.renderer->render(64, 64);
+        std::vector<uint8_t> pixels;
+        int w = 0, h = 0;
+        auto got = HostRenderer::WindowCapture::Pending;
+        while (got == HostRenderer::WindowCapture::Pending) got = bk.renderer->window_capture_poll(&pixels, &w, &h);
+        REQUIRE(got == HostRenderer::WindowCapture::Ready);
+        return pixels;
+    };
+    const auto new_page = capture(new_vk_backend(), "gym");
+    const Backend bk = new_vk_backend();
+    const auto other = capture(bk, "old");
+    CHECK(capture(bk, "gym") == new_page);
+    CHECK(other != new_page);
+}
+
 TEST_CASE("gfx/Linux tensors: a refused import keeps no descriptor, and an accepted one keeps its own") {
     if (!blocks_ready()) return;
     Backend bk = vk_backend();
@@ -504,7 +611,7 @@ TEST_CASE("gfx/Linux tensors: a refused import keeps no descriptor, and an accep
 
 TEST_CASE("gfx/Linux tensors: a graph capture of the model stays whole while textures come and go") {
     if (!vk_cuda_ready()) CALIPER_SKIP_NO_GPU("no CUDA interop / not single-GPU");
-    Backend bk = new_vk_backend();  // its first image loads the kernels
+    Backend bk = new_vk_backend();  // it has no unused objects of an earlier case
     SharedMemory memory(bk.renderer);
     const MapSource source(40, 30, 0), larger(200, 120, 1);
     const CudaTensor captured(source.values.data(), source.values.size() * sizeof(float));

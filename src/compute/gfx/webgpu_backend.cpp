@@ -40,7 +40,7 @@
 //                             as the earlier renderer does for imgui_impl_wgpu; the rest is released.
 //   on_write_buffer           wgpuQueueWriteBuffer. The queue orders it after earlier submits, so
 //                             in_use changes nothing here.
-//   on_write_texture          wgpuQueueWriteTexture of the whole texture with the caller's row pitch.
+//   on_write_texture          wgpuQueueWriteTexture of the region with the caller's row pitch.
 //   on_mapped                 nullptr: a browser has no persistent mapping (kCapPersistentMap unset).
 //   on_import_buffer          host memory only: a new or spare buffer and one wgpuQueueWriteBuffer,
 //                             route copied-from-host with the bytes copied and the reason. A browser
@@ -470,16 +470,18 @@ bool WebGpuBackend::on_create_texture(uint32_t slot, const TextureDesc& d, std::
     return true;
 }
 
-bool WebGpuBackend::on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool, std::string* error) {
+bool WebGpuBackend::on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                                     const void* data, uint32_t row_pitch, bool, std::string* error) {
     Tex* t = at(textures_, slot);
     if (!t || !t->texture) { *error = "Missing WebGPU texture"; return false; }
     WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     dst.texture = t->texture;
+    dst.origin = {x, y, 0};
     WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
     layout.bytesPerRow = row_pitch;
-    layout.rowsPerImage = t->h;
-    const WGPUExtent3D size{t->w, t->h, 1};
-    const size_t bytes = size_t(row_pitch) * (t->h - 1) + size_t(t->w) * texel_bytes(t->format);
+    layout.rowsPerImage = h;
+    const WGPUExtent3D size{w, h, 1};
+    const size_t bytes = size_t(row_pitch) * (h - 1) + size_t(w) * texel_bytes(t->format);
     wgpuQueueWriteTexture(queue_, &dst, data, bytes, &layout, &size);
     return true;
 }

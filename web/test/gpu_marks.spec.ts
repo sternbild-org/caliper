@@ -1,3 +1,4 @@
+// Checks that lasso selections agree across GPU views and the browser copy.
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';

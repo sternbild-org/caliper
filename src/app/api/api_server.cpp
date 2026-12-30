@@ -21,6 +21,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -804,23 +805,12 @@ std::pair<int, std::string> launch_answer(const std::string& envelope) {
     return {code == caliper_codes::kAppInstrumentNotFound ? 404 : 409, out.dump()};
 }
 
-// A read that waits for the next event or the next frame, with no time limit.
-bool follows_without_bound(const CommandRequest& request) {
-    if (request.name != "events.wait" && request.name != "page.snapshot") return false;
-    caliper_net::Json args;
-    std::string why;
-    if (!caliper_net::Json::parse(request.args.data(), request.args.size(), &args, &why, kMaxJsonDepth)) return false;
-    const auto* follow = args.find("follow");
-    return follow && follow->is_bool() && follow->as_bool();
-}
-
 struct Server::Impl {
     struct Pending {
         ConnId conn = 0;
-        Call::Kind kind = Call::Kind::Instruments;
-        uint64_t deadline_ms = 0;
+        std::optional<uint64_t> deadline_ms;
         bool layer = false;              // a command request or an approval lookup
-        bool read_wait = false;  // A disconnect must release even a bounded poll.
+        bool read_wait = false;          // a held read ends when its client leaves
         // The frame thread took it, and only its owner states the result: a command in the command layer,
         // or a capture that a frame has or drew.
         bool held = false;
@@ -1216,7 +1206,6 @@ struct Server::Impl {
                 answer_error(c, 404, "no such endpoint in " + std::string(caliper_names::kProductHttpApiTitle) + " " CALIPER_VERSION_HTTP_API_PREFIX);
                 return;
         }
-        const bool follows = to_layer && !layer.lookup && follows_without_bound(layer.request);
         std::string busy;
         bool no_layer = false;
         bool workspace_changed = false;
@@ -1242,11 +1231,12 @@ struct Server::Impl {
                 const uint64_t ticket = next_ticket++;
                 Pending& p = pending[ticket];
                 p.conn = c;
-                p.kind = call.kind;
-                p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
+                // Only an image or a page snapshot needs a frame before a deadline.
+                if (call.kind == Call::Kind::Capture || layer.request.name == "page.snapshot")
+                    p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
-                p.launch = layer.launch;
                 p.read_wait = to_layer && (layer.request.name == "events.wait" || layer.request.name == "page.snapshot");
+                p.launch = layer.launch;
                 if (to_layer) {
                     layer.ticket = ticket;
                     layer_queue.push_back(std::move(layer));
@@ -1260,9 +1250,8 @@ struct Server::Impl {
         if (workspace_changed) answer_error(c, 409, "the workspace changed before the command arrived");
         else if (no_layer) answer_error(c, 404, "this app has no command layer");
         else if (!busy.empty()) answer_error(c, 503, busy, {{"Retry-After", "1"}});
-        // A request that waits without a bound ends with its client. After another request, a client can end
-        // its sending side and still read the answer.
-        else if (follows) hub->watch_end(c);
+        // A client must keep its sending side open until the answer.
+        else hub->watch_end(c);
     }
 
     // Answers the held commands that the command layer has answered. Called on
@@ -1299,6 +1288,17 @@ struct Server::Impl {
         }
     }
 
+    // Under mu. Remove a queued request, a held read or a capture with no reader.
+    auto discard(std::map<uint64_t, Pending>::iterator it) {
+        const uint64_t ticket = it->first;
+        if (it->second.held && it->second.layer) --held;
+        const auto matches = [ticket](const auto& call) { return call.ticket == ticket; };
+        queue.erase(std::remove_if(queue.begin(), queue.end(), matches), queue.end());
+        layer_queue.erase(std::remove_if(layer_queue.begin(), layer_queue.end(), matches), layer_queue.end());
+        undrawn.erase(std::remove(undrawn.begin(), undrawn.end(), ticket), undrawn.end());
+        return pending.erase(it);
+    }
+
     // Only a call that still needs the frame thread can expire here.
     void on_tick() {
         poll_commands();
@@ -1308,19 +1308,12 @@ struct Server::Impl {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
                 // Once the frame holds a command or a capture, only its owner can state the result.
-                if (it->second.held || it->second.deadline_ms > now) {
+                if (it->second.held || !it->second.deadline_ms || *it->second.deadline_ms > now) {
                     ++it;
                     continue;
                 }
                 late.push_back(it->second.conn);
-                const uint64_t t = it->first;
-                queue.erase(std::remove_if(queue.begin(), queue.end(),
-                                           [t](const Call& q) { return q.ticket == t; }),
-                            queue.end());
-                layer_queue.erase(std::remove_if(layer_queue.begin(), layer_queue.end(),
-                                                 [t](const LayerCall& q) { return q.ticket == t; }),
-                                  layer_queue.end());
-                it = pending.erase(it);
+                it = discard(it);
             }
             publish_counts();
         }
@@ -1596,7 +1589,7 @@ bool Server::start(std::string* err) {
     auto m = std::make_unique<Impl>(opt_, this);
     Impl* p = m.get();
     m->gateway = gateway_;
-    m->audio_lookup = audio_lookup_ ? audio_lookup_ : opt_.lookup_audio;
+    m->audio_lookup = opt_.lookup_audio;
     caliper_net::HubOptions h;
     h.port = opt_.port;
     h.token = opt_.token;
@@ -1608,19 +1601,15 @@ bool Server::start(std::string* err) {
     h.stream_alias = kStreamAlias;
     h.on_request = [p](ConnId c, const HttpRequest& r) { p->on_request(c, r); };
     h.on_disconnect = [this, p](ConnId c) {
-        // Release a reader even if the workspace has no more events or frames.
         {
             std::lock_guard<std::mutex> lock(p->mu);
             for (auto it = p->pending.begin(); it != p->pending.end();) {
-                if (it->second.conn != c || !it->second.read_wait) {
-                    ++it;
-                    continue;
-                }
-                if (it->second.held) --p->held;
-                const auto ticket = it->first;
-                p->layer_queue.erase(std::remove_if(p->layer_queue.begin(), p->layer_queue.end(),
-                    [ticket](const Impl::LayerCall& call) { return call.ticket == ticket; }), p->layer_queue.end());
-                it = p->pending.erase(it);
+                // A held command can still need ready() to submit it after the workspace opens.
+                // Keep its place until it finishes.
+                const auto& request = it->second;
+                const bool keep_command = request.held && request.layer && !request.read_wait;
+                if (request.conn == c && !keep_command) it = p->discard(it);
+                else ++it;
             }
             p->publish_counts();
         }
@@ -1671,7 +1660,7 @@ void Server::stop() {
     for (const auto& connection : m.connections) revoke_token(connection.second);
     impl_.reset();
     // Quit: the browser session and any unused launch code go with the server.
-    end_session("the app stopped its API");
+    end_session(kStopped);
 }
 
 uint16_t Server::port() const { return impl_ ? impl_->hub->port() : 0; }
@@ -1783,13 +1772,6 @@ void Server::reply_audio(uint64_t ticket, AudioClip clip) {
     res.status = 200;
     res.clip = std::move(clip);
     impl_->answer_audio_result(c, std::move(res));
-}
-
-void Server::set_audio_lookup(AudioLookup lookup) {
-    audio_lookup_ = lookup;
-    if (!impl_) return;
-    std::lock_guard<std::mutex> g(impl_->mu);
-    impl_->audio_lookup = std::move(lookup);
 }
 
 void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {

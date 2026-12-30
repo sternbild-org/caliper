@@ -1,3 +1,4 @@
+// Copies host font settings into a private piece context.
 #pragma once
 
 #include <imgui.h>

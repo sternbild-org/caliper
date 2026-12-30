@@ -14,6 +14,8 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/net/ws_client.h"
+#include "protocol/net/ws_server.h"
 
 #include <algorithm>
 #include <atomic>
@@ -182,12 +184,6 @@ public:
     void sub_close(ConnId c, uint32_t sub);
     void series_drop(const std::string& view);
 
-    void publish(int64_t group, std::string view, uint64_t seq, uint64_t stamp_ns, int64_t kind,
-                 std::string axes_json, std::string tile_json, int64_t colormap, uint64_t flags, double vmin,
-                 double vmax, uint64_t stats_ptr, size_t stats_n, int64_t points_dims, int64_t label_count,
-                 int64_t dtype, std::vector<int64_t> shape, uint64_t data_ptr, size_t data_nbytes,
-                 uint64_t aux_ptr, size_t aux_n, std::string cadence_json, bool has_stamp, int64_t stamp_step,
-                 int64_t stamp_wall_ns);
     void publish(int64_t group, std::string view, uint64_t seq, uint64_t stamp_ns, int64_t kind,
                  std::string axes_json, std::string tile_json, int64_t colormap, uint64_t flags, double vmin,
                  double vmax, uint64_t stats_ptr, size_t stats_n, int64_t points_dims, int64_t label_count,

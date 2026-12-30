@@ -303,7 +303,6 @@ CODES: dict[str, str] = {
     "loader.unknown_key": "loader.unknown_key",
     "loader.unsupported": "loader.unsupported",
     "mcp.app_busy": "mcp.app_busy",
-    "mcp.app_timeout": "mcp.app_timeout",
     "mcp.app_unreachable": "mcp.app_unreachable",
     "mcp.bad_api_file": "mcp.bad_api_file",
     "mcp.bad_command_table": "mcp.bad_command_table",
@@ -877,7 +876,6 @@ LOADER_TRUNCATED = "loader.truncated"
 LOADER_UNKNOWN_KEY = "loader.unknown_key"
 LOADER_UNSUPPORTED = "loader.unsupported"
 MCP_APP_BUSY = "mcp.app_busy"
-MCP_APP_TIMEOUT = "mcp.app_timeout"
 MCP_APP_UNREACHABLE = "mcp.app_unreachable"
 MCP_BAD_API_FILE = "mcp.bad_api_file"
 MCP_BAD_COMMAND_TABLE = "mcp.bad_command_table"

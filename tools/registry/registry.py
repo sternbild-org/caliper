@@ -28,6 +28,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Any
 
 if __package__:
@@ -375,6 +376,9 @@ NAMES_RETIRED_SKIP_REL: frozenset[str] = frozenset(
         # tools/package/build_web.py copies these bundles from web/, which the scan reads, and checks that they match.
         "sdk/python/caliper/_web",
         "web/docs-embed/caliper-replay.js",
+        # generate.py in that folder writes these refusals from the texts of the Python codec, which the scan reads, and
+        # sdk/python/tests/test_wire.py checks that they match.
+        "tests/support/fixtures/wire_v3/refusals.json",
         NAMES_REGISTRY_REL,  # The source of every retired word.
         NAMES_DOC_REL,  # Generated from the registry, and it lists every retired word.
         # The tests of tools/site_lists.py hold a copy of registry/names.toml as a fixture.
@@ -913,6 +917,7 @@ def validate_env(data: dict[str, Any]) -> None:
             allowed_areas = ", ".join(ENV_AREAS)
             raise ValueError(f"{ctx}.area must be one of {allowed_areas}, got {area!r}")
 
+        # Only names that standalone tools use need a binding outside the product libraries.
         bindings = entry.get("bindings", [])
         if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
@@ -2146,6 +2151,11 @@ def _retired_scan_reads(skip_rel: frozenset[str]) -> Callable[[str], bool]:
     return reads
 
 
+def _retired_files(root: pathlib.Path) -> Iterator[tuple[str, str]]:
+    """Native registry checks read every selected file without the documentation packages."""
+    return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
+
+
 def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> Iterator[tuple[str, str]]:
     """Count a verified copy only at its source. Keep line numbers for diagnostics."""
     from tools.docs import bound_tables
@@ -2154,7 +2164,7 @@ def _retired_tree_texts(root: pathlib.Path, issues: list[str] | None = None) -> 
         issues = []
     scanned = set()
     pages = []
-    for path, text in git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel())):
+    for path, text in _retired_files(root):
         scanned.add(path)
         if path.startswith("docs/") and path.endswith(".md"):
             pages.append((path, text))
@@ -2241,6 +2251,31 @@ def _interface_strings(suffix: str, rel_file: str, text: str) -> list[str]:
     return [lit for lit in literals if _is_user_facing_literal(lit)]
 
 
+def _package_reexports(text: str) -> set[int]:
+    """A package split needs an explicit import for the API reference. __all__ already counts the export."""
+    from tools.docs.check_api_reference import module_all
+
+    try:
+        tree = ast.parse(text)
+        exports = set(module_all(tree))
+    except (SyntaxError, TypeError, ValueError):
+        return set()  # Count every use if the file or its export list cannot be read.
+
+    # AST columns count UTF-8 bytes. The name scan counts characters from the start of the file.
+    lines = text.encode("utf-8").splitlines(keepends=True)
+    offsets = list(accumulate((len(line.decode("utf-8")) for line in lines), initial=0))
+    positions = set()
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.level != 1 or not node.module:
+            continue
+        for alias in node.names:
+            if alias.asname is None and alias.name in exports:
+                row = alias.lineno - 1
+                prefix = lines[row][:alias.col_offset].decode("utf-8")
+                positions.add(offsets[row] + len(prefix))
+    return positions
+
+
 @dataclass
 class _RetiredHit:
     """The uses of one retired entry in one file."""
@@ -2267,10 +2302,11 @@ def _scan_retired_texts(
 
     uses: dict[str, dict[str, _RetiredHit]] = {entry_id: {} for entry_id in retired}
     for rel_file, text in files:
-        suffix = pathlib.PurePosixPath(rel_file).suffix
+        path = pathlib.PurePosixPath(rel_file)
         prose_lines: list[tuple[int, str]] | None = None
         interface: list[str] | None = None
         line_starts: list[int] | None = None
+        reexports: set[int] | None = None
         folded: str | None = None
         for entry_id, rx, texts, quick, case_sensitive in rules:
             if case_sensitive:
@@ -2286,6 +2322,10 @@ def _scan_retired_texts(
                 positions: dict[str, list[int]] = {}
                 for name in present:
                     starts = _retired_name_positions(text, name, case_sensitive=case_sensitive)
+                    if starts and path.name == "__init__.py" and retired[entry_id].get("renaming"):
+                        if reexports is None:
+                            reexports = _package_reexports(text)
+                        starts = [pos for pos in starts if pos not in reexports]
                     if starts:
                         positions[name] = starts
                 if positions:
@@ -2303,7 +2343,7 @@ def _scan_retired_texts(
                         f"{', '.join(repr(name) for name in sorted(positions))} at line "
                         f"{_format_line_list(line_numbers)}",
                     )
-            elif suffix in NAMES_RETIRED_MARKDOWN_SUFFIXES:
+            elif path.suffix in NAMES_RETIRED_MARKDOWN_SUFFIXES:
                 if prose_lines is None:
                     prose_lines = _markdown_prose_lines(text)
                 found = [(num, len(rx.findall(line))) for num, line in prose_lines]
@@ -2315,7 +2355,7 @@ def _scan_retired_texts(
                     )
             else:
                 if interface is None:
-                    interface = _interface_strings(suffix, rel_file, text)
+                    interface = _interface_strings(path.suffix, rel_file, text)
                 found_counts = [len(rx.findall(lit)) for lit in interface]
                 strings = sum(1 for count in found_counts if count)
                 if strings:
@@ -2329,7 +2369,7 @@ def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str
     """Fail on a use of a retired word outside its allowed paths, for an entry with no rename."""
     final = {entry_id: entry for entry_id, entry in retired.items() if not entry.get("renaming")}
     issues: list[str] = []
-    uses = _scan_retired_texts(_retired_tree_texts(root, issues), final)
+    uses = _scan_retired_texts(_retired_files(root), final)
     for entry_id, entry in final.items():
         for rel_file, hit in sorted(uses[entry_id].items()):
             if not _path_is_allowed(rel_file, entry.get("allowed_paths", [])):
@@ -2903,9 +2943,11 @@ def render_limits_python(data: dict[str, Any]) -> str:
     """Render the fixed limits that declare a copy in the Caliper Py binding."""
     lines = [f"# {gen_banner('limits')}", ""]
     for limit_id, entry in data["limit"].items():
+        # A retired or derived limit cannot supply a current constant at generation time.
         if entry["status"] != "active" or "value" not in entry:
             continue
         if any(copy["file"] == LIMITS_PYTHON_REL for copy in entry["copies"]):
+            # The binding imports uppercase names. Python literals preserve the declared types.
             lines.append(f"{limit_id.upper()} = {entry['value']!r}")
     return "\n".join(lines) + "\n"
 
@@ -3196,6 +3238,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         validate=validate_limits,
         full_targets=(
             FullTarget(rel=LIMITS_DOC_REL, render=render_limits_page),
+            # Check the complete module so that a removed copy cannot leave a stale constant.
             FullTarget(rel=LIMITS_PYTHON_REL, render=render_limits_python),
         ),
         check_copies=check_limits_copies,

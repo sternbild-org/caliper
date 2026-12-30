@@ -53,7 +53,6 @@ struct UiPickKey {
 
     bool operator==(const UiPickKey& o) const;
     bool operator!=(const UiPickKey& o) const { return !(*this == o); }
-    bool operator<(const UiPickKey& o) const;
 };
 
 struct UiPickData {

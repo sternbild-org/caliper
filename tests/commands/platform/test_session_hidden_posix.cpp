@@ -1,23 +1,31 @@
 #include "agent/mcp/loopback_http.h"
+#include "app/api/api_server.h"
 #include "core/blueprint/blueprint.h"
 #include "core/commands/command.h"
 #include "core/commands/journal.h"
 #include "core/session/session.h"
+#include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "support/api_start.h"
 #include "support/app_fixture.h"
 #include "support/app_renderer.h"
+#include "support/app_session_fixture.h"
 #include "support/platform/test_proc_posix.h"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 #include <stb_image.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
+#include <future>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace cb = caliper_builder;
@@ -28,6 +36,60 @@ using caliper_test::inv;
 using caliper_test::read_text;
 using caliper_test::unb64;
 using caliper_test::write_text;
+
+TEST_CASE("app session: the first command runs after its client leaves during workspace open") {
+    TempDir temp("first-command");
+    caliper_host::AppSession app;
+    caliper_host::AppSession::Hooks hooks;
+    std::function<void()> open;
+    hooks.run_job = [&](const auto&, auto work) { open = std::move(work); return std::string(); };
+    app.start(caliper_test::options(temp.str("ws"), false), std::move(hooks));
+    caliper_api::Options options;
+    options.port = 0;
+    options.token = "first-command-test-token";
+    options.info_json = "{}";
+    caliper_api::Server server(options);
+    server.set_command_gateway(app.command_gateway());
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+
+    cb::mcp::HttpRequest request;
+    request.method = "POST";
+    request.target = "/v0/commands/blueprint.new";
+    request.body = R"({"title":"First command"})";
+    request.headers = {{"Authorization", "Bearer " + options.token}, {"Content-Type", "application/json"}};
+    cb::mcp::HttpLimits limits;
+    limits.unbounded_first_byte_wait = true;
+    std::atomic<bool> cancel{false}, done{false};
+    auto client = std::async(std::launch::async, [&] {
+        auto reply = cb::mcp::loopback_http_request("127.0.0.1", server.port(), request, limits, &cancel);
+        done = true;
+        return reply;
+    });
+    while (!server.stats().pending && !done) std::this_thread::yield();
+    server.take();
+    CHECK(app.opening());
+    CHECK(server.stats().commands_held == 1);
+    cancel = true;
+    CHECK(client.get().error.code == caliper_codes::kHttpCancelled);
+    // The hub serves a later request while the workspace is still closed.
+    cb::mcp::HttpRequest info;
+    info.target = "/v0/info";
+    info.headers = {{"Authorization", "Bearer " + options.token}};
+    CHECK(cb::mcp::loopback_http_request("127.0.0.1", server.port(), info, limits).status == 200);
+
+    REQUIRE(open);
+    open();
+    app.frame();
+    REQUIRE_MESSAGE(app.session(), app.open_error());
+    while (server.stats().commands_held) {
+        server.take();
+        app.frame();
+    }
+    const auto blueprint = app.session()->open_blueprint();
+    REQUIRE(blueprint);
+    CHECK(blueprint->blueprint.instrument.title == "First command");
+}
 
 TEST_CASE("app session: the hidden app runs a command script on its workspace and closes it on SIGTERM") {
     const char* exe = caliper_test::app_executable();
@@ -137,6 +199,13 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
         active = status == "ACTIVE";
         if (!active) {
             CAPTURE(instrument_rows.dump());
+            // The instrument process names the first failed operation of its service sockets on the standard error.
+            p.read_some(0);
+            std::string faults;
+            std::istringstream log(p.text);
+            for (std::string line; std::getline(log, line);)
+                if (line.rfind("[instrument] ", 0) == 0) faults += line + "\n";
+            CAPTURE(faults);
             // The script launched the instrument, so only PENDING can still become ACTIVE.
             REQUIRE_MESSAGE(status == "PENDING", "ai.caliperapp.hello-world is " << status);
             // The app is gone, so the status cannot change any more.

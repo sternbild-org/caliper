@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+# The folders that no product folder uses. The files in a `tests` folder of a module use the shared fixtures (check.py).
+NO_PRODUCT = ("tools", "tests", "examples")
 PUBLIC_HEADER = re.compile(r"^\s*set_target_properties\(\w+ PROPERTIES PUBLIC_HEADER \"([^\"]*)\"\)", re.M)
 
 
@@ -81,7 +83,7 @@ def generate():
             allowed.add(owner)
         # Emit explicit denials. Chromium treats unmapped directories as
         # unknown, which also applies to external libraries in this tree.
-        entries = ["-tools"]
+        entries = [f"-{name}" for name in NO_PRODUCT if name != folder.name]
         for name in layers:
             entries.append(("+" if name in allowed - restricted else "-") + name)
             if name in restricted:

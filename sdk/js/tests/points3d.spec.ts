@@ -9,12 +9,13 @@
 
 import { test, type Page } from '@playwright/test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { openRenderers } from './pages.js';
 import { CAMERA } from '../views/camera.js';
 import { PALETTE } from '../colors/colormap.js';
-import { bodyPixels, drawn, expect, serve, shotPath, WEB } from '../../../tests/support/browser/util.js';
-import { HAVE_PYTHON, startProducer, WASM, type Producer } from './producer.js';
+import { testModule } from '../../../tests/interface/browser_module/files.js';
+import { bodyPixels, drawn, expect, JS_DIST, serve, shotPath } from '../../../tests/support/browser/util.js';
+import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../../tests/support/browser/producer.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');
 
@@ -27,20 +28,12 @@ function renderers(project: string): Renderer[] {
   return project === 'canvas2d' || !HAVE_WASM ? ['ts'] : ['ts', 'wasm'];
 }
 
-/** A producer of the scene that also serves test/points3d.html beside the web package's build. */
-async function producer(args: string[]): Promise<Producer & { dir: string }> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'caliper-points3d-'));
-  for (const f of fs.readdirSync(path.join(WEB, 'dist'))) fs.copyFileSync(path.join(WEB, 'dist', f), path.join(dir, f));
-  fs.copyFileSync(path.join(WEB, 'test', 'points3d.html'), path.join(dir, 'points3d.html'));
-  const p = await startProducer(['--dist', dir, '--step-ms', '100000', ...args]);
-  return { ...p, dir, stop: () => { p.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
-}
+/** A producer of the scene, which stays at its first step. */
+const producer = (args: string[]) => startProducer(['--step-ms', '100000', ...args]);
 
 /** The page with one element per renderer, waited on until each has drawn its box. */
 async function open(page: Page, prod: Producer, which: Renderer[]): Promise<void> {
-  const u = new URL(prod.url);
-  await page.setViewportSize({ width: 1200, height: 960 });
-  await page.goto(`${u.origin}/points3d.html?token=${u.searchParams.get('token')}&r=${which.join(',')}`);
+  await openRenderers(page, prod, 'embedding', which);
   await page.waitForFunction((ids) => ids.every((id) => {
     const s = (document.getElementById(id) as El | null)?.debugState();
     return !!s && s.status === 'connected' && !!s.renderer && (id !== 'wasm' || s.wasmReady) &&
@@ -167,19 +160,52 @@ test('the rotate toggle turns the 3-D view until a drag stops it', async ({ page
   }
 });
 
+test('a click puts back its short turn and keeps the wheel zoom of the press', async ({ page }, info) => {
+  const prod = await producer(['--scene', 'clusters']);
+  try {
+    const which = renderers(info.project.name);
+    const camera = async (r: string) => (await state(page, r)).camera as { az: number; el: number; dist: number; target: number[] };
+    // A turn of the wheel in a new page, alone or in a press that ends as a click, and the camera after it.
+    const zoomed = async (r: string, press: boolean) => {
+      await open(page, prod, which);
+      const box = (await page.locator(`#${r}`).locator('.body').boundingBox())!;
+      const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+      const { az, dist } = await camera(r);
+      await page.mouse.move(x, y);
+      if (press) {
+        await page.mouse.down();
+        await page.mouse.move(x + 1, y + 1);
+        await expect.poll(async () => (await camera(r)).az, { message: `${r}: turn` }).not.toBe(az);
+      }
+      await page.mouse.wheel(0, -240);
+      await expect.poll(async () => (await camera(r)).dist, { message: `${r}: zoom` }).not.toBe(dist);
+      if (press) {
+        await page.mouse.up();
+        await expect.poll(async () => (await camera(r)).az, { message: `${r}: turn put back` }).toBe(az);
+      }
+      return camera(r);
+    };
+    for (const r of which) {
+      const wheel = await zoomed(r, false), click = await zoomed(r, true);
+      expect(click, r).toEqual(wheel);
+    }
+  } finally {
+    prod.stop();
+  }
+});
+
 // The WebAssembly points view draws its points with the library piece points@1 on WebGPU, as the
-// app does. The module draws four cases both ways (web/wasm/src/points_parity.cpp): a 2-D lattice
+// app does. The module draws four cases both ways (tests/interface/browser_module/points_parity.cpp): a 2-D lattice
 // of class labels with labels outside 0 to 255 and NaN, 3-D values through viridis with NaN values
 // and the depth cues, a 3-D selection over the dimmed rest, and 20,000 flat 2-D points. It holds the
 // piece's picture to the native match tests' tolerances: a pixel whose 3 x 3 neighbourhood in the
 // initial payload picture holds one colour has that colour, and any other pixel lies within 1 level of a
 // initial payload colour of its neighbourhood. Every case must be drawn by points@1, with none outside.
 test('the WebAssembly points view draws with points@1 as with its initial payload draw, within the match tolerances', async ({ page }, info) => {
-  test.skip(info.project.name === 'canvas2d' || !HAVE_WASM, 'the WebAssembly views need a WebGPU adapter');
-  const files = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
-  const site = await serve(WEB, (name) => (files.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+  test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
+  const site = await serve(JS_DIST, testModule(info));
   try {
-    await page.goto(`${site.origin}/test/blank.html`);
+    await page.goto(site.origin);
     const report = await page.evaluate(async ({ base }) => {
       type M = { caliperStats?: Record<string, string>; _caliper_views_points_parity(): number; _caliper_views_destroy(): void };
       const { preloadCaliperViews } = await import(base + 'caliper-views-loader.js');

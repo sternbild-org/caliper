@@ -272,12 +272,6 @@ class Resolved:
     context_length: Capability
     quirks: dict = field(default_factory=dict)
 
-    def as_meta(self, model: str) -> dict:
-        """The `_meta.caliper.model` of `session/new`'s answer."""
-        return {"id": model, "tools": bool(self.tools.value), "vision": bool(self.vision.value),
-                "context_length": self.context_length.value, "context_source": self.context_length.source,
-                "sources": {"tools": self.tools.source, "vision": self.vision.source}}
-
     def as_dict(self) -> dict:
         return {"tools": self.tools.as_dict(), "vision": self.vision.as_dict(),
                 "context_length": self.context_length.as_dict()}

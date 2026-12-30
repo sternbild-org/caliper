@@ -17,9 +17,9 @@ Caliper App can also write files in a workspace outside this folder.
 
 A test or hidden run never uses the folder of the OS. These runs are the app with `--hidden` or `CALIPER_HIDDEN=1`, every process with a `CALIPER_TEST_*` variable that is set and not empty, and the test binaries.
 
-When a native test or hidden run requests the default path without an explicit data folder, the guard prints `caliper: <the run> has no data folder of its own and would use your app-data folder <folder>; set CALIPER_DATA_DIR to a folder of its own` on standard error. It then exits with code 1. Commands that do not request this path can bypass the check. The native guard also compares the components of the resolved paths. It rejects an explicit `CALIPER_DATA_DIR` if those components start with the full path of the OS default folder.
+When a native test or hidden run requests the default path without an explicit data folder, the guard prints `caliper: <the run> has no data folder of its own and would use your app-data folder <folder>; set CALIPER_DATA_DIR to a folder of its own` on standard error. It then exits with code 1. Commands that do not request this path can bypass the check. The native guard also compares the components of the resolved paths. It rejects an explicit `CALIPER_DATA_DIR` if those components start with the full path of the OS default folder. The text then says `was given a data folder inside your app-data folder, <folder>`.
 
-When a test or hidden run requests the OS default path, Caliper Py raises `caliper._net.AppDataRefused` with the same text. Calls to `caliper.serve()` and `caliper.connect()` can trigger this check. The guard checks the data path. It does not prevent an explicit connection to an active endpoint. Caliper Py accepts any nonempty explicit path.
+Caliper Py follows the same two rules in a test or hidden run, and it raises `caliper._net.AppDataRefused` with the same text. Calls to `caliper.serve()` and `caliper.connect()` can trigger this check. A call to `caliper.window()` or `caliper.offscreen()` checks an explicit `CALIPER_DATA_DIR`. The guard checks the data path. It does not prevent an explicit connection to an active endpoint.
 
 A visible app, the core of an embedding host and `caliper shot` are not test runs by themselves. Without `CALIPER_DATA_DIR`, `shot` keeps its stores and `api.json` in a temporary folder. It only reads the user instruments folder, so you can take a shot of your own instruments.
 
@@ -135,7 +135,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_NODE_EDITOR` | `bool` | `1` | Set to `0` before you start Caliper App to hide the Graph view in Build mode. |
 | `CALIPER_WATCHDOG_SILENCE_MS` | `string` | `30000` | Sets the default silence limit in milliseconds or duration syntax (`500ms`, `30s`, `2m`) for progress watchdogs when no specific variable applies. |
 | `CALIPER_ACP_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for ACP setup requests and before the side chat marks a turn `STALLED`. |
-| `CALIPER_MCP_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for Caliper MCP loopback HTTP requests while no socket bytes progress. |
+| `CALIPER_MCP_SILENCE_MS` | `string` | `30000` | Sets the Caliper MCP silence limit in milliseconds or duration syntax. Commands and instrument lists have no limit before the first response byte. |
 | `CALIPER_QUERY_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for workspace database queries while no rows or DuckDB progress arrive. |
 | `CALIPER_PROBE_SILENCE_MS` | `string` | `30000` | Sets the silence limit in milliseconds or duration syntax for `caliper-agent probe` child runs and streamed token reads. |
 | `CALIPER_PROBE_HEARTBEAT` | `bool` | `0` | Emits rate-limited `[probe]` progress lines on standard error during `caliper-agent probe` when equal to `1`. |
@@ -288,7 +288,7 @@ These expert variables override the default memory budgets across Caliper App, t
 
 ## Progress Watchdog Variables
 
-Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, and Caliper AI default to a 30-second silence window. Each watchdog resets when output, tokens, or protocol events arrive. See `CALIPER_WATCHDOG_SILENCE_MS`, `CALIPER_ACP_SILENCE_MS`, `CALIPER_MCP_SILENCE_MS`, `CALIPER_QUERY_SILENCE_MS`, and `CALIPER_PROBE_SILENCE_MS` under [Host Variables](#host-variables), and `CALIPER_PROBE_SILENCE_S` under [Python Variables](#python-variables).
+Progress watchdogs across Caliper App, Caliper MCP, workspace database queries, and Caliper AI default to a 30-second silence window. Each watchdog resets when output, tokens, or protocol events arrive. Caliper MCP excludes the wait for the first response byte of a command or an instrument list. See `CALIPER_WATCHDOG_SILENCE_MS`, `CALIPER_ACP_SILENCE_MS`, `CALIPER_MCP_SILENCE_MS`, `CALIPER_QUERY_SILENCE_MS`, and `CALIPER_PROBE_SILENCE_MS` under [Host Variables](#host-variables), and `CALIPER_PROBE_SILENCE_S` under [Python Variables](#python-variables).
 
 ## Startup Log Lines
 

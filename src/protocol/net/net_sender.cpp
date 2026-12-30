@@ -667,17 +667,6 @@ void NetSender::publish(int64_t group, std::string view, uint64_t seq, uint64_t 
                         double vmin, double vmax, uint64_t stats_ptr, size_t stats_n, int64_t points_dims,
                         int64_t label_count, int64_t dtype, std::vector<int64_t> shape, uint64_t data_ptr,
                         size_t data_nbytes, uint64_t aux_ptr, size_t aux_n, std::string cadence_json,
-                        bool has_stamp, int64_t stamp_step, int64_t stamp_wall_ns) {
-    publish(group, std::move(view), seq, stamp_ns, kind, std::move(axes_json), std::move(tile_json), colormap,
-            flags, vmin, vmax, stats_ptr, stats_n, points_dims, label_count, dtype, std::move(shape), data_ptr,
-            data_nbytes, aux_ptr, aux_n, std::move(cadence_json), has_stamp, stamp_step, stamp_wall_ns, 0);
-}
-
-void NetSender::publish(int64_t group, std::string view, uint64_t seq, uint64_t stamp_ns, int64_t kind,
-                        std::string axes_json, std::string tile_json, int64_t colormap, uint64_t flags,
-                        double vmin, double vmax, uint64_t stats_ptr, size_t stats_n, int64_t points_dims,
-                        int64_t label_count, int64_t dtype, std::vector<int64_t> shape, uint64_t data_ptr,
-                        size_t data_nbytes, uint64_t aux_ptr, size_t aux_n, std::string cadence_json,
                         bool has_stamp, int64_t stamp_step, int64_t stamp_wall_ns, uint32_t sample_rate) {
     publish_snap(group, copy_snapshot(std::move(view), seq, stamp_ns, kind, std::move(axes_json),
                                      std::move(tile_json), colormap, flags, vmin, vmax, stats_ptr, stats_n,
@@ -1820,9 +1809,10 @@ void NetSender::up_loop() {
         bool ok = client_->connect(url, &err);
         const ConnId cid = next_up_id_++;
         auto hello_sent = std::make_shared<SendReceipt>();
-        bool helloed = false, closed = !ok;
+        bool helloed = false;
+        std::optional<Event> ended;           // the Closed event of this connection
         std::vector<std::string> told_caps;   // in HELLO
-        while (ok && !closed && !up_stop_.load()) {
+        while (ok && !ended && !up_stop_.load()) {
             int timeout = kMaxPollMs;
             std::vector<Event> evs = client_->poll(timeout);
             std::lock_guard<std::mutex> g(mu_);
@@ -1889,13 +1879,12 @@ void NetSender::up_loop() {
                     auto it = links_.find(cid);
                     if (it != links_.end()) on_message(it->second, e);
                 } else if (e.type == T::Closed) {
-                    closed = true;
-                    closed_link(cid, e);
                     if (!e.reason.empty()) err = e.reason;
                     else if (err.empty()) err = "closed with " + std::to_string(e.code);
+                    ended = std::move(e);
                 }
             }
-            if (closed) break;
+            if (ended) break;
             const auto sent = hello_sent->sent_ms();
             if (!helloed && client_->state() == Client::State::Open && sent &&
                 monotonic_ms() - *sent >= (uint64_t)handshake_ms_) {
@@ -1908,7 +1897,7 @@ void NetSender::up_loop() {
                 pump(it->second);
             }
         }
-        if (up_stop_ && ok && !closed) {
+        if (up_stop_ && ok && !ended) {
             for (;;) {
                 {
                     std::lock_guard<std::mutex> g(mu_);
@@ -1917,15 +1906,18 @@ void NetSender::up_loop() {
                     else client_->close(CALIPER_NET_CLOSE_GOING_AWAY, end_.reason);
                     if (abort_ || up_abort_) client_->abort(CALIPER_NET_CLOSE_GOING_AWAY, end_.reason);
                 }
-                const auto events = client_->poll(-1);
+                auto events = client_->poll(-1);
                 std::lock_guard<std::mutex> g(mu_);
-                for (const auto& event : events)
-                    if (event.type == Event::Type::Closed) closed_link(cid, event);
+                for (auto& event : events)
+                    if (event.type == Event::Type::Closed) ended = std::move(event);
                 if (client_->state() == Client::State::Closed) break;
             }
         }
         {
+            // closed_link() announces the end. A reader of the announcement finds the new state,
+            // because upstream() takes this lock.
             std::lock_guard<std::mutex> g(mu_);
+            if (ended) closed_link(cid, *ended);
             client_.reset();
             if (!err.empty()) up_error_ = err;
             up_state_ = up_stop_.load() ? "closed" : up_replaced_ ? "replaced" : "waiting";

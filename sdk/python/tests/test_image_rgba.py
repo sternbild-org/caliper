@@ -1,3 +1,4 @@
+"""Checks image format conversion and pixel readback in Caliper Py."""
 import numpy as np
 import pytest
 import torch

@@ -38,10 +38,6 @@ class TurnDeps:
 class CaliperHooks(AbstractCapability[TurnDeps]):
     """Delegate each model request to the active turn."""
 
-    @classmethod
-    def get_serialization_name(cls) -> str | None:
-        return None
-
     async def prepare_model_request(self, ctx, request_context):
         ctx.deps.runner.request.prepare(request_context)
         return request_context

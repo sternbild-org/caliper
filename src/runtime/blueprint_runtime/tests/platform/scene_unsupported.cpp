@@ -1,3 +1,4 @@
+// Reports that the offscreen scene test fixture is unavailable on this platform.
 #include "runtime/blueprint_runtime/tests/platform/scene.h"
 
 namespace blueprint_test {

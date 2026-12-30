@@ -5,9 +5,10 @@
 #include "gpu/shaders/generated/programs_vulkan.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
-#include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
-#include "runtime/renderer/vulkan_display.h"
+#include "runtime/renderer/platform/vulkan_capture_request_linux.h"
+#include "runtime/renderer/platform/vulkan_display_binding_linux.h"
+#include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
 #include "runtime/renderer/vulkan_tensors.h"
 #include "runtime/ui/frame_textures.h"
 
@@ -22,9 +23,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
-#include <cstring>
 #include <memory>
-#include <mutex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -33,67 +32,11 @@ namespace caliper_host {
 namespace {
 namespace gpu = caliper_gfx;
 using linux_vk::check;
+using linux_vk::Context;
+using linux_vk::Dispatch;
+using linux_vk::Display;
 using linux_vk::kMaxFramesInFlight;
 using linux_vk::Target;
-
-// ImGui stores a single Vulkan texture on a shared font atlas. A canvas on
-// the display thread borrows that device and queue, with its own gfx backend,
-// render pass, draw buffers and ImGui descriptor pool.
-struct Display {
-    // Release the graphics device before the primary context leaves this thread.
-    std::unique_ptr<caliper::device::Context> context;
-    std::shared_ptr<gpu::VulkanDevice> device;
-
-    void start(GLFWwindow* window, VkSurfaceKHR* surface) {
-        std::string error;
-        auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
-        if (!adapter) throw std::runtime_error(error);
-        if (!adapter->capabilities(0).registered_storage)
-            throw std::runtime_error("The display requires registered shared storage.");
-        context = adapter->activate(0, error);  // the display uses the framework default
-        if (!context) throw std::runtime_error(error);
-        device = make_vulkan_display(window, context->uuid, surface, &error);
-        if (!device) throw std::runtime_error(error);
-        // Reload even if a previous device had the same handle value.
-        volkLoadDevice(device->device);
-    }
-
-    void bind() const {
-        if (volkGetLoadedInstance() != device->instance) volkLoadInstanceOnly(device->instance);
-        if (volkGetLoadedDevice() != device->device) volkLoadDevice(device->device);
-    }
-};
-
-thread_local std::weak_ptr<Display> active_display;
-
-// ImGui uses volk globals even though each graphics backend has a device
-// table. Serialize their use across UI threads, including an independent
-// canvas's device creation. Draw callbacks can reenter the texture bridge.
-std::recursive_mutex dispatch_mutex;
-std::weak_ptr<Display> window_display;
-
-struct Dispatch {
-    std::lock_guard<std::recursive_mutex> lock{dispatch_mutex};
-    static inline thread_local const Display* current = nullptr;
-    const Display* previous = current;
-    explicit Dispatch(const Display* display = nullptr) {
-        current = display;
-        if (display) display->bind();
-    }
-    ~Dispatch() {
-        current = previous;
-        if (previous) previous->bind();
-        else if (auto window = window_display.lock()) window->bind();
-    }
-};
-
-// Private UI pieces can request a descriptor while their own ImGui context
-// is current. Allocate it from the renderer that will replay the commands.
-struct Context {
-    ImGuiContext* saved = ImGui::GetCurrentContext();
-    explicit Context(ImGuiContext* next) { ImGui::SetCurrentContext(next); }
-    ~Context() { ImGui::SetCurrentContext(saved); }
-};
 
 struct Frame {
     VkCommandPool pool = VK_NULL_HANDLE;
@@ -110,21 +53,10 @@ struct Sample {
     uint64_t last_use = 0;
 };
 
-struct Readback {
-    gpu::VulkanBuffer bytes;
-    VkExtent2D size{};
-    uint64_t serial = 0;
-
-    bool prepare(gpu::VulkanDevice& device, VkExtent2D extent, std::string& error) {
-        const VkDeviceSize needed = VkDeviceSize(extent.width) * extent.height * 4;
-        if (bytes.size < needed &&
-            !device.allocate(bytes, needed, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &error)) return false;
-        size = extent;
-        return true;
-    }
-};
-
 struct Rendering {
+    // The renderers of this thread. The owner of a shared font atlas is one of them.
+    static inline thread_local std::unordered_map<ImGuiContext*, Rendering*> of_context;
+
     std::shared_ptr<Display> display;
     gpu::VulkanDevice& d;
     linux_vk::Targets targets;
@@ -143,15 +75,22 @@ struct Rendering {
     std::unordered_map<VkImageView, uint64_t> descriptors;
     std::unordered_map<uint64_t, Sample> samples;
     std::unordered_map<uint64_t, VulkanTexture> textures;
-    Readback readback;
+    linux_vk::VulkanFrameReadback readback;
 
     Rendering(std::shared_ptr<Display> owner, GLFWwindow* w, VkSurfaceKHR surface)
-        : display(std::move(owner)), d(*display->device), targets(d), window(w) {
+        : display(std::move(owner)), d(*display->device()), targets(d), window(w) {
         targets.surface = surface;
+        of_context.emplace(context, this);
     }
 
     ~Rendering() {
         Context current(context);
+        of_context.erase(context);
+        if (backend) {
+            caliper_ui::list_owned_textures();   // the list of the last frame can name freed atlas pages
+            for (auto* tex : ImGui::GetPlatformIO().Textures)
+                if (samples.count(tex->TexID)) forget(tex);
+        }
         for (auto& entry : samples)
             ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(entry.first));
         samples.clear();
@@ -159,10 +98,7 @@ struct Rendering {
         tensors.reset();
         for (auto& entry : textures) graphics->release(entry.second.handle);
         graphics.reset();
-        if (backend) {
-            caliper_ui::list_owned_textures();   // the list of the last frame can name freed atlas pages
-            ImGui_ImplVulkan_Shutdown();
-        }
+        if (backend) ImGui_ImplVulkan_Shutdown();
         if (platform) ImGui_ImplGlfw_Shutdown();
         for (auto& frame : frames) {
             if (frame.acquired) d.vk.vkDestroySemaphore(d.device, frame.acquired, nullptr);
@@ -176,10 +112,10 @@ struct Rendering {
                        !d.vk.vkAcquireNextImageKHR || !d.vk.vkQueuePresentKHR || !d.vk.vkDestroySwapchainKHR))
             throw std::runtime_error("The Vulkan window needs a surface and VK_KHR_swapchain.");
         std::string error;
-        graphics = gpu::make_vulkan_graphics(display->device, sink, &error);
+        graphics = gpu::make_vulkan_graphics(display->device(), sink, &error);
         if (!graphics) throw std::runtime_error(error);
         std::string reason;
-        tensors = VulkanTensors::create(display->device, *graphics, sink, reason);
+        tensors = VulkanTensors::create(display->device(), *graphics, sink, reason);
         if (!tensors) std::fprintf(stderr, "[vulkan] Tensors copy through host memory. %s\n", reason.c_str());
         targets.init();
         if (window) glfwGetFramebufferSize(window, &w, &h);
@@ -296,24 +232,65 @@ struct Rendering {
         return true;
     }
 
+    static void forget(ImTextureData* tex) {
+        tex->SetTexID(ImTextureID_Invalid);
+        tex->BackendUserData = nullptr;
+        tex->SetStatus(ImTextureStatus_Destroyed);
+    }
+
+    // Serves a request of ImGui for one of its textures, such as a page of the font atlas. The
+    // backend of ImGui waits for the whole queue after each upload, and the queue can hold a
+    // submission that waits for the model. An upload of the graphics layer has no wait.
+    void serve(ImTextureData* tex) {
+        const auto pitch = uint32_t(tex->GetPitch());
+        gpu::Texture page{uintptr_t(tex->BackendUserData)};
+        if (tex->Status == ImTextureStatus_WantCreate) {
+            page = graphics->create_texture({uint32_t(tex->Width), uint32_t(tex->Height), gpu::Format::RGBA8Unorm,
+                                             gpu::kSampled | gpu::kCopyDstTex, "ImGui texture"});
+            const bool written = page && graphics->write_texture(page, tex->GetPixels(), pitch);
+            const auto id = written ? graphics->imgui_texture_id(page) : 0;
+            if (!id) {
+                const auto reason = graphics->last_error();
+                if (page) graphics->release(page);
+                throw std::runtime_error("No texture for ImGui. " + reason);
+            }
+            tex->SetTexID(id);
+            tex->BackendUserData = reinterpret_cast<void*>(uintptr_t(page.id));
+            tex->SetStatus(ImTextureStatus_OK);
+        } else if (tex->Status == ImTextureStatus_WantUpdates) {
+            const auto& area = tex->UpdateRect;
+            if (!graphics->write_texture(page, area.x, area.y, area.w, area.h, tex->GetPixelsAt(area.x, area.y), pitch))
+                throw std::runtime_error("No update of a texture of ImGui. " + graphics->last_error());
+            tex->SetStatus(ImTextureStatus_OK);
+        } else if (tex->Status == ImTextureStatus_WantDestroy && tex->UnusedFrames > 0) {
+            graphics->release(page);  // the image stays until the last frame that drew it ends
+            forget(tex);
+        }
+    }
+
     void draw(ImDrawData* data, VkCommandBuffer cmd) {
         Dispatch dispatch(display.get());
         // The atlas can grow while a shared canvas draws. Allocate and
         // update those pages in the owner's pool, which outlives the canvas.
+        // The owner does not record that a canvas drew its page. A canvas
+        // frame ends on the GPU before canvas_render() returns, thus the
+        // owner never releases a page that such a frame still reads.
         auto* atlas = ImGui::GetIO().Fonts;
         if (atlas->OwnerContext && atlas->OwnerContext != context) {
-            Context owner(atlas->OwnerContext);
-            for (auto* tex : atlas->TexList)
-                if (tex->Status != ImTextureStatus_OK) ImGui_ImplVulkan_UpdateTexture(tex);
+            const auto owner = of_context.find(atlas->OwnerContext);
+            if (owner == of_context.end())
+                throw std::runtime_error("The owner of the shared font atlas has no renderer.");
+            update_textures(atlas->TexList, [&](ImTextureData* tex) { owner->second->serve(tex); });
         }
+        if (data->Textures) update_textures(*data->Textures, [this](ImTextureData* tex) { serve(tex); });
         if (tensors)
             for (auto* list : data->CmdLists)
                 for (auto& command : list->CmdBuffer)
                     if (!command.UserCallback && !command.TexRef._TexData)
                         command.TexRef._TexID = tensors->draw(command.TexRef._TexID, submitted + 1);
-        draw_with_texture_timings(data, ImGui_ImplVulkan_UpdateTexture, [&] {
-            ImGui_ImplVulkan_RenderDrawData(data, cmd);
-        });
+        auto* textures = std::exchange(data->Textures, nullptr);  // serve() did each request of this draw
+        ImGui_ImplVulkan_RenderDrawData(data, cmd);
+        data->Textures = textures;
         // A replay can use the raw ID without another call to sample().
         for (const auto* list : data->CmdLists)
             for (const auto& command : list->CmdBuffer) {
@@ -352,11 +329,11 @@ struct Rendering {
         if (page) {
             targets.prepare_page();
             render(targets.color, page);
-            targets.finish(cmd, targets.color, nullptr, readback.bytes.buffer);
+            targets.finish(cmd, targets.color, nullptr, &readback);
         }
         render(target, data);
         if (into) into->finish(cmd);
-        else targets.finish(cmd, target, acquired, copy && !page ? readback.bytes.buffer : VK_NULL_HANDLE);
+        else targets.finish(cmd, target, acquired, copy && !page ? &readback : nullptr);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -396,7 +373,7 @@ struct Rendering {
         check(vk.vkResetFences(d.device, 1, &frame.fence), "vkResetFences");
         check(vk.vkQueueSubmit(d.queue, 1, &work, frame.fence), "vkQueueSubmit");
         frame.serial = ++submitted;
-        if (copy) readback.serial = submitted;
+        if (copy) readback.submitted(submitted);
         if (window && data && caliper_load::file) load_frame().submitted(ImGui::GetFrameCount());
     }
 
@@ -412,8 +389,7 @@ struct Rendering {
             rebuild = true;
             // An out-of-date present never displayed this copy. Leave its
             // request armed. Swapchain replacement drains the write first.
-            if (result == VK_ERROR_OUT_OF_DATE_KHR && readback.serial == submitted)
-                readback.serial = 0;
+            if (result == VK_ERROR_OUT_OF_DATE_KHR) readback.discard(submitted);
         } else {
             check(result, "vkQueuePresentKHR");
         }
@@ -445,11 +421,8 @@ public:
         const auto& d = r_->d;
         const auto result = d.vk.vkDeviceWaitIdle(d.device);
         Dispatch dispatch(r_->display.get());
-        if (r_->window && window_display.lock() == r_->display) window_display.reset();
-        if (capture_ == WindowCapture::Pending) {
-            capture_failure_ = "The window closed before capture completed.";
-            capture_ = WindowCapture::Failed;
-        }
+        if (r_->window) dispatch.forget_window(r_->display);
+        capture_.fail_pending("The window closed before capture completed.");
         if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
             // Match VulkanSlotFrame. Unconfirmed GPU reads must keep their
             // descriptors, claims, CUDA storage and device until process exit.
@@ -462,7 +435,7 @@ public:
             ImGui::GetMainViewport()->RendererUserData = nullptr;
             ImGui::GetIO().BackendRendererUserData = nullptr;
             if (r_->platform) ImGui_ImplGlfw_Shutdown();
-            active_display.reset();
+            dispatch.forget_active();
             r_.release();
             return;
         }
@@ -477,7 +450,7 @@ public:
     const gpu::ProgramDesc* scene_programs() const override { return gpu::shaders::kVulkanPrograms; }
     gpu::Backend* gfx() override { return r_ ? r_->graphics.get() : nullptr; }
 
-    std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device : nullptr; }
+    std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device() : nullptr; }
 
     VulkanSlotRenderer* slots(std::string& error) override {
         error.clear();
@@ -486,7 +459,7 @@ public:
             return nullptr;
         }
         if (!r_->slots)
-            r_->slots = VulkanSlotRenderer::create(r_->display->device, *r_->display->context, error);
+            r_->slots = VulkanSlotRenderer::create(r_->display->device(), r_->display->context(), error);
         return r_->slots.get();
     }
 
@@ -669,10 +642,13 @@ public:
         if (drawable && (uint32_t(fb_w) != extent.width || uint32_t(fb_h) != extent.height))
             data->FramebufferScale = ImVec2(extent.width / data->DisplaySize.x, extent.height / data->DisplaySize.y);
         try {
-            bool copy = drawable && capture_ == WindowCapture::Pending && !r_->readback.serial;
-            if (copy && !r_->readback.prepare(r_->d, extent, capture_failure_)) {
-                capture_ = WindowCapture::Failed;
-                copy = false;
+            bool copy = drawable && capture_.pending() && !r_->readback.serial();
+            if (copy) {
+                std::string error;
+                if (!r_->readback.prepare(r_->d, extent, error)) {
+                    capture_.fail_pending(error);
+                    copy = false;
+                }
             }
             r_->submit(drawable ? data : nullptr, copy, copy && page_draw_ ? page_draw_() : nullptr);
             r_->present();
@@ -685,53 +661,39 @@ public:
     bool window_capture_supported() const override { return r_ && r_->window; }
 
     bool window_capture_request(PageDraw page) override {
-        if (!window_capture_supported() || capture_ != WindowCapture::None) return false;
+        if (!window_capture_supported() || !capture_.idle()) return false;
         page_draw_ = std::move(page);
-        capture_failure_ = failure_;
-        capture_ = failure_.empty() ? WindowCapture::Pending : WindowCapture::Failed;
-        r_->readback.serial = 0;
+        capture_.begin(failure_);
+        r_->readback.invalidate();
         return true;
     }
 
     WindowCapture window_capture_poll(std::vector<uint8_t>* rgba, int* w, int* h) override {
-        if (capture_ == WindowCapture::None) return WindowCapture::None;
-        if (capture_ == WindowCapture::Failed) return std::exchange(capture_, WindowCapture::None);
+        if (capture_.idle()) return WindowCapture::None;
+        if (!capture_.pending()) return capture_.take_failure();
         auto& read = r_->readback;
-        if (!read.serial) return WindowCapture::Armed;
+        if (!read.serial()) return WindowCapture::Armed;
         try {
-            if (read.serial > r_->completed &&
-                !r_->retire(r_->frames[(read.serial - 1) % r_->frames.size()], false))
+            if (read.serial() > r_->completed &&
+                !r_->retire(r_->frames[(read.serial() - 1) % r_->frames.size()], false))
                 return WindowCapture::Pending;
         } catch (const std::exception& e) {
             stop(e.what());
-            return std::exchange(capture_, WindowCapture::None);
+            return capture_.take_failure();
         }
-        capture_ = WindowCapture::None;
-        if (!rgba || !w || !h || !read.bytes.mapped) {
-            capture_failure_ = "The window readback has no destination or mapped buffer.";
-            return WindowCapture::Failed;
-        }
-        *w = int(read.size.width);
-        *h = int(read.size.height);
-        const auto* src = static_cast<const uint8_t*>(read.bytes.mapped);
-        const bool bgra = r_->targets.format == VK_FORMAT_B8G8R8A8_UNORM;
-        rgba->resize(size_t(*w) * *h * 4);
-        for (size_t i = 0; i < rgba->size(); i += 4) {
-            (*rgba)[i] = src[i + (bgra ? 2 : 0)];
-            (*rgba)[i + 1] = src[i + 1];
-            (*rgba)[i + 2] = src[i + (bgra ? 0 : 2)];
-            (*rgba)[i + 3] = 255;
-        }
-        return WindowCapture::Ready;
+        const auto result = capture_.finish(rgba && w && h && read.mapped());
+        if (result == WindowCapture::Failed) return result;
+        read.copy_window(r_->targets.format, rgba, w, h);
+        return result;
     }
 
-    std::string window_capture_failure() const override { return capture_failure_; }
+    std::string window_capture_failure() const override { return capture_.failure(); }
 
     void canvas_resize(int w, int h) override {
         if (!r_ || r_->window || w <= 0 || h <= 0 || !failure_.empty()) return;
         const auto old = r_->targets.extent;
         if (old.width == uint32_t(w) && old.height == uint32_t(h)) return;
-        r_->readback.serial = 0;
+        r_->readback.invalidate();
         try {
             Dispatch dispatch(r_->display.get());
             r_->targets.resize({uint32_t(w), uint32_t(h)});
@@ -774,14 +736,8 @@ public:
     }
 
     bool canvas_read_pixels(uint8_t* dst, int stride) override {
-        if (!r_ || r_->window || !dst || !failure_.empty() || !r_->readback.serial) return false;
-        const auto& read = r_->readback;
-        const int row = int(read.size.width) * 4;
-        if (stride < row) return false;
-        const auto* src = static_cast<const uint8_t*>(read.bytes.mapped);
-        for (size_t y = 0; y < read.size.height; ++y)
-            std::memcpy(dst + y * stride, src + y * row, row);
-        return true;
+        if (!r_ || r_->window || !dst || !failure_.empty() || !r_->readback.serial()) return false;
+        return r_->readback.copy_canvas(dst, stride);
     }
 
 private:
@@ -792,8 +748,8 @@ private:
     std::unique_ptr<Rendering> r_;
     FrameWaits waits_;
     PageDraw page_draw_;
-    WindowCapture capture_ = WindowCapture::None;
-    std::string failure_, capture_failure_;
+    linux_vk::VulkanCaptureRequest capture_;
+    std::string failure_;
 
     bool paired() const { return r_ && r_->tensors; }
 
@@ -822,12 +778,11 @@ private:
         if (!ImGui::GetCurrentContext() || ImGui::GetIO().BackendRendererUserData)
             return start_failed("Vulkan needs an ImGui context without a renderer.");
         failure_.clear();
-        capture_failure_.clear();
-        capture_ = WindowCapture::None;
+        capture_.reset();
         Dispatch dispatch;
         try {
             VkSurfaceKHR surface = VK_NULL_HANDLE;
-            auto display = active_display.lock();
+            auto display = dispatch.active();
             if (window || !display) {
                 display = std::make_shared<Display>();
                 display->start(window, &surface);
@@ -835,15 +790,12 @@ private:
             display->bind();
             r_ = std::make_unique<Rendering>(display, window, surface);
             r_->init(*this, w, h);
-            active_display = display;
-            if (window) {
-                window_display = display;
-                window_graphics_ = r_->graphics;
-            }
+            dispatch.publish(display, window != nullptr);
+            if (window) window_graphics_ = r_->graphics;
             return true;
         } catch (const std::exception& e) {
             shutdown();
-            if (auto active = active_display.lock()) active->bind();
+            if (auto active = dispatch.active()) active->bind();
             return start_failed(e.what());
         }
     }
@@ -852,10 +804,7 @@ private:
         if (!failure_.empty()) return;
         failure_ = reason;
         std::fprintf(stderr, "[vulkan] %s\n", failure_.c_str());
-        if (capture_ == WindowCapture::Pending) {
-            capture_ = WindowCapture::Failed;
-            capture_failure_ = reason;
-        }
+        capture_.fail_pending(reason);
     }
 };
 

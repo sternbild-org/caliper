@@ -132,6 +132,7 @@ def hidden_session(args, work, ui):
         env_gen.CALIPER_FRAME_LOG: str(work / "frames.tsv"),
         env_gen.CALIPER_RUN_PYTHON: str(args.python),
         env_gen.CALIPER_TEST_BLUEPRINT_UI: ui,
+        # Use the smaller layout from UI Principles for the same draw area on each display.
         env_gen.CALIPER_WINDOW_SIZE: "1440x900",
         env_gen.CALIPER_WORKSPACE: str(work / "workspace"),
     })

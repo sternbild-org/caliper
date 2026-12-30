@@ -12,6 +12,7 @@
 #include "compute/device/cuda/cuda_storage.h"
 #include "runtime/renderer/linux_vulkan.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
+#include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"
 #include "../support/fixtures/device_tensor/device_tensor_view.h"
 #include "../support/gfx/held_stream.h"
@@ -24,7 +25,6 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <functional>
@@ -215,12 +215,9 @@ public:
         const auto extent = slot.extent;
         if (targets_.extent.width != extent.width || targets_.extent.height != extent.height) {
             targets_.resize(extent);
-            // As Readback::prepare in linux_vulkan.cpp.
-            const VkDeviceSize needed = VkDeviceSize(extent.width) * extent.height * 4;
             std::string error;
             INFO(error);
-            if (readback_.size < needed)
-                REQUIRE(d_->allocate(readback_, needed, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &error));
+            REQUIRE(readback_.prepare(*d_, extent, error));
         }
         auto& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(float(extent.width), float(extent.height));
@@ -246,7 +243,7 @@ public:
         vk.vkCmdBeginRenderPass(cmd_, &pass, VK_SUBPASS_CONTENTS_INLINE);
         ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd_);
         vk.vkCmdEndRenderPass(cmd_);
-        targets_.finish(cmd_, targets_.color, nullptr, readback_.buffer);
+        targets_.finish(cmd_, targets_.color, nullptr, &readback_);
         REQUIRE(vk.vkEndCommandBuffer(cmd_) == VK_SUCCESS);
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -256,7 +253,7 @@ public:
         REQUIRE(vk.vkWaitForFences(d_->device, 1, &fence_, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
         ImGui_ImplVulkan_RemoveTexture(set);
         std::vector<uint32_t> pixels(size_t(extent.width) * extent.height);
-        std::memcpy(pixels.data(), readback_.mapped, pixels.size() * 4);
+        REQUIRE(readback_.copy_canvas(reinterpret_cast<uint8_t*>(pixels.data()), int(extent.width) * 4));
         return pixels;
     }
 
@@ -271,7 +268,7 @@ private:
     caliper_host::linux_vk::Targets targets_;
     ImGuiContext* outer_ = ImGui::GetCurrentContext();  // the app core of the process cases ends with its own context
     ImGuiContext* context_ = nullptr;
-    gfx::VulkanBuffer readback_;
+    caliper_host::linux_vk::VulkanFrameReadback readback_;
     VkCommandPool pool_ = VK_NULL_HANDLE;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkFence fence_ = VK_NULL_HANDLE;

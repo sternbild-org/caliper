@@ -1158,7 +1158,7 @@ TEST_CASE("live/series+histogram: one never-claimed slot copied at apply; histog
 }
 
 // ===========================================================================
-// live/app: the Caliper app's "Attach to process" (src/runtime/live/live_attach.h)
+// live/app: the attach of the Caliper app (src/runtime/live/live_attach.h)
 // without a window. The session list over real session files; then the app's
 // own arrangement: a host that owns the renderer, the ImGui contexts and the
 // services (here an offscreen Metal canvas instead of the GLFW window) and
