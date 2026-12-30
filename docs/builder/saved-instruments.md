@@ -45,7 +45,7 @@ On macOS, a native library instrument, such as the C++ MNIST instrument, runs in
 
 `tests/acceptance/m17_demo.py` uses the UI driver, the command script, Caliper API, and Caliper MCP to check the built-in MNIST demo. The script checks Class Separation by default. The `--instrument` option selects `class_separation`, `stroke_evidence`, or `spatial_robustness`. The script launches the demo, then checks that `instrument.save` refuses a write to the read-only original.
 
-Next, the script opens a copy, applies one hand edit, and starts a live MNIST run. It checks live data in the copy and applies three edits in two turns on one MCP connection. It checks the undo journal and uses Undo and Redo to verify each turn. The script sends `SIGTERM`, checks that Caliper App exits with status zero, and restarts it without an explicit workspace.
+Next, the script opens a copy, applies one hand edit, and starts a live MNIST run. It checks live data in the copy and applies three edits in two turns on one MCP connection. It checks the undo history and uses Undo and Redo to verify each turn. The script sends `SIGTERM`, checks that Caliper App exits with status zero, and restarts it without an explicit workspace.
 
 After the orderly restart, the script checks the blueprint page, the selected copy tab, and its unsaved dot. It checks the recovered undo steps, then verifies the restored titles through undo and redo. After it saves, renames, and removes the copy, it checks the files and occupied IDs.
 

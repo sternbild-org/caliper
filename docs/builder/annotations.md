@@ -27,14 +27,14 @@ fields = { token = { state = "token" } }
 | Kind | Keys | 2-D Panel | Scene Panel |
 |---|---|---|---|
 | `label` | `at`, `text`, `fields`, `leader` | A text at a point in data units | A text at a point, at an item `{ entity, index }` or at a pick |
-| `threshold` | `axis`, `value`, `text` | A line across the plot | The outline of the plane on the data box |
-| `band` | `axis`, `range`, `text` | A shaded span | The outline of the slab on the data box |
+| `threshold` | `axis`, `value`, `text`, `fields` | A line across the plot | The outline of the plane on the data box |
+| `band` | `axis`, `range`, `text`, `fields` | A shaded span | The outline of the slab on the data box |
 | `marker` | `at`, `text`, `fields` | A ring at a point | A ring at an item or a pick, always on top |
 <!-- END checked schemas annotations -->
 
 Every kind also takes `id`, which is unique in the panel, and the optional key `emphasis`, which is `accent` or `muted`. An annotation uses the annotation color of the theme and never a data color. A threshold or a band in a scene takes the axis `x`, `y` or `z`, and in a 2-D panel `x` or `y`. A key that the kind does not take is `blueprint.unknown_option`, and a missing key is `blueprint.missing_key`. The values `value`, `range` and `at` may be [references](state-and-references.md#reference-places), and `text` is a [bound text](bound-text.md) with its `fields`.
 
-Annotations draw in `series`, `histogram`, 2-D `points` and `scene` panels. Heatmaps and images refuse them with `blueprint.not_built`.
+Annotations draw in `series`, `histogram`, 2-D `points` and `scene` panels. Heatmaps and images refuse them with `blueprint.not_built`, and `table` and `text` panels refuse them with `blueprint.unknown_option`. 3-D `points` and `ui` panels pass validation but do not draw annotations.
 
 ## Legends and Scale Bars
 
