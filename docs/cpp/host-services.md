@@ -26,8 +26,8 @@ The `caliper-embed` package installs all service headers under `include/caliper-
 | `caliper.tensor_bridge.v1` | `services/tensor_bridge_v1.h` | `CaliperTensorBridgeV1` | Frame thread only | Upload tensors to GPU textures. |
 | `caliper.tensor_bridge.v1_1` | `services/tensor_bridge_v1_1.h` | `CaliperTensorBridgeV1_1` | Frame thread only | Adds `caps()` and stream-ordered handoff. |
 | `caliper.tensor_bridge.v1_2` | `services/tensor_bridge_v1_2.h` | `CaliperTensorBridgeV1_2` | Frame thread only | Adds imports of `MTLBuffer` and CUDA device allocations. |
-| `caliper.ui.v1` | `services/ui_v1.h` | `CaliperUiV1` | Frame thread only | Expose the ImGui, ImPlot and ImPlot3D contexts and the allocator pair of Caliper App. |
-| `caliper.ui.v1_1` | `services/ui_v1_1.h` | `CaliperUiV1_1` | Frame thread only | Adds `dock_hint` for window roles in the docked layout. |
+| `caliper.ui.v1` | `services/ui_v1.h` | `CaliperUiV1` | Frame thread only | Expose the ImGui, ImPlot, and ImPlot3D contexts and the allocator pair of the active core. |
+| `caliper.ui.v1_1` | `services/ui_v1_1.h` | `CaliperUiV1_1` | Frame thread only | Adds `dock_hint` for window roles in a docked layout. In an embedded core, the call does nothing because the core installs no dock-hint sink. |
 <!-- END checked interfaces services -->
 
 Do not call SQL or DuckDB store methods on the frame thread, because store I/O can stall UI frames. Call `metrics`, `data`, and `artifacts` services from worker or background UI threads. See the [Service Catalog](../instruments/services/service-catalog.md) for every function signature.
@@ -50,8 +50,8 @@ Always release both the `ArrowSchema` and every non-empty `ArrowArray`, then cal
 
 Every other any-thread service follows the same lookup pattern:
 
-- **Content-addressed artifacts (`caliper.artifacts.v1`).** Call `put(name, bytes, len, run, out_digest)` to store bytes under their 64-character SHA-256 hex digest inside `<data_dir>/`. Duplicate bytes share one file. Call `path_of(digest_or_name)` to locate the file on disk. Copy the returned path before your next `artifacts` call on that thread.
-- **Analytical SQL store (`caliper.data.v1`).** Call `register_dataset(name, path)` to bind a Parquet or CSV file to a SQL identifier. Call `query(sql, &stream)` or `open_dataset(name, &stream)` to drain Arrow batches.
+- **Content-addressed artifacts (`caliper.artifacts.v1`).** Call `put(name, bytes, len, run, out_digest)` to store bytes at `<data_dir>/artifacts/<digest>` by their SHA-256 digest (64 hex characters). The store records the metadata index in `<data_dir>/artifacts.duckdb`. Duplicate bytes share one file. Call `path_of(digest_or_name)` to locate the file on disk. Copy the returned path before your next `artifacts` call on that thread.
+- **Analytical SQL store (`caliper.data.v1`).** Call `register_dataset(name, uri)` to bind a dataset to a SQL identifier. The `uri` argument accepts a `.parquet` or `.csv` file path, or the identifier of a SQL table or view in the store. Call `query(sql, &stream)` or `open_dataset(name, &stream)` to drain Arrow batches.
 - **Compute device (`caliper.device.v1`).** Call `kind()`, `index()`, `name()`, and `free_memory_hint()` to inspect the Metal, CUDA, or CPU device. You need no ML library link.
 - **Structured log service (`caliper.log.v1`).** When `CaliperCoreDesc.log_fn` is set, calls to `log->log(level, msg)` reach `log_fn` tagged with `[instrument] ` instead of `stderr`.
 
