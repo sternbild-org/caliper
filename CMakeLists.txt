@@ -923,6 +923,21 @@ set(CALIPER_LANDING_SOURCES
     ${PROJECT_SOURCE_DIR}/src/app/pages/platform/recent_lock_${_recent_api}.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_filter.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/demo_feature_guidance.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/host_status_items.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_event_log.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_command_editor.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_navigation.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_observations.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_recent_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_demo_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_instrument_model.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_project_form.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_controls.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_projects_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_demo_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_instruments_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_project_form_view.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/pages/landing_run_preview.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/landing_screen.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/recent_workspaces.cpp
     ${PROJECT_SOURCE_DIR}/src/app/pages/app_icon.cpp)
