@@ -859,7 +859,7 @@ TEST_CASE("embed/refusal: CALIPER_RENDERER=gl is refused at create, and the log 
         ScopedEnv gl("CALIPER_RENDERER", "gl");
         CaliperCoreDesc d = base_desc();
         d.log_fn = &capture_log_fn;
-        CHECK(caliper_core_create(&d) == nullptr);
+        CHECK(caliper_test::create_core(d) == nullptr);
     }
     const std::string expected =
         std::string("caliper_core_create: CALIPER_RENDERER=gl asks for the OpenGL renderer, "
@@ -868,9 +868,9 @@ TEST_CASE("embed/refusal: CALIPER_RENDERER=gl is refused at create, and the log 
 
     // The refusal released the one-core slot: the next create succeeds.
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
-    caliper_core_shutdown(core);
 }
 
 // ===========================================================================
