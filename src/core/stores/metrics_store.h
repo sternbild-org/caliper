@@ -51,7 +51,6 @@ struct ScalarSeriesInfo {
     std::string tag;
     int64_t     points;     // rows of (step, value)
     int64_t     last_step;  // the largest step
-    double      last_value; // the last value written at that step
 };
 
 class MetricsStore {
@@ -110,7 +109,7 @@ public:
     // deletes, and on open and close. Lock-free: a frame thread may read it
     // every frame to learn whether anything changed, without the lock.
     uint64_t revision() const;
-    // Every run and tag that has scalars, with its point count and last point,
+    // Every run and tag that has scalars, with its point count and largest step,
     // ordered by run and tag: one GROUP BY over the scalars.
     std::vector<ScalarSeriesInfo> scalar_series();
     // The newest `last` points of a series by step, in step order: a bounded
