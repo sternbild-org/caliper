@@ -14,6 +14,7 @@ on:
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
             'tools/package/build_wasm.py', 'tools/package/fetch_wasm.py', 'tools/package/wasm_views.py',
             'tools/package/check-js.mjs', 'tests/install/js-package.mjs',
+            'tests/install/js-scene.spec.ts', 'tests/install/playwright.config.ts',
             'package.json', 'package-lock.json', 'tsconfig.base.json', 'tests/support/browser/**',
             'tools/colors/shared_colors.py', 'tools/colors/shared_colors.json', 'tools/package/build_web.py', 'pyproject.toml', 'tests/support/shaders/**', '.github/actions/emscripten/**', '.github/workflows/web.yml']
   merge_group:

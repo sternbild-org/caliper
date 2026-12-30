@@ -8,6 +8,36 @@ The start screen uses `landing_filter` to match command terms against project, d
 
 The demo inspector and the demo launcher use `demo_feature_guidance` for the setup instructions.
 
+`host_status_items` supplies the renderer, device and optional host facts for each page.
+
+`landing_event_log` keeps the recent events and identifies the newest event for the status bar.
+
+`landing_command_editor` edits the command text and keeps the input focus for the start screen.
+
+`landing_navigation` holds the current section and the navigation requests that the frame must process.
+
+`landing_observations` records item rectangles, row status and inspector text for each frame.
+
+`landing_recent_model` keeps the recent rows, visible projects, selection and project requests.
+
+`landing_demo_model` matches built-in demos and keeps requests for the end of the frame.
+
+`landing_instrument_model` sorts the installed instruments and keeps the selection, launch and restart requests.
+
+`landing_project_form` keeps the new project fields and the result of one folder request.
+
+`landing_controls` draws shared controls and records their visible or full bounds. Each view supplies its own text and actions.
+
+`landing_projects_view` draws recent projects and places the featured demo and run. It retains the width of the buttons for the next frame.
+
+`landing_demo_view` draws the demo table, featured card and inspector. It reports actions to the model and sends activation to the screen.
+
+`landing_instruments_view` draws installed instruments and the inspector. The view updates the list after a sort and reports actions to the model or host.
+
+`landing_project_form_view` draws the project form and the folder dialog. It returns the selected project folder to the screen.
+
+`landing_run_preview` shows the current or recent run. It reports workspace and live page requests to navigation.
+
 The shell in `src/app/shell/` handles desktop settings, demo workspaces, stream attachment and `caliper shot`. The pages in `src/app/pages/` show the start screen, workspace tabs and instruments. The platform services in `src/app/platform/` supply the desktop menu, folder picker and browser launch.
 
 The builder interface in `src/app/builder/` connects the window to the headless [builder modules](#headless-builder-modules). The side chat separates conversation state, agent discovery, display and layout. The display reads conversation data and sends changes through the actions interface. The Caliper API server in `src/app/api/` sends commands through the session gateway.
@@ -74,6 +104,8 @@ In `src/runtime/live/`, `live_net_control_decode` reads run state, parameters an
 `live_net_outbox` passes frame requests to the network thread. Controls and programs share one request ID sequence.
 
 `live_net_program_mailbox` keeps the program epoch and the unread answers for one stream.
+
+`live_net_control_exchange` checks which controls a viewer can submit and delivers replies to the frame thread in the order they arrive.
 
 `live_net_selection_map` uses the axes of the displayed snapshot to add item IDs to a selection.
 
@@ -645,7 +677,7 @@ The elements share the run bar, views and WebAssembly interface.
 Caliper Web in `web/src/` uses these modules for the viewer and instrument pages.
 The socket and the audio player both read the audio option through `sdk/js/client/audio.ts`.
 
-`sdk/js/build.mjs` builds the element, notebook and replay bundles.
+`sdk/js/build.mjs` builds the element, notebook and replay bundles and the [private Caliper JS package](caliper-js-package.md).
 `web/build.mjs` copies those bundles and builds the viewer and instrument pages.
 `tools/package/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.
