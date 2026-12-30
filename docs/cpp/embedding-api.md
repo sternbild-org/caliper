@@ -129,7 +129,7 @@ The embedder must follow the thread rules in `caliper/embed.h` and the header fo
 | `caliper.artifacts.v1` | Any thread. The core serializes calls. `path_of` returns a thread-local buffer, valid until the next artifacts call on that thread. |
 | `caliper.data.v1` | Any thread. The core serializes calls. Each thread sees its own last failure through `last_error()`. |
 | `caliper.device.v1` | Any thread. The device record does not change after startup. |
-| `caliper.feed.v1` | Any thread. The calls do not block. |
+| `caliper.feed.v1` | Any thread. No call waits for a provider, the model, a file, or the network. A call waits only for an in-memory lock. |
 | `caliper.jobs.v1` | Any thread can call `submit`, `cancel`, `is_running` and `progress`. The callbacks run on host worker threads. |
 | `caliper.log.v1` | Any thread. The service is reentrant and calls `log_fn` if present. |
 | `caliper.metrics.v1` | Any thread. The core serializes writes. This revision has no query function. |
@@ -371,7 +371,7 @@ The split matters because `libcaliper` is a static library, and its private depe
 
 ### `release-notorch` Preset
 
-`CMakePresets.json` has configure, build and test presets named `release-notorch`: binary dir `cmake-build-notorch`, `CMAKE_BUILD_TYPE=Release`, `BUILD_TESTS=ON`, `CALIPER_WITH_TORCH=OFF`, `CALIPER_WGSL_FROM_SOURCE=ON` and `USE_CUDA=OFF`. The Python extension builds against this configuration. On Linux, install the [build packages](../development/setup-and-build.md#linux-training-build) or pass `-DCALIPER_WITH_SECRET_SERVICE=OFF`. The test command excludes `long`, `manual` and `acceptance` entries, because acceptance tests need [staged extensions](../development/setup-and-build.md#caliper-py-extensions-and-caliper-viewer) of Caliper Py.
+`CMakePresets.json` has configure, build and test presets named `release-notorch`: binary dir `cmake-build-notorch`, `CMAKE_BUILD_TYPE=Release`, `BUILD_TESTS=ON`, `CALIPER_WITH_TORCH=OFF`, `CALIPER_WGSL_FROM_SOURCE=ON` and `USE_CUDA=OFF`. The Python extension builds against this configuration. On Linux, install the [build packages](../development/setup-and-build.md#linux-training-build). The test command excludes `long`, `manual` and `acceptance` entries, because acceptance tests need [staged extensions](../development/setup-and-build.md#caliper-py-extensions-and-caliper-viewer) of Caliper Py.
 
 <!-- recipe -->
 ```sh
