@@ -34,7 +34,7 @@ class FakeTransport:
         self.att = attached
         self.reading = set(reading)
         self.allocs, self.published, self.removed = [], [], []
-        self.reading_calls = 0
+        self.claim_reads = 0
 
     def attached(self):
         return self.att
@@ -43,12 +43,8 @@ class FakeTransport:
         self.allocs.append((name, slot, role, tuple(shape), spec.slots))
         return torch.zeros(shape, dtype=dtype, device=spec.device)
 
-    def reading_slot(self, name):
-        self.reading_calls += 1
-        return min(self.reading) if self.reading else -1
-
-    def reading_slots(self, name):
-        self.reading_calls += 1
+    def claimed_slots(self, name):
+        self.claim_reads += 1
         return list(self.reading)
 
     def publish(self, name, slot, meta):
@@ -358,13 +354,13 @@ def test_series_appends_every_call_and_wraps(fake, device, monkeypatch):
     assert fake.allocs[0][4] == 1                      # one slot (ViewSpec.slots == 1)
 
 
-def test_series_never_consults_reading_slot():
+def test_series_never_reads_the_claims():
     tr = FakeTransport(reading={0})
     route = caliper._attach_transport(tr, rate=0)
     try:
         for i in range(10):
             assert caliper.series(float(i), "s1")
-        assert tr.reading_calls == 0 and len(tr.published) == 10
+        assert tr.claim_reads == 0 and len(tr.published) == 10
         assert tr.published[-1][2].series_total == 10
     finally:
         caliper._detach_transport(route)

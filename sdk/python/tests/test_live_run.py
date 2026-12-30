@@ -1,7 +1,7 @@
 """The shared-memory run that other processes attach to.
 
 Without a viewer: the session file, attached() (near-free), alloc() aliasing
-the shared segment, publish/reading_slot, close() cleanup. With a viewer of
+the shared segment, publish/claimed_slots, close() cleanup. With a viewer of
 these tests that knows only the protocol of caliper/live.h: the end of a script
 by a signal and by a close. With a viewer: a headless caliper-viewer process
 (offscreen canvas, --dump-dir) attached to the same session: its heartbeat
@@ -179,12 +179,11 @@ def test_alloc_aliases_the_segment(tr, device):
     assert seg.info()["table_index"] == -1
 
 
-def test_publish_and_reading_slot(tr):
+def test_publish_and_claimed_slots(tr):
     spec = heatmap_spec(4, 4, "cpu")
     slots = alloc_slots(tr, "w", spec)
     seg = tr.segment("w")
-    assert tr.reading_slot("w") == -1 and tr.claimed_slots("w") == ()
-    assert tr.reading_slot("nope") == -1
+    assert tr.claimed_slots("w") == () and tr.claimed_slots("nope") == ()
     tr.publish("w", slots[2], meta(2, colormap=2, vmin=-1.0, vmax=3.0,
                                    flags=_ring.FLAG_AUTO_VMIN | _ring.FLAG_RAW, stats_count=2))
     assert seg.published() == (2, 1)
@@ -194,11 +193,10 @@ def test_publish_and_reading_slot(tr):
     assert m["flags"] == ext.SNAP_AUTO_VMIN | ext.SNAP_RAW
     # A viewer's claims (as live_core.cpp leaves them).
     seg._set_claims(2, -1)
-    assert tr.reading_slot("w") == 2 and tr.claimed_slots("w") == (2,)
+    assert tr.claimed_slots("w") == (2,)
     seg._set_claims(2, 0)          # points: current 2 (== published), superseded 0
-    assert tr.reading_slot("w") == 0 and set(tr.claimed_slots("w")) == {0, 2}
+    assert set(tr.claimed_slots("w")) == {0, 2}
     tr.publish("w", slots[1], meta(1))
-    assert tr.reading_slot("w") == 2   # current one first once the client published past it
     assert set(tr.claimed_slots("w")) == {0, 2}
     seg._set_claims(-1, -1)
     # Series: one slot, series_total carried.
@@ -514,7 +512,7 @@ def test_viewer_attaches_and_draws_byte_exact(tr, tmp_path, device):
         if device == "mps":
             assert info["path"] == "compute-imported" and info["imported"] == 1
         assert np.array_equal(px, reference_heatmap(ramp.numpy(), "viridis", 0.0, 1.0))
-        assert tr.reading_slot("ramp") == 0
+        assert tr.claimed_slots("ramp") == (0,)
 
         # 2: autoscaled: the range comes from the slot's stats (GPU aminmax).
         torch.manual_seed(0)
@@ -529,7 +527,7 @@ def test_viewer_attaches_and_draws_byte_exact(tr, tmp_path, device):
         assert got is not None
         lo, hi = float(x.min()), float(x.max())
         assert np.array_equal(got[1], reference_heatmap(x.numpy(), "rdbu", lo, hi))
-        assert viewer_output(v, log, lambda: tr.reading_slot("ramp") == 1)
+        assert viewer_output(v, log, lambda: tr.claimed_slots("ramp") == (1,))
 
         # The viewer dies: nothing blocks, attached() turns False, publishing
         # still works (snapshots just stop being drawn).
@@ -583,7 +581,7 @@ def test_viewer_dump_names_a_file_after_each_view(tr, tmp_path):
             slot = alloc_slots(tr, name, heatmap_spec(2, 3 + i, "cpu"))[0]
             slot.payload.fill_(0.5)
             tr.publish(name, slot, meta(0, vmin=0.0, vmax=1.0))
-            assert viewer_output(v, log, lambda name=name: tr.reading_slot(name) == 0)
+            assert viewer_output(v, log, lambda name=name: tr.claimed_slots(name) == (0,))
         # The viewer writes the views in their order, thus the files of the last one come last.
         assert viewer_output(v, dump, lambda: dumped(dump, names[-1], 1))
         files = [dump_file(name, ext) for name in names for ext in (".json", ".rgba")]

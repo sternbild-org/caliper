@@ -1596,7 +1596,7 @@ bool Server::start(std::string* err) {
     auto m = std::make_unique<Impl>(opt_, this);
     Impl* p = m.get();
     m->gateway = gateway_;
-    m->audio_lookup = audio_lookup_ ? audio_lookup_ : opt_.lookup_audio;
+    m->audio_lookup = opt_.lookup_audio;
     caliper_net::HubOptions h;
     h.port = opt_.port;
     h.token = opt_.token;
@@ -1783,13 +1783,6 @@ void Server::reply_audio(uint64_t ticket, AudioClip clip) {
     res.status = 200;
     res.clip = std::move(clip);
     impl_->answer_audio_result(c, std::move(res));
-}
-
-void Server::set_audio_lookup(AudioLookup lookup) {
-    audio_lookup_ = lookup;
-    if (!impl_) return;
-    std::lock_guard<std::mutex> g(impl_->mu);
-    impl_->audio_lookup = std::move(lookup);
 }
 
 void Server::set_command_gateway(std::shared_ptr<CommandGateway> gateway) {

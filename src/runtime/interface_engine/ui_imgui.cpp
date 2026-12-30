@@ -375,10 +375,6 @@ void ImGuiUiBackend::finish_key_mask_frame(bool commit) {
     key_marks_.finish_key_mask_frame(commit);
 }
 
-void ImGuiUiBackend::commit_key_mask_frame() {
-    key_marks_.commit_key_mask_frame();
-}
-
 bool ImGuiUiBackend::release_key_mask_frame() {
     return key_marks_.release_key_mask_frame();
 }

@@ -71,12 +71,6 @@ MAX_TOKENS = 64000
 COMPACTION = {"edits": [{"type": "compact_20260112"}]}
 
 
-def known_capabilities(context_length: int | None = None, context_source: str = "unknown") -> Capabilities:
-    """What every model of the picker can do, without a probe."""
-    return Capabilities(tools=True, vision=True, context_length=context_length,
-                        sources={"tools": "known", "vision": "known", "context_length": context_source})
-
-
 def model_ids() -> tuple[str, ...]:
     return tuple(m.id for m in MODELS)
 
@@ -106,8 +100,8 @@ class ClaudeProvider:
     models = MODELS
     default_model = DEFAULT_MODEL
 
-    def __init__(self, key: Secret, *, transport: Any = None, compaction: bool = True,
-                 backoff_scale: float = 1.0, facts: Callable[[str], Capabilities] | None = None) -> None:
+    def __init__(self, key: Secret, *, facts: Callable[[str], Capabilities], transport: Any = None,
+                 compaction: bool = True, backoff_scale: float = 1.0) -> None:
         # With CALIPER_AGENT_OFFLINE set, only the project's stub transport may stand in for the API.
         check_provider("claude", transport=transport)
         # Offline, the client ignores the environment's proxy settings (offline.trust_env).
@@ -139,9 +133,7 @@ class ClaudeProvider:
     def capabilities(self, model_id: str) -> Capabilities:
         """Every model in the picker calls tools and reads images; the context
         length is known once the probe has read the Models API (capabilities.py)."""
-        if self._facts is not None:
-            return self._facts(model_id)
-        return known_capabilities()
+        return self._facts(model_id)
 
     def lower(self, model_id: str, *, tools: bool | None = None, vision: bool | None = None) -> None:
         pass  # every model in the picker calls tools and reads images

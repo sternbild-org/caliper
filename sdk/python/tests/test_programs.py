@@ -1450,9 +1450,6 @@ class _NoRuntime:
     def Runtime(self):                               # noqa: N802 - the module's class name
         raise RuntimeError("program.unavailable", "This machine has no Metal device.", 0, 0, 5)
 
-    def reaping(self):
-        return 0
-
 
 @pytest.mark.gpu
 @needs_mps

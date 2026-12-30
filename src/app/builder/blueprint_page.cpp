@@ -294,7 +294,6 @@ struct BlueprintPage::Impl {
     std::string request_error;
     bool new_done = false;         // a blueprint.new succeeded since the last take_new()
 
-    Seams seams;
     PanelOverlay panel_overlay;
     std::string focused;   // the focused panel's id, "" for none
 
@@ -1606,21 +1605,15 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
         im.command_entered = false;
         im.command_open = false;
         im.command.clear();
-        if (!im.focused.empty()) {
-            if (im.seams.panel_prompt) im.seams.panel_prompt(im.focused);
-            else im.open_widget(session, im.focused);
-        }
+        if (!im.focused.empty()) im.open_widget(session, im.focused);
     }
     switch (blueprint_key_action(command_key, escape, !im.focused.empty())) {
         case BlueprintKeyAction::panel_prompt:
             im.command_open = false;
-            if (im.seams.panel_prompt) im.seams.panel_prompt(im.focused);
-            else im.open_widget(session, im.focused);
+            im.open_widget(session, im.focused);
             break;
         case BlueprintKeyAction::page_command:
-            if (im.seams.page_command) {
-                im.seams.page_command();
-            } else if (im.building() && im.builder->open_file_prompt()) {
+            if (im.building() && im.builder->open_file_prompt()) {
                 // ⌘K on the row of a file just dropped, selected in Sources.
             } else {
                 im.command_open = true;
@@ -1663,8 +1656,6 @@ bool BlueprintPage::drop_files(AppSession& session, const std::vector<std::strin
 }
 
 BuilderPane* BlueprintPage::builder() { return impl_->builder.get(); }
-
-void BlueprintPage::set_seams(Seams seams) { impl_->seams = std::move(seams); }
 
 void BlueprintPage::set_hidden(bool hidden) { impl_->hidden = hidden; }
 
@@ -2006,7 +1997,6 @@ void BlueprintPage::enter(AppSession&) {}
 BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*, bool) {
     return {};
 }
-void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 bool BlueprintPage::draws_panels() const { return false; }
 void BlueprintPage::set_build_mode(bool) {}

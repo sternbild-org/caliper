@@ -36,10 +36,6 @@ SourceLossReport loss_report_from_snapshot_loss(std::string_view source_key,
                                                 std::optional<std::int64_t> at_step = std::nullopt,
                                                 std::string_view detail = {});
 
-SourceLossReport loss_report_from_snapshot_loss(std::string_view source_key,
-                                                const caliper_live::SnapshotLoss& loss,
-                                                std::string_view detail);
-
 class TabActivityTracker {
 public:
     void bind_tab_sources(std::string_view tab_id, std::vector<std::string> source_keys);

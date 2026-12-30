@@ -349,7 +349,6 @@ public:
     // to a multiple of 256 bytes, so a 192-byte block takes 256 and the 4,112-byte colormap block 4,352.
     uint32_t uniform(const void* data, uint32_t size);
     void draw(const DrawRecord& record) { records_.push_back(record); }
-    void reserve(size_t draws, size_t arena_bytes);
     void reset(const RenderTarget& target);       // empties the list and keeps its capacity
 
     const RenderTarget& target() const { return target_; }
@@ -528,7 +527,6 @@ protected:
     const PipelineInfo&  pipeline_info(Pipeline p) const;
     const BindGroupInfo& bind_group_info(BindGroup g) const;
     const BufferInfo&    buffer_info(Buffer b) const;
-    const TextureInfo&   texture_info(Texture t) const;
 
     // ---- Hooks, one set per backend (decision 1). Each runs after the core validated the call
     // and allocated the handle; slot is handle_slot(handle). A hook that fails sets *error and
@@ -566,7 +564,6 @@ protected:
     virtual uint64_t on_imgui_texture_id(uint32_t slot) = 0;
 
 private:
-    bool refuse(std::string reason);   // sets last_error(), returns false (core.cpp)
     std::unique_ptr<Core> core_;
     std::shared_ptr<const void> lifetime_ = std::make_shared<int>(0);
 };

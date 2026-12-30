@@ -157,32 +157,8 @@ def pixel_difference(a, b):
     return int((np.abs(x.astype(int) - y.astype(int)).max(axis=2) > 8).sum())
 
 
-def tool_name(command):
-    return command.replace(".", "_")
-
-
 def command_name(tool):
     return tool.replace("_", ".", 1)   # run_set_param is run.set_param
-
-
-def find_entity(node, path):
-    """The first dict in a panel_data answer that describes the entity `path`. The shape of the answer is
-    not fixed yet, so the search is by key and by value."""
-    if isinstance(node, dict):
-        if node.get("entity") == path or node.get("path") == path:
-            return node
-        if isinstance(node.get(path), dict):
-            return node[path]
-        for v in node.values():
-            found = find_entity(v, path)
-            if found is not None:
-                return found
-    elif isinstance(node, list):
-        for v in node:
-            found = find_entity(v, path)
-            if found is not None:
-                return found
-    return None
 
 
 class Test(AppWaits):
