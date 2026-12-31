@@ -46,6 +46,8 @@ The app also exits with 1 if you set `CALIPER_RENDERER=gl`. On Linux, the messag
 
 On macOS the app needs a desktop session, also with `--hidden`. When nobody is logged in at the screen, for example over SSH, the app prints `caliper: this process has no macOS desktop session ...` on standard error and exits with 1.
 
+On Linux the app also needs a desktop session, even with `--hidden`. Caliper App checks for a display address that the GLFW build supports. X11 uses `DISPLAY`. Wayland can use an inherited socket, a display name or the default socket in `XDG_RUNTIME_DIR`. Without an address, the app reports the missing display on standard error and exits with 1. If an address exists, `glfwInit()` checks the connection.
+
 `--url` attaches the app to a [Caliper Net](wire-protocol.md) stream as soon as it starts. It works as pasting the link into the attach pane does. The link is one of these:
 
 - The page link `http://127.0.0.1:<port>/?token=<token>` that `caliper.serve()` prints.

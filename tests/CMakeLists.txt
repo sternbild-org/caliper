@@ -389,6 +389,12 @@ add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
 caliper_headless_test(caliper_ui_vector_tests)
 
+if(_desktop_platform STREQUAL "linux")
+    caliper_module_tests(background SOURCES ../src/app/platform/tests/test_background_process_linux.cpp
+        LIBS caliper_background caliper_system glfw)
+    target_include_directories(caliper_background_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+
 # The base module of the protocol layer (src/protocol/base): headless, no GPU.
 add_executable(caliper_protocol_base_tests support/test_main.cpp ../src/protocol/base/tests/test_thread_role.cpp)
 target_link_libraries(caliper_protocol_base_tests PRIVATE caliper_thread_role caliper_test_support)
@@ -689,6 +695,14 @@ if(TARGET caliper)
         set(_no_renderer "the (Metal|Vulkan) ${_no_renderer}, and there is no fallback renderer until the WebGPU fallback through Dawn lands")
         string(APPEND _gl_removed ", and Caliper draws with Metal on macOS and Vulkan on Windows")
     endif()
+    if(_desktop_platform STREQUAL "linux")
+        # A hidden window also needs a display. Remove the inherited socket and
+        # the runtime directory because Wayland can use either without a name.
+        caliper_cli_test(app_no_display ARGS "--hidden" EXIT 1 EMPTY_DATA_DIR
+            ENV "--unset=DISPLAY|--unset=WAYLAND_DISPLAY|--unset=WAYLAND_SOCKET|--unset=XDG_RUNTIME_DIR"
+            ERROR "^caliper: this process has no Linux desktop session [(]no Wayland or X11 display[)], so it cannot open a window[.] Start Caliper from a desktop session[.]\n$")
+    endif()
+    # With a display, the renderer test reaches init() after GLFW creates the hidden window.
     caliper_cli_test(app_no_renderer ARGS "--hidden" EXIT 1 EMPTY_DATA_DIR
         ENV "--unset=CALIPER_RENDERER|CALIPER_TEST_RENDERER_FAIL=1|CALIPER_EXIT_AFTER=2"
         ERROR "caliper: ${_no_renderer}")
