@@ -1243,12 +1243,15 @@ TEST_CASE("a read of the kept steps goes over the new steps only, at each length
         CHECK(first.size() == static_cast<std::size_t>(n));
         CHECK(visits().first == 0);
         CHECK(visits().second.version() == first.version());
+        // The next write overlaps a frame that still reads the earlier rings.
+        const auto frame = h.read_view();
         // Each new step is one step of both sources. The step that `act` drops is one more, which `loss` still has.
         put(n);
         const auto [grown, second] = visits();
         CHECK(grown == 3);
         CHECK(second.back() == n);
         CHECK(first.back() == n - 1);
+        CHECK(frame->kept_steps().back() == n - 1);
         // The list moved to a block with free space. The next step goes into that space.
         put(n + 1);
         const auto [added, third] = visits();
@@ -1256,6 +1259,18 @@ TEST_CASE("a read of the kept steps goes over the new steps only, at each length
         CHECK(third.back() == n + 1);
         CHECK(third.end() == second.end() + 1);
     }
+}
+
+TEST_CASE("a change of retained depth alone keeps the live tensor revision") {
+    StepHistory h;
+    h.append_view("live:act", 1, filled({1}, 1));
+    const auto frame = h.read_view();
+    const auto before = frame->retained_root("live:act");
+    REQUIRE(before);
+    h.retain_depths({{"live:act", 2}});
+    const auto after = h.retained_root("live:act");
+    REQUIRE(after);
+    CHECK(after->revision == before->revision);
 }
 
 TEST_CASE("a thread reads a list of kept steps while the history adds to the same block") {
