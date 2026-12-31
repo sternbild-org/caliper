@@ -1081,6 +1081,10 @@ A separate build adds one adapter folder and one registry row for a private devi
 
 ## GPU Tests
 
+On Linux, a context refusal report includes `MemAvailable`, `MemFree` and `Cached` from `/proc/meminfo`.
+The test also requests the process IDs and memory use of compute clients from `nvidia-smi`.
+The test collects these values when it reports the refusal. They do not change the test result.
+
 A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
