@@ -59,19 +59,19 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
     std::vector<DemoSpec> catalog;
     std::string cat_err;
     if (!load_demo_catalog(&catalog, nullptr, &cat_err, opts.override_catalog_path)) {
-        err << "caliper: " << cat_err << "\n";
+        err << kDemoErrorPrefix << cat_err << "\n";
         return 1;
     }
 
     const DemoSpec* demo_ptr = find_demo_by_id(catalog, id_or_example_id);
     if (!demo_ptr) {
-        err << "caliper: unknown demo: " << id_or_example_id << "\n";
+        err << kDemoErrorPrefix << "unknown demo: " << id_or_example_id << "\n";
         return 1;
     }
     const DemoSpec& demo = *demo_ptr;
 
     if (demo.kind == "built in") {
-        err << "caliper: demo '" << demo.id
+        err << kDemoErrorPrefix << "demo '" << demo.id
             << "' is built into Caliper App; run 'caliper setup examples' for its Python dependencies\n";
         return 1;
     }
@@ -83,20 +83,20 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
     }
 
     if (demo.repository.empty() || demo.commit.empty()) {
-        err << "caliper: demo '" << demo.id << "' is missing repository or commit pin\n";
+        err << kDemoErrorPrefix << "demo '" << demo.id << "' is missing repository or commit pin\n";
         return 1;
     }
 
     const std::string runtime_dir = resolve_runtime_dir_for_demos(opts.override_runtime_dir);
     if (runtime_dir.empty()) {
-        err << "caliper: runtime folder is unknown (set " << caliper_env::kDataDir << ")\n";
+        err << kDemoErrorPrefix << "runtime folder is unknown (set " << caliper_env::kDataDir << ")\n";
         return 1;
     }
 
     DemoFolder folder(runtime_dir, demo);
     const auto& demo_dir = folder.path();
     if (folder.exists()) {
-        err << "caliper: demo '" << demo.id << "' already exists in " << demo_dir.string()
+        err << kDemoErrorPrefix << "demo '" << demo.id << "' already exists in " << demo_dir.string()
             << "; run 'caliper demo update " << demo.id << "' or 'caliper demo remove " << demo.id << "'\n";
         return 1;
     }
@@ -108,12 +108,12 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
 
     const std::string git_exe = find_git_executable();
     if (git_exe.empty()) {
-        err << "caliper: git was not found on PATH\n";
+        err << kDemoErrorPrefix << "git was not found on PATH\n";
         return 1;
     }
     const std::string uv_exe = find_setup_uv(runtime_dir, std::getenv("PATH"));
     if (uv_exe.empty()) {
-        err << kUvNotFound;
+        err << kDemoErrorPrefix << kUvNotFound;
         return 1;
     }
     const std::string managed_python = find_managed_python_for_runtime(opts.override_runtime_dir, runtime_dir);
@@ -132,13 +132,13 @@ int DemoInstallation::update(const std::string& optional_id_or_example_id) {
     const DemoCatalogState catalog_state =
         probe_demos(opts.override_runtime_dir, opts.override_catalog_path, &empty_setup, &probe_err);
     if (!probe_err.empty()) {
-        err << "caliper: " << probe_err << "\n";
+        err << kDemoErrorPrefix << probe_err << "\n";
         return 1;
     }
 
     const std::string runtime_dir = catalog_state.runtime_dir;
     if (runtime_dir.empty()) {
-        err << "caliper: runtime folder is unknown (set " << caliper_env::kDataDir << ")\n";
+        err << kDemoErrorPrefix << "runtime folder is unknown (set " << caliper_env::kDataDir << ")\n";
         return 1;
     }
 
@@ -158,25 +158,25 @@ int DemoInstallation::update(const std::string& optional_id_or_example_id) {
             }
         }
         if (!target) {
-            err << "caliper: unknown demo: " << optional_id_or_example_id << "\n";
+            err << kDemoErrorPrefix << "unknown demo: " << optional_id_or_example_id << "\n";
             return 1;
         }
         if (target->spec.kind == "built in") {
-            err << "caliper: demo '" << target->spec.id
+            err << kDemoErrorPrefix << "demo '" << target->spec.id
                 << "' is built into Caliper App and cannot be updated separately\n";
             return 1;
         }
         if (target->status == DemoInstallStatus::NotInstalled) {
-            err << "caliper: demo '" << target->spec.id << "' is not installed; run 'caliper demo install "
+            err << kDemoErrorPrefix << "demo '" << target->spec.id << "' is not installed; run 'caliper demo install "
                 << target->spec.id << "' first\n";
             return 1;
         }
         if (git_exe.empty()) {
-            err << "caliper: git was not found on PATH\n";
+            err << kDemoErrorPrefix << "git was not found on PATH\n";
             return 1;
         }
         if (uv_exe.empty()) {
-            err << kUvNotFound;
+            err << kDemoErrorPrefix << kUvNotFound;
             return 1;
         }
         if (!update_one(target->spec, runtime_dir, git_exe, uv_exe, managed_python, bundled_wheel)) return 1;
@@ -207,11 +207,11 @@ int DemoInstallation::update(const std::string& optional_id_or_example_id) {
     }
 
     if (git_exe.empty()) {
-        err << "caliper: git was not found on PATH\n";
+        err << kDemoErrorPrefix << "git was not found on PATH\n";
         return 1;
     }
     if (uv_exe.empty()) {
-        err << kUvNotFound;
+        err << kDemoErrorPrefix << kUvNotFound;
         return 1;
     }
 
@@ -235,16 +235,16 @@ bool DemoInstallation::update_one(const DemoSpec& demo, const std::string& runti
                                   const std::string& uv_exe, const std::string& managed_python,
                                   const std::string& bundled_wheel) {
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoErrorPrefix << "cancelled\n";
         return false;
     }
     std::string ver_err;
     if (!check_caliper_min(demo, opts.host_version, &ver_err)) {
-        err << "caliper: " << ver_err << "\n";
+        err << kDemoErrorPrefix << ver_err << "\n";
         return false;
     }
     if (demo.repository.empty() || demo.commit.empty()) {
-        err << "caliper: demo '" << demo.id << "' is missing repository or commit pin\n";
+        err << kDemoErrorPrefix << "demo '" << demo.id << "' is missing repository or commit pin\n";
         return false;
     }
 
@@ -295,7 +295,7 @@ bool DemoInstallation::apply(const DemoSpec& demo, DemoFolder& folder, const std
 
     std::string write_err;
     if (!DemoReceipt::write(demo_dir, demo, actual_commit, combined_licenses, models_downloaded, &write_err)) {
-        err << "caliper: " << write_err << "\n";
+        err << kDemoErrorPrefix << write_err << "\n";
         return false;
     }
 

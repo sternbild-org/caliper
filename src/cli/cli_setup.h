@@ -9,7 +9,7 @@
 
 namespace caliper_host {
 
-inline constexpr char kUvNotFound[] = "caliper: uv was not found in the runtime folder or on PATH\n";
+inline constexpr char kUvNotFound[] = "uv was not found in the runtime folder or on PATH\n";
 
 struct CommandLine;
 struct CliContext;
