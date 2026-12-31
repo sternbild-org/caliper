@@ -1,6 +1,7 @@
 // The host starts and stops one Linux sampler. It borrows the store until
 // stop joins the thread. An unavailable counter reports zero without a sample.
 #include "core/platform/feed_provider.h"
+#include "core/platform/feed_hwmon_linux.h"
 #include "core/platform/system_feed.h"
 #include "protocol/base/machine_budget.h"
 
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -105,7 +107,7 @@ Provider& provider() {
 }
 
 void sample(FeedStore& store, std::optional<CpuTicks> cpu, bool memory,
-            std::future<void> stop, const FeedReadResult& on_read) try {
+            const std::filesystem::path& fan, std::future<void> stop, const FeedReadResult& on_read) try {
     using namespace std::chrono;
     // The first CPU percentage needs a full interval after the baseline.
     while (stop.wait_for(milliseconds(kPeriodMs)) == std::future_status::timeout) {
@@ -123,6 +125,7 @@ void sample(FeedStore& store, std::optional<CpuTicks> cpu, bool memory,
             report(system_feed::cpu.id, value);
         }
         if (memory) report(system_feed::memory.id, read_memory());
+        if (!fan.empty()) report(system_feed::fan.id, hwmon::fan_speed(fan));
     }
 } catch (const std::exception& error) {
     std::fprintf(stderr, "[feed] Linux sampler stopped: %s\n", error.what());
@@ -135,14 +138,16 @@ void feed_provider_start(FeedStore& store, FeedReadResult on_read) try {
 
     auto cpu = read_cpu();
     const bool memory = read_memory().has_value();
-    if (!cpu && !memory) return;
+    auto fan = hwmon::find_fan("/sys/class/hwmon");
+    if (!cpu && !memory && fan.empty()) return;
     system_feed::register_channels(store, kRingCapacity, kPeriodMs, {
         {system_feed::cpu, cpu.has_value()},
         {system_feed::memory, memory},
+        {system_feed::fan, !fan.empty()},
     });
     current.stop = std::promise<void>{};
     current.on_read = std::move(on_read);
-    current.sampler = std::thread(sample, std::ref(store), cpu, memory,
+    current.sampler = std::thread(sample, std::ref(store), cpu, memory, std::move(fan),
                                   current.stop.get_future(), std::cref(current.on_read));
 } catch (const std::exception& error) {
     std::fprintf(stderr, "[feed] Linux sampler could not start: %s\n", error.what());

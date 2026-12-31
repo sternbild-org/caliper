@@ -80,7 +80,9 @@ else()
         target_compile_definitions(caliper_platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
         target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
     elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_linux.cpp)
+        target_sources(caliper_platform PRIVATE
+            src/core/platform/feed_provider_linux.cpp
+            src/core/platform/feed_hwmon_linux.cpp)
         target_link_libraries(caliper_platform PRIVATE caliper_stores)
     endif()
 endif()
@@ -127,6 +129,7 @@ if(BUILD_TESTS)
         target_sources(caliper_platform_tests PRIVATE
             src/core/platform/tests/test_feed_linux.cpp
             src/core/platform/tests/test_feed_provider_linux.cpp
+            src/core/platform/tests/test_feed_hwmon_linux.cpp
             src/core/platform/tests/test_feed_read_linux.cpp)
     endif()
 

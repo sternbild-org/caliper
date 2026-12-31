@@ -39,6 +39,8 @@ On Linux, the provider reads the aggregate CPU counters from `/proc/stat`. The `
 
 The `sys.mem.used` channel reports the percentage of host memory in use. The provider subtracts `MemAvailable` from `MemTotal` in `/proc/meminfo` and divides the result by `MemTotal`. Caliper App stops the sampler before it releases the store. A restart with the same store keeps the channel history.
 
+On Linux, `sys.fan.rpm` reports fan speed in revolutions per minute. The provider selects the first readable `fanN_input` in path order under `/sys/class/hwmon`. It keeps this input until the next start. If the input fails or its optional `fanN_fault` flag does not read zero, the channel gets no sample. A stopped fan can report zero.
+
 macOS channels:
 
 | Channel id | Name | Units | Source |
