@@ -164,6 +164,7 @@ A mixed doctest binary has a separate CTest entry, which selects the cases in th
 
 Run either selection with these commands:
 
+<!-- recipe -->
 ```sh
 ctest --test-dir cmake-build-release -LE '^(long|manual)$' --output-on-failure
 ctest --test-dir cmake-build-release -L '^long$' --output-on-failure --no-tests=error
@@ -197,6 +198,7 @@ On Linux, install the build dependencies, Clang, the Clang runtimes, LLVM, uv an
 
 Use Clang and not the GCC of Ubuntu. That GCC sets `_FORTIFY_SOURCE`, which replaces `siglongjmp` with `__longjmp_chk`. ThreadSanitizer does not see this jump and continues as if the signal handler still runs. Each job with a caught fault then gives false reports of a signal-unsafe call.
 
+<!-- recipe -->
 ```sh
 CC=clang CXX=clang++ tools/sanitizers/sanitize.sh "$PWD" asan build \
     -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF \
@@ -216,6 +218,7 @@ Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in 
 
 The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu`, `caliper_alive_hub_restart` and `caliper_alive_run_step` draw offscreen. These commands run them in the two sanitizer builds:
 
+<!-- recipe -->
 ```sh
 suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart|caliper_alive_run_step)$'
 export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1 CALIPER_REQUIRE_GPU=1
@@ -544,12 +547,14 @@ On Linux a hidden window uses immediate presentation when its Vulkan surface sup
 
 Configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. On the Mac, configure the release preset with this command:
 
+<!-- recipe -->
 ```sh
 cmake --preset release -DCALIPER_ACCEPTANCE_PYTHON="$PWD/.venv/bin/python"
 ```
 
 On Linux, also pass the CUDA options and the CMake prefix of the installed Torch wheel, as [Linux Training Build](setup-and-build.md#linux-training-build) describes. The option `CALIPER_TEST_VULKAN_CUDA` adds `caliper_vulkan_slot_acceptance`:
 
+<!-- recipe -->
 ```sh
 torch_prefix=$(.venv/bin/python -c 'import torch; print(torch.utils.cmake_prefix_path)')
 cmake --preset release -DUSE_CUDA=ON -DCALIPER_TORCH_DIR="$torch_prefix" \
@@ -558,6 +563,7 @@ cmake --preset release -DUSE_CUDA=ON -DCALIPER_TORCH_DIR="$torch_prefix" \
 
 Then build and run the suites on either platform. Put the names of the suites in the pattern of the last command:
 
+<!-- recipe -->
 ```sh
 cmake --build cmake-build-release --parallel 6
 CALIPER_REQUIRE_GPU=1 CALIPER_HIDDEN=1 CALIPER_TEST_NO_WINDOW=1 CALIPER_AGENT_OFFLINE=1 \
@@ -702,6 +708,7 @@ The colormap by keys ([Colormap by Keys](graphics-and-pieces.md#colormap-by-keys
 
 Each exhaustive test makes 60 billion comparisons. The first takes about 16 seconds and the second about 30 seconds on an M-series Max, in under 10 MB and under 500 MB of resident memory. They are heavy jobs, so their ctest entries carry the label `slow` and skip unless `CALIPER_SLOW_TESTS=1`:
 
+<!-- recipe -->
 ```sh
 CALIPER_SLOW_TESTS=1 ctest -L slow --output-on-failure
 ```
@@ -1003,6 +1010,7 @@ The driver (`tests/acceptance/programmable_graphics/viewer_driver.py`) needs the
 
 The [local real-model gate](#local-real-model-gate) gives the GPU requirements for both browser entries. Use this command for the dashboard viewer.
 
+<!-- recipe -->
 ```sh
 CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
   -R '^caliper_dashboard_viewer_acceptance$' --no-tests=error --output-on-failure -V
@@ -1060,6 +1068,7 @@ The interpretability suites in `tests/commands/interp/` use deterministic fixtur
 
 Use this command for the offline suite. When MPS is available, `test_backend.py` also runs its small model fixture on MPS.
 
+<!-- recipe -->
 ```bash
 PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \
   pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
@@ -1085,6 +1094,7 @@ A suite that needs a GPU must not report success when it finds no device. `tests
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
 
+<!-- output: Native GPU test harness skip summary. -->
 ```text
 [caliper-tests] skipped 49 of 49 test cases: 49 no GPU, 0 not applicable on this platform -> exit 77 (ctest: Skipped)
 ```
@@ -1234,6 +1244,7 @@ Only compare transfer times when the producer and viewer use the same clock.
 
 The three native presets build tests. The two release presets also supply CTest commands. Use the build directory for a Debug test.
 
+<!-- recipe -->
 ```bash
 cmake --preset release
 cmake --build --preset release
