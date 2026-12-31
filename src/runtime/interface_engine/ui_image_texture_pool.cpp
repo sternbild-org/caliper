@@ -112,7 +112,31 @@ RetirementOwner texture_retirement() {
     ImGui::AddContextHook(context, &hook);
     return state;
 }
+
+ImTextureData* create_texture(int w, int h, const void* rgba_pixels) {
+    ImTextureData* texture = IM_NEW(ImTextureData)();
+    texture->Create(ImTextureFormat_RGBA32, w, h);
+    std::memcpy(texture->GetPixels(), rgba_pixels,
+                static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * sizeof(std::uint32_t));
+    texture->UseColors = true;
+    ImGui::RegisterUserTexture(texture);
+    return texture;
+}
+
+void retire_texture(const RetirementOwner& retirement, ImTextureData* texture) {
+    if (retirement && retirement->destination()) {
+        retirement->retire(texture);
+    } else {
+        // Context teardown follows renderer shutdown, which releases GPU objects.
+        IM_DELETE(texture);
+    }
+}
 }  // namespace
+
+std::shared_ptr<ImTextureData> lease_texture(int w, int h, const void* rgba_pixels) {
+    auto retire = [retirement = texture_retirement()](ImTextureData* texture) { retire_texture(retirement, texture); };
+    return {create_texture(w, h, rgba_pixels), std::move(retire)};
+}
 
 UiImageTexturePool::~UiImageTexturePool() {
     clear();
@@ -124,13 +148,7 @@ void UiImageTexturePool::clear() {
     pinned_source_textures_.clear();
     discard_pending();
     auto retire = [&](ImTextureData* texture) {
-        if (!texture) return;
-        if (retirement_ && retirement_->destination()) {
-            retirement_->retire(texture);
-        } else {
-            // Context teardown follows renderer shutdown, which releases GPU objects.
-            IM_DELETE(texture);
-        }
+        if (texture) retire_texture(retirement_, texture);
     };
     for (Entry& entry : live_) retire(entry.tex);
     for (ImTextureData* texture : dying_) retire(texture);
@@ -229,12 +247,8 @@ ImTextureData* UiImageTexturePool::acquire(int w, int h, const std::uint32_t* rg
         }
     }
 
-    ImTextureData* t = IM_NEW(ImTextureData)();
-    t->Create(ImTextureFormat_RGBA32, w, h);
-    std::memcpy(t->GetPixels(), rgba_pixels, byte_count);
-    t->UseColors = true;
     ImGui::SetCurrentContext(owner);
-    ImGui::RegisterUserTexture(t);
+    ImTextureData* t = create_texture(w, h, rgba_pixels);
     ImGui::SetCurrentContext(piece);
     live_.push_back(Entry{t, w, h, false, false, false, 0});
     mark_used(live_.back());
