@@ -14,6 +14,7 @@
 
 namespace caliper_host {
 
+class AppSession;
 class SavePrompt;
 
 struct PreparedDemo {
@@ -34,6 +35,10 @@ public:
                                 const std::string& instrument = {}, const std::string& stream = {},
                                 bool mnist_script = false);
     bool opening() const { return result_ != nullptr; }
+    // The result of the ended job before take(). Null while the job runs.
+    const PreparedDemo* finished(const JobSystem& jobs) const;
+    // The person kept the open workspace. The result then ends as one of a cancelled job.
+    void refuse() { if (result_) result_->cancelled = true; }
     std::optional<PreparedDemo> take(const JobSystem& jobs);
     void discard(JobSystem& jobs);
 
@@ -46,9 +51,15 @@ private:
 };
 
 // The frame thread borrows the navigation fields until the person answers
-// the save prompt. Cancel leaves the current document unchanged.
+// the save prompt. Cancel leaves the current document unchanged and runs `dropped`.
 void request_demo_workspace(SavePrompt& prompt, const std::string& current, const BuiltInDemo& demo,
-                            std::function<void()> launch);
+                            std::function<void()> launch, std::function<void()> dropped = nullptr);
+
+// The old session stays open while the demo files are prepared. Call this before the close. True while the close must
+// wait: a question is open, or the document has a change that the person did not answer for, and this call asks.
+// False for a result that ends the preparation without a close.
+bool demo_needs_answer(SavePrompt& prompt, AppSession& app, const std::string& current, const PreparedDemo& result,
+                       std::function<void()> dropped);
 
 struct DemoNavigation {
     std::string& pending_document;

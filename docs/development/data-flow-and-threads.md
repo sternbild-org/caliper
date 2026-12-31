@@ -90,6 +90,11 @@ Only a complete bundle and a valid launch configuration let the frame start the 
 The progress message stays on the screen while the old session closes and until the frame switches to the demo workspace.
 If the job fails, Activity shows the reason and the current session stays open.
 
+The old session stays open during the job, thus the open instrument can change.
+If it then has a change that the person did not answer for, the frame asks the save question again before the close.
+The progress message is not on the screen while a save question is open.
+Cancel keeps the open workspace and drops the prepared result.
+
 A second start of the same demo shares the first job and opens the demo once.
 The frame uses the instrument, stream and script option from the last request.
 Cancel or quit interrupts a lock wait. The worker finishes an update that already started because the digest list must agree with the files.

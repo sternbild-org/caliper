@@ -71,8 +71,12 @@ JobSystem::Submission DemoPreparation::start(JobSystem& jobs, const BuiltInDemo&
     return submission;
 }
 
+const PreparedDemo* DemoPreparation::finished(const JobSystem& jobs) const {
+    return opening() && !jobs.is_running(job_) ? result_.get() : nullptr;
+}
+
 std::optional<PreparedDemo> DemoPreparation::take(const JobSystem& jobs) {
-    if (!opening() || jobs.is_running(job_)) return {};
+    if (!finished(jobs)) return {};
     auto result = std::exchange(result_, {});
     result->instrument = std::move(instrument_);
     result->stream = std::move(stream_);

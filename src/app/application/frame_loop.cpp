@@ -691,7 +691,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 
         bool opening_project = !pending_demo_launch_id_.empty();
 #if CALIPER_WITH_BUILDER
-        opening_project |= next_workspace_.opening_demo(demo_preparation_.opening()) ||
+        // A save question shows over the document that it asks about, not over the progress cover.
+        opening_project |= next_workspace_.opening_demo(demo_preparation_.opening() && !save_prompt_.waiting()) ||
                            (active_demo_ && session_->opening());
 #endif
         blueprint_page_->draw_opening(opening_project,

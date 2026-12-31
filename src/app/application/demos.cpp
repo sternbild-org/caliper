@@ -462,7 +462,12 @@ void CaliperApp::launch_builtin_demo_now(const std::string& demo_id, const std::
 }
 
 void CaliperApp::finish_demo_preparation() {
-    auto result = demo_preparation_.take(caliper_host::host_job_system());
+    auto& jobs = caliper_host::host_job_system();
+    const auto* done = demo_preparation_.finished(jobs);
+    if (!done || caliper_host::demo_needs_answer(save_prompt_, *session_, workspace_dir_, *done,
+                                                 [this] { demo_preparation_.refuse(); }))
+        return;
+    auto result = demo_preparation_.take(jobs);
     if (!result) return;
     for (const auto& [event, detail] : result->notes) {
         if (event != "demo update skipped") std::cerr << "[demo] " << event << ": " << detail << std::endl;
