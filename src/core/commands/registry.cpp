@@ -76,6 +76,8 @@ std::vector<CommandDescriptor> history_command_descriptors() {
     return out;
 }
 
+bool CommandRegistry::Entry::bound() const { return handler || is_history(descriptor.name); }
+
 CommandRegistry::CommandRegistry(RegistryOptions options) : options_(std::move(options)), history_(options_.history) {
     if (!options_.steady_now) options_.steady_now = [] { return std::chrono::steady_clock::now(); };
     if (!options_.wall_now) options_.wall_now = [] { return std::chrono::system_clock::now(); };
@@ -83,7 +85,7 @@ CommandRegistry::CommandRegistry(RegistryOptions options) : options_(std::move(o
     for (auto& d : history_command_descriptors()) {
         if (d.mutates) d.claims = d.claims.with(Resource::history, ClaimMode::shared);
         const std::string name = d.name;
-        commands_.emplace(name, Entry{std::move(d), [](const CommandContext&) { return CommandOutput(); }});
+        commands_.emplace(name, Entry{std::move(d), {}});
         order_.push_back(name);
     }
 }
@@ -192,7 +194,7 @@ std::vector<CommandDescriptor> CommandRegistry::descriptors() const {
 bool CommandRegistry::is_bound(std::string_view name) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = commands_.find(name);
-    return it != commands_.end() && static_cast<bool>(it->second.handler);
+    return it != commands_.end() && it->second.bound();
 }
 
 void CommandRegistry::set_approval_policy(ApprovalPolicy policy) {
@@ -548,7 +550,7 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
                           inv.name + " is the person's own tool, so an agent cannot run it; to take back a change, "
                                      "send an edit that reverts it, which the person reviews.",
                           "origin"));
-    if (!entry.handler)
+    if (!entry.bound())
         return CommandResult::failure(
             inv.id, Error(caliper_codes::kCommandNotBound, inv.name + " is in the command table, but this app has no handler for it yet.",
                           "name"));
@@ -888,7 +890,7 @@ CommandResult CommandRegistry::run_follow_ups(const CommandInvocation& inv, cons
         if (sub.group != group) return bad(k, "the follow-ups share one non-empty group.");
         if (Error err = check_command_invocation(sub)) return bad(k, err.message);
         const auto it = commands_.find(sub.name);
-        if (it == commands_.end() || !it->second.handler) return bad(k, sub.name + " is not a bound command.");
+        if (it == commands_.end() || !it->second.bound()) return bad(k, sub.name + " is not a bound command.");
         const CommandDescriptor& d = it->second.descriptor;
         drop_null_optional_args(d.args, &sub.args);
         if (!d.mutates || d.destructive || is_history(sub.name))

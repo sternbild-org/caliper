@@ -9,6 +9,7 @@
 #include "protocol/net/sha1.h"
 #include "../support/api_start.h"
 #include "../support/app_renderer.h"
+#include "../support/net_hub.h"
 #include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 #include "../support/mcp_connection.h"
@@ -33,6 +34,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -202,10 +204,24 @@ bool script_ended(Proc& app) {
 template <typename F>
 bool eventually(Proc& app, F pred);
 
+// The app omits the query. Omit the address too, but keep the reported name or PID and the rest of the line.
+std::string app_output(const Proc& app) {
+    std::string text = app.text;
+    for (auto at = text.find("://"); at != std::string::npos; at = text.find("://", at)) {
+        const auto start = text.find_last_of(" \t\r\n", at);
+        const auto end = text.find_first_of(" \t\r\n", at);
+        at = start == std::string::npos ? 0 : start + 1;
+        text.replace(at, end - at, "[address]");
+    }
+    return text;
+}
+
 // Waits until the app's output holds `needle`, reading as it goes. False when the app ended or its
 // input script stopped first.
 bool app_says(Proc& app, const std::string& needle) {
-    return eventually(app, [&] { return app.text.find(needle) != std::string::npos; });
+    if (eventually(app, [&] { return app.text.find(needle) != std::string::npos; })) return true;
+    MESSAGE(app_output(app));
+    return false;
 }
 
 std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::string& script = {}) {
@@ -480,8 +496,11 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     TempDir t("second");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
+    std::optional<hub_test::HubRunner> hub;
     Proc first;
-    const std::string link = start_producer(first, env);
+    std::string link;
+    SUBCASE("the producer starts its own hub") { link = start_producer(first, env); }
+    SUBCASE("the producer joins the empty hub after the app returns Home") { link = hub.emplace().url(); }
     const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("second-ready") +
                                ";press section:sessions;item session:attach present;key enter;page live;"
                                "press page:home;page landing;touch " +
@@ -502,16 +521,39 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     const uint16_t port = api["port"].get<uint16_t>();
     const std::string token = caliper_test::api_token(t.path);
     REQUIRE(token.size() >= 22);
-    REQUIRE(app_says(app, "[live] attached: attention_train.py (pid " + std::to_string(first.pid) + ")"));
+    if (hub) {
+        // Live confirms that the app accepted the empty hub. The next draw confirms Home.
+        const auto home = [&] { return app.text.find("[ui] page landing\n") != std::string::npos; };
+        const bool reached = eventually(app, [&] {
+            return home() || app.text.find("[live] attach failed:") != std::string::npos;
+        });
+        REQUIRE_MESSAGE((reached && home()), app_output(app));
+        const auto live = app.text.find("[ui] page live\n");
+        REQUIRE_MESSAGE(live != std::string::npos, app_output(app));
+        CHECK_MESSAGE(app.text.find("[live] stream request deferred\n") < live, app_output(app));
+        start_producer(first, env, {}, {"--hub", "-"}, link + "\n");
+    }
+    // Each request has one answer. Wait for the complete line even if the pipe splits it.
+    const auto require_attachment = [&](pid_t pid, size_t from) {
+        const auto answer = [&] {
+            return std::min({app.text.find("[live] attached:", from), app.text.find("[live] attach failed:", from),
+                             app.text.find("[live] session ended:", from), app.text.find("[live] session lost:", from)});
+        };
+        const bool complete = eventually(app, [&] { return app.text.find('\n', answer()) != std::string::npos; });
+        const std::string expected = "[live] attached: attention_train.py (pid " + std::to_string(pid) + ")\n";
+        REQUIRE_MESSAGE((complete && app.text.compare(answer(), expected.size(), expected) == 0),
+                        "Expected " << expected << app_output(app));
+    };
+    require_attachment(first.pid, 0);
 
     // Only the second producer writes a stream file. Sessions lists it,
     // and Enter replaces the first stream with the selected second stream.
     Proc second;
     start_producer(second, env, t.str("data"));
     const pid_t second_pid = second.pid;   // Proc::wait() forgets it
+    const auto before_second = app.text.size();
     std::ofstream(t.str("second-ready")).put('\n');
-    REQUIRE_MESSAGE(app_says(app, "[live] attached: attention_train.py (pid " + std::to_string(second_pid) + ")"),
-                    app.text);
+    require_attachment(second_pid, before_second);
     CHECK(app.text.find("[live] detached: attention_train.py (pid " + std::to_string(first.pid) + ")") !=
           std::string::npos);
     const std::string session = "attention-" + std::to_string(second_pid);

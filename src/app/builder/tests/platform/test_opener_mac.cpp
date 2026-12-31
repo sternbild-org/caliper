@@ -34,6 +34,7 @@ static std::string all_command_lines() {
 // and no process holds it on its command line. The system's opener would open
 // the person's browser, thus the test hands the link to its own.
 TEST_CASE("builder app: Open in browser's link reaches the browser with no process holding it on a command line") {
+    const ViewsEnv views(fresh_dir("builder-app-link-process-views"));
     caliper_host::AppApi api;
     start_api(api, "builder-app-link-process");
     std::string why;

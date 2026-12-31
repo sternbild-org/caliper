@@ -10,7 +10,12 @@
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/platform/shared_surface_linux.h"
 #include "compute/device/cuda/cuda_storage.h"
+#include "runtime/renderer/linux_vulkan.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
+#include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
+#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "../support/fixtures/device_tensor/device_tensor_view.h"
+#include "../support/gfx/held_stream.h"
 #include "../support/test_temp.h"
 
 #include <backends/imgui_impl_vulkan.h>
@@ -20,9 +25,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
+#include <functional>
 #include <ios>
 #include <memory>
 #include <spawn.h>
@@ -31,6 +36,7 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 extern char** environ;
@@ -102,6 +108,49 @@ Reply receive(int socket, DescriptorReader& reader, int& fd) {
     return reply;
 }
 
+// The instrument host with one instrument, as the app starts it.
+struct InstrumentProcess {
+    pid_t pid = -1;
+    Fd socket;
+    std::unique_ptr<service::Server> server;
+
+    InstrumentProcess(const fs::path& data, const std::string& manifest, const std::string& id) {
+        const DeviceIds ids = process_test_device_ids();
+        int frames[2];
+        REQUIRE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, frames) == 0);
+        socket.fd = frames[0];
+        Fd child_socket(frames[1]);
+        server = service::Server::start(socket.fd, id);
+        REQUIRE(server);
+        const std::string host = CALIPER_TEST_INSTRUMENT_HOST;
+        std::vector<std::string> args{host, std::to_string(getpid()), format_ids(ids), manifest, id, data.string()};
+        std::vector<char*> argv;
+        for (auto& arg : args) argv.push_back(arg.data());
+        argv.push_back(nullptr);
+        posix_spawn_file_actions_t actions;
+        REQUIRE(posix_spawn_file_actions_init(&actions) == 0);
+        const int duplicated = posix_spawn_file_actions_adddup2(&actions, child_socket.fd, STDIN_FILENO);
+        const int spawned = duplicated == 0 ? posix_spawn(&pid, host.c_str(), &actions, nullptr, argv.data(), environ)
+                                            : duplicated;
+        posix_spawn_file_actions_destroy(&actions);
+        REQUIRE(spawned == 0);
+    }
+    ~InstrumentProcess() {
+        server.reset();
+        socket.reset();  // the child ends when its socket closes
+        int status = 0;
+        if (pid > 0) reap(status);
+    }
+
+    bool reap(int& status) {
+        pid_t result;
+        do { result = waitpid(pid, &status, 0); } while (result < 0 && errno == EINTR);
+        if (result != pid) return false;
+        pid = -1;
+        return true;
+    }
+};
+
 // The device of the desktop renderer without a window, with validation.
 std::shared_ptr<gfx::VulkanDevice> b2_device(const std::array<uint8_t, VK_UUID_SIZE>& uuid) {
     std::string error;
@@ -156,6 +205,7 @@ public:
         d_->vk.vkDestroyCommandPool(d_->device, pool_, nullptr);
         ImGui_ImplVulkan_Shutdown();
         ImGui::DestroyContext(context_);
+        ImGui::SetCurrentContext(outer_);
     }
 
     // Each pixel of the slot as RGBA8, read after the acquire on the same queue.
@@ -165,12 +215,9 @@ public:
         const auto extent = slot.extent;
         if (targets_.extent.width != extent.width || targets_.extent.height != extent.height) {
             targets_.resize(extent);
-            // As Readback::prepare in linux_vulkan.cpp.
-            const VkDeviceSize needed = VkDeviceSize(extent.width) * extent.height * 4;
             std::string error;
             INFO(error);
-            if (readback_.size < needed)
-                REQUIRE(d_->allocate(readback_, needed, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &error));
+            REQUIRE(readback_.prepare(*d_, extent, error));
         }
         auto& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(float(extent.width), float(extent.height));
@@ -196,7 +243,7 @@ public:
         vk.vkCmdBeginRenderPass(cmd_, &pass, VK_SUBPASS_CONTENTS_INLINE);
         ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd_);
         vk.vkCmdEndRenderPass(cmd_);
-        targets_.finish(cmd_, targets_.color, nullptr, readback_.buffer);
+        targets_.finish(cmd_, targets_.color, nullptr, &readback_);
         REQUIRE(vk.vkEndCommandBuffer(cmd_) == VK_SUCCESS);
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -206,7 +253,7 @@ public:
         REQUIRE(vk.vkWaitForFences(d_->device, 1, &fence_, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
         ImGui_ImplVulkan_RemoveTexture(set);
         std::vector<uint32_t> pixels(size_t(extent.width) * extent.height);
-        std::memcpy(pixels.data(), readback_.mapped, pixels.size() * 4);
+        REQUIRE(readback_.copy_canvas(reinterpret_cast<uint8_t*>(pixels.data()), int(extent.width) * 4));
         return pixels;
     }
 
@@ -219,8 +266,9 @@ private:
 
     std::shared_ptr<gfx::VulkanDevice> d_;
     caliper_host::linux_vk::Targets targets_;
+    ImGuiContext* outer_ = ImGui::GetCurrentContext();  // the app core of the process cases ends with its own context
     ImGuiContext* context_ = nullptr;
-    gfx::VulkanBuffer readback_;
+    caliper_host::linux_vk::VulkanFrameReadback readback_;
     VkCommandPool pool_ = VK_NULL_HANDLE;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkFence fence_ = VK_NULL_HANDLE;
@@ -238,19 +286,68 @@ uint32_t rgba8(const VkClearColorValue& color) {
     return packed;
 }
 
-void check_pixels(const std::vector<uint32_t>& pixels, const VkClearColorValue& color) {
-    const uint32_t expected = rgba8(color);
+void check_pixels(const std::vector<uint32_t>& pixels, const std::vector<uint32_t>& expected) {
+    REQUIRE(pixels.size() == expected.size());
     size_t wrong = 0;
-    for (const auto pixel : pixels) wrong += pixel != expected;
-    INFO("expected " << std::hex << expected << ", first pixel " << pixels.front());
+    for (size_t i = 0; i < pixels.size(); ++i) wrong += pixels[i] != expected[i];
+    INFO("expected " << std::hex << expected.front() << ", first pixel " << pixels.front());
     CHECK(wrong == 0);
 }
 
-// The child side: draws one color into its slot and sends the ready reply.
-void draw(SlotWriter& writer, const SlotImage& slot, const VkClearColorValue& color) {
-    REQUIRE(writer.begin(slot, color) != VK_NULL_HANDLE);
-    REQUIRE(writer.finish(slot));
+void check_pixels(const std::vector<uint32_t>& pixels, const VkClearColorValue& color) {
+    check_pixels(pixels, std::vector<uint32_t>(pixels.size(), rgba8(color)));
 }
+
+// The child side: the canvas renderer of the instrument host draws into a slot.
+struct SlotCanvas {
+    ImGuiContext* saved = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    std::unique_ptr<caliper_host::HostRenderer> renderer = caliper_host::make_vulkan_renderer();
+    caliper_host::LinuxVulkanRenderer& vulkan = dynamic_cast<caliper_host::LinuxVulkanRenderer&>(*renderer);
+
+    SlotCanvas() {
+        ImGui::SetCurrentContext(context);
+        ImGui::GetIO().IniFilename = nullptr;
+        INFO(renderer->start_error());
+        REQUIRE(renderer->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, 1, 1));
+    }
+    SlotCanvas(const SlotCanvas&) = delete;
+    ~SlotCanvas() {
+        ImGui::SetCurrentContext(context);
+        renderer->canvas_shutdown();
+        renderer.reset();
+        ImGui::DestroyContext(context);
+        ImGui::SetCurrentContext(saved);
+    }
+
+    std::unique_ptr<SlotImage> slot(VkExtent2D extent) {
+        std::string error;
+        auto out = create_slot(vulkan.device(), extent, vulkan.canvas_pass(), &error);
+        INFO(error);
+        REQUIRE(out);
+        return out;
+    }
+    // `paint` fills the draw list. `recorded` runs after the last command and before the submission.
+    template <class Paint> void draw(const SlotImage& slot, Paint paint, const std::function<void()>& recorded = {}) {
+        ImGui::SetCurrentContext(context);
+        auto& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(float(slot.extent.width), float(slot.extent.height));
+        io.DeltaTime = 1.0f / 60.0f;
+        renderer->canvas_new_frame();
+        paint(*ImGui::GetBackgroundDrawList(), io.DisplaySize);
+        std::string error;
+        const auto finish = [&](VkCommandBuffer command) {
+            release_slot(slot, command);
+            if (recorded) recorded();
+        };
+        const bool drawn = vulkan.canvas_render_to({slot.framebuffer, slot.extent, finish}, error);
+        INFO(error);
+        REQUIRE(drawn);
+    }
+    void draw(const SlotImage& slot, const VkClearColorValue& color) {
+        draw(slot, [&](ImDrawList& list, ImVec2 size) { list.AddRectFilled({0, 0}, size, rgba8(color)); });
+    }
+};
 
 void wait_acquired(SlotReader& reader) {
     VkResult status;
@@ -361,7 +458,8 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
     INFO(error);
     REQUIRE(storage);
     {
-        auto child = b2_device(storage->uuid());
+        SlotCanvas canvas;
+        const auto child = canvas.vulkan.device();
         auto app = b2_device(storage->uuid());
         DeviceIds child_ids{}, app_ids{};
         REQUIRE(device_ids(*child, child_ids));
@@ -374,8 +472,6 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
         int pair[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
         Fd child_socket(pair[1]), app_socket(pair[0]);
-        auto writer = SlotWriter::create(child, &error);
-        REQUIRE(writer);
         auto reader = SlotReader::create(app, &error);
         REQUIRE(reader);
         Sampler sampler(app);
@@ -383,10 +479,8 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
 
         // A new slot: the descriptor comes with the ready reply.
         const auto first = slot_extent(32, 24, 2, 2);
-        auto exported = create_slot(child, first, writer->pass(), &error);
-        INFO(error);
-        REQUIRE(exported);
-        draw(*writer, *exported, kFirst);
+        auto exported = canvas.slot(first);
+        canvas.draw(*exported, kFirst);
         REQUIRE(send_reply(child_socket.fd, Reply{ReplyKind::ready, 0, 1}, export_slot(*exported)));
         int fd = -1;
         auto reply = receive(app_socket.fd, descriptors, fd);
@@ -397,10 +491,9 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
         REQUIRE(reader->acquire(imported));
         check_pixels(sampler.read(*imported), kFirst);
         wait_acquired(*reader);
-        const size_t descriptors_open = open_descriptors();
 
         // The same slot again: no descriptor, a second color after the app fence.
-        draw(*writer, *exported, kSecond);
+        canvas.draw(*exported, kSecond);
         REQUIRE(send_reply(child_socket.fd, Reply{ReplyKind::ready, 0, 0}, -1));
         reply = receive(app_socket.fd, descriptors, fd);
         CHECK(reply.surface_id == 0);
@@ -408,15 +501,15 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
         REQUIRE(reader->acquire(imported));
         check_pixels(sampler.read(*imported), kSecond);
         wait_acquired(*reader);
-        CHECK(child->validation_messages->load() == 0);
         CHECK(app->validation_messages->load() == 0);
+        // The first frame uploads the font atlas. The driver holds a descriptor for that upload until the next frame.
+        const size_t descriptors_open = open_descriptors();
 
         // A new size replaces the slot on both sides and leaves no descriptor open.
         const auto second = slot_extent(20, 10, 2, 2);
         exported.reset();
-        exported = create_slot(child, second, writer->pass(), &error);
-        REQUIRE(exported);
-        draw(*writer, *exported, kThird);
+        exported = canvas.slot(second);
+        canvas.draw(*exported, kThird);
         REQUIRE(send_reply(child_socket.fd, Reply{ReplyKind::ready, 0, 2}, export_slot(*exported)));
         reply = receive(app_socket.fd, descriptors, fd);
         CHECK(reply.surface_id == 2);
@@ -427,7 +520,95 @@ TEST_CASE("instrument surface: two devices share a slot through an opaque descri
         check_pixels(sampler.read(*imported), kThird);
         wait_acquired(*reader);
         CHECK(open_descriptors() == descriptors_open);
-        CHECK(child->validation_messages->load() == 0);
+        CHECK(app->validation_messages->load() == 0);
+    }
+    REQUIRE(storage->close(&error));
+}
+
+TEST_CASE("instrument surface: a slot waits for the tensor update that it draws") {
+    std::string error;
+    auto storage = caliper_producer_linux::CudaStorage::create(0, &error);
+    INFO(error);
+    REQUIRE(storage);
+    {
+        SlotCanvas canvas;
+        const auto child = canvas.vulkan.device();
+        auto app = b2_device(storage->uuid());
+        auto reader = SlotReader::create(app, &error);
+        REQUIRE(reader);
+        Sampler sampler(app);
+        const VkExtent2D extent{device_tensor::kHalf, device_tensor::kHeight};
+        auto exported = canvas.slot(extent);
+        const std::shared_ptr<SlotImage> imported = import_slot(app, extent, export_slot(*exported), &error);
+        REQUIRE(imported);
+        const auto shown = [&] {
+            REQUIRE(reader->acquire(imported));
+            auto pixels = sampler.read(*imported);
+            wait_acquired(*reader);
+            ImGui::SetCurrentContext(canvas.context);
+            return pixels;
+        };
+
+        const auto first = device_tensor::pixels(0, 1), second = device_tensor::pixels(1, 2);
+        const size_t bytes = first.size() * sizeof(uint32_t);
+        void *source = nullptr, *values = nullptr, *next = nullptr;
+        for (void** memory : {&source, &values, &next}) REQUIRE(cudaMalloc(memory, bytes) == cudaSuccess);
+        REQUIRE(cudaMemcpy(source, first.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess);
+        REQUIRE(cudaMemcpy(next, second.data(), bytes, cudaMemcpyHostToDevice) == cudaSuccess);
+        REQUIRE(cudaMemset(values, 0, bytes) == cudaSuccess);
+        CaliperTensor tensor{};
+        tensor.struct_size = sizeof(tensor);
+        tensor.data = values;
+        tensor.device = CALIPER_DEV_CUDA;
+        tensor.dtype = CALIPER_DT_U8;
+        tensor.ndim = 3;
+        tensor.shape[0] = extent.height, tensor.shape[1] = extent.width, tensor.shape[2] = 4;
+        tensor.strides[0] = int64_t(extent.width) * 4, tensor.strides[1] = 4, tensor.strides[2] = 1;
+        {
+            caliper_host::TensorBridge bridge(*canvas.renderer);
+            static caliper_test::HeldStream* model;
+            static std::function<void()> submitted;
+            static PFN_vkQueueSubmit submit;
+            // The first texture loads the kernels for images, and CUDA waits for every stream when it loads a module.
+            const auto loaded = bridge.texture_from_tensor(&tensor, 0);
+            REQUIRE(loaded != 0);
+            caliper_test::HeldStream held;
+            model = &held;
+            REQUIRE(cudaMemcpyAsync(values, source, bytes, cudaMemcpyDeviceToDevice, held.stream) == cudaSuccess);
+            tensor.stream = held.stream;
+            const auto texture = bridge.texture_from_tensor(&tensor, 0);
+            REQUIRE(texture != 0);
+            const auto image = [&](ImDrawList& list, ImVec2 size) {
+                list.AddImage(static_cast<ImTextureID>(texture), {0, 0}, size);
+            };
+            // The stream holds its work until the GPU has the frame of the slot. The next update then finds the
+            // image of this frame in use.
+            submitted = [&] {
+                CHECK(model->held());
+                CaliperTensor update = tensor;
+                update.data = next;
+                update.stream = nullptr;
+                CHECK(bridge.update_texture(texture, &update));
+                model->open();
+            };
+            canvas.draw(*exported, image, [&] {
+                submit = std::exchange(child->vk.vkQueueSubmit,
+                    [](VkQueue queue, uint32_t count, const VkSubmitInfo* work, VkFence fence) {
+                        const auto run = std::exchange(submitted, nullptr);
+                        const auto result = submit(queue, count, work, fence);
+                        if (run) run();
+                        return result;
+                    });
+            });
+            child->vk.vkQueueSubmit = submit;
+            check_pixels(shown(), first);
+            canvas.draw(*exported, image);
+            check_pixels(shown(), second);
+            bridge.release_texture(texture);
+            bridge.release_texture(loaded);
+        }
+        cudaDeviceSynchronize();
+        for (void* memory : {source, values, next}) cudaFree(memory);
         CHECK(app->validation_messages->load() == 0);
     }
     REQUIRE(storage->close(&error));
@@ -522,46 +703,9 @@ TEST_CASE("instrument process: app close at the first startup service request") 
     const auto data = caliper_test::unique_temp_path("instrument-startup");
     {
         auto core = process_test_core(data);
-        const DeviceIds ids = process_test_device_ids();
-        // Declare the child before the sockets, which close first if an assertion fails.
-        struct Child {
-            pid_t pid = -1;
-
-            bool reap(int& status) {
-                pid_t result;
-                do { result = waitpid(pid, &status, 0); } while (result < 0 && errno == EINTR);
-                if (result != pid) return false;
-                pid = -1;
-                return true;
-            }
-
-            ~Child() {
-                int status = 0;
-                if (pid > 0) reap(status);
-            }
-        } child;
-        int frames[2];
-        REQUIRE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, frames) == 0);
-        Fd app_socket(frames[0]), child_socket(frames[1]);
-        auto server = service::Server::start(app_socket.fd, "ai.caliperapp.hello-world");
-        REQUIRE(server);
-
-        const std::string host = CALIPER_TEST_INSTRUMENT_HOST;
-        const std::string manifest = std::string(CALIPER_TEST_INSTRUMENTS_DIR) + "/hello_world.caliper.toml";
-        std::vector<std::string> args{host, std::to_string(getpid()), format_ids(ids),
-                                      manifest, "ai.caliperapp.hello-world", data.string()};
-        std::vector<char*> argv;
-        for (auto& arg : args) argv.push_back(arg.data());
-        argv.push_back(nullptr);
-        posix_spawn_file_actions_t actions;
-        REQUIRE(posix_spawn_file_actions_init(&actions) == 0);
-        const int duplicated = posix_spawn_file_actions_adddup2(&actions, child_socket.fd, STDIN_FILENO);
-        const int spawned = duplicated == 0
-            ? posix_spawn(&child.pid, host.c_str(), &actions, nullptr, argv.data(), environ)
-            : duplicated;
-        posix_spawn_file_actions_destroy(&actions);
-        REQUIRE(spawned == 0);
-        child_socket.reset();
+        InstrumentProcess child(data, std::string(CALIPER_TEST_INSTRUMENTS_DIR) + "/hello_world.caliper.toml",
+                                "ai.caliperapp.hello-world");
+        const auto& app_socket = child.socket;
 
         DescriptorReader descriptors;
         int fd = -1;
@@ -597,6 +741,68 @@ TEST_CASE("instrument process: app close at the first startup service request") 
         REQUIRE(WIFEXITED(status));
         CHECK(WEXITSTATUS(status) == expected_exit);
     }
+    std::error_code ignored;
+    fs::remove_all(data, ignored);
+}
+
+TEST_CASE("instrument process: each frame shows a device tensor and an imported allocation") {
+    const auto data = caliper_test::unique_temp_path("instrument-tensor");
+    std::string error;
+    auto storage = caliper_producer_linux::CudaStorage::create(0, &error);
+    INFO(error);
+    REQUIRE(storage);
+    {
+        auto core = process_test_core(data);
+        auto app = b2_device(storage->uuid());
+        auto reader = SlotReader::create(app, &error);
+        REQUIRE(reader);
+        Sampler sampler(app);
+        InstrumentProcess child(data, std::string(CALIPER_TEST_FIXTURES_DIR) + "/device_tensor.caliper.toml",
+                                "ai.caliperapp.test.device-tensor");
+        DescriptorReader descriptors;
+        const auto send_request = [&](const Request& request) {
+            REQUIRE(send(child.socket.fd, &request, sizeof(request), MSG_NOSIGNAL) == sizeof(request));
+        };
+        int fd = -1;
+        auto reply = receive(child.socket.fd, descriptors, fd);
+        for (; reply.kind == ReplyKind::service; reply = receive(child.socket.fd, descriptors, fd))
+            send_request({Kind::accept_service});
+        REQUIRE_MESSAGE(reply.kind == ReplyKind::started, reply.text);
+
+        // The slots alternate, as in the app. Each frame has new values.
+        const VkExtent2D extent{2 * device_tensor::kHalf, device_tensor::kHeight};
+        std::shared_ptr<SlotImage> slots[2];
+        for (int frame = 1; frame <= 4; ++frame) {
+            CAPTURE(frame);
+            Request request{Kind::frame, uint32_t(frame % 2), float(extent.width), float(extent.height), 1, 1};
+            request.frame.struct_size = sizeof(request.frame);
+            send_request(request);
+            reply = receive(child.socket.fd, descriptors, fd);
+            REQUIRE_MESSAGE(reply.kind == ReplyKind::ready, reply.text);
+            auto& slot = slots[reply.slot];
+            if (fd >= 0) slot = import_slot(app, extent, fd, &error);
+            REQUIRE(slot);
+            REQUIRE(reader->acquire(slot));
+            const auto pixels = sampler.read(*slot);
+            wait_acquired(*reader);
+            for (int half = 0; half < 2; ++half) {
+                CAPTURE(half);
+                std::vector<uint32_t> part;
+                for (size_t y = 0; y < extent.height; ++y) {
+                    const auto row = pixels.begin() + ptrdiff_t(y * extent.width + half * device_tensor::kHalf);
+                    part.insert(part.end(), row, row + device_tensor::kHalf);
+                }
+                check_pixels(part, device_tensor::pixels(half, frame));
+            }
+        }
+        CHECK(app->validation_messages->load() == 0);
+        REQUIRE(shutdown(child.socket.fd, SHUT_WR) == 0);
+        int status = 0;
+        REQUIRE(child.reap(status));
+        REQUIRE(WIFEXITED(status));
+        CHECK(WEXITSTATUS(status) == 0);
+    }
+    REQUIRE(storage->close(&error));
     std::error_code ignored;
     fs::remove_all(data, ignored);
 }

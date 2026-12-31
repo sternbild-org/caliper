@@ -38,10 +38,13 @@ CUDA = has_cuda_slots and torch.cuda.is_available()
 needs_device = pytest.mark.skipif(not (MPS or CUDA), reason="needs MPS or Linux CUDA")
 needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
 
+CUDA_DEVICE = pytest.param("cuda", marks=(
+    pytest.mark.gpu(device="cuda"), pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")))
+
 
 @pytest.fixture(params=[
     pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
-    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
+    CUDA_DEVICE,
 ])
 def device(request):
     from caliper import _producer
@@ -274,6 +277,22 @@ def test_a_piece_without_a_derive_half_is_only_relayed(monkeypatch):
     assert ctl.posts[-1][1].meta["op"] == "remove"
 
 
+@pytest.mark.parametrize("order", [("drawn", "derived"), ("derived", "drawn")])
+def test_the_status_keeps_the_order_of_installation_for_each_kind_of_piece(order):
+    draw_only = {k: v for k, v in MANIFEST.items() if k != "derive"}
+    manifests = {"drawn": draw_only, "derived": MANIFEST}
+    try:
+        for pid in order:
+            _install(pid, manifest=manifests[pid], derive=DERIVE if pid == "derived" else "")
+        assert [item["id"] for item in P.status()] == list(order)
+        # A new installation of the first program puts it at the end.
+        _install(order[0], manifest=manifests[order[0]], derive=DERIVE if order[0] == "derived" else "")
+        assert [item["id"] for item in P.status()] == [order[1], order[0]]
+    finally:
+        for pid in order:
+            P.remove(pid)
+
+
 def _resource_frame(rid, data, pid="r", stride=4, step=1):
     return w.encode_frame(P.RESOURCE_TYPE, {"program": pid, "resource": rid, "step": step,
                                             "count": len(data) // stride, "stride": stride},
@@ -440,8 +459,7 @@ def _resources(ctl, name):
     return [f for _l, f, _c in ctl.posts if f.type == P.RESOURCE_TYPE and f.meta["resource"] == name]
 
 
-@pytest.mark.gpu
-@pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")
+@pytest.mark.parametrize("device", [CUDA_DEVICE], indirect=True)
 def test_cuda_network_install_waits_for_the_model_thread(attached):
     from concurrent.futures import ThreadPoolExecutor
 

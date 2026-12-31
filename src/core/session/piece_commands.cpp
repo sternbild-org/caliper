@@ -500,6 +500,17 @@ json pinned_by(const blueprint::Blueprint& blueprint, const std::string& name, s
     return out;
 }
 
+// The check of piece.check, piece.update and piece.save. It also refuses invalid options in ui.luau.
+json check_new_piece(const LuauChecks& checks, const json& piece_json, bool headers, blueprint::Piece* out) {
+    json result = check_piece_json(checks, piece_json, headers, out);
+    json& messages = result[cmd::PieceCheckResult::kMessages];
+    for (json& m : messages)
+        if (m["code"] == cp::kPieceUiLintInvalidOptions) m["severity"] = "error";
+    std::stable_partition(messages.begin(), messages.end(), [](const json& m) { return m["severity"] == "error"; });
+    result[cmd::PieceCheckResult::kOk] = !has_errors(messages);
+    return result;
+}
+
 // The piece of a command's `piece` argument: the samples' data set aside,
 // the rest decoded and checked as piece.check checks it.
 struct Given {
@@ -525,7 +536,7 @@ Given given_piece(const LuauChecks& checks, const json& args) {
             s.erase("data");
         }
     }
-    g.check = check_piece_json(checks, piece_json, false, &g.piece);
+    g.check = check_new_piece(checks, piece_json, false, &g.piece);
     for (const json& m : g.check["messages"]) {
         if (m.value("severity", "") != "error") continue;
         std::string text = m.value("message", "");
@@ -578,7 +589,7 @@ json warnings_of(const json& check) {
 
 CommandOutput piece_check(const LuauChecks& checks, const json& args) {
     blueprint::Piece piece;
-    json result = check_piece_json(checks, args.contains("piece") ? args["piece"] : json::object(),
+    json result = check_new_piece(checks, args.contains("piece") ? args["piece"] : json::object(),
                                    args.value(cmd::PieceCheckArgs::kHeaders, cmd::PieceCheckArgs::kHeadersDefault), &piece);
     return CommandOutput::ok(std::move(result));
 }
@@ -1179,7 +1190,7 @@ PieceEdit plan_piece_save(const LuauChecks& checks, const std::string& workspace
         return out;
     }
     blueprint::Piece piece = found.piece;
-    const json check = check_piece_json(checks, blueprint::to_json(piece), false, nullptr);
+    const json check = check_new_piece(checks, blueprint::to_json(piece), false, nullptr);
     for (const json& m : check["messages"]) {
         if (m.value("severity", "") != "error") continue;
         out.error = fail(m.value("code", caliper_codes::kPieceBadManifest), m.value("message", ""), "args.name");

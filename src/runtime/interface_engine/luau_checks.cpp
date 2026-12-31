@@ -22,7 +22,9 @@ caliper_builder::programs::Verdict check_source(std::string_view source, std::st
 }
 
 caliper_builder::LuauAnalysis analyze(std::string_view source) {
-    auto result = analyze_ui_piece(source);
+    // Only the type check finds unknown keys. A source that it refuses keeps the findings of its syntax tree.
+    auto typed = check_and_compile_ui_piece(source);
+    auto result = typed.ok() ? std::move(typed.analysis) : analyze_ui_piece(source);
     caliper_builder::LuauAnalysis summary{
         {}, result.has_geometric_view,
         result.has_continuous_gesture || result.has_continuous_ui_gesture,

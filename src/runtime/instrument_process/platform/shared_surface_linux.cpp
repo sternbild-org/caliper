@@ -286,71 +286,8 @@ std::shared_ptr<SlotImage> import_slot(std::shared_ptr<VulkanDevice> device, VkE
     return slot;
 }
 
-std::unique_ptr<SlotWriter> SlotWriter::create(std::shared_ptr<VulkanDevice> device, std::string* error) {
-    if (!device) {
-        fail(error, "The instrument process has no Vulkan device.");
-        return {};
-    }
-    std::unique_ptr<SlotWriter> writer(new SlotWriter(std::move(device)));
-    const auto& d = *writer->device_;
-    VkAttachmentDescription attachment{};
-    attachment.format = kFormat;
-    attachment.samples = VK_SAMPLE_COUNT_1_BIT;
-    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    // The child clears each slot and does not need its old contents.
-    attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachment.finalLayout = kDrawn;
-    VkAttachmentReference reference{0, kDrawn};
-    VkSubpassDescription subpass{};
-    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments = &reference;
-    VkSubpassDependency dependency{};
-    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-    dependency.dstSubpass = 0;
-    dependency.srcStageMask = dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    info.attachmentCount = info.subpassCount = info.dependencyCount = 1;
-    info.pAttachments = &attachment;
-    info.pSubpasses = &subpass;
-    info.pDependencies = &dependency;
-    if (d.vk.vkCreateRenderPass(d.device, &info, nullptr, &writer->pass_) != VK_SUCCESS ||
-        !make_commands(d, writer->pool_, writer->command_, writer->fence_)) {
-        fail(error, "Vulkan could not create the instrument frame commands.");
-        return {};
-    }
-    return writer;
-}
-
-SlotWriter::~SlotWriter() {
-    // finish() waited for each submission.
-    const auto& d = *device_;
-    destroy_commands(d, pool_, fence_);
-    if (pass_) d.vk.vkDestroyRenderPass(d.device, pass_, nullptr);
-}
-
-VkCommandBuffer SlotWriter::begin(const SlotImage& slot, const VkClearColorValue& clear) {
-    const auto& d = *device_;
-    if (!slot.framebuffer || !begin_commands(d, pool_, command_)) return VK_NULL_HANDLE;
-    VkClearValue value{};
-    value.color = clear;
-    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    pass.renderPass = pass_;
-    pass.framebuffer = slot.framebuffer;
-    pass.renderArea.extent = slot.extent;
-    pass.clearValueCount = 1;
-    pass.pClearValues = &value;
-    d.vk.vkCmdBeginRenderPass(command_, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    return command_;
-}
-
-bool SlotWriter::finish(const SlotImage& slot) {
-    const auto& d = *device_;
-    d.vk.vkCmdEndRenderPass(command_);
+void release_slot(const SlotImage& slot, VkCommandBuffer command) {
+    const auto& d = *slot.device;
     // The release half of the ownership transfer (Vulkan specification, Queue
     // Family Ownership Transfer). The app acquire has the same layouts.
     VkImageMemoryBarrier release{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -361,10 +298,8 @@ bool SlotWriter::finish(const SlotImage& slot) {
     release.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
     release.image = slot.image;
     release.subresourceRange = kColor;
-    d.vk.vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+    d.vk.vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                               VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &release);
-    return end_commands(d, command_, fence_) && submit(d, command_, fence_) == VK_SUCCESS &&
-           d.vk.vkWaitForFences(d.device, 1, &fence_, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
 }
 
 struct SlotReader::Submission {

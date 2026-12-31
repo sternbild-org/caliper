@@ -4,13 +4,18 @@
 #include "protocol/caliper_codes.gen.h"
 
 #include "Luau/Ast.h"
+#include "Luau/Module.h"
 #include "Luau/Parser.h"
+#include "Luau/Type.h"
+#include "Luau/TypeArena.h"
+#include "Luau/TypePack.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -2120,6 +2125,145 @@ struct ManualDragVisitor : Luau::AstVisitor {
     }
 };
 
+// The keys and the list items that the declared types of one table take.
+struct TableKeys {
+    std::map<std::string, std::vector<Luau::TypeId>> declared;
+    std::vector<Luau::TypeId> items;
+};
+
+// Compares the tables of a piece with the types of `definitions`. The type check accepts a key that a type does not declare.
+struct OptionsVisitor : Luau::AstVisitor {
+    struct Field {
+        Luau::AstExprIndexName* name;
+        Luau::AstExpr* value;
+    };
+    const Luau::Module& module;
+    const Luau::TypeArena& definitions;
+    std::unordered_map<const Luau::AstLocal*, Luau::AstExprTable*> tables;
+    std::unordered_map<const Luau::AstLocal*, std::vector<Field>> fields;
+    std::unordered_set<const Luau::AstExprTable*> checked;
+    std::set<std::pair<unsigned, unsigned>> locations;
+    std::vector<UiLintFinding> findings;
+
+    // A local without a declared type stands for its table and for the fields that the script sets later.
+    struct Locals : Luau::AstVisitor {
+        OptionsVisitor& out;
+        explicit Locals(OptionsVisitor& visitor) : out(visitor) {}
+        bool visit(Luau::AstStatLocal* node) override {
+            for (std::size_t i = 0; i < std::min(node->vars.size, node->values.size); ++i)
+                if (auto* table = node->values.data[i]->as<Luau::AstExprTable>(); table && !node->vars.data[i]->annotation)
+                    out.tables[node->vars.data[i]] = table;
+            return true;
+        }
+        bool visit(Luau::AstStatAssign* node) override {
+            for (std::size_t i = 0; i < node->vars.size; ++i) {
+                if (auto* local = node->vars.data[i]->as<Luau::AstExprLocal>()) out.tables.erase(local->local);
+                auto* name = node->vars.data[i]->as<Luau::AstExprIndexName>();
+                if (auto* local = name ? name->expr->as<Luau::AstExprLocal>() : nullptr)
+                    out.fields[local->local].push_back({name, i < node->values.size ? node->values.data[i] : nullptr});
+            }
+            return true;
+        }
+    };
+
+    OptionsVisitor(Luau::AstStatBlock* root, const Luau::Module& types, const Luau::TypeArena& declared)
+        : module(types), definitions(declared) {
+        Locals locals(*this);
+        root->visit(&locals);
+    }
+
+    // False when the type takes a table whose keys the definitions do not list.
+    bool collect(Luau::TypeId type, TableKeys& keys) const {
+        type = Luau::follow(type);
+        const std::vector<Luau::TypeId>* parts = nullptr;
+        if (const auto* any_of = Luau::get<Luau::UnionType>(type)) parts = &any_of->options;
+        if (const auto* all_of = Luau::get<Luau::IntersectionType>(type)) parts = &all_of->parts;
+        if (parts) return std::all_of(parts->begin(), parts->end(), [&](Luau::TypeId part) { return collect(part, keys); });
+        const auto* table = Luau::get<Luau::TableType>(type);
+        if (!table)
+            return Luau::get<Luau::PrimitiveType>(type) || Luau::get<Luau::SingletonType>(type) ||
+                   Luau::get<Luau::NegationType>(type) || Luau::get<Luau::FunctionType>(type);
+        if (type->owningArena != &definitions) return false;
+        if (table->indexer) {
+            const auto* index = Luau::get<Luau::PrimitiveType>(Luau::follow(table->indexer->indexType));
+            if (!index || index->type != Luau::PrimitiveType::Number) return false;
+            keys.items.push_back(table->indexer->indexResultType);
+        }
+        for (const auto& [name, property] : table->props) {
+            auto& types = keys.declared[name];
+            if (property.readTy) types.push_back(*property.readTy);
+        }
+        return true;
+    }
+
+    void add(const TableKeys& keys, const Luau::Location& at, const std::string& what) {
+        if (!locations.emplace(at.begin.line, at.begin.column).second) return;
+        UiLintFinding f;
+        f.code = caliper_codes::kPieceUiLintInvalidOptions;
+        f.line = static_cast<int>(at.begin.line) + 1;
+        f.column = static_cast<int>(at.begin.column) + 1;
+        f.source = "docs/development/piece-interfaces.md#option-and-record-types";
+        f.message = what + ". The table takes the keys ";
+        for (const auto& [name, types] : keys.declared) f.message += (name == keys.declared.begin()->first ? "" : ", ") + name;
+        f.message += " (source: " + f.source + ").";
+        findings.push_back(std::move(f));
+    }
+
+    void check_key(const TableKeys& keys, const std::string& name, const Luau::Location& at, Luau::AstExpr* value) {
+        const auto declared = keys.declared.find(name);
+        if (declared != keys.declared.end()) check(declared->second, value);
+        else if (!keys.declared.empty()) add(keys, at, "Unknown key \"" + name + "\"");
+    }
+
+    void check(const std::vector<Luau::TypeId>& types, Luau::AstExpr* expr) {
+        while (auto* group = expr ? expr->as<Luau::AstExprGroup>() : nullptr) expr = group->expr;
+        const auto* local = expr ? expr->as<Luau::AstExprLocal>() : nullptr;
+        const auto made = local ? tables.find(local->local) : tables.end();
+        auto* table = made != tables.end() ? made->second : expr ? expr->as<Luau::AstExprTable>() : nullptr;
+        TableKeys keys;
+        if (!table || types.empty() ||
+            !std::all_of(types.begin(), types.end(), [&](Luau::TypeId type) { return collect(type, keys); }))
+            return;
+        checked.insert(table);
+        for (const auto& item : table->items) {
+            if (const auto name = extract_const_string(item.key)) {
+                check_key(keys, std::string(*name), item.key->location, item.value);
+            } else if (!item.key || extract_const_number(item.key)) {
+                if (!keys.items.empty()) check(keys.items, item.value);
+                else if (!keys.declared.empty()) add(keys, item.value->location, "A value without a key");
+            }
+        }
+        if (made == tables.end()) return;
+        if (const auto later = fields.find(local->local); later != fields.end())
+            for (const Field& field : later->second)
+                check_key(keys, field.name->index.value, field.name->indexLocation, field.value);
+    }
+
+    bool visit(Luau::AstExprCall* call) override {
+        const Luau::TypeId* function = module.astTypes.find(call->func);
+        if (!function) return true;
+        // The checker can record the types of the wrong overload, thus the keys of each overload are valid.
+        std::vector<Luau::TypeId> overloads{Luau::follow(*function)};
+        if (const auto* all_of = Luau::get<Luau::IntersectionType>(overloads.front())) overloads = all_of->parts;
+        std::vector<std::vector<Luau::TypeId>> types(call->args.size + (call->self ? 1 : 0));
+        for (Luau::TypeId overload : overloads) {
+            const auto* one = Luau::get<Luau::FunctionType>(Luau::follow(overload));
+            if (!one) return true;
+            const auto parameters = Luau::flatten(one->argTypes).first;
+            for (std::size_t i = 0; i < std::min(types.size(), parameters.size()); ++i) types[i].push_back(parameters[i]);
+        }
+        for (std::size_t i = 0; i < call->args.size; ++i) check(types[i + (call->self ? 1 : 0)], call->args.data[i]);
+        return true;
+    }
+
+    // A table outside a call has the type of its variable, its field or its function.
+    bool visit(Luau::AstExprTable* table) override {
+        if (const Luau::TypeId* expected = module.astExpectedTypes.find(table); expected && checked.count(table) == 0)
+            check({*expected}, table);
+        return true;
+    }
+};
+
 }  // namespace
 
 UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root) {
@@ -2318,6 +2462,13 @@ UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root) {
     }
 
     return out;
+}
+
+std::vector<UiLintFinding> find_invalid_options(Luau::AstStatBlock* root, const Luau::Module& module,
+                                                const Luau::TypeArena& definitions) {
+    OptionsVisitor visitor(root, module, definitions);
+    root->visit(&visitor);
+    return std::move(visitor.findings);
 }
 
 UiPieceAnalysis analyze_ui_piece(std::string_view source) {

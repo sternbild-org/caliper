@@ -3,6 +3,7 @@
 #include "app/application/application.h"
 #include "app/alive/alive_host.h"
 #include "app/builder/chat_pane.h"
+#include "app/pages/host_status_items.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/page_capture.h"
 #include "app/platform/desktop.h"

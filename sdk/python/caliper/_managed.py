@@ -385,7 +385,7 @@ class ManagedRun:
         self._pkg = pkg
         watch_parent()
         with pkg.LOCK:
-            pkg._auto_tried = True       # the server carries the views, not the shared memory
+            pkg._ROUTES.set_auto_tried(True)       # the server carries the views, not the shared memory
         pkg.serve()
         self.restore_checkpoint(pkg, model, optimizer)
 
@@ -602,7 +602,7 @@ class ManagedRun:
         if server is not None:
             pkg._CTL._held_data()            # the views stay open in the app and show this step
             try:
-                server._interrupted = self.stopping
+                server.set_interrupted(self.stopping)
                 server.close()
             except Exception:            # noqa: BLE001 - the stop goes on
                 pass

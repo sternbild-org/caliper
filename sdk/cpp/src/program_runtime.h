@@ -51,7 +51,6 @@ public:
     // Register / remove named live:<name> tensor publications.
     void publish_tensor(const std::string& name, const TensorView& tensor);
     void unpublish_tensor(const std::string& name);
-    void clear_publications();
 
     // Whether libcaliper_producer.dylib has been lazily loaded.
     bool is_producer_loaded() const;

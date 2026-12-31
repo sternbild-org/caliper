@@ -303,7 +303,6 @@ CODES: dict[str, str] = {
     "loader.unknown_key": "loader.unknown_key",
     "loader.unsupported": "loader.unsupported",
     "mcp.app_busy": "mcp.app_busy",
-    "mcp.app_timeout": "mcp.app_timeout",
     "mcp.app_unreachable": "mcp.app_unreachable",
     "mcp.bad_api_file": "mcp.bad_api_file",
     "mcp.bad_command_table": "mcp.bad_command_table",
@@ -355,6 +354,7 @@ CODES: dict[str, str] = {
     "piece.ui_lint_button_panel": "piece.ui_lint_button_panel",
     "piece.ui_lint_discrete_filter_table": "piece.ui_lint_discrete_filter_table",
     "piece.ui_lint_empty_panel": "piece.ui_lint_empty_panel",
+    "piece.ui_lint_invalid_options": "piece.ui_lint_invalid_options",
     "piece.ui_lint_slow_frame": "piece.ui_lint_slow_frame",
     "piece.ui_lint_stock_chart_stack": "piece.ui_lint_stock_chart_stack",
     "piece.ui_lint_text_clipped": "piece.ui_lint_text_clipped",
@@ -877,7 +877,6 @@ LOADER_TRUNCATED = "loader.truncated"
 LOADER_UNKNOWN_KEY = "loader.unknown_key"
 LOADER_UNSUPPORTED = "loader.unsupported"
 MCP_APP_BUSY = "mcp.app_busy"
-MCP_APP_TIMEOUT = "mcp.app_timeout"
 MCP_APP_UNREACHABLE = "mcp.app_unreachable"
 MCP_BAD_API_FILE = "mcp.bad_api_file"
 MCP_BAD_COMMAND_TABLE = "mcp.bad_command_table"
@@ -929,6 +928,7 @@ PIECE_UI_LINT_BAKED_DATA = "piece.ui_lint_baked_data"
 PIECE_UI_LINT_BUTTON_PANEL = "piece.ui_lint_button_panel"
 PIECE_UI_LINT_DISCRETE_FILTER_TABLE = "piece.ui_lint_discrete_filter_table"
 PIECE_UI_LINT_EMPTY_PANEL = "piece.ui_lint_empty_panel"
+PIECE_UI_LINT_INVALID_OPTIONS = "piece.ui_lint_invalid_options"
 PIECE_UI_LINT_SLOW_FRAME = "piece.ui_lint_slow_frame"
 PIECE_UI_LINT_STOCK_CHART_STACK = "piece.ui_lint_stock_chart_stack"
 PIECE_UI_LINT_TEXT_CLIPPED = "piece.ui_lint_text_clipped"

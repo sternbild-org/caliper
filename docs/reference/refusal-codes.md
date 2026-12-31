@@ -41,7 +41,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `loader.*` | Data Loaders | `src/core/loaders/loader.cpp` | Workspace data loaders emit these codes for recipes, readers, path safety, pickle refusal, and Python scripts. |
 | `mcp.*` | Caliper MCP Server | `src/agent/mcp/app_client.cpp` | Caliper MCP emits these codes for CLI options, API files, resource lookup, and app bridge failures. |
 | `panel.*` | Blueprint Panels | `src/core/session/blueprint_edit.cpp` | The session layer, blueprint runtime, and Caliper Web emit these codes for panel edits, lookup, and render failures. |
-| `parity.*` | WebAssembly Draw Parity | `web/wasm/src/draw_parity.cpp` | The WebAssembly parity harness emits these codes for render target, frame submission, and pixel readback errors. |
+| `parity.*` | WebAssembly Draw Parity | `tests/interface/browser_module/draw_parity.cpp` | The WebAssembly parity harness emits these codes for render target, frame submission, and pixel readback errors. |
 | `permissions.*` | Agent Permissions Storage | `src/core/commands/permissions.cpp` | The permissions layer emits these codes for principal checks, rule eligibility, file locks, and persistence errors. |
 | `piece.*` | Programmable Pieces | `src/compute/programs/pieces.h` | Piece validators and commands emit these codes for manifest rules, paths, imports, hashes, and workspace storage. |
 | `preview.*` | Blueprint Edit Previews | `src/core/session/session_preview.cpp` | The session layer emits these codes for edit preview lifecycle, scope limits, origin rules, and memory caps. |
@@ -264,7 +264,7 @@ Codes under `capture.*` originate from `src/app/builder/app_session.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `capture.timeout` | `sdk/python/caliper/agent/caliper_api.py` | The Caliper AI client maps HTTP 504 when frame capture times out in Caliper App. |
+| `capture.timeout` | `sdk/python/caliper/agent/caliper_api.py` | Caliper MCP and the Caliper AI client use this code for HTTP 504 from the PNG capture endpoint. |
 | `capture.unavailable` | `src/app/builder/app_session.cpp` | Frame capture is unavailable on the current renderer or because no frame is ready. |
 
 ### Data Catalog Providers
@@ -568,7 +568,6 @@ Codes under `mcp.*` originate from `src/agent/mcp/app_client.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `mcp.app_busy` | `src/agent/mcp/app_client.cpp` | Caliper API returns HTTP 503 because Caliper App is busy or shuts down. |
-| `mcp.app_timeout` | `src/agent/mcp/app_client.cpp` | Caliper API returns HTTP 504 because the frame thread of Caliper App times out. |
 | `mcp.app_unreachable` | `src/agent/mcp/app_client.cpp` | Caliper MCP cannot reach Caliper API at the address in `api.json`. |
 | `mcp.bad_api_file` | `src/agent/mcp/api_file.cpp` | Caliper MCP cannot read `api.json` or rejects the file schema. |
 | `mcp.bad_command_table` | `src/agent/mcp/app_client.cpp` | The payload from `GET /v0/commands` is malformed or is not a valid command table. |
@@ -601,17 +600,17 @@ Codes under `panel.*` originate from `src/core/session/blueprint_edit.cpp`.
 | `panel.id_immutable` | `src/core/session/blueprint_edit.cpp` | A `panel.patch` request tries to change the immutable `id` of a panel. |
 | `panel.not_closable` | `src/core/session/blueprint_edit.cpp` | Caliper App or Caliper Web refuses panel removal because `closable` is `false`. |
 | `panel.not_found` | `src/core/session/blueprint_edit.cpp` | No panel with the requested ID exists in the open blueprint. |
-| `panel.render_failed` | `src/runtime/blueprint_runtime/blueprint_offscreen.cpp` | Caliper App fails to render the target panel offscreen or encode the PNG output. |
+| `panel.render_failed` | `src/runtime/blueprint_runtime/offscreen_panel_renderer.cpp` | Caliper App fails to render the target panel offscreen or encode the PNG output. |
 
 ### WebAssembly Draw Parity
 
-Codes under `parity.*` originate from `web/wasm/src/draw_parity.cpp`.
+Codes under `parity.*` originate from `tests/interface/browser_module/draw_parity.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `parity.frame` | `web/wasm/src/draw_parity.cpp` | The draw parity harness fails to submit a WebGPU frame. |
-| `parity.readback` | `web/wasm/src/draw_parity.cpp` | The draw parity harness fails to read pixels back from a render target. |
-| `parity.target` | `web/wasm/src/draw_parity.cpp` | The draw parity harness fails to create an offscreen color, ID, or depth render target. |
+| `parity.frame` | `tests/interface/browser_module/draw_parity.cpp` | The draw parity harness fails to submit a WebGPU frame. |
+| `parity.readback` | `tests/interface/browser_module/draw_parity.cpp` | The draw parity harness fails to read pixels back from a render target. |
+| `parity.target` | `tests/interface/browser_module/draw_parity.cpp` | The draw parity harness fails to create an offscreen color, ID, or depth render target. |
 
 ### Agent Permissions Storage
 
@@ -648,6 +647,7 @@ Codes under `piece.*` originate from `src/compute/programs/pieces.h`.
 | `piece.ui_lint_button_panel` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script forms a discrete run-control button deck, a fader bank without a view, or a looped button grid without geometry. |
 | `piece.ui_lint_discrete_filter_table` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script pairs a table with discrete selection without any canvas, scene, or plot geometric view. |
 | `piece.ui_lint_empty_panel` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script renders no widgets, plots, canvas primitives, or scene geometry. |
+| `piece.ui_lint_invalid_options` | `src/runtime/interface_engine/ui_lint.cpp` | A table in ui.luau has a key that its declared type does not have, or a value without a key. |
 | `piece.ui_lint_slow_frame` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws. |
 | `piece.ui_lint_stock_chart_stack` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script stacks more than 2 simultaneous stock ImPlot charts without custom canvas, scene, or plot drag geometry. |
 | `piece.ui_lint_text_clipped` | `src/runtime/blueprint_runtime/blueprint_check_result.cpp` | Rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance. |

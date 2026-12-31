@@ -6,6 +6,7 @@
 
 #include "runtime/live/ui_scene_host.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 
 #include <cstdint>
 #include <map>

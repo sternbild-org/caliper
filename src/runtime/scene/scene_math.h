@@ -75,11 +75,6 @@ inline Vec3 transform_point(const Mat4& a, Vec3 p) {
             a.m[1] * p.x + a.m[5] * p.y + a.m[9] * p.z + a.m[13],
             a.m[2] * p.x + a.m[6] * p.y + a.m[10] * p.z + a.m[14]};
 }
-inline Vec3 transform_vector(const Mat4& a, Vec3 v) {
-    return {a.m[0] * v.x + a.m[4] * v.y + a.m[8] * v.z,
-            a.m[1] * v.x + a.m[5] * v.y + a.m[9] * v.z,
-            a.m[2] * v.x + a.m[6] * v.y + a.m[10] * v.z};
-}
 // The full product with w = 1, returning (x, y, z, w).
 inline void transform_h(const Mat4& a, Vec3 p, double out[4]) {
     for (int r = 0; r < 4; ++r)

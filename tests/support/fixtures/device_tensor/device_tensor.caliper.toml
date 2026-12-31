@@ -1,0 +1,12 @@
+[instrument]
+id      = "ai.caliperapp.test.device-tensor"
+name    = "Device Tensor"
+version = "0.1.0"
+summary = "Test fixture: shows CUDA memory through both paths of the tensor bridge."
+tag     = "Test"
+
+[compat]
+abi_epoch = 4
+
+[services]
+required = ["caliper.ui.v1", "caliper.tensor_bridge.v1", "caliper.tensor_bridge.v1_2"]

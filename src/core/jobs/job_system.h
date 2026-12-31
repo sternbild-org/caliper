@@ -16,7 +16,18 @@
 #include <thread>
 #include <vector>
 
+namespace caliper_builder { class JobControl; }
+
 namespace caliper_host {
+
+// The host and the worker share the interrupt for the lifetime of one submission.
+// A host without a job system can run the same work directly.
+struct HostJob {
+    std::shared_ptr<caliper_builder::JobControl> control;
+    std::function<caliper_builder::EndReason(caliper_builder::JobControl*)> work;
+
+    caliper_builder::EndReason operator()() const { return work(control.get()); }
+};
 
 // The instrument a guarded job runs for (submit_guarded). The loader makes one
 // per instrument instance and puts it in scope around every call into the
@@ -92,6 +103,7 @@ public:
         std::string refusal;
     };
     Submission submit(std::string label, std::function<void()> fn);
+    Submission submit(std::string label, HostJob job);
     // Attributed to JobOwnerScope::current() on the calling thread.
     uint64_t submit_guarded(std::string label, CaliperJobFn fn, void* user);
     void     request_cancel(uint64_t id);
@@ -152,7 +164,8 @@ private:
     };
     static JobView view_of(const Job& job, std::size_t text_bytes = std::string::npos);
     Submission start(std::string label, std::function<void(const CaliperJobControl*)> fn,
-                     bool guarded, std::shared_ptr<JobOwner> owner);
+                     bool guarded, std::shared_ptr<JobOwner> owner,
+                     std::shared_ptr<caliper_builder::JobControl> control = {});
     Job* find(uint64_t id) const;         // caller holds mutex_
     int  reap_finished_locked();          // caller holds mutex_
     mutable std::mutex mutex_;
