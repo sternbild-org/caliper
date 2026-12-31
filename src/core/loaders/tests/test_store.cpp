@@ -13,6 +13,9 @@
 #include "core/loaders/db.h"
 #include "core/loaders/tests/store_fixture.h"
 #include "core/loaders/tests/test_formats.h"
+#include "core/stores/duckdb_sizing.h"
+#include "protocol/caliper_codes.gen.h"
+#include "protocol/env_gen.h"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -173,6 +176,71 @@ TEST_CASE("end to end: a Parquet file and a safetensors file become sources that
         CHECK(s.value["stats"]["max"] == 6.0);
         CHECK(store->query("SELECT count(*) FROM metrics").rows == json::parse("[[5]]"));
     }
+}
+
+TEST_CASE("workspace memory limits follow the selected override and keep the requested thread count") {
+    using caliper_test::ScopedEnv;
+    // Both thread overrides differ from the workspace option. Only the memory override applies here.
+    ScopedEnv threads(caliper_env::kDuckdbThreads, "1");
+    ScopedEnv data_threads(caliper_env::kDuckdbDataThreads, "3");
+    const auto defaults = caliper_host::duckdb_default_limits(
+        caliper_host::kWorkspaceDuckDBLimits, caliper_host::machine_resources());
+    // The sizing rule returns decimal MB. DuckDB displays the setting with the same units as format_bytes.
+    const int64_t default_mb = std::stoll(defaults.memory_limit);
+    auto check = [](const char* name, const char* global, const char* data, int64_t mb, StoreOptions options = {}) {
+        ScopedEnv global_limit(caliper_env::kDuckdbMemoryLimit, global);
+        ScopedEnv data_limit(caliper_env::kDuckdbDataMemoryLimit, data);
+        CAPTURE(mb);
+        TestStore store = open_store(fresh_dir(name), options);
+        const QueryResult result = store->query(
+            "SELECT current_setting('memory_limit') = format_bytes(" + std::to_string(mb * 1000000) +
+            "), current_setting('threads')");
+        REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+        CHECK(result.rows == json{{true, options.threads}});
+        CHECK(store->query("SELECT count(*) FROM caliper.loaders").rows == json{{0}});
+    };
+
+    // Distinct valid limits below the workspace floor make each source identifiable.
+    SUBCASE("refused global limit") { check("memory_bad_global", "a bucket", nullptr, default_mb); }
+    SUBCASE("refused data limit") { check("memory_bad_data", nullptr, "1bucket", default_mb); }
+    SUBCASE("a refused data limit excludes the global limit") {
+        check("memory_bad_data_global", "256MB", "1bucket", default_mb);
+    }
+    SUBCASE("no override") { check("memory_default", nullptr, nullptr, default_mb); }
+    SUBCASE("global limit") { check("memory_global", "256MB", nullptr, 256); }
+    SUBCASE("data limit before global limit") { check("memory_data", "256MB", "512MB", 512); }
+    SUBCASE("explicit options before the environment") {
+        StoreOptions options;
+        options.memory_limit = "128MB";
+        options.threads = 4;  // Distinct from the default and both environment values.
+        check("memory_explicit", "256MB", "512MB", 128, options);
+    }
+}
+
+TEST_CASE("a refused explicit memory limit fails the workspace database open") {
+    caliper_test::ScopedEnv global(caliper_env::kDuckdbMemoryLimit, nullptr);
+    caliper_test::ScopedEnv data(caliper_env::kDuckdbDataMemoryLimit, nullptr);
+    detail::DbOptions options;
+    options.memory_limit = "a bucket";
+    std::unique_ptr<detail::Db> db;
+    const std::string file = fresh_dir("memory_bad_option") + "/workspace.duckdb";
+    const Error error = detail::Db::open(file, options, &db);
+    CHECK(error.code == caliper_codes::kLoaderDatabase);
+    CHECK(error.where == file);
+    CHECK_FALSE(db);
+}
+
+TEST_CASE("a refused environment memory limit preserves a workspace file error") {
+    caliper_test::ScopedEnv global(caliper_env::kDuckdbMemoryLimit, "a bucket");
+    caliper_test::ScopedEnv data(caliper_env::kDuckdbDataMemoryLimit, nullptr);
+    const std::string ws = fresh_dir("memory_bad_file");
+    const std::string file = ws + "/workspace.duckdb";
+    write_text(file, "invalid database");
+    const StoreOpen opened = LoaderStore::open(ws);
+    CHECK(opened.error.code == caliper_codes::kLoaderDatabase);
+    CHECK(opened.error.where == file);
+    CHECK(opened.error.message.find("not a valid DuckDB database") != std::string::npos);
+    CHECK_FALSE(opened.store);
 }
 
 TEST_CASE("the store gives out its one writer again only after the holder returns it") {
