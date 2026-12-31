@@ -69,6 +69,12 @@ If a write fails, the Event Log reports `session.state_write` and the history st
 
 A loader file can reach disk before its checkpoint. The loader checks for `history.conflict` before undo changes the file. If the file differs, the command returns `history.undo_failed` and keeps the file.
 
+Redo restores the loader recipes in a step and repeats the recorded runs. Redo never starts a Python script. If a run fails, the reply and the journal report the loader error. Caliper keeps the recipes, outputs and history position from before that step. The same step stays available for redo.
+
+For a new loader, a failed run leaves no recipe or outputs. For an update, undo restores the earlier recipe but keeps the outputs of the last run. If the run fails during redo, Caliper keeps that recipe and those outputs, even if the step includes other loader changes.
+
+After the database commits the rows, Caliper publishes the files and the new catalog. Blueprint edits that use these sources appear with the new catalog. If a file operation fails, Caliper continues with the other files because the rows already refer to them. Caliper clears the history because it cannot reverse the partial change. The reply identifies the first file that failed. The reply and journal report `history.inconsistent`.
+
 If the state is corrupt, uses an unsupported version, or refers to a missing blob, the builder moves it to `session/state.json.bad`. It adds a numeric suffix if that name exists. The workspace opens with empty history, and Activity reports the cause. If one undo record is invalid, the builder keeps the steps above it and drops dependent steps in that stack.
 
 ## Instrument Host Location

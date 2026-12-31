@@ -153,40 +153,58 @@ bool Session::Impl::history_pins_piece(const std::string& name, std::uint32_t ve
 }
 
 void Session::Impl::bind_document_undo() {
-    registry->bind_undo(kDocumentReplace, valid_document_replace, [this](json& fields, bool undo) -> Error {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        const json& previous = fields.at("previous");
-        if (undo) {
-            if (!doc || doc->id != fields.at("current_id"))
-                return session_internal::conflict("restoring the blueprint open before");
-            auto restored = read_document(previous);
-            // A save after the open changes the document that redo must restore.
-            fields["redo"] = document_fields(*doc);
-            doc = std::move(restored);
+    // A new empty blueprint needs no catalog. Once a document can read
+    // unpublished sources, keep it and all later edits with the move.
+    const auto restore = [this](std::shared_ptr<Document> next, std::shared_ptr<Document>* pending) {
+        const auto uses_catalog = [](const blueprint::Blueprint& bp) {
+            return !bp.sources.empty() || !bp.panels.empty();
+        };
+        const bool has_inputs = next && (uses_catalog(next->blueprint) ||
+            (next->displayed_blueprint && uses_catalog(*next->displayed_blueprint)));
+        if (pending && (*pending || has_inputs)) {
+            *pending = std::move(next);
         } else {
-            const bool same = previous.is_null() ? !doc : (doc && doc->id == previous.at("id"));
-            if (!same || fields.at("redo").is_null()) return session_internal::conflict("opening the blueprint again");
-            doc = read_document(fields.at("redo"));
+            doc = std::move(next);
+            refresh_previews();
         }
-        if (doc) check_saved_file(*doc);
-        refresh_previews();
-        return {};
-    });
+    };
+    registry->bind_undo(kDocumentReplace, valid_document_replace,
+        [this, restore](json& fields, bool undo, std::shared_ptr<Document>* pending) -> Error {
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            const auto& current = pending && *pending ? *pending : doc;
+            const json& previous = fields.at("previous");
+            std::shared_ptr<Document> next;
+            if (undo) {
+                if (!current || current->id != fields.at("current_id"))
+                    return session_internal::conflict("restoring the blueprint open before");
+                next = read_document(previous);
+                // A save after the open changes the document that redo must restore.
+                fields["redo"] = document_fields(*current);
+            } else {
+                const bool same = previous.is_null() ? !current : (current && current->id == previous.at("id"));
+                if (!same || fields.at("redo").is_null()) return session_internal::conflict("opening the blueprint again");
+                next = read_document(fields.at("redo"));
+            }
+            if (next) check_saved_file(*next);
+            restore(std::move(next), pending);
+            return {};
+        });
 
-    registry->bind_undo(UndoRecord::kBlueprintChange, valid_blueprint_change, [this](json& fields, bool undo) -> Error {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc || doc->id != fields.at("document_id") ||
-            (!fields.at("merging").get<bool>() &&
-             doc->blueprint != read_blueprint(fields.at(undo ? "after" : "before"))))
-            return session_internal::conflict(undo ? "this undo" : "this redo");
-        Document restored = *doc;
-        restored.blueprint = read_blueprint(fields.at(undo ? "before" : "after"));
-        if (restored.staged) read_stage(restored, fields.at(undo ? "before_stage" : "after_stage"));
-        else restored.display_working();
-        doc = std::make_shared<Document>(std::move(restored));
-        refresh_previews();
-        return {};
-    });
+    registry->bind_undo(UndoRecord::kBlueprintChange, valid_blueprint_change,
+        [this, restore](json& fields, bool undo, std::shared_ptr<Document>* pending) -> Error {
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            const auto& current = pending && *pending ? *pending : doc;
+            if (!current || current->id != fields.at("document_id") ||
+                (!fields.at("merging").get<bool>() &&
+                 current->blueprint != read_blueprint(fields.at(undo ? "after" : "before"))))
+                return session_internal::conflict(undo ? "this undo" : "this redo");
+            auto next = std::make_shared<Document>(*current);
+            next->blueprint = read_blueprint(fields.at(undo ? "before" : "after"));
+            if (next->staged) read_stage(*next, fields.at(undo ? "before_stage" : "after_stage"));
+            else next->display_working();
+            restore(std::move(next), pending);
+            return {};
+        });
 }
 
 UndoRecord Session::Impl::replace_document(Document next) {
