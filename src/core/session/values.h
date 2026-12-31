@@ -32,6 +32,12 @@
 
 namespace caliper_builder {
 
+inline std::string control_binding_error(const std::string& id, const std::string& binding, bool parameter) {
+    return "The control " + id + " binds " + binding +
+           (parameter ? "; run.set_param sets a parameter."
+                      : "; control.set sets a control bound to value or to a state.");
+}
+
 struct CursorState;  // history.h
 
 // The fields of one pick (design/instrument-interface.md, Pick Fields). A
