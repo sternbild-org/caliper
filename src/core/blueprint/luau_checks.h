@@ -1,5 +1,5 @@
-// Blueprint and session checks borrow source text and return owned results.
 // A provider pairs the source and lint checks of one language implementation.
+// Blueprint and session checks borrow source text and return owned results.
 #pragma once
 
 #include "compute/programs/pieces.h"
