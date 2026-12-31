@@ -10,6 +10,8 @@ This page defines the binary frame that carries every message of the [Caliper Ne
 
 Every WebSocket message is one binary **frame**. All integers in it are little-endian.
 
+WebSocket can split a message into fragments. Each fragment has a WebSocket header outside `frame_len`. The native sender counts all these headers against the queue limit. If the message would exceed the limit, the sender refuses it before it queues any fragment.
+
 ### Frame Layout
 
 The fixed header starts at byte 0. The offsets and sizes in the table are in bytes. `CaliperNetFrameHeader` in `sdk/c/include/caliper/live_net.h` declares the fields.
