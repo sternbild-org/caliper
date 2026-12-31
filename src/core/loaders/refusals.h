@@ -11,6 +11,8 @@
 namespace caliper_builder {
 namespace detail {
 
+inline constexpr char kImageChannelsError[] = "`channels` is 0, 1, 2, 3 or 4.";
+
 // loader.pickle_refused, with the message of the contracts: the safe routes are
 // a conversion to safetensors or a Python loader whose script calls
 // out.torch_weights(), which reads torch files weights-only. `what` says what
