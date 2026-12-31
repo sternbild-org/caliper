@@ -193,7 +193,7 @@ def python(data):
     torch = "".join(
         f'    DeviceKind.{name}: "{d["torch"]}",\n' for name, d in data["devices"].items()
     )
-    return f"""# {BANNER}
+    return f'''"""Python device kinds with DLPack codes and PyTorch names. {BANNER}"""
 from enum import IntEnum
 
 
@@ -205,7 +205,7 @@ DLPACK_DEVICE_KINDS = {{
 
 TORCH_NAMES = {{
 {torch}}}
-"""
+'''
 
 
 def typescript(data):
@@ -213,7 +213,8 @@ def typescript(data):
         f'  {name}: {{ value: {d["value"]}, dlpack: {d["dlpack"]}, adapter: "{d["adapter"]}" }},\n'
         for name, d in data["devices"].items()
     )
-    return f"// {BANNER}\nexport const deviceKinds = {{\n{rows}}} as const;\n"
+    return ("// TypeScript table of device kinds, DLPack codes and adapters.\n"
+            f"// {BANNER}\nexport const deviceKinds = {{\n{rows}}} as const;\n")
 
 
 def cmake(data):

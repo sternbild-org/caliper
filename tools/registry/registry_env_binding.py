@@ -113,6 +113,7 @@ def render_env_ts(data: Mapping[str, Any]) -> str:
     """Render sdk/js/env.gen.ts from registry/env.toml."""
     active_names = _active_env_names(data)
     lines = [
+        "// TypeScript constants for the names of environment variables.",
         f"// {_gen_banner('env')}",
         "",
     ]
