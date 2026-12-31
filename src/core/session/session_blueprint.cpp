@@ -4,6 +4,7 @@
 #include <core/command_keys.gen.h>
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
+#include "core/session/instrument_files.h"
 #include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
 #include "core/blueprint/frame_diagnostics.h"
