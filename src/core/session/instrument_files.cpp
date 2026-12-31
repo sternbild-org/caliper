@@ -355,7 +355,7 @@ Error check_manifest_id(const fs::path& root, const std::string& manifest_id,
         if (info.id == manifest_id)
             return Error(caliper_codes::kInstrumentExists, "The instrument " + other + " already has the manifest id " + manifest_id + ".", argument);
     }
-    if (ec) return Error(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
+    if (ec) return Error(caliper_codes::kSessionIo, kFolderListFailed);
     return {};
 }
 
@@ -388,7 +388,7 @@ Error publish_instrument(const fs::path& workspace, const SavedInstrument& files
     caliper_workspace::discard_stage(workspace, stage);
     if (!ec) return {};
     if (ec == std::errc::file_exists)
-        return Error(history ? caliper_codes::kHistoryConflict : caliper_codes::kInstrumentExists, "The destination ID is already in use.", files.id);
+        return Error(history ? caliper_codes::kHistoryConflict : caliper_codes::kInstrumentExists, kDestinationInUse, files.id);
     return file_error(ec);
 }
 
@@ -407,7 +407,7 @@ Error change_instrument_files(const fs::path& workspace, const SavedInstrument* 
         if (Error e = writable_instrument(workspace, after->id)) return e;
         std::error_code ec;
         if (fs::symlink_status(root / after->id, ec).type() != fs::file_type::not_found)
-            return history ? conflict : Error(caliper_codes::kInstrumentExists, "The destination ID is already in use.", after->id);
+            return history ? conflict : Error(caliper_codes::kInstrumentExists, kDestinationInUse, after->id);
         if (Error e = check_manifest_id(root, after->manifest_id, before ? before->id : "", "args.id"))
             return history ? conflict : e;
         if (Error e = publish_instrument(workspace, *after, history)) return e;

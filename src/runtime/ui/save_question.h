@@ -10,6 +10,8 @@
 
 namespace caliper_ui {
 
+inline constexpr char kSaveCopyLabel[] = "Save as Copy";
+
 // Draws the question, and closes the modal of the last one when there is none. Returns the answer that the person gave in
 // this frame. `items` gets the places of the buttons as "save:save", "save:cancel" and "save:dont-save".
 std::optional<caliper_builder::SaveAnswer> draw_save_question(const std::optional<caliper_builder::SaveQuestion>& question,
