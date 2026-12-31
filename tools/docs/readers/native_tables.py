@@ -11,6 +11,7 @@ from pathlib import Path
 
 from tools.boundaries.native_source import STRING_LITERAL, strip_comments
 from tools.docs.readers import Table
+from tools.docs.readers.registry import active
 
 
 def source(root: Path, path: str) -> str:
@@ -76,27 +77,27 @@ def byte_size(expression: str) -> str:
 def bundle_bounds(root: Path) -> Table:
     implementation = "src/core/session/context_bundle.cpp"
     header = "src/core/session/context_bundle.h"
+    registry, entries = active(root, "limits")
     # Only the file-scope constants set the limits for the whole bundle.
-    limits = dict(re.findall(r"^constexpr\s+std::(?:size_t|int64_t)\s+k(\w+)\s*=\s*([^;]+);",
-                             source(root, implementation), re.M))
+    limits = dict(re.findall(
+        r"^constexpr\s+std::(?:size_t|int64_t)\s+k(FragmentBytes|SourceBytes|MaxOtherPanels|MaxRoots|TableRows|TensorValues)"
+        r"\s*=\s*([^;]+);", source(root, implementation), re.M,
+    ))
     options = body(source(root, header), r"struct\s+ContextBundleOptions")
-    defaults = dict(re.findall(r"(?:int|std::size_t)\s+(\w+)\s*=\s*([^;]+);", options))
-    rows = []
-    for key, value in limits.items():
-        # Each row groups the limits for one part of the context bundle.
-        if key == "FragmentBytes":
-            bound = f"{byte_size(value)}, at most {int(limits['MaxOtherPanels']):,} other panels"
-        elif key == "SourceBytes":
-            bound = (f"{byte_size(value)} each, at most {int(limits['MaxRoots']):,} sources, "
-                     f"{int(limits['TableRows']):,} table rows or {int(limits['TensorValues']):,} tensor values per sample")
-        elif key == "SelectionBytes":
-            bound = f"{byte_size(value)}, {int(limits['SelectionRows']):,} rows"
-        else:
-            continue
-        rows.append((key.removesuffix("Bytes"), bound))
-    dimensions = f"{int(defaults['render_width'])} by {int(defaults['render_height'])}"
-    rows.append(("Render", f"{byte_size(defaults['max_image_bytes'])}, {dimensions}"))
-    return Table(("Part", "Bound"), rows, [implementation, header])
+    defaults = dict(re.findall(r"int\s+(render_width|render_height)\s*=\s*(\d+);", options))
+    dimensions = f"{defaults['render_width']} by {defaults['render_height']}"
+    selection = entries["context_bundle_max_selection_bytes"]["value"]
+    count = entries["context_bundle_max_selection_rows"]["value"]
+    image = entries["context_bundle_max_image_bytes"]["value"]
+    # Each row groups the limits for one part of the context bundle.
+    rows = [
+        ("Fragment", f"{byte_size(limits['FragmentBytes'])}, at most {int(limits['MaxOtherPanels']):,} other panels"),
+        ("Source", f"{byte_size(limits['SourceBytes'])} each, at most {int(limits['MaxRoots']):,} sources, "
+                   f"{int(limits['TableRows']):,} table rows or {int(limits['TensorValues']):,} tensor values per sample"),
+        ("Selection", f"{byte_size(str(selection))}, {count:,} rows"),
+        ("Render", f"{byte_size(str(image))}, {dimensions}"),
+    ]
+    return Table(("Part", "Bound"), rows, [implementation, header, registry])
 
 
 def read(name: str, root: Path) -> Table:
