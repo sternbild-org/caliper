@@ -32,11 +32,27 @@ SavePrompt::Unsaved SavePrompt::state(AppSession& app, std::string* id, std::str
 #endif
 }
 
+SavePrompt::Changes SavePrompt::changes(AppSession& app) {
+#if CALIPER_WITH_BUILDER
+    if (caliper_builder::Session* s = app.session())
+        if (const auto open = s->open_blueprint(); open && open->dirty) return std::pair{open->document_id, open->text};
+#else
+    (void)app;
+#endif
+    return {};
+}
+
+bool SavePrompt::answered_for(AppSession& app) const {
+    const Unsaved u = state(app);
+    return u == Unsaved::no || (u == Unsaved::yes && changes(app) == left_);
+}
+
 bool SavePrompt::ask(std::string what, std::function<void()> go, std::string keep_id,
-                     std::function<void()> keep, bool resume_workspace) {
+                     std::function<void()> keep, bool resume_workspace, std::function<void()> dropped) {
     if (state_ != State::idle) return false;
     what_ = std::move(what);
     go_ = std::move(go);
+    dropped_ = std::move(dropped);
     keep_id_ = std::move(keep_id);
     keep_ = std::move(keep);
     resume_workspace_ = resume_workspace;
@@ -116,6 +132,7 @@ void SavePrompt::frame(AppSession& app) {
             std::function<void()> keep = std::move(keep_);
             go_ = nullptr;
             keep_ = nullptr;
+            dropped_ = nullptr;
             keep();
             return;
         }
@@ -138,7 +155,7 @@ void SavePrompt::frame(AppSession& app) {
             cancel();
         } else if (a == Answer::dont_save) {
             say("don't save", "Don't Save: " + name_ + " is left unsaved");
-            finish();
+            finish(changes(app));
 #if CALIPER_WITH_BUILDER
         } else if (!original_id_.empty()) {
             instruments.save_original(app, original_id_,
@@ -211,13 +228,18 @@ void SavePrompt::cancel() {
     state_ = State::idle;
     go_ = nullptr;
     keep_ = nullptr;
+    std::function<void()> dropped = std::move(dropped_);
+    dropped_ = nullptr;
+    if (dropped) dropped();
 }
 
-void SavePrompt::finish() {
+void SavePrompt::finish(Changes left) {
     state_ = State::idle;
+    left_ = std::move(left);
     std::function<void()> go = std::move(go_);
     go_ = nullptr;
     keep_ = nullptr;
+    dropped_ = nullptr;
     if (go) go();
 }
 

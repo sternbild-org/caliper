@@ -1130,6 +1130,7 @@ The error names the step and the control. If the page does not have the control,
 | A page change | `CaliperApp`, which leaves a page after the frame |
 | The layout of the page | The page and its Jobs tray |
 | The open of the workspace, of a project, of an instrument or of a stream | `AppSession` and `CaliperApp` |
+| The preparation of the files of a demo, as the open of a project, while no save question is open | `CaliperApp` |
 | The list of recent projects | The worker that writes the list |
 | The start of a run | `CaliperApp`, from the press of Run until the run is attached or ends |
 | The stop of a run | The runner, from the press of Stop until the process of the run ends |

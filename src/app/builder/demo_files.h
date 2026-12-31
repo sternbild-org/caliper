@@ -7,6 +7,8 @@
 #include <map>
 #include <string>
 
+namespace caliper_builder { class JobControl; }
+
 namespace caliper_host {
 
 // Reports what an update did with an instrument that left the bundle. The event is a short log label,
@@ -46,6 +48,7 @@ void resolve_demo_removals(const std::filesystem::path& root, const std::filesys
 bool materialize_demo_workspace(const BuiltInDemo& demo, const std::string& demos_root,
                                 std::string* workspace_out, std::string* err = nullptr,
                                 const std::function<void(const std::string&)>& on_skip = {},
-                                const DemoFileNote& on_note = {});
+                                const DemoFileNote& on_note = {},
+                                caliper_builder::JobControl* control = nullptr);
 
 }  // namespace caliper_host
