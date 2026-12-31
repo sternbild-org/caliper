@@ -106,8 +106,11 @@ def ctl(monkeypatch):
 
 
 @pytest.fixture
-def fast(monkeypatch):
-    monkeypatch.setattr(C, "WAIT_POLL_S", 0.01)
+def timer_start(monkeypatch):
+    """Fix the clock origin for the deadlines of the recorded callbacks."""
+    start = time.monotonic()
+    monkeypatch.setattr(C, "time", types.SimpleNamespace(monotonic=lambda: start))
+    return start
 
 
 @pytest.fixture
@@ -560,7 +563,7 @@ def test_concurrent_publish_cannot_announce_pause_before_ordered_publish(ctl, ti
         trainer.join()
 
 
-def test_pause_and_resume_from_another_thread(ctl, fast):
+def test_pause_and_resume_from_another_thread(ctl, timers):
     t = Fake()
     r = ctl.attach(t)
     with Loop() as loop:
@@ -575,14 +578,16 @@ def test_pause_and_resume_from_another_thread(ctl, fast):
         assert flags[-2:] == [False, True]
         assert t.controls()[-1]["run"]["step"] == ctl.n
         assert control(r, "pause")["status"] == "ok" and ctl.state == "paused"   # no change
+        paused = ctl._idle_version
         assert control(r, "resume")["status"] == "ok"
+        wait_for_controls_idle(ctl, after=paused)
         a = loop.count
         wait_for(lambda: loop.count > a + 5)
         assert ctl.state == "running" and t.controls()[-1]["run"]["state"] == "running"
 
 
 @pytest.mark.parametrize("count", [1, 3, 7])
-def test_single_steps(ctl, fast, count):
+def test_single_steps(ctl, timers, count):
     t = Fake()
     r = ctl.attach(t)
     advance = threading.Event()
@@ -605,7 +610,7 @@ def test_single_steps(ctl, fast, count):
         assert loop.count - before == count
 
 
-def test_step_from_running_pauses_after_that_many_checkpoints(ctl, fast):
+def test_step_from_running_pauses_after_that_many_checkpoints(ctl, timers):
     t = Fake()
     r = ctl.attach(t)
     at_boundary = threading.Event()
@@ -685,21 +690,19 @@ def test_timer_worker_keeps_work_added_during_the_last_callback(ctl):
     assert ctl._timers._thread is None
 
 
-def test_a_running_run_reports_the_step_of_its_latest_checkpoint(ctl, timers, fast):
+def test_a_running_run_reports_the_step_of_its_latest_checkpoint(ctl, timers, timer_start):
     # The run.step of an app attached to a watched script stayed at 1 while the script
     # was past step 50: CONTROLS went out only when the run state changed.
     t = Fake()
     r = ctl.attach(t)
-    start = time.monotonic()
     for _ in range(50):
         caliper.step()
-    end = time.monotonic()
     # No CONTROLS per step: the first checkpoint sends one and arms one report RUN_REPORT_S later
     # (caliper/_controls.py, _arm_report).
     assert [m["run"] for m in t.controls()] == [{"state": "running", "step": 0}]
     assert [fn for _, fn, _ in timers] == [ctl._report]
     due = fire(timers, ctl._report)
-    assert start + C.RUN_REPORT_S <= due <= end + C.RUN_REPORT_S
+    assert due == timer_start + C.RUN_REPORT_S
     assert ctl.busy and len(t.controls()) == 1          # the report goes out at the next checkpoint
     caliper.step()
     assert len(t.controls()) == 2 and t.controls()[-1]["run"] == {"state": "running", "step": 50}
@@ -715,7 +718,7 @@ def test_a_running_run_reports_the_step_of_its_latest_checkpoint(ctl, timers, fa
         assert t.controls()[-1]["run"] == {"state": "paused", "step": ctl.n}
 
 
-def test_values_and_actions_reach_a_paused_run(ctl, timers, fast):
+def test_values_and_actions_reach_a_paused_run(ctl, timers):
     t = Fake()
     r = ctl.attach(t)
     p = caliper.param("p", 1.0)
@@ -733,7 +736,7 @@ def test_values_and_actions_reach_a_paused_run(ctl, timers, fast):
         assert t.replies[0][1]["status"] == "ok" and t.replies[0][1]["message"] == "saved"
 
 
-def test_ctrl_c_ends_a_paused_checkpoint(ctl, fast):
+def test_ctrl_c_ends_a_paused_checkpoint(ctl, timers):
     t = Fake()
     r = ctl.attach(t)
     caliper.step()
@@ -745,7 +748,10 @@ def test_ctrl_c_ends_a_paused_checkpoint(ctl, fast):
         # the main thread in that wait and not before the call.
         wait_for(lambda: done.is_set() or any(m["run"]["state"] == "paused" for m in t.controls()))
         if not done.is_set():
-            _thread.interrupt_main()
+            # interrupt_main schedules the signal but does not wake a condition wait.
+            with ctl.cond:
+                _thread.interrupt_main()
+                ctl.cond.notify_all()
 
     interrupter = threading.Thread(target=interrupt, daemon=True)
     interrupter.start()
@@ -785,13 +791,15 @@ def test_pause_releases_an_unfinished_framework_fence(ctl, release):
     assert result == [False]
 
 
-def test_a_closed_server_releases_a_paused_run(ctl, fast):
+def test_a_closed_server_releases_a_paused_run(ctl, timers):
     r = ctl.attach(Fake())
     with Loop() as loop:
         control(r, "pause")
         wait_for(lambda: ctl.state == "paused")
         assert loop.still()
+        paused = ctl._idle_version
         r.detach()
+        wait_for_controls_idle(ctl, after=paused)
         a = loop.count
         wait_for(lambda: loop.count > a + 3)
         assert ctl.state == "running"
@@ -844,7 +852,7 @@ def test_controller_absence_keeps_a_pause_until_resume_or_route_loss(ctl):
         t.n = 1
 
 
-def test_pause_from_the_script(ctl, fast):
+def test_pause_from_the_script(ctl, timers):
     with pytest.warns(RuntimeWarning, match="no stream server"):
         assert caliper.pause() is False
     caliper.step()                                     # nothing could resume it: no wait
@@ -852,8 +860,10 @@ def test_pause_from_the_script(ctl, fast):
     r = ctl.attach(t)
     assert caliper.pause() is True and ctl.state == "pausing"
     with Loop(warm=False) as loop:
-        wait_for(lambda: ctl.state == "paused")
+        assert loop.still()
+        paused = ctl._idle_version
         control(r, "resume")
+        wait_for_controls_idle(ctl, after=paused)
         a = loop.count
         wait_for(lambda: loop.count > a)
     t.n = 0
@@ -1002,20 +1012,18 @@ def test_an_action_that_raises(ctl):
 @pytest.mark.parametrize("terminal", ["expire", "remove"])
 @pytest.mark.parametrize("late_join", [False, True])
 @pytest.mark.parametrize("report_due", [False, True])
-def test_deferred_action_keeps_deadline_and_exact_terminal_replies(ctl, monkeypatch, terminal, late_join, report_due):
+def test_deferred_action_keeps_deadline_and_exact_terminal_replies(
+        ctl, monkeypatch, terminal, late_join, report_due, timers, timer_start):
     transport = Fake()
-    ran, timers, requests = [], [], []
-    monkeypatch.setattr(ctl._timers, "at", lambda when, fn, *args: timers.append((when, fn, args)))
+    ran, requests = [], []
     route = ctl.attach(transport)
     evaluate = ctl.action("evaluate", lambda: ran.append("evaluate"))
     ctl.action("after", lambda: ran.append("after"))
     ctl.step()
-    before = time.monotonic()
     requests.extend(control(route, "run", name="evaluate", conn=conn) for conn in ("a", "b"))
-    after = time.monotonic()
     follower = control(route, "run", name="after", conn="c")
     deadline, expire, args = next(item for item in timers if item[2] == (evaluate, evaluate.run_id))
-    assert before + C.ACTION_WAIT_S <= deadline <= after + C.ACTION_WAIT_S
+    assert deadline == timer_start + C.ACTION_WAIT_S
     original_timers = [item for item in timers if item[1] == ctl._expire]
     run_id = evaluate.run_id
     results = iter([True, False, True])
@@ -1031,7 +1039,7 @@ def test_deferred_action_keeps_deadline_and_exact_terminal_replies(ctl, monkeypa
     ctl.interpretation_service = types.SimpleNamespace(pending=False, step=nested)
     try:
         if report_due:
-            next(fn for _, fn, _ in timers if fn == ctl._report)()
+            fire(timers, ctl._report)
         ctl.step()
         assert not ran and not transport.replies
         assert evaluate.queued and evaluate.run_id == run_id
@@ -1062,18 +1070,16 @@ def test_deferred_action_keeps_deadline_and_exact_terminal_replies(ctl, monkeypa
         ctl.interpretation_service = None
 
 
-def test_actions_wait_for_a_checkpoint_and_time_out(ctl, timers):
+def test_actions_wait_for_a_checkpoint_and_time_out(ctl, timers, timer_start):
     t = Fake()
     r = ctl.attach(t)
     caliper.action("save", lambda: "saved")
     assert ctl.state == "none"
-    before = time.monotonic()
     assert control(r, "run", name="save")["status"] == "queued"
-    after = time.monotonic()
     assert t.controls()[-1]["run"]["state"] == "none" and t.controls()[-1]["actions"][0]["queued"]
     assert not t.replies
     due = fire(timers, ctl._expire)                    # no checkpoint came within ACTION_WAIT_S
-    assert before + C.ACTION_WAIT_S <= due <= after + C.ACTION_WAIT_S
+    assert due == timer_start + C.ACTION_WAIT_S
     assert len(t.replies) == 1
     reply = t.replies[0][1]
     assert reply["status"] == "error" and reply["error"]["code"] == "timeout"
