@@ -12,7 +12,7 @@ import torch
 import caliper
 from caliper import _ring, _snapshot_dispatch, _stream_calls
 from caliper._convert import SERIES_CAPACITY, plan_points, plan_show
-from conftest import ACCELERATORS, DEVICES, mps_available
+from conftest import DEVICES, mps_available
 
 
 
@@ -198,7 +198,7 @@ def test_heatmap_payload_and_autoscale_stats(fake, device):
     assert stats[0].item() == lo.item() and stats[1].item() == hi.item()
 
 
-@pytest.mark.parametrize("device", ["cpu", *ACCELERATORS])
+@pytest.mark.parametrize("device", DEVICES)
 def test_ranges_cover_the_finite_values(fake, device):
     x = torch.arange(32.0, device=device).reshape(4, 8)
     x[0, 0], x[0, 1], x[3, 7] = math.nan, math.inf, -math.inf      # the other values are 2 to 30
