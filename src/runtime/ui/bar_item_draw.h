@@ -1,5 +1,5 @@
 #pragma once
-// These helpers draw a box, text and a tooltip for status bar items such as the run and the connection.
+// These helpers draw a box, text and a tooltip for the status bar, the panel headers and the launch log.
 // The frame thread owns the active ImGui context. The helpers borrow the
 // window's draw list, fonts and text. MeasuredText keeps a borrowed font pointer.
 

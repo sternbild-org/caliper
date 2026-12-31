@@ -1,7 +1,7 @@
 // Blueprint check results collect the findings and measurements for each fixture.
 // The caller owns the result. On the caller's thread, merge stores each
 // successful check by value and adds its lint findings to the summary.
-// If a check fails, merge copies its error instead.
+// If the renderer fails for a check, merge copies its error instead.
 #pragma once
 
 #include "core/commands/registry.h"
