@@ -13,11 +13,11 @@
 //   source down the chain are applied in order with the loaders library's
 //   tensor_ops. The size of every intermediate result is computed before it is
 //   made and refused with resolve.too_large past `max_tensor_bytes`.
-// - A tabular root (a `table:` catalog source, or a `sql` source) is read once
-//   per call through the store's bounded read-only query: a table selects the
-//   columns the panel needs, or all of them for a whole-source binding; a
-//   `sql` source runs as written. The rows are cut at `max_rows`, and at
-//   `max_cells` cells in all; `truncated` says so.
+// - A `table:` root reads the columns of the slots or all columns for a
+//   whole-source binding. Bound text reads its columns and the optional
+//   step column separately to preserve the slots' row count. A `sql` source
+//   runs once as written. Each read stops at `max_rows` or `max_cells`.
+//   A truncated read cannot supply the last row for bound text.
 // - A column binding gives one column; a whole tabular binding gives a table
 //   (for table.rows, the columns of options.columns, in that order); a tensor
 //   binding gives the tensor.

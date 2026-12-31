@@ -16,6 +16,7 @@
 #include <exception>
 #include <map>
 #include <set>
+#include <utility>
 #include <variant>
 
 #include "core/session/retained_evaluation.h"
@@ -395,9 +396,14 @@ public:
         const ChainContext* ctx = chain_given_ ? &chain_ : nullptr;
         const bool scene = panel->primitive == blueprint::Primitive::scene;
         if (scene) out.generation = scene_generation(*panel, sources_);
-        // Read these roots before slot projection. A private cursor can reuse the same
-        // table, including its optional step column, even if the live panel omits step.
+        // Text needs its own projection. Its columns must not reduce the number
+        // of rows that fit in the cell budget of a series or a scene.
         auto bindings = text_columns(blueprint_, *panel);
+        for (const auto& binding : bindings) {
+            const Binding parts = split_binding(binding);
+            const Chain chain = chain_of(parts.source);
+            if (chain.kind == RootKind::table) text_needed_[chain.path.front()->id].insert(parts.column);
+        }
         for (const auto& binding : bindings) {
             const Binding parts = split_binding(binding);
             SlotData data;
@@ -726,7 +732,7 @@ private:
                 return Error(caliper_codes::kResolveNotATensor,
                              "The source " + s->id + " is tabular, so it takes no transforms.", s->id);
         const QueryResult* q = nullptr;
-        if (Error err = table_of(chain, &q)) return err;
+        if (Error err = table_of(chain, last != nullptr, &q)) return err;
         // While the cursor is held, a table with a step column shows its rows
         // up to the cursor (design/instrument-interface.md, Latest at the
         // Cursor: a series shows the points up to the cursor).
@@ -761,6 +767,8 @@ private:
             std::size_t c = 0;
             if (Error err = column_index(data.column, &c)) return err;
             if (last) {
+                // An unread row can still precede the cursor.
+                if (q->truncated) return {};
                 // The last visible row decides, even when only an earlier row has a number.
                 const auto row = std::find_if_not(q->rows.rbegin(), q->rows.rend(), after_cursor);
                 if (row != q->rows.rend() && row->is_array() && c < row->size() && (*row)[c].is_number())
@@ -1162,9 +1170,12 @@ private:
         return input;
     }
 
-    Error table_of(const Chain& chain, const QueryResult** out) {
+    Error table_of(const Chain& chain, bool text, const QueryResult** out) {
         const blueprint::Source& root = *chain.path.front();
-        const auto cached = tables_.find(root.id);
+        // A SQL query or a served table always supplies the same columns.
+        const bool project_text = text && chain.kind == RootKind::table;
+        const auto key = std::make_pair(root.id, project_text);
+        const auto cached = tables_.find(key);
         if (cached != tables_.end()) {
             *out = &cached->second->table;
             return {};
@@ -1188,17 +1199,13 @@ private:
             }
             if (input) table_generations_[root.id] = input->generation;
         } else {
-            std::string select;
-            std::size_t ncols = 0;
-            if (chain.kind == RootKind::table && !whole_.count(root.id) && needed_.count(root.id)) {
-                for (const auto& c : needed_[root.id]) {
-                    if (!select.empty()) select += ", ";
-                    select += quote_sql_identifier(c);
-                    ++ncols;
-                }
-            }
-            input = read(root.id, select, 0, [id = root.id, catalog = root.catalog, sql = root.sql, select, ncols,
-                                               max_rows, limits = limits_](LoaderStore& store, JobControl* control) {
+            std::set<std::string> wanted;
+            if (project_text) wanted = text_needed_.at(root.id);
+            else if (chain.kind == RootKind::table && !whole_.count(root.id)) wanted = needed_[root.id];
+            const auto projection = json::array({project_text, wanted}).dump();
+            input = read(root.id, projection, 0, [id = root.id, catalog = root.catalog, sql = root.sql,
+                                                  project_text, wanted = std::move(wanted), max_rows,
+                                                  limits = limits_](LoaderStore& store, JobControl* control) {
                 if (sql) return table_input(store.query(*sql, max_rows, limits.query_timeout_ms, 0, control), limits, id);
                 const auto got = store.describe(*catalog);
                 PanelInput result;
@@ -1212,6 +1219,24 @@ private:
                                          "The catalog source " + *catalog + " is not a table.", id);
                     return result;
                 }
+                std::string select;
+                std::size_t ncols = 0;
+                const auto add = [&](const std::string& name) {
+                    if (!select.empty()) select += ", ";
+                    select += quote_sql_identifier(name);
+                    ++ncols;
+                };
+                if (project_text) {
+                    // A private cursor reuses the live read and needs step when
+                    // present. Let column_index diagnose any missing field.
+                    if (got.source.columns) {
+                        for (const auto& column : *got.source.columns)
+                            if (column.name == "step" || wanted.count(column.name)) add(column.name);
+                        if (select.empty()) return result;
+                    }
+                } else {
+                    for (const auto& column : wanted) add(column);
+                }
                 const auto columns = ncols ? ncols : got.source.columns ? got.source.columns->size() : 1;
                 const auto rows = std::max<std::uint64_t>(
                     1, std::min<std::uint64_t>(max_rows, limits.max_cells / std::max<std::size_t>(1, columns)));
@@ -1222,7 +1247,7 @@ private:
         if (!input) return busy(root.id);
         if (input->error) return input->error;
         *out = &input->table;
-        tables_.emplace(root.id, std::move(input));
+        tables_.emplace(key, std::move(input));
         return {};
     }
 
@@ -1234,10 +1259,11 @@ private:
     ChainContext chain_;
     HeldEvaluations held_;
     bool chain_given_ = false;   // a caller's context, not the default one
+    std::map<std::string, std::set<std::string>> text_needed_;  // by catalog table
     std::map<std::string, std::set<std::string>> needed_;  // by tabular root
     std::set<std::string> whole_;                          // tabular roots read whole
     std::map<std::string, std::pair<ChainValue, std::uint64_t>> values_;  // by bound source, with its generation
-    std::map<std::string, std::shared_ptr<const PanelInput>> tables_;            // by tabular root
+    std::map<std::pair<std::string, bool>, std::shared_ptr<const PanelInput>> tables_;  // by root and projection
     std::map<std::string, std::uint64_t> table_generations_;  // by served tabular root
 };
 

@@ -335,6 +335,28 @@ TEST_CASE("a missing annotation source leaves the series and its source state in
     CHECK(data.generation == panel_generation(bp, "curve", sources));
 }
 
+TEST_CASE("an annotation cannot take the last value from a partial table") {
+    Fixture f("partial-annotation");
+    ResolveLimits limits;
+    limits.max_rows = 9;  // The tenth row of metrics is outside the read.
+    const auto data = resolve_panel(annotated_series("m.loss"), "curve", f.s->store(), limits);
+    REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+    CHECK(data.text_columns.at("m.loss").is_null());
+}
+
+TEST_CASE("an annotation and its series each read only their own table columns") {
+    Fixture f("annotation-projection");
+    ResolveLimits limits;
+    limits.max_cells = 10;  // Each projection needs one column of all ten rows.
+    const auto data = resolve_panel(annotated_series("m.step"), "curve", f.s->store(), limits);
+    REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+    CHECK(data.text_columns.at("m.step") == 9);
+    REQUIRE(data.slots.size() == 1);
+    CHECK_FALSE(data.slots.front().truncated);
+    CHECK(data.slots.front().values.size() == 10);
+    CHECK(data.slots.front().values.back() == 1.5);
+}
+
 TEST_CASE("each panel shows the newest kept value at or before a held cursor") {
     const std::string ws = fresh_dir("resolve-cursor");
     StoreOpen opened = LoaderStore::open(ws);
