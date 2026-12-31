@@ -1,3 +1,12 @@
+// The POSIX helper starts a detached child process.
+// The caller owns the PID storage, argument vector, strings, file actions and
+// attributes. The helper runs on the caller's thread. On macOS it adds
+// `POSIX_SPAWN_CLOEXEC_DEFAULT` to `attr`. On Linux with glibc 2.34 or later,
+// it adds an entry to `actions` to close the child's file descriptors above
+// standard error.
+// On success it writes the child process ID to `*pid` and returns zero.
+// The caller then arranges to reap the child.
+// On failure the helper returns the spawn error number.
 #pragma once
 #include <spawn.h>
 

@@ -1,3 +1,9 @@
+// DesktopMenu translates selections from the AppKit menu bar into ImGui shortcuts.
+// CaliperApp::run owns the menu for the visible window. Its callback
+// determines which actions the app enables. DesktopMenu tracks the items
+// it adds to the existing menu bar and owns the queue of pending selections.
+// The frame thread calls dispatch() after it polls native events and before
+// ImGui::NewFrame(). The fallback installs no items and dispatches no actions.
 #pragma once
 
 #include <functional>

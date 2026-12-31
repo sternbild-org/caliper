@@ -1,3 +1,6 @@
+// `evaluate_view_reason` selects the message and optional progress fraction for a view's loading cover.
+// The functions run on the caller's thread and retain no state. The caller owns each result.
+// An uncovered view has no message or progress fraction.
 #pragma once
 
 #include <cstdint>

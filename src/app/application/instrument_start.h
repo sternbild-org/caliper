@@ -1,3 +1,13 @@
+// `start_instrument` launches or restarts a library instrument.
+// The app calls it on the frame thread. Each call owns its UI checkpoint.
+// Outside a frame, the checkpoint is empty. If `start` returns false, the
+// helper unwinds the UI to the checkpoint. It then calls `end_jobs` only
+// if the loader retains a stale instance.
+//
+// In the app, `end_jobs` requests cancellation. Jobs can still use the
+// instance after the helper returns. If `initialize()` returns false, the
+// loader releases the instance once its jobs return. If `initialize()` throws
+// a C++ exception, the loader also waits for a restart or close.
 #pragma once
 
 #include "runtime/instrument_host/instrument_loader.h"
