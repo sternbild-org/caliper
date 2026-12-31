@@ -1,7 +1,9 @@
-"""Griffe extension for the Python API reference: drops parameters whose names start with an underscore.
+"""Griffe extension for the Python API reference: drops private parameters and shows private numeric defaults.
 
-A few public calls take a private keyword for tests (``caliper.show(..., _raw=True)``). They stay in the code and
-out of the rendered signatures. mkdocs.yml loads this file through the ``extensions`` option of mkdocstrings-python.
+A private parameter has a name that starts with an underscore. A few public calls take one for tests
+(``caliper.show(..., _raw=True)``). It stays in the code and out of the rendered signatures. A default can name a
+private numeric constant of a module. The reference then shows the number of that constant.
+mkdocs.yml loads this file through the ``extensions`` option of mkdocstrings-python.
 """
 import ast
 
@@ -9,7 +11,10 @@ import griffe
 
 
 class HidePrivateParameters(griffe.Extension):
-    """Removes ``_name`` parameters from every function and method that Griffe loads."""
+    """Removes ``_name`` parameters from every function and method that Griffe loads.
+
+    It also shows the number of a private module constant that a default names.
+    """
 
     def on_function_instance(self, *, func: griffe.Function, **kwargs) -> None:
         kept = [p for p in func.parameters if not p.name.startswith("_")]
