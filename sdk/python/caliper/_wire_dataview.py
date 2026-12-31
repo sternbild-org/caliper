@@ -147,7 +147,8 @@ def resolve_data_view(view: dict, request: dict | None, *,
     dims = {d["name"]: d["size"] for d in src["dims"]}
     order = [d["name"] for d in src["dims"]]
 
-    index = dv.get("index") or {}
+    # Only absent maps default to {}. A supplied index or reduce must be an object.
+    index = dv.get("index", {})
     if not _obj(index):
         _dv_bad("'index' must be an object")
     rindex = {}
@@ -175,7 +176,7 @@ def resolve_data_view(view: dict, request: dict | None, *,
         else:
             _dv_bad(f"index for {dim!r} must be an integer or [start, stop(, step)], got {sel!r}")
 
-    reduce = dv.get("reduce") or {}
+    reduce = dv.get("reduce", {})
     if not _obj(reduce):
         _dv_bad("'reduce' must be an object")
     for dim, op in reduce.items():

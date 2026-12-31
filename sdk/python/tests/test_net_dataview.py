@@ -20,6 +20,7 @@ import caliper
 from conftest import ACCELERATORS, DEVICES, requires_cuda
 from caliper import _dataview as dv
 from caliper import _wire as w
+from caliper._net_dataview import make_engine
 from net_helpers import views_entry
 from test_net import Client, _due, run  # noqa: F401  The data view tests use run to drive a Client on the server.
 
@@ -246,6 +247,31 @@ def test_two_subscribers_see_different_heads(server, device):
             st = server.stats()["views"]["attention"]
             assert st["groups"] == 2
     run(go())
+
+
+@pytest.fixture
+def heatmap_view():
+    # Two kept dimensions make a valid heatmap without an index or a reduction.
+    source = dv.SourceSpec("data", ("y", "x"), (1, 1))
+    return dv.Offer("heatmap", (source,)).to_json()
+
+
+@pytest.mark.parametrize("resolve", [make_engine().resolve, w.resolve_data_view])
+@pytest.mark.parametrize("field", ["index", "reduce"])
+@pytest.mark.parametrize("value", [0, False, "", [], None])  # Each JSON type that can test false apart from objects.
+def test_data_view_maps_require_objects(heatmap_view, resolve, field, value):
+    with pytest.raises(w.MessageError) as error:
+        resolve(heatmap_view, {field: value})
+    assert error.value.code == w.ERR_BAD_DATA_VIEW
+    assert field in error.value.message and "must be an object" in error.value.message
+
+
+@pytest.mark.parametrize("resolve", [make_engine().resolve, w.resolve_data_view])
+def test_data_view_maps_can_be_empty_or_absent(heatmap_view, resolve):
+    empty = {"index": {}, "reduce": {}}
+    resolved = resolve(heatmap_view, {})
+    assert resolved["index"] == resolved["reduce"] == {}
+    assert resolve(heatmap_view, empty) == resolved
 
 
 def test_bad_requests_never_raise_on_the_training_thread(server):
