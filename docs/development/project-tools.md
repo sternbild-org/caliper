@@ -105,3 +105,118 @@ Each row counts the line feeds in the files that Git tracks directly in that fol
 | 76. `tools/shaders/naga-driver/src` Shader translation | 478 | Naga | Keep | The command line does not supply the Metal resource map. |
 | 77. `tools/shaders/shader_platform` Shader build | 54 | CMake | Keep | The shader tools and the target formats depend on the build platform. |
 | 78. `tools/boundaries/links` Native target links | 179 | CMake file API and Graphviz | Keep | CMake reports target dependencies. The check applies the layer order to each path through the graph. |
+
+## Pinned Versions
+
+Read the version in the source file. Dependabot reads `.github/dependabot.yml` for action references, the root Python project and submodules. Change the tools and images that a job selects by hand. The runner image supplies the default compiler.
+
+Add a row when a new pin file has no match below. The Docs check compares the file names and update rules with the tables. A package change in a listed file needs no new row.
+
+<!-- BEGIN checked pins files -->
+| Source File | Kind | Updater | Update Steps |
+|---|---|---|---|
+| `.github/actions/compiler-cache/action.yml` | Action | Dependabot | Change the sccache binary and its cache keys together. |
+| `.github/actions/emscripten/action.yml` | Action | Dependabot | Check the Java requirement of the Closure Compiler before you change Java. |
+| `.github/actions/main-cache/action.yml` | Action | Dependabot | Review cache restore and save together. |
+| `.github/actions/package-macos/action.yml` | Action | Dependabot | Match Python and Node to the package build. |
+| `.github/actions/pip-cache/action.yml` | Action | Dependabot | Match Python to the project minimum. |
+| `.github/actions/save-cache/action.yml` | Action | Dependabot | Check the cache and artifact formats. |
+| `.github/actions/source-cache/action.yml` | Action | Dependabot | Check the source archive cache. |
+| `.github/actions/submodule-cache/action.yml` | Action | Dependabot | Check the submodule cache. |
+| `.github/actions/test-python/action.yml` | Action | Dependabot | Match Python to the project minimum. |
+| `.github/actions/upload-report/action.yml` | Action | Dependabot | Check the report upload. |
+| `.github/workflows/*.yml` | Workflow | Dependabot | Edit the runner, container, compiler and tool selectors in the job. Check all matrix entries. |
+| `package-lock.json` | Lock file | npm | Run `npm install` at the root for `package.json`, `sdk/js/package.json` and `web/package.json`. |
+| `package.json` | npm | npm | Use `npm install --save-dev` for the workspace tools. |
+| `pyproject.toml` | Python | Dependabot | Edit Python requirements and direct Git references by hand. Check the exclusions below. |
+| `registry/demos.toml` | Example | Manual | Update the Python requirement and the example commit. Run the registry generator. |
+| `registry/examples.toml` | Example | Manual | Match the demo commit and checkout command. Run the registry generator. |
+| `registry/versions.toml` | Archive versions | Manual | Match Arrow, LibTorch and Luau to the archives below. Run the registry generator. |
+| `sdk/js/package.json` | npm | npm | Use `npm install --workspace sdk/js` and commit the root lock file. |
+| `src/agent/sidecar/pyproject.toml` | Python | Manual | Change the private runtime requirements. The root update rule excludes this separate project. |
+| `src/agent/sidecar/requirements.lock` | Lock file | uv | From `uv.lock`, run `uv export --frozen --no-dev --no-emit-project --output-file requirements.lock` in the sidecar folder. |
+| `src/agent/sidecar/uv.lock` | Lock file | uv | Run `uv lock --upgrade` beside the sidecar `pyproject.toml`. Then export the requirements. |
+| `src/compute/wgsl/Cargo.lock` | Lock file | Cargo | Run `cargo update` beside the WGSL `Cargo.toml`. |
+| `src/compute/wgsl/Cargo.toml` | Rust | Cargo | Match Naga to the shader driver and the prebuilt library. |
+| `tests/support/headless/requirements.txt` | Python | Manual | Update and install the headless test requirements outside the root project. |
+| `tools/boundaries/python/requirements.txt` | Python | Manual | Update the separate environment for import checks. |
+| `tools/boundaries/web/package-lock.json` | Lock file | npm | Run `npm install` beside `package.json` in the same folder. |
+| `tools/boundaries/web/package.json` | npm | npm | Use `npm install --save-dev` in this folder. |
+| `tools/shaders/naga-driver/Cargo.lock` | Lock file | Cargo | Run `cargo update` beside `Cargo.toml` in the same folder. |
+| `tools/shaders/naga-driver/Cargo.toml` | Rust | Cargo | Match Naga to the WGSL library. Regenerate the shaders. |
+| `web/package.json` | npm | npm | Use `npm install --workspace web` and commit the root lock file. |
+| `web/wasm/emscripten-version.txt` | Toolchain | Manual | Select an SDK release and rebuild the WebAssembly module and its JavaScript files. |
+| `web/wasm/test/package-lock.json` | Lock file | npm | Run `npm install` beside the WebAssembly test `package.json`. |
+| `web/wasm/test/package.json` | npm | npm | Match Playwright to the browser installation. |
+<!-- END checked pins files -->
+
+### Dependabot Exclusions
+
+The root Python rule leaves these updates for a coordinated change. The submodule table gives the exclusions for the UI stack.
+
+<!-- BEGIN checked pins exceptions -->
+| Ecosystem | Dependency | Exclusion | Reason |
+|---|---|---|---|
+| `uv` | `torch` | All versions | A new minimum needs compatible wheels in the test workflows and Linux installers. |
+| `uv` | `transformer-lens` | Selected versions | The circuit-tracer pin limits TransformerLens. Check its Transformers requirement before you raise the limit. |
+<!-- END checked pins exceptions -->
+
+### Submodules
+
+The paths come from `.gitmodules`. Git stores each commit in the parent tree. Review the new commit and stage the submodule path.
+
+<!-- BEGIN checked pins submodules -->
+| Submodule | Updater | Review |
+|---|---|---|
+| `third_party/ImGuiColorTextEdit` | Dependabot | Check the editor with the current ImGui headers. |
+| `third_party/ImGuiFileDialog` | Dependabot | Check the file dialog with the UI stack. |
+| `third_party/ImTerm` | Dependabot | Check the terminal with the current ImGui headers. |
+| `third_party/duckdb` | Dependabot | Check the branch in `.gitmodules` and its JSON extension. |
+| `third_party/glfw` | Dependabot | Check window creation on each desktop platform. |
+| `third_party/glm` | Dependabot | Check the matrix and vector types. |
+| `third_party/imgui` | Manual | ImGui defines the instrument ABI. Review the epoch before you change the commit. |
+| `third_party/implot` | Manual | ImPlot shares the instrument ABI. Check the epoch and the ImGui commit. |
+| `third_party/implot3d` | Manual | ImPlot3D shares the instrument ABI. Check the epoch and the ImGui commit. |
+<!-- END checked pins submodules -->
+
+### Manual Updates
+
+The files below contain pins in commands or platform conditions. Review these rows when you change the commands. Update each archive and its hash together. Dependabot cannot write these hashes. The bootstrap installer must also work without a checkout of the repository.
+
+<!-- by hand: These pins occur in scripts, CMake commands or conditional branches without a separate declaration. -->
+| Source File | Pin | Updater |
+|---|---|---|
+| `cmake/Dependencies.cmake` | curl | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | doctest | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | glslang | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for Linux CPU | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for macOS ARM64 | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for Windows Release CPU | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | LibTorch for Windows Debug | Manual |
+| `cmake/Dependencies.cmake` | LibTorch for CUDA on Linux and Windows | Manual |
+| `cmake/Dependencies.cmake` | Luau | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | nlohmann_json | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | Sternbild tokens | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | tomlplusplus | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | volk | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | Vulkan headers | Manual with SHA-256 |
+| `cmake/Dependencies.cmake` | zlib | Manual with SHA-256 |
+| `src/runtime/instrument_process/arrow.cmake` | Apache Arrow | Manual with SHA-512 |
+| `tools/boundaries/includes/install.sh` | Chromium checkdeps | Manual with the content hash |
+| `tools/boundaries/check_windows_includes.py` | MSVC compatibility level | Manual |
+| `tools/package/install.sh` | uv bootstrap archive | Manual with SHA-256 |
+| `tools/package/install.sh` | CUDA torch wheel | Manual with torchvision |
+| `tools/package/install.sh` | CUDA torchvision wheel | Manual with torch |
+| `tools/package/install.sh` | Private Python interpreter | Manual |
+| `tools/package/linux-wheel.sh` | manylinux image | Manual |
+| `tools/package/linux-wheel.sh` | Python image | Manual with the root Python requirement |
+| `tools/package/package_linux.py` | CPython wheel ABI | Manual |
+| `tools/package/package_macos.py` | Private Python interpreter | Manual |
+| `tools/package/package_macos.py` | Minimum macOS release | Manual |
+| `src/compute/wgsl/prebuilt.cmake` | WGSL prebuilt library | Manual with the SHA-256 of each published archive |
+| `src/compute/wgsl/prebuilt.cmake` | Naga | Manual with both Cargo manifests |
+| `third_party/imnodes/README.md` | imnodes | Manual |
+| `third_party/miniaudio/README.md` | miniaudio | Manual with the Git blob hash |
+| `third_party/stb/README.md` | stb headers | Manual |
+| `site/vendor/` | GSAP folder and source | Manual |
+| `site/vendor/` | Three.js folder and source | Manual |
