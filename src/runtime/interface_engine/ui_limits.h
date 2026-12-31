@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace caliper_ui {
 namespace limits {
@@ -51,6 +52,17 @@ inline constexpr double kLintTextOverlapRatioMin = 0.25;
 inline constexpr int kLintHeapSampleFrames = 20;
 inline constexpr int kLintHeapSamples = 4;
 inline constexpr std::size_t kLintHeapDriftBytes = 2048;
+
+// A UI piece can tighten the quality budget only with a positive frame_ms.
+inline constexpr double frame_ms_cap(std::optional<double> declared_ms) {
+    return declared_ms && *declared_ms > 0.0 && *declared_ms < kQualityFrameMs
+        ? *declared_ms : kQualityFrameMs;
+}
+
+// A nonpositive budget disables the report. A frame at the budget is on time.
+inline constexpr bool slow_frame(double elapsed_ms, double budget_ms) {
+    return budget_ms > 0.0 && elapsed_ms > budget_ms;
+}
 
 }  // namespace limits
 
