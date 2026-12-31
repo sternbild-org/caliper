@@ -314,6 +314,8 @@ Each entry gives a summary, examples and JSON Schemas for the arguments and the 
 
 ### `POST /v0/commands/{name}`
 
+The [OpenAPI 3.1 document for Caliper API](https://sternbild-org.github.io/caliper/docs/reference/caliper-api.openapi.json) lists each command path and its argument and result schemas.
+
 Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body holds command arguments as a JSON object of at most 1 MiB, with `Content-Type: application/json` and `Content-Length`. The server accepts these headers.
 
 <!-- by hand: No declaration maps each command header to its accepted values and effects. -->
