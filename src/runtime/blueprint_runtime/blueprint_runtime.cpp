@@ -3072,7 +3072,11 @@ struct BlueprintRuntime::UiPanelStates {
                     {button.Max.x - size.x, button.Max.y}, size, &side, bounds, button, ImGuiPopupPositionPolicy_ComboBox));
             }
         }
-        if (ImGui::BeginPopup("##script")) {
+        // The page can have zero padding. Keep the elapsed time clear of the popup edge as its digits change.
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, sternbild::menu_padding());
+        const bool menu_open = ImGui::BeginPopup("##script");
+        ImGui::PopStyleVar();
+        if (menu_open) {
             // Keep Stop on the second line when a draw finishes with the menu open.
             const bool stopped = output && output->stopped;
             if (held) ImGui::Text("Held %.0f ms", output->elapsed_ms);
@@ -3091,6 +3095,7 @@ struct BlueprintRuntime::UiPanelStates {
                 release_panel_input(id);
                 ImGui::CloseCurrentPopup();
             }
+            sternbild::menu_end();
             ImGui::EndPopup();
         }
         ImGui::PopID();

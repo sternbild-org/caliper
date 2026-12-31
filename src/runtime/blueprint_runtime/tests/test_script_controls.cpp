@@ -216,6 +216,20 @@ TEST_CASE("Stop in the title menu works over a script popup") {
     CHECK_FALSE(caliper_ui::UiPieceInput::popup_owner(*panel.ui.ctx));
 }
 
+TEST_CASE("the elapsed time keeps the menu padding on a page without window padding") {
+    ScriptPanel panel("while true do end\nreturn { draw = function(_ctx: UiContext) end }");
+    // The browser page fills its work area. Its zero inset can clip the time unit as the digits change.
+    ImGui::GetStyle().WindowPadding = {0, 0};
+    panel.until(&caliper_ui::UiPanelDrawOutput::running);
+    panel.click("more");
+    panel.frame();
+    REQUIRE_FALSE(panel.ui.ctx->OpenPopupStack.empty());
+    const auto* menu = panel.ui.ctx->OpenPopupStack.back().Window;
+    REQUIRE(menu);
+    CHECK(menu->WindowPadding.x == sternbild::menu_padding().x);
+    CHECK(menu->WindowPadding.y == sternbild::menu_padding().y);
+}
+
 TEST_CASE("the menu stays to the right of the step after a complete draw") {
     ScriptPanel panel("return { draw = function(_ctx: UiContext) ui.text('Ready') end }");
     panel.until(&caliper_ui::UiPanelDrawOutput::published);
