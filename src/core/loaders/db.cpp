@@ -4,6 +4,7 @@
 #include "core/loaders/db.h"
 
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/env_gen.h"
 #include "core/stores/duckdb_sizing.h"
 #include "core/jobs/progress_watchdog.h"
 
@@ -120,16 +121,18 @@ Error Db::open(const std::string& path, const DbOptions& options, std::unique_pt
         if (!options.temp_directory.empty()) {
             config.SetOptionByName("temp_directory", duckdb::Value(options.temp_directory));
         }
-        const std::string mem_limit =
-            options.memory_limit.empty()
-                ? caliper_host::duckdb_limits_for(
-                      "DATA", caliper_host::duckdb_default_limits(
-                                  caliper_host::kWorkspaceDuckDBLimits,
-                                  caliper_host::machine_resources()))
-                      .memory_limit
-                : options.memory_limit;
         config.SetOptionByName("threads", duckdb::Value::BIGINT(options.threads));
-        config.SetOptionByName("memory_limit", duckdb::Value(mem_limit));
+        auto set_memory = [&](const std::string& limit) {
+            config.SetOptionByName("memory_limit", duckdb::Value(limit));
+        };
+        if (options.memory_limit.empty()) {
+            // The workspace shares DATA memory overrides, but the caller sets its thread count.
+            caliper_host::duckdb_apply_resolved_limits(
+                "DATA", caliper_env::kDuckdbDataThreads, caliper_env::kDuckdbDataMemoryLimit,
+                caliper_host::kWorkspaceDuckDBLimits, [](int64_t) {}, set_memory);
+        } else {
+            set_memory(options.memory_limit);
+        }
         config.SetOptionByName("autoinstall_known_extensions", duckdb::Value::BOOLEAN(false));
         config.SetOptionByName("autoload_known_extensions", duckdb::Value::BOOLEAN(false));
         config.SetOptionByName("allow_community_extensions", duckdb::Value::BOOLEAN(false));
