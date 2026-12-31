@@ -612,6 +612,14 @@ The component tables list the files of each module. Each path starts at the repo
 | `surface` | The operator surface (design/instrument-interface.md, Surface Operator): pools a row-major (rows, cols) tensor into a height field of out\_rows by out\_cols cells, blocks of factor by factor cells, skipping NaN values; a block of NaN values gives NaN. | `src/core/operators/wgsl/surface.wgsl` | One invocation computes one cell, visiting rows then columns as the CPU reference does (compute/programs/operator\_kernels.h). |
 <!-- END generated module_map src/core/operators -->
 
+**`src/core/text/`**
+
+<!-- BEGIN generated module_map src/core/text -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `bound_text` | This module parses bound text and formats the values of its fields. | `src/core/text/bound_text.h`, `src/core/text/bound_text.cpp`, `src/core/text/tests/test_bound_text.cpp` | The caller owns the parsed text and the result. Both functions run on the caller's thread and retain no state between calls. The parser reports a format error through its return value. The formatter counts Unicode code points and ends truncated text with an ellipsis. See docs/builder/bound-text.md for the format language. It has no expressions. The module needs no ImGui or platform code, and the browser can use it in WebAssembly. |
+<!-- END generated module_map src/core/text -->
+
 ## Caliper Py, Interpretability, and Tools
 
 The base modules of Caliper Py supply the contracts that the optional `caliper.interp` package uses.
