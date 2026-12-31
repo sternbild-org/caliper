@@ -10,8 +10,9 @@ import re
 import tomllib
 from pathlib import Path
 
+from tools.boundaries.check_test_design import CPP_STRING
 from tools.docs.generate_piece_reference import SCHEMA_REL
-from tools.docs.readers import Table
+from tools.docs.readers import Table, native_tables
 
 PRESETS = "sdk/python/caliper/agent/presets.json"
 SCOPES = "src/core/commands/inline_chat_scopes.json"
@@ -250,7 +251,7 @@ def taxonomies(root, definitions):
 
 def frozen_panels(root):
     source = "src/core/blueprint/blueprint.h"
-    header = (root / source).read_text(encoding="utf-8")
+    header = CPP_STRING.sub(" ", native_tables.source(root, source))
     parts = re.search(r"\bkFrozenPanelPrimitives\s*=\s*\{([^}]+)\}", header)
     if not parts:
         raise ValueError(f"{source}: missing frozen panel declaration")
@@ -275,7 +276,7 @@ def cursor(root):
 
 def nodes(root, definitions):
     header = "src/app/builder/node_editor_model.h"
-    text = (root / header).read_text(encoding="utf-8")
+    text = CPP_STRING.sub(" ", native_tables.source(root, header))
     enum = re.search(r"\benum class NodeCategory\s*\{([^}]+)\}", text)
     if not enum:
         raise ValueError(f"{header}: missing NodeCategory")
