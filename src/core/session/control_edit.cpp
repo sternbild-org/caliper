@@ -355,10 +355,7 @@ json control_result_json(const Control& c) {
 
 BlueprintEdit control_create(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     if (s.instrument.layout_locked.value_or(false))
-        return refuse(fail(caliper_codes::kLayoutLocked,
-                           "The instrument's layout is locked, so you cannot add a control; unlock the layout with "
-                           "layout.lock first.",
-                           "instrument.layout_locked"));
+        return refuse(layout_locked_error("add a control"));
     const std::string id = str_arg(args, "id");
     if (s.find_control(id))
         return refuse(fail(caliper_codes::kControlExists,
@@ -450,10 +447,7 @@ BlueprintEdit control_remove(const LuauChecks& checks, const blueprint::Blueprin
     if (index == s.controls.size())
         return refuse(fail(caliper_codes::kControlNotFound, "The blueprint has no control " + id + ".", "args.id"));
     if (s.instrument.layout_locked.value_or(false))
-        return refuse(fail(caliper_codes::kLayoutLocked,
-                           "The instrument's layout is locked, so you cannot remove a control; unlock the layout with "
-                           "layout.lock first.",
-                           "instrument.layout_locked"));
+        return refuse(layout_locked_error("remove a control"));
     if (!s.controls[index].closable.value_or(true))
         return refuse(fail(caliper_codes::kControlNotClosable,
                            "The control " + id + " is not closable; set closable to true before removing it.",

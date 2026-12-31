@@ -1,5 +1,6 @@
 // A drop preview uses the same edit simulation as the final gesture.
 #include "app/builder/builder_drop.h"
+#include "app/builder/builder_pane_edits.h"
 #include "core/command_keys.gen.h"
 
 #include "core/session/blueprint_edit.h"
@@ -62,7 +63,7 @@ PanePlan DropPlanner::plan_new_panel(const std::string& key, const std::string& 
     if (key.empty()) {
         // No source: only a text panel stands alone, with its text.
         create = {{"primitive", blueprint::to_string(p)}};
-        if (p == Primitive::text) create["options"] = {{"text", "Text"}};
+        if (p == Primitive::text) create["options"] = {{"text", kDefaultPanelText}};
     } else {
         Resolved r = resolve_row(key);
         if (r.error) {
@@ -74,7 +75,7 @@ PanePlan DropPlanner::plan_new_panel(const std::string& key, const std::string& 
         create = {{"primitive", blueprint::to_string(p)}};
         const auto bind = pane_auto_bind(p, r.id, r.shape, column);
         if (bind) create["bind"] = pane_bind_json(*bind);
-        else if (p == Primitive::text) create["options"] = {{"text", "Text"}};
+        else if (p == Primitive::text) create["options"] = {{"text", kDefaultPanelText}};
         else hint = pane_fit_hint(p, r.id, r.shape);
     }
     // The new panel's id, unique also against what the gesture adds.
@@ -223,7 +224,7 @@ PanePlan DropPlanner::plan_drop(const DragPayload& payload, const DropHit& hit) 
             const std::optional<blueprint::LayoutNode> root = cb::effective_layout(s);
             if ((hit.zone == DropZone::edge || hit.zone == DropZone::centre || hit.zone == DropZone::slot) &&
                 hit.panel == moved) {
-                plan.refusal = Error(caliper_codes::kLayoutSamePanel, "A panel cannot be placed next to itself.", "");
+                plan.refusal = Error(caliper_codes::kLayoutSamePanel, cb::kSamePanelPlacement, "");
                 return plan;
             }
             if ((hit.zone == DropZone::edge || hit.zone == DropZone::centre) && hit.where != "left") {
