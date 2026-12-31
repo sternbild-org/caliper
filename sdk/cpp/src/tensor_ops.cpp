@@ -160,7 +160,7 @@ void iterate_nd(const std::vector<int64_t>& shape, const std::vector<int64_t>& s
     }
 }
 
-// `source` holds the values of the heatmap before the tile and pool steps. The snapshot reports their range.
+// `source` holds the values of the heatmap before the zoom, tile and pool steps. The snapshot reports their range.
 PreparedSnapshot make_heatmap_from_f32(const std::vector<float>& vals, const std::vector<float>& source,
                                        int64_t h, int64_t w, int32_t colormap, std::optional<double> vmin,
                                        std::optional<double> vmax, bool raw) {
@@ -492,6 +492,28 @@ LayoutResult compute_layout(const SourceDesc& src, int64_t kind, const Json& res
     res.axes.push(axis_json(axes[0]));
     res.axes.push(axis_json(axes[1]));
     return res;
+}
+
+// A range on a reduced dimension selects data. A range on a retained dimension only changes the zoom.
+// A full slice [0, size, 1] needs no second pass because it keeps all values.
+std::optional<Json> index_without_zoom(const SourceDesc& src, const Json* index, const Json* reduce) {
+    if (!index) return std::nullopt;
+    Json out = Json::object();
+    bool zoom = false;
+    for (size_t i = 0; i < src.dims.size(); ++i) {
+        const Json* sel = index->find(src.dims[i]);
+        if (!sel) continue;
+        if (!sel->is_array() || (reduce && reduce->find(src.dims[i]))) {
+            out.set(src.dims[i], *sel);
+            continue;
+        }
+        int64_t start = 0, stop = 0, step = 0;
+        sel->at(0).get_i64(&start);
+        sel->at(1).get_i64(&stop);
+        sel->at(2).get_i64(&step);
+        zoom = zoom || start != 0 || stop != src.sizes[i] || step != 1;
+    }
+    return zoom ? std::optional<Json>(std::move(out)) : std::nullopt;
 }
 
 void slice_and_reduce_f32(const TensorView& cpu, const std::vector<std::string>& dim_names,
@@ -1548,6 +1570,16 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
     std::vector<std::string> cur_names;
     slice_and_reduce_f32(cpu, src.dims, src.sizes, st, 0, idx, red, &cur, &cur_shape, &cur_names);
 
+    // Use the full selection for automatic limits so that each value keeps its color across zooms.
+    std::vector<float> unzoomed;
+    const auto selection = vmin && vmax ? std::nullopt : index_without_zoom(src, idx, red);
+    if (selection) {
+        std::vector<int64_t> shape;
+        std::vector<std::string> names;
+        slice_and_reduce_f32(cpu, src.dims, src.sizes, st, 0, &*selection, red, &unzoomed, &shape, &names);
+    }
+    const std::vector<float>& ranged = selection ? unzoomed : cur;
+
     const ReduceOp pool_op = (budget && budget->find("pool") && budget->find("pool")->is_string())
                                  ? reduce_op(budget->find("pool")->as_string())
                                  : ReduceOp::Mean;
@@ -1585,7 +1617,7 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
                         pooled.size() * sizeof(float));
         }
         PreparedSnapshot snap =
-            make_mosaic_from_chw(tiled_chw, cur, tc, out_rh, out_cw, colormap, vmin, vmax, raw);
+            make_mosaic_from_chw(tiled_chw, ranged, tc, out_rh, out_cw, colormap, vmin, vmax, raw);
         snap.axes = lay.axes;
         snap.tile = lay.tile;
         return snap;
@@ -1598,7 +1630,7 @@ PreparedSnapshot apply_data_view(const TensorView& cpu, const SourceDesc& src, i
     const int64_t out_h = lay.extent[0];
     const int64_t out_w = lay.extent[1];
     std::vector<float> pooled = pool_2d_f32(cur, in_h, in_w, out_h, out_w, pool_op);
-    PreparedSnapshot snap = make_heatmap_from_f32(pooled, cur, out_h, out_w, colormap, vmin, vmax, raw);
+    PreparedSnapshot snap = make_heatmap_from_f32(pooled, ranged, out_h, out_w, colormap, vmin, vmax, raw);
     snap.axes = lay.axes;
     return snap;
 }
