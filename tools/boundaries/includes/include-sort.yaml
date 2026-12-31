@@ -1,0 +1,20 @@
+# Use with sort.py on directive blocks only. Full files would also receive LLVM formatting.
+BasedOnStyle: LLVM
+ColumnLimit: 0
+ReflowComments: false
+SortUsingDeclarations: Never
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeIsMainRegex: '$'
+IncludeIsMainSourceRegex: '\.(cu|mm)$'
+IncludeCategories:
+  - Regex: '^[<"](agent|app|caliper|caliper_builder|cli|compute|core|gpu|protocol|runtime)/'
+    Priority: 1
+  - Regex: '^<(cmap_direct_ptx|expand_u8_ptx|colormap_spv)\.h>'
+    Priority: 1
+  - Regex: '^[<"](ATen/|GLFW/|ImGuiFileDialog\.|Luau/|arrow/|backends/|c10/|cuda_runtime|doctest[./]|duckdb[./]|emscripten[./]|gio/|imgui[._]|imnodes[._]|implot[.3_]|libsecret/|lua(lib)?\.h|miniaudio\.|nanobind/|nlohmann/|stb_image|sternbild_tokens\.|toml\+\+/|torch/|volk\.|vulkan/|webgpu/|zlib\.)'
+    Priority: 2
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<'
+    Priority: 3
