@@ -1,6 +1,7 @@
 """Check the generated Caliper API document with the OpenAPI 3.1 validator."""
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,9 +14,19 @@ from tools.registry import registry, registry_openapi
 class CaliperApiTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        root = Path(__file__).resolve().parents[3]
-        cls.commands = registry.load_registry(root, "commands")
+        cls.root = Path(__file__).resolve().parents[3]
+        cls.commands = registry.load_registry(cls.root, "commands")
         cls.spec = json.loads(registry_openapi.render(cls.commands))
+
+    def test_openapi_title_follows_the_product_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = root / "registry/names.toml"
+            names.parent.mkdir()
+            text = (self.root / "registry/names.toml").read_text(encoding="utf-8")
+            names.write_text(text.replace('title = "Caliper API"', 'title = "Sample API"'), encoding="utf-8")
+            document = json.loads(registry_openapi.render(self.commands, root))
+            self.assertEqual(document["info"]["title"], "Sample API")
 
     def test_post_operations_follow_the_command_table(self):
         self.assertEqual(
