@@ -124,6 +124,9 @@ struct UiPlotSpec {
     bool selectable = true;
 };
 
+inline constexpr char kCanvasSurfaceRequired[] =
+    "canvas.begin or canvas.reserve must be called before drawing on canvas (or call inside plot.begin / scene.begin)";
+
 struct UiCanvasRect {
     float x = 0.0f;
     float y = 0.0f;
