@@ -453,6 +453,8 @@ During a temporary loss of the connection, the page dims the last view and shows
 
 `panel.data` returns programs for a scene panel and control state when given a layout control id. `panel.data` bounds its payload sizes. A line above 8,192 points reduces to a min/max envelope of 2,048 buckets. Grids and images sample to at most 2,048 per side and 100,000 points. Histograms return bin counts, tables return at most 1,000 rows with text cells cut at 256 characters, and text panels return one value.
 
+For an open instrument, `panel.data` withholds all slots and entities while a required source is pending. A pending on-demand source does not prevent the reply from including other data.
+
 Each series line carries `name`, matching the app label. Columns use column names, while window or live sources use source names with `[row]` for matrix rows. Series data includes `x_name`.
 
 A control answers `primitive: "control"` with `data` containing `id`, `kind`, `title`, `bind`, `value`, `text`, `enabled`, and `why`, plus `min` and `max` where defined.

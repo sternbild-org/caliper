@@ -267,7 +267,9 @@ The first write during a read copies the maps of ring pointers.
 The receiver copies only the rings that it changes and shares the tensor and resource data.
 The frame releases the view after resolution. A page with a private cursor takes its own view.
 
-The step history owns the list of the kept steps and the version of the list. A read of the list goes over the steps that changed since the last read, and the frames share the list. A frame compares the version, thus a frame with no new step reads no step. A list that a frame holds never changes.
+The step history owns the list of kept steps and its version. A copy for the next write retains the marks of the readers. Thus an append during a frame does not make the next read scan the full ring. A change to an earlier step can require a new scan from that step. The frames share the list, and each published list stays fixed.
+
+After a live source disconnects, a named run keeps its history. A held cursor can still read those steps. At the live cursor, a direct tensor binding reports the state of the provider.
 
 The step history gives the kept evaluations and the accepted pairs of an evaluation source as one part. The frames share the part until an evaluation, a pair or the live selection changes. Only the frames hold a part, and a part never changes. Thus a tensor that the history drops goes with the last frame that has it.
 
