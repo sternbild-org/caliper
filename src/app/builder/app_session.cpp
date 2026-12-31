@@ -819,7 +819,7 @@ struct AppSession::Impl {
             } else if (state == State::failed && !failure_reported) {
                 failure_reported = true;
                 why = error;
-                if (!error_where.empty()) why += " (" + error_where + ")";
+                if (!error_where.empty() && error_where != opt.workspace) why += " (" + error_where + ")";
             }
         }
         if (!why.empty()) {
