@@ -1293,11 +1293,11 @@ void draw_panel_component(
         input.plot_overlay_hook = [&view, cursor_line] {
             if (view.published) {
                 if (cursor_line) draw_cursor_line(*view.blueprint_panel, view.published->frame.cursor);
-                draw_plot_annotations(*view.blueprint_panel, *view.published);
+                draw_plot_annotations(*view.blueprint_panel, {*view.published, &view.data.text_columns});
             } else {
                 if (cursor_line && view.instruments->history)
                     draw_cursor_line(*view.blueprint_panel, view.instruments->history->cursor());
-                draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+                draw_plot_annotations(*view.blueprint_panel, {*view.instruments, &view.data.text_columns});
             }
         };
     };
@@ -1581,8 +1581,8 @@ void draw_panel_component(
             if (is_bound) {
                 static const BlueprintLiveHost no_session;
                 const AnnotationInput fields = view.published
-                    ? AnnotationInput(*view.published)
-                    : AnnotationInput(view.instruments ? *view.instruments : no_session);
+                    ? AnnotationInput(*view.published, &p.text_columns)
+                    : AnnotationInput(view.instruments ? *view.instruments : no_session, &p.text_columns);
                 std::map<std::string, nlohmann::json> extra;
                 if (view.blueprint_panel->bind.count("value")) extra["value"] = X.value_json;
                 props["bound_value"] = blueprint_bound_text_string(*view.blueprint_panel->options.bound_text, fields, extra);
@@ -2437,9 +2437,11 @@ caliper_live_views::SceneView* BlueprintRuntime::entity_view(const std::string& 
     if (blueprint_)
         if (const blueprint::Panel* p = blueprint_->find_panel(panel_id)) {
             const auto host = instrument_host(&*blueprint_);
+            const auto* data = prepared(panel_id);
+            const auto* columns = data ? &data->text_columns : nullptr;
             const auto marks = host.frame && host.commands
-                ? scene_annotation_marks(*p, BlueprintFrameInput{*blueprint_, *host.frame, *host.commands})
-                : scene_annotation_marks(*p, host);
+                ? scene_annotation_marks(*p, {BlueprintFrameInput{*blueprint_, *host.frame, *host.commands}, columns})
+                : scene_annotation_marks(*p, {host, columns});
             std::string key;
             char t[160];
             for (const SceneAnnotationMark& m : marks) {

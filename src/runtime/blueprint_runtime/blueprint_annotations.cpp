@@ -125,6 +125,8 @@ std::map<std::string, json> blueprint_bound_text_values(const blueprint::BoundTe
 }
 
 json AnnotationInput::kept(const std::string& source) const {
+    if (columns_)
+        if (const auto it = columns_->find(source); it != columns_->end()) return it->second;
     if (published_) {
         for (const auto& kept : published_->frame.kept_values)
             if (kept.source == source) return tensor_json(kept.value);
