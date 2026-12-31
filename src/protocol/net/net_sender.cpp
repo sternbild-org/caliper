@@ -22,6 +22,14 @@ namespace {
 
 std::atomic<uint64_t> g_encode_failed{0};
 
+#if defined(__ARM_NEON) && defined(__aarch64__) && defined(CALIPER_SENDER_NEON)
+// `x` with NaN in place of an infinity. The minimum and maximum instructions leave NaN out.
+inline float32x4_t finite(float32x4_t x) {
+    return vbslq_f32(vcaleq_f32(x, vdupq_n_f32(std::numeric_limits<float>::max())), x,
+                     vdupq_n_f32(std::numeric_limits<float>::quiet_NaN()));
+}
+#endif
+
 uint64_t now_ns() {
     return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -752,7 +760,7 @@ void NetSender::host_stats(Snap& s) {
         if (n >= 8) {
             float32x4_t a0 = vdupq_n_f32(pos_inf), a1 = a0, b0 = vdupq_n_f32(neg_inf), b1 = b0;
             for (; i + 8 <= n; i += 8) {
-                const float32x4_t x = vld1q_f32(p + i), y = vld1q_f32(p + i + 4);
+                const float32x4_t x = finite(vld1q_f32(p + i)), y = finite(vld1q_f32(p + i + 4));
                 a0 = vminnmq_f32(a0, x);
                 b0 = vmaxnmq_f32(b0, x);
                 a1 = vminnmq_f32(a1, y);
@@ -764,6 +772,7 @@ void NetSender::host_stats(Snap& s) {
 #endif
         for (; i < n; ++i) {
             const float v = p[i];
+            if (!std::isfinite(v)) continue;
             a = v < a ? v : a;
             b = v > b ? v : b;
         }
@@ -789,22 +798,22 @@ void NetSender::host_stats(Snap& s) {
             if (d == 3) {
                 for (; i + 4 <= n; i += 4) {
                     const float32x4x3_t v = vld3q_f32(f + i * 3);
-                    lx = vminnmq_f32(lx, v.val[0]);
-                    hx = vmaxnmq_f32(hx, v.val[0]);
-                    ly = vminnmq_f32(ly, v.val[1]);
-                    hy = vmaxnmq_f32(hy, v.val[1]);
-                    lz = vminnmq_f32(lz, v.val[2]);
-                    hz = vmaxnmq_f32(hz, v.val[2]);
+                    lx = vminnmq_f32(lx, finite(v.val[0]));
+                    hx = vmaxnmq_f32(hx, finite(v.val[0]));
+                    ly = vminnmq_f32(ly, finite(v.val[1]));
+                    hy = vmaxnmq_f32(hy, finite(v.val[1]));
+                    lz = vminnmq_f32(lz, finite(v.val[2]));
+                    hz = vmaxnmq_f32(hz, finite(v.val[2]));
                 }
                 a[2] = vminnmvq_f32(lz);
                 b[2] = vmaxnmvq_f32(hz);
             } else {
                 for (; i + 4 <= n; i += 4) {
                     const float32x4x2_t v = vld2q_f32(f + i * 2);
-                    lx = vminnmq_f32(lx, v.val[0]);
-                    hx = vmaxnmq_f32(hx, v.val[0]);
-                    ly = vminnmq_f32(ly, v.val[1]);
-                    hy = vmaxnmq_f32(hy, v.val[1]);
+                    lx = vminnmq_f32(lx, finite(v.val[0]));
+                    hx = vmaxnmq_f32(hx, finite(v.val[0]));
+                    ly = vminnmq_f32(ly, finite(v.val[1]));
+                    hy = vmaxnmq_f32(hy, finite(v.val[1]));
                 }
             }
             a[0] = vminnmvq_f32(lx);
@@ -816,6 +825,7 @@ void NetSender::host_stats(Snap& s) {
         for (; i < n; ++i) {
             const float* q = f + i * d;
             for (size_t k = 0; k < d; ++k) {
+                if (!std::isfinite(q[k])) continue;
                 a[k] = q[k] < a[k] ? q[k] : a[k];
                 b[k] = q[k] > b[k] ? q[k] : b[k];
             }

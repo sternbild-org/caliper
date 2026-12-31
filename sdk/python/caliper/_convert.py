@@ -11,7 +11,7 @@ are written with a plain ``copy_`` into the slot, which is CPU-readable shared
 memory (the one copy).
 
 Layouts (the payload a slot holds):
-  * heatmap    (H, W) float32, colormapped; autoscale = ``aminmax(out=stats[0:2])``
+  * heatmap    (H, W) float32, colormapped; autoscale = ``finite_range`` into stats[0:2]
   * image      (H, W, 4) uint8 RGBA
   * points     (N, 3) float32 (2-D input padded z = 0), aux (N,) float32 labels,
                stats[0:2] = label range (continuous labels), stats[2:8] = bbox
@@ -127,6 +127,17 @@ def _range_flags(vmin, vmax):
     return flags, lo, hi
 
 
+def finite_range(x, lo, hi, dim=()) -> None:
+    """Write the least and the greatest finite value of ``x`` into ``lo`` and ``hi``, and NaN into both
+    when no value is finite. With ``dim=0`` the ends are those of each column. Nothing is read back."""
+    import torch
+    torch.amin(x.nan_to_num(math.inf, math.inf, math.inf), dim, out=lo)
+    torch.amax(x.nan_to_num(-math.inf, -math.inf, -math.inf), dim, out=hi)
+    empty = lo > hi
+    lo.masked_fill_(empty, math.nan)
+    hi.masked_fill_(empty, math.nan)
+
+
 def _heatmap_plan(x, cm, vmin, vmax, raw, stats_src=None, mosaic=None):
     import torch
     flags, lo, hi = _range_flags(vmin, vmax)
@@ -139,7 +150,7 @@ def _heatmap_plan(x, cm, vmin, vmax, raw, stats_src=None, mosaic=None):
         def write(slot):
             slot.payload.copy_(x)                    # casts to f32 in the same kernel
             if auto:
-                torch.aminmax(slot.payload, out=(slot.lo, slot.hi))
+                finite_range(slot.payload, slot.lo, slot.hi)
         init = None
         mode = "plain"
     else:
@@ -155,7 +166,7 @@ def _heatmap_plan(x, cm, vmin, vmax, raw, stats_src=None, mosaic=None):
             if rem:
                 grid[full, :, :rem].copy_(x[full * cols:].permute(1, 0, 2))
             if auto:
-                torch.aminmax(stats_src, out=(slot.lo, slot.hi))
+                finite_range(stats_src, slot.lo, slot.hi)
 
         def init(slot):
             slot.payload.fill_(float("nan"))         # pad cells
@@ -271,7 +282,7 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None)
     labels (N,) -> aux float32 (cast on the device). ``classes`` = number of
     categorical labels 0..classes-1 (categorical palette); without it labels
     are colormapped over their range (stats[0:2], autoscaled unless vmin/vmax).
-    stats[2:8] = per-axis (min, max), one aminmax on the device."""
+    stats[2:8] = the finite (min, max) of each axis, computed on the device."""
     import torch
     points_on = _given_on(z)
     z = _as_tensor(z)
@@ -314,11 +325,11 @@ def plan_points(z, labels=None, classes=None, cm: int = 0, vmin=None, vmax=None)
             slot.payload.copy_(z)
         else:
             slot.payload[:, :2].copy_(z)
-        torch.aminmax(z, dim=0, out=(slot.axis_min[:d], slot.axis_max[:d]))
+        finite_range(z, slot.axis_min[:d], slot.axis_max[:d], dim=0)
         if lab is not None:
             slot.aux.copy_(lab)
             if auto:
-                torch.aminmax(slot.aux, out=(slot.lo, slot.hi))
+                finite_range(slot.aux, slot.lo, slot.hi)
 
     shape = (n, 3)
     return Plan(KIND_POINTS, shape, torch.float32, z.device,
