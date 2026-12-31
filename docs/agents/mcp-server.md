@@ -25,11 +25,17 @@ caliper-mcp --version | --help
 | Option | Argument | Meaning |
 |---|---|---|
 | `--api-file` | &lt;path&gt; | Connection file to read in place of `api.json` in the app-data folder |
-| `--docs` | &lt;dir&gt; | Folder of documentation pages served as `caliper://docs/...` resources, such as the repository `docs` folder |
+| `--docs` | &lt;dir&gt; | Folder of Markdown pages with examples for `caliper://docs/...` resources |
 | `--sdk` | &lt;dir&gt; | Folder of Caliper SDK headers served as `caliper://sdk/...` resources |
 | `--origin` | mcp or agent | The client uses the origin for connection and turn requests. The default is `mcp`. The side chat passes `agent`. The app derives the origin from the token. |
 
 Standard output carries Model Context Protocol messages only. Diagnostics go to standard error, and each line starts with `caliper-mcp:`. A usage error, or a missing `--docs` or `--sdk` folder, exits with 2. For a usage error, the second line directs you to `caliper-mcp --help`.
+
+## Documentation Pages
+
+The server reads each file in the `--docs` folder as it is. The `caliper-mcp-docs` target copies the pages from `docs/` and replaces each Snippets instruction with its example. Each page keeps its relative path and its `caliper://docs/...` address.
+
+With the Builder on, the default build and the `caliper-mcp` target write the pages to `generated/docs` under the build folder. For the release preset, pass `cmake-build-release/generated/docs` to `--docs`. The Mac app includes these pages in `Caliper.app/Contents/Resources/docs` even when the Builder is off.
 
 ## Agent Configuration
 
