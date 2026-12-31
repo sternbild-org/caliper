@@ -840,7 +840,6 @@ FoundPiece WorkspaceFolderPieces::find(std::string_view name_view, std::optional
     f.from = blueprint::PieceFrom::workspace;
     const std::string name(name_view);
     const std::string& workspace = workspace_;
-    const std::string which = name + (version ? " version " + std::to_string(*version) : std::string());
     fs::path root;
     if (Error e = pieces_root(workspace, false, &root)) {
         f.error = e;
@@ -852,7 +851,7 @@ FoundPiece WorkspaceFolderPieces::find(std::string_view name_view, std::optional
     } else {
         const std::vector<std::uint32_t> saved = workspace_versions(root, name);
         if (saved.empty()) {
-            f.error = fail(cp::kPieceNotFound, "The workspace has no piece " + which + ".");
+            f.error = fail(cp::kPieceNotFound, missing_workspace_piece(name, version));
             return f;
         }
         v = saved.back();

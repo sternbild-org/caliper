@@ -37,9 +37,8 @@ private:
     std::vector<blueprint::Piece> pieces_;
 };
 
-inline std::string missing_workspace_piece(const std::string& name, std::optional<std::uint32_t> version) {
-    return "The workspace has no piece " + name + (version ? " version " + std::to_string(*version) : std::string()) + ".";
-}
+// The message for a piece that the workspace lacks. It names the version only when `version` holds one.
+std::string missing_workspace_piece(const std::string& name, std::optional<std::uint32_t> version);
 
 // A piece that a source holds.
 struct FoundPiece {

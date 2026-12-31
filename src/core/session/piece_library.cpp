@@ -75,6 +75,10 @@ const blueprint::Piece* PieceLibrary::find(std::string_view name, std::optional<
 
 // ---- the workspace's pieces
 
+std::string missing_workspace_piece(const std::string& name, std::optional<std::uint32_t> version) {
+    return "The workspace has no piece " + name + (version ? " version " + std::to_string(*version) : std::string()) + ".";
+}
+
 std::string workspace_piece_path(const std::string& name, std::uint32_t version) {
     return "pieces/" + name + "/" + std::to_string(version);
 }
