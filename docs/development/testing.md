@@ -710,7 +710,7 @@ Each exhaustive test makes 60 billion comparisons. The first takes about 16 seco
 
 <!-- recipe -->
 ```sh
-CALIPER_SLOW_TESTS=1 ctest -L slow --output-on-failure
+CALIPER_SLOW_TESTS=1 ctest --test-dir cmake-build-release -L slow --output-on-failure
 ```
 
 `CALIPER_EXHAUSTIVE_RANGES=<n>` and `CALIPER_GPU_EXHAUSTIVE_CHUNKS=<n>` run only the first n ranges or chunks and then fail, and thus a small case shows the peak memory of a test before a full run.
@@ -1094,7 +1094,7 @@ A suite that needs a GPU must not report success when it finds no device. `tests
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
 
-<!-- output: Native GPU test harness skip summary. -->
+<!-- output: A GPU test executable such as caliper_gfx_tests, through CALIPER_GPU_TEST_MAIN. -->
 ```text
 [caliper-tests] skipped 49 of 49 test cases: 49 no GPU, 0 not applicable on this platform -> exit 77 (ctest: Skipped)
 ```
