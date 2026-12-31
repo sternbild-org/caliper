@@ -331,6 +331,11 @@ if(CALIPER_BUILD_runtime)
     caliper_fetch_luau()
     add_subdirectory(src/runtime/interface_engine)
 endif()
+# The server needs the pages with the Builder on. The Mac bundle also
+# includes them when the Builder is off.
+if(CALIPER_BUILD_agent AND (CALIPER_WITH_BUILDER OR APPLE))
+    include(cmake/CaliperDocs.cmake)
+endif()
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
     # Session consumers compile the builder paths only when the session exists.
