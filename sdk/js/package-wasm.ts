@@ -1,3 +1,7 @@
+// This resolver locates WebAssembly assets for the packaged Caliper JS element.
+// It runs on the page thread and keeps no state. `wasm.ts` owns the loader cache.
+// If the host supplies no base URL, the resolver tries `./wasm/` beside the
+// module. It returns `null` if it cannot resolve that URL.
 import { resolveWasmBase as hostBase } from './wasm.js';
 
 export * from './wasm.js';
