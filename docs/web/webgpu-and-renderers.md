@@ -67,7 +67,7 @@ The graphics layer reuses released power-of-two GPU buffers across snapshots and
 ## Package Bundles and Builds
 
 Caliper JS supplies browser files in `sdk/python/caliper/_web/`. The documentation uses the replay bundle at `web/docs-embed/caliper-replay.js`.
-The build adds `.js` to each bundle stem. Each source path starts at `sdk/js/`.
+`sdk/js/build.mjs` adds `.js` to each bundle stem. Each source path starts at `sdk/js/`.
 
 <!-- BEGIN checked build application bundles -->
 | Bundle Stem | Source | Purpose |
