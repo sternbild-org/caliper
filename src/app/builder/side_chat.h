@@ -133,6 +133,8 @@ struct BlueprintLook;
 
 // ---- the agents ---------------------------------------------------------------------------
 
+inline constexpr char kCustomAgentTitle[] = "Custom agent";
+
 // One agent the person can pick: a detected preset or their custom command.
 struct ChatAgent {
     std::string id;                    // claude, codex, antigravity, opencode, ollama; "custom" for the person's command
@@ -183,7 +185,7 @@ struct ChatEnvironment {
 // because a workspace from elsewhere must not choose a program to run.
 struct ChatSettings {
     std::string agent;                         // the chosen agent's id
-    std::string custom_name = "Custom agent";  // the custom agent's name in the picker
+    std::string custom_name = kCustomAgentTitle;  // the custom agent's name in the picker
     std::string custom_command;                // one line; empty: no custom agent
     bool allow_always = false;                 // offer an agent's allow_always options
     // The agents the person marked as running on a local model, by id: the
