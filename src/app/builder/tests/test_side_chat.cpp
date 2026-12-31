@@ -17,6 +17,7 @@
 #include <map>
 #include <set>
 #include <thread>
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_host;
@@ -338,6 +339,25 @@ TEST_CASE("side chat: an agent that exits in the middle of a turn, then Restart"
     say(chat, "once more");
     REQUIRE(pump_until(chat, [&] { return turn_over(chat); }));
     CHECK(chat.items()[chat.items().size() - 2].text == "You said: once more");
+}
+
+TEST_CASE("side chat: an agent that closes its output and runs on is stopped, and then the chat shows EXITED") {
+    Fixture f("chat-close-output");
+    SideChat chat(f.options("--close-output"));
+    say(chat, "hello");
+    while (chat.state() != ChatState::exited) {
+        chat.update();
+        REQUIRE(chat.state() != ChatState::failed);
+        std::this_thread::yield();
+    }
+    CHECK(caliper_test::no_child());
+    CHECK(chat.tag() == "EXITED");
+    const ChatItem* n = find(chat, K::notice);
+    REQUIRE(n);
+    CHECK(n->text == "EXITED");
+    CHECK(n->detail == "signal 15");
+    REQUIRE(chat.faults().size() == 1);
+    CHECK(chat.faults()[0].message == "The other side closed its output.");
 }
 
 TEST_CASE("side chat: an agent of another protocol version fails with Restart") {
