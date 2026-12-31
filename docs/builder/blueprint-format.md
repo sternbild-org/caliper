@@ -64,21 +64,24 @@ bind = { scene = "live:model" }
 options = { up = "+z", axes = true }
 ```
 
-<!-- by hand: See the scene options in src/core/blueprint/schema/caliper-blueprint-v4.schema.json and Data Box in docs/builder/scene-entities.md. -->
-| Option | Type | Default | Meaning |
+The schema gives the option names and types. A question mark identifies an optional field in a nested table. The runtime supplies the defaults.
+
+<!-- BEGIN checked schemas scene-options -->
+| Option | Schema Type | Runtime Default | Meaning |
 |---|---|---|---|
-| `up` | `+x`, `-x`, `+y`, `-y`, `+z` or `-z` | The scene's own | The axis that the view keeps upright |
-| `view_camera` | Orbit table or entity path | The scene's own | The camera that the panel opens on |
-| `include` | 1 to 64 entity path patterns | Every entity | The entities that the panel draws |
-| `exclude` | 1 to 64 entity path patterns | None | The entities that the panel does not draw, after `include` |
-| `labels` | Boolean | `true` | Whether the panel draws the entity labels |
-| `axes` | Boolean | `true` | Whether the panel draws the axes and the ground grid |
-| `scale_bar` | Boolean | `false` | Whether the panel draws a scale bar in the units of the scene |
-| `legend` | `auto` or a Boolean in the schema | See [Legends and Scale Bars](annotations.md#legends-and-scale-bars) | A scene accepts only `auto` at runtime. |
-| `box` | `auto` or three positive numbers | `auto` | The proportions of the data box of the entities |
-| `views` | At most 16 tables | None | The saved views of the camera |
-| `select` | `{ state, field }` with optional `entity` | None | The state that a pick writes |
-| `x` | Table | — | Extensions |
+| `up` | `+x, -x, +y, -y, +z, -z` | The scene's own | The axis that the view keeps upright |
+| `view_camera` | `String (1 to 255) or {target?, distance?, azimuth?, elevation?}` | The scene's own | The initial [camera](scene-entities.md#camera-and-saved-views). Use an orbit table, a camera entity path or the name of a saved view. |
+| `include` | `Array (1 to 64) of String (1 to 255)` | Every entity | Entity path patterns for the entities that the panel draws |
+| `exclude` | `Array (1 to 64) of String (1 to 255)` | None | Entity path patterns for the entities that the panel omits after `include` |
+| `labels` | `Boolean` | `true` | Whether the panel draws the entity labels |
+| `axes` | `Boolean` | `true` | Whether the panel draws the axes and the ground grid |
+| `scale_bar` | `Boolean` | `false` | Whether the panel draws a scale bar in the units of the scene |
+| `legend` | `auto or Boolean` | See [Legends and Scale Bars](annotations.md#legends-and-scale-bars) | A scene accepts only `auto` at runtime. |
+| `select` | `select` | None | A pick writes the value of a [field](scene-entities.md#pick-fields) to a state variable. Use `{ state, field }` with an optional `entity` path. |
+| `box` | `auto or Array (3) of Number (above 0)` | `auto` | The proportions of the [data box](scene-entities.md#data-box) of the entities |
+| `views` | `Array (up to 16) of {name, target?, distance?, azimuth?, elevation?}` | None | A table for each saved camera view |
+| `x` | `extension` | — | A table of extensions |
+<!-- END checked schemas scene-options -->
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 

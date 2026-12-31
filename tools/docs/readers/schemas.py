@@ -423,6 +423,10 @@ def read(name: str, root: Path) -> Table:
         return fields(schema, definitions)
     if name == "panel-arrays":
         return panel_arrays(definitions)
+    if name == "scene-options":
+        options = fields(definitions["panel_scene"]["properties"]["options"], definitions)
+        columns = ("Option", "Schema Type")
+        return Table(columns, [(key, kind) for key, kind, _ in options.rows], options.sources, columns)
     if name == "nodes":
         return nodes(root, definitions)
     if name == "places":
