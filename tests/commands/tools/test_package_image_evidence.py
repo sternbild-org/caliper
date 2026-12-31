@@ -210,7 +210,7 @@ event(sys.argv[1], "last")
                 self.assertEqual(set(cmd[cmd.index("--") + 1:]), {str(self.image), "/Volumes/Caliper"})
                 if bad_probes:
                     raise OSError("unrelated lsof error")
-                return subprocess.CompletedProcess(cmd, 1, b"p123\\ncreader\\n", b"unrelated")
+                return subprocess.CompletedProcess(cmd, 1, b"p123\ncreader\n", b"unrelated")
             if operation == failure:
                 return subprocess.CompletedProcess(cmd, 23)
             return subprocess.CompletedProcess(cmd, 0)
