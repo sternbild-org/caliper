@@ -230,6 +230,8 @@ struct CommandInvocation {
     // The app's Save Instrument dialog names the draft in the same write.
     // This context comes from the local dialog and is never serialized.
     std::string instrument_save_title;
+    // Only Save as Copy asks for the open instrument's guide with the edited blueprint.
+    bool instrument_save_copy = false;
     // A local file action can open its copy only while the original document
     // is still open. Zero expects an empty workspace. Never serialized.
     std::optional<std::uint64_t> expected_document;

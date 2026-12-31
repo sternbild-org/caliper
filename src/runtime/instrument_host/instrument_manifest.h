@@ -1,6 +1,7 @@
 // The manifest parser reads and validates the description of a library or blueprint instrument.
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,13 @@ namespace caliper_host {
 // calls, or a blueprint, a folder of data (a manifest and a blueprint, no
 // library) that the app draws as a page and never executes.
 enum class InstrumentKind { Library, Blueprint };
+
+// The guide owns its text because the TOML document expires after the parse.
+struct InstrumentGuide {
+    std::string title;
+    std::string question;
+    std::string instruction;
+};
 
 // Parsed caliper.toml (docs/instruments/manifest.md). Unknown keys/tables are ignored
 // for forward compatibility; missing required fields are errors. An instrument written as a
@@ -32,6 +40,8 @@ struct InstrumentManifest {
     uint32_t    data_schema = 0;  // [data].schema; 0 = the key is absent
     InstrumentKind kind = InstrumentKind::Library;  // [instrument].kind; Library when absent
     std::string blueprint;      // [instrument].blueprint: blueprint file of a kind = "blueprint" instrument, a plain file name
+
+    std::optional<InstrumentGuide> guide;
 };
 
 struct ManifestResult {

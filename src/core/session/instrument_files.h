@@ -29,6 +29,7 @@ struct ManifestInfo {
     std::string version;  // instrument.version
     std::string kind;     // instrument.kind; "library" when absent
     std::string blueprint;     // instrument.blueprint
+    std::string guide;         // The complete [guide] table as TOML, or empty when absent.
 };
 
 // Reads the [instrument] table of a manifest. Other tables are not checked here.
@@ -74,9 +75,10 @@ Error publish_instrument(const std::filesystem::path& workspace, const SavedInst
 Error change_instrument_files(const std::filesystem::path& workspace, const SavedInstrument* before,
                               const SavedInstrument* after, bool history, bool& published);
 
-// The manifest of an instrument written as a blueprint, in the key order of the blueprint format page.
+// A blueprint does not contain its guide. Pass the target manifest's guide on overwrite.
 std::string manifest_text(const std::string& manifest_id, const std::string& name, const std::string& version,
-                          const std::optional<std::string>& summary, const std::string& blueprint_file);
+                          const std::optional<std::string>& summary, const std::string& blueprint_file,
+                          const std::string& guide);
 
 // "local.<id>" with each `_` replaced by `-`, as the manifest's grammar needs.
 std::string manifest_id_for(const std::string& workspace_id);

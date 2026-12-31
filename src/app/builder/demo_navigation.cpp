@@ -11,15 +11,31 @@
 
 namespace caliper_host {
 
-// On a switch, check the document in each workspace before leaving or replacing it.
-void request_demo_workspace(SavePrompt& prompt, const std::string& current, const BuiltInDemo& demo,
-                            std::function<void()> launch) {
+namespace {
+bool own_workspace(const std::string& current, const BuiltInDemo& demo) {
     const auto target = std::filesystem::path(caliper::demo_workspaces_root()) / demo.id / "workspace";
     std::error_code ec;
-    if (!std::filesystem::equivalent(current, target, ec))
-        prompt.ask("open " + demo.title, std::move(launch));
+    return std::filesystem::equivalent(current, target, ec);
+}
+}  // namespace
+
+// On a switch, check the document in each workspace before leaving or replacing it.
+void request_demo_workspace(SavePrompt& prompt, const std::string& current, const BuiltInDemo& demo,
+                            std::function<void()> launch, std::function<void()> dropped) {
+    if (!own_workspace(current, demo))
+        prompt.ask("open " + demo.title, std::move(launch), {}, nullptr, false, std::move(dropped));
     else if (!prompt.waiting())
         launch();
+}
+
+bool demo_needs_answer(SavePrompt& prompt, AppSession& app, const std::string& current, const PreparedDemo& result,
+                       std::function<void()> dropped) {
+    if (result.cancelled || !result.error.empty()) return false;
+    if (prompt.waiting()) return true;
+    if (own_workspace(current, result.demo) || prompt.answered_for(app)) return false;
+    // The answer needs no action here: the next call sees it.
+    request_demo_workspace(prompt, current, result.demo, [] {}, std::move(dropped));
+    return true;
 }
 
 void open_demo_document(SavePrompt& prompt, const BuiltInDemo& demo, const std::string& requested,

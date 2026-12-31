@@ -9,6 +9,7 @@
 #include "core/commands/queue.h"
 #include "core/session/session.h"
 #include "core/workspace/workspace_files.h"
+#include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/ui/window_bars.h"
 #include "support/builder/page_session.h"
 
@@ -17,6 +18,7 @@
 #include <imgui_internal.h>
 
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <system_error>
@@ -97,7 +99,49 @@ struct FileDialog {
     }
 };
 
+void check_copy_guide(LandingScreen::FileAction action, const char* workspace) {
+    FileDialog dialog(workspace);
+    std::ofstream(dialog.ws / "instruments/meter/meter.caliper.toml", std::ios::app)
+        << "[guide]\nquestion = 'Which channel changed?'\ninstruction = 'Select a channel.'\n";
+    dialog.fixture.open("meter");
+    auto& actions = dialog.prompt.instruments;
+    if (action == LandingScreen::FileAction::save_copy)
+        actions.save_original(dialog.app(), "meter");
+    else
+        actions.act(action, "meter", dialog.prompt);
+
+    // Open as Copy checks the open document before it offers the copy name.
+    dialog.fixture.frames_until([&] {
+        dialog.prompt.frame(dialog.app());
+        dialog.draw();
+        return dialog.shown();
+    });
+    dialog.key(ImGuiKey_Enter);
+    dialog.finish();
+
+    const auto copy = parse_manifest_file((dialog.ws / "instruments/meter_copy/meter_copy.caliper.toml").string());
+    REQUIRE(copy.ok);
+    REQUIRE(copy.manifest.guide);
+    CHECK(copy.manifest.guide->question == "Which channel changed?");
+    CHECK(copy.manifest.guide->instruction == "Select a channel.");
+    const auto open = dialog.app().session()->open_blueprint();
+    REQUIRE(open);
+    CHECK(open->id == (action == LandingScreen::FileAction::duplicate ? "meter" : "meter_copy"));
+}
+
 }  // namespace
+
+TEST_CASE("Duplicate keeps the instrument guide") {
+    check_copy_guide(LandingScreen::FileAction::duplicate, "guide-duplicate");
+}
+
+TEST_CASE("Open as Copy keeps the instrument guide") {
+    check_copy_guide(LandingScreen::FileAction::open_copy, "guide-open-copy");
+}
+
+TEST_CASE("Save as Copy keeps the instrument guide") {
+    check_copy_guide(LandingScreen::FileAction::save_copy, "guide-save-copy");
+}
 
 TEST_CASE("file dialog: a Return while the list of instruments loads acts when the list ends") {
     FileDialog dialog("file-dialog-return");

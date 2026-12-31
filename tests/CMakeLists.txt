@@ -200,7 +200,9 @@ endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
 if(CALIPER_WITH_BUILDER AND NOT WIN32)
-    add_executable(caliper_blueprint_instrument_session_tests support/test_main.cpp commands/test_blueprint_instrument_session.cpp)
+    add_executable(caliper_blueprint_instrument_session_tests support/test_main.cpp
+        commands/test_blueprint_instrument_session.cpp commands/test_instrument_guide.cpp)
+    target_include_directories(caliper_blueprint_instrument_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(caliper_blueprint_instrument_session_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
     target_link_libraries(caliper_blueprint_instrument_session_tests PRIVATE caliper_demo_workspace caliper_test_support caliper_host_lib caliper_net
         caliper_builder_session caliper_builder_duckdb caliper_test_run_marker)

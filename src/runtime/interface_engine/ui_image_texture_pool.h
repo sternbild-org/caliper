@@ -22,6 +22,10 @@ struct UiSourceImageRequest;
 inline constexpr std::size_t kTextureUploadMinPixels = 16384;
 struct UiTextureRetirement;
 
+// Makes a user texture of RGBA8 pixels in the current context. The end of the last lease retires it there,
+// thus a retained frame can draw it after its first owner released it.
+std::shared_ptr<ImTextureData> lease_texture(int w, int h, const void* rgba_pixels);
+
 class UiImageTexturePool {
 public:
     UiImageTexturePool() = default;

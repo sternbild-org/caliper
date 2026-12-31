@@ -141,22 +141,21 @@ private:
 // RGBA8 textures the runtime draws heatmaps and images with, as ImGui user
 // textures: the renderer's ImGui backend creates, updates and destroys them
 // with the font atlas, so the runtime needs no renderer of its own. Frame
-// thread only. A released texture is kept until the backend has destroyed
-// it; collect() frees those, and the destructor unregisters the rest.
+// thread only. release() ends the lease of the runtime and of the view. The
+// last good frame of a panel holds a lease too, and the last lease retires
+// the texture (lease_texture in ui_image_texture_pool.h).
 class BlueprintTextures {
 public:
     BlueprintTextures() = default;
-    ~BlueprintTextures();
     BlueprintTextures(const BlueprintTextures&) = delete;
     BlueprintTextures& operator=(const BlueprintTextures&) = delete;
 
-    ImTextureData* create(int w, int h, const uint8_t* rgba);
-    void release(ImTextureData* tex);
-    void collect();
+    std::shared_ptr<ImTextureData> create(int w, int h, const uint8_t* rgba);
+    void release(std::shared_ptr<ImTextureData>& texture);
     size_t live() const { return live_.size(); }
 
 private:
-    std::vector<ImTextureData*> live_, dying_;
+    std::vector<std::shared_ptr<ImTextureData>> live_;
 };
 
 // Where one panel is drawn, for an overlay.
@@ -265,7 +264,7 @@ struct BlueprintPanelView {
     bool preview = false;           // drawn from a preview: the strip says so
     bool added = false;             // a panel the previewed blueprint adds: a dashed bronze frame
     BlueprintSelection* selection = nullptr;   // the runtime's selection, which a shift-drag sets
-    ImTextureData* texture = nullptr;
+    std::shared_ptr<ImTextureData> texture;
     caliper_ui::UiPlot3DView points_view;
     int fit_frames = 2;          // frames that fit the axes to the data
     uint64_t version = 0;        // grows with each new data

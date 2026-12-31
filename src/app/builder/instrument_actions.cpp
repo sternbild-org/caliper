@@ -259,6 +259,7 @@ bool InstrumentActions::apply(AppSession& app) {
         inv.origin = caliper_builder::CommandOrigin::ui;
         if (published_) inv.expected_document = copy_document_;
         else if (*action_ == Action::save) inv.instrument_save_title = title_.data();
+        else if (*action_ == Action::save_copy) inv.instrument_save_copy = true;
         request_ = app.session()->queue().submit_following(std::move(inv));
         return true;
     };

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 #include <core/commands/sha256.h>
 #include <core/session/blueprint_edit.h>
@@ -57,6 +58,13 @@ ManifestInfo manifest_info(const std::string& text, const std::string& path) {
     out.version = text_of("version");
     out.kind = (*instrument)["kind"] ? text_of("kind") : std::string("library");
     out.blueprint = text_of("blueprint");
+    if (auto* guide = table["guide"].as_table()) {
+        // An inline table after [instrument] would become instrument.guide.
+        guide->is_inline(false);
+        std::ostringstream saved;
+        saved << toml::table{{"guide", std::move(*guide)}};
+        out.guide = saved.str();
+    }
     return out;
 }
 
@@ -135,7 +143,8 @@ std::string toml_quote(const std::string& text) {
 }
 
 std::string manifest_text(const std::string& manifest_id, const std::string& name, const std::string& version,
-                          const std::optional<std::string>& summary, const std::string& blueprint_file) {
+                          const std::optional<std::string>& summary, const std::string& blueprint_file,
+                          const std::string& guide) {
     std::string out = "[instrument]\n";
     out += "id = " + toml_quote(manifest_id) + "\n";
     out += "name = " + toml_quote(name) + "\n";
@@ -143,6 +152,7 @@ std::string manifest_text(const std::string& manifest_id, const std::string& nam
     if (summary) out += "summary = " + toml_quote(*summary) + "\n";
     out += "kind = \"blueprint\"\n";
     out += "blueprint = " + toml_quote(blueprint_file) + "\n";
+    if (!guide.empty()) out += "\n" + guide + "\n";
     return out;
 }
 

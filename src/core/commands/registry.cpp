@@ -117,15 +117,22 @@ Error CommandRegistry::add_all(const std::vector<CommandDescriptor>& descriptors
 }
 
 void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, UndoHandler apply) {
+    bind_undo(std::move(kind), std::move(validate),
+              [apply = std::move(apply)](json& fields, bool undo, std::shared_ptr<Document>*) {
+                  return apply(fields, undo);
+              });
+}
+
+void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, UndoEdit edit) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply), {}, {}, {}});
+    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(edit), {}, {}, {}, {}});
 }
 
 void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work,
-                                UndoApply apply) {
+                                UndoApply apply, FinishRedo finish) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    undo_handlers_.insert_or_assign(std::move(kind),
-                                    UndoBinding{std::move(validate), {}, claims, std::move(work), std::move(apply)});
+    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{
+        std::move(validate), {}, claims, std::move(work), std::move(apply), std::move(finish)});
 }
 
 std::optional<UndoRecord> CommandRegistry::decode_undo_record(const json& value, std::string* refusal) const {
@@ -978,7 +985,7 @@ std::pair<ApprovalDecision, std::vector<std::uint64_t>> CommandRegistry::history
     return {decision, ids};
 }
 
-Error CommandRegistry::apply_record(HistoryRecord& record, bool undo) {
+Error CommandRegistry::apply_record(HistoryRecord& record, bool undo, std::shared_ptr<Document>* pending) {
     const auto handler = undo_handlers_.find(record.undo.kind);
     if (handler == undo_handlers_.end() || !handler->second.apply)
         return Error(undo ? caliper_codes::kHistoryUndoFailed : caliper_codes::kHistoryRedoFailed,
@@ -986,7 +993,7 @@ Error CommandRegistry::apply_record(HistoryRecord& record, bool undo) {
     HandlerScope scope;
     try {
         json& fields = !undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
-        return handler->second.apply(fields, undo);
+        return handler->second.apply(fields, undo, pending);
     } catch (const std::exception& e) {
         return Error(caliper_codes::kCommandHandlerFailed, e.what(), record.invocation.name);
     } catch (...) {
@@ -1011,6 +1018,32 @@ struct CommandRegistry::Move {
     Error fault;
     std::string fault_command;
     bool fault_as_is = false;
+    bool keep_redo = false;
+
+    // The move and its current worker pass this batch back and forth. A
+    // document or file record between two loader records leaves it open.
+    struct StoreBatch {
+        std::size_t record = 0;
+        std::vector<std::any> changes;
+        bool closed = false;
+        Error rollback_error;
+
+        void settle(StoreWriter* writer, const FinishRedo& finish, UndoWorked& worked, bool last) {
+            if (worked.error) {
+                rollback_error = finish(writer, false, {}).error;
+            } else {
+                changes.push_back(std::move(worked.data));
+                worked.data.reset();
+                if (!last) return;
+                worked = finish(writer, true, changes);
+            }
+            closed = true;
+        }
+    };
+    std::shared_ptr<StoreBatch> staged;
+    std::shared_ptr<Document> pending;
+    std::size_t first_pending = 0;
+    bool finishing = false;
     std::shared_ptr<UndoWorked> leg;  // The worker part in flight.
 };
 
@@ -1077,9 +1110,22 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
     if (m.leg) {
         HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
         const bool reverse = m.rollback;
-        HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
+        const bool finishing = std::exchange(m.finishing, false);
+        const auto position = finishing ? m.staged->record : (reverse ? m.at - 1 : m.at);
+        HistoryRecord& record = record_at(*step, position);
         const bool record_undo = undo != reverse;
         Error err = worker_fault ? worker_fault : m.leg->error;
+        const bool batch_ended = m.staged && (finishing || m.staged->closed);
+        const bool committed = batch_ended && !worker_fault && m.leg->data.has_value();
+        if (batch_ended) {
+            auto batch = std::move(m.staged);
+            m.keep_redo = !undo && !worker_fault && m.leg->keep_redo;
+            if (batch->rollback_error) {
+                // Report both failures through the usual rollback path.
+                if (!reverse && !settle(*step, record, std::move(err))) return {};
+                err = std::move(batch->rollback_error);
+            }
+        }
         const auto binding = undo_handlers_.find(record.undo.kind);
         // Data beside a fault means a change that is half made. Its state
         // change still runs, and the fault of the worker part stays.
@@ -1087,7 +1133,7 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
             HandlerScope scope;
             json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
             try {
-                Error applied = binding->second.drain(fields, record_undo, m.leg->data);
+                Error applied = binding->second.drain(fields, record_undo, m.leg->data, m.pending);
                 if (!err) err = std::move(applied);
             } catch (const std::exception& e) {
                 err = Error(caliper_codes::kCommandHandlerFailed, e.what(), record.invocation.name);
@@ -1097,7 +1143,17 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
             }
         }
         m.leg.reset();
-        if (!settle(*step, record, std::move(err))) return {};
+        if (committed && err) {
+            // A rollback cannot undo the committed rows or the files already in place.
+            err.code = caliper_codes::kHistoryInconsistent;
+            err.message += " The database committed the loader changes. Caliper cleared the history.";
+            before(err);
+            journal_history(m.inv, undo, step->group, {}, false, err.code);
+            history_.clear();
+            return end(CommandResult::failure(m.inv.id, std::move(err)), true);
+        }
+        // A separate finish has no record of its own to advance or reverse.
+        if ((!finishing || err) && !settle(*step, record, std::move(err))) return {};
     }
 
     for (;;) {
@@ -1110,6 +1166,17 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
             return end(CommandResult::success(m.inv.id, json{{cmd::HistoryUndoResult::kSteps, m.summaries},
                                                              {cmd::HistoryUndoResult::kCanUndo, history_.can_undo()},
                                                              {cmd::HistoryUndoResult::kCanRedo, history_.can_redo()}}), true);
+        }
+        // Only a mixed step that ends outside the store or a worker
+        // exception can leave a transaction open at the end of the step.
+        if (m.staged && (m.rollback || m.at == step->records.size())) {
+            const auto& binding = undo_handlers_.at(record_at(*step, m.staged->record).undo.kind);
+            m.finishing = true;
+            m.leg = std::make_shared<UndoWorked>();
+            return [finish = binding.finish, batch = m.staged, publish = !m.rollback,
+                    worked = m.leg](JobControl&, StoreWriter* writer) {
+                *worked = finish(writer, publish, batch->changes);
+            };
         }
         if (!m.rollback && m.at == step->records.size()) {
             // The whole step moved. Only now does the history move.
@@ -1128,6 +1195,11 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
         if (m.rollback && m.at == 0) {
             // The step is as it was before the move. Report the first fault.
             Error err = std::move(m.fault);
+            if (m.keep_redo) {
+                before(err);
+                journal_history(m.inv, undo, step->group, {}, false, err.code);
+                return end(CommandResult::failure(m.inv.id, std::move(err)), m.done > 0);
+            }
             if (!m.fault_as_is)
                 err = Error(undo ? caliper_codes::kHistoryUndoFailed : caliper_codes::kHistoryRedoFailed,
                             std::string("The ") + (undo ? "undo" : "redo") + " of " + m.fault_command +
@@ -1146,10 +1218,17 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
             return end(CommandResult::failure(m.inv.id, std::move(err)), true);
         }
         const bool reverse = m.rollback;
+        // Reverse private edits on their own document. Earlier records
+        // changed the open document and must reverse there.
+        if (reverse && m.at == m.first_pending) m.pending.reset();
         HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
         const bool record_undo = undo != reverse;
         const auto binding = undo_handlers_.find(record.undo.kind);
         if (binding != undo_handlers_.end() && binding->second.work) {
+            if (!undo && reverse && binding->second.finish) {
+                --m.at;  // The store already discarded this record with its batch.
+                continue;
+            }
             if (!control) {
                 // A registry with no session has no worker for this record.
                 if (!settle(*step, record, Error(caliper_codes::kCommandNotBound,
@@ -1160,15 +1239,27 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
             }
             m.leg = std::make_shared<UndoWorked>();
             const json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
-            return [work = binding->second.work, fields, record_undo, worked = m.leg](JobControl& control, StoreWriter* writer) {
+            FinishRedo finish = record_undo ? FinishRedo{} : binding->second.finish;
+            if (finish) {
+                if (!m.staged) m.staged = std::make_shared<Move::StoreBatch>();
+                m.staged->record = reverse ? m.at - 1 : m.at;
+            }
+            // A redo that compensates a failed undo stands alone. Otherwise
+            // the last record publishes the step in the worker that ran it.
+            const bool last = reverse || m.at + 1 == step->records.size();
+            return [work = binding->second.work, fields, record_undo, worked = m.leg, last,
+                    finish = std::move(finish), batch = m.staged](JobControl& control, StoreWriter* writer) {
                 *worked = work(fields, record_undo, control, writer);
+                if (finish) batch->settle(writer, finish, *worked, last);
             };
         }
         // The first record of a job is its commit point, also when the
         // drain applies it.
+        const bool had_pending = bool(m.pending);
         Error err = control && !control->commit()
             ? Error(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name)
-            : apply_record(record, record_undo);
+            : apply_record(record, record_undo, m.staged || m.pending ? &m.pending : nullptr);
+        if (!had_pending && m.pending) m.first_pending = m.at;
         if (!settle(*step, record, std::move(err))) return {};
     }
 }

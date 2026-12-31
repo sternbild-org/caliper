@@ -122,7 +122,10 @@ public:
     void on_notification(const std::string& method, NotificationHandler handler);
     void on_fault(FaultHandler handler);
     // Runs once on the reader thread when the connection ends: end of file,
-    // a read error or close(). Pending calls have failed with rpc.closed.
+    // a read error, a failed write or close(). The writer has stopped, thus
+    // nothing uses the channel. Pending calls fail with rpc.closed after it.
+    void on_disconnect(CloseHandler handler);
+    // Runs once after on_disconnect. Pending calls have failed with rpc.closed.
     void on_close(CloseHandler handler);
 
     void start();
@@ -185,6 +188,7 @@ private:
     std::map<std::string, RequestHandler> request_handlers_;
     std::map<std::string, NotificationHandler> notification_handlers_;
     FaultHandler fault_handler_;
+    CloseHandler disconnect_handler_;
     CloseHandler close_handler_;
 
     std::mutex pending_mutex_;
@@ -196,6 +200,7 @@ private:
     std::deque<std::string> out_queue_;
     std::size_t out_bytes_ = 0;
     bool writing_ = false;
+    bool writer_ended_ = true;
 
     std::atomic<bool> stop_{false};
     std::atomic<bool> closed_{false};
