@@ -2,6 +2,7 @@
 #include "cli/demo_requirements.h"
 
 #include "cli/cli_demo.h"
+#include "cli/demo_install.h"
 #include "cli/platform/tools.h"
 #include "runtime/instrument_host/host_version.h"
 
@@ -100,7 +101,7 @@ bool check_or_prompt_licenses(const DemoSpec& demo,
     if (required_licenses.empty() || opts.accept_license) return true;
     const std::string lic_str = join_demo_strings(required_licenses, ", ");
     if (!opts.input_is_tty || !opts.input) {
-        err << "caliper: demo '" << demo.id << "' requires license acceptance (" << lic_str
+        err << kDemoErrorPrefix << "demo '" << demo.id << "' requires license acceptance (" << lic_str
             << "); re-run interactively or pass --accept-license\n";
         return false;
     }
@@ -109,12 +110,12 @@ bool check_or_prompt_licenses(const DemoSpec& demo,
     prompt_out.flush();
     std::string line;
     if (!std::getline(*opts.input, line)) {
-        err << "caliper: license not accepted for demo '" << demo.id << "'\n";
+        err << kDemoErrorPrefix << "license not accepted for demo '" << demo.id << "'\n";
         return false;
     }
     const std::string ans = lower_copy(trim_output(line));
     if (ans != "y" && ans != "yes") {
-        err << "caliper: license not accepted for demo '" << demo.id << "'\n";
+        err << kDemoErrorPrefix << "license not accepted for demo '" << demo.id << "'\n";
         return false;
     }
     return true;

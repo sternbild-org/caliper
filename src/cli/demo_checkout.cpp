@@ -1,6 +1,7 @@
 // A demo checkout verifies the repository revision for an installation or update.
 #include "cli/demo_checkout.h"
 
+#include "cli/demo_install.h"
 #include "cli/platform/tools.h"
 #include "protocol/platform/process.h"
 
@@ -73,7 +74,7 @@ bool DemoCheckout::prepare(Mode mode, const DemoSpec& demo, const DemoInstallOpt
         if (clone_rc != 0) {
             if (demo_cancelled(opts)) return false;
             if (opts.json_output && !captured.empty()) err << captured;
-            err << "caliper: git clone failed for demo '" << demo.id << "'\n";
+            err << kDemoErrorPrefix << "git clone failed for demo '" << demo.id << "'\n";
             return false;
         }
     } else {
@@ -104,7 +105,7 @@ bool DemoCheckout::prepare(Mode mode, const DemoSpec& demo, const DemoInstallOpt
             if (fetch_commit_rc != 0) {
                 if (demo_cancelled(opts)) return false;
                 if (opts.json_output && !captured.empty()) err << captured;
-                err << "caliper: git fetch failed for demo '" << demo.id << "'\n";
+                err << kDemoErrorPrefix << "git fetch failed for demo '" << demo.id << "'\n";
                 return false;
             }
         }
@@ -150,19 +151,21 @@ bool DemoCheckout::prepare(Mode mode, const DemoSpec& demo, const DemoInstallOpt
         if (demo_cancelled(opts)) return false;
         if (opts.json_output && !captured.empty()) err << captured;
         if (update)
-            err << "caliper: failed to check out pinned commit " << demo.commit << " for demo '" << demo.id << "'\n";
+            err << kDemoErrorPrefix << "failed to check out pinned commit " << demo.commit << " for demo '"
+                << demo.id << "'\n";
         else
-            err << "caliper: commit pin mismatch for demo '" << demo.id << "': could not check out " << demo.commit << "\n";
+            err << kDemoErrorPrefix << "commit pin mismatch for demo '" << demo.id << "': could not check out "
+                << demo.commit << "\n";
         return false;
     }
 
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoErrorPrefix << "cancelled\n";
         return false;
     }
     actual_commit = head();
     if (actual_commit != demo.commit) {
-        err << "caliper: commit pin mismatch for demo '" << demo.id << "': expected " << demo.commit
+        err << kDemoErrorPrefix << "commit pin mismatch for demo '" << demo.id << "': expected " << demo.commit
             << ", got " << (actual_commit.empty() ? "<unknown>" : actual_commit) << "\n";
         return false;
     }
@@ -172,7 +175,7 @@ bool DemoCheckout::prepare(Mode mode, const DemoSpec& demo, const DemoInstallOpt
     // Restore only those files, without overwriting edits to existing files.
     std::string deleted;
     if (!tool_runner()->capture({git_exe, "-C", repo_dir.string(), "ls-files", "--deleted", "-z"}, git_unset_env(), &deleted)) {
-        err << "caliper: cannot inspect missing demo files\n";
+        err << kDemoErrorPrefix << "cannot inspect missing demo files\n";
         return false;
     }
     std::vector<std::string> missing;
@@ -183,7 +186,7 @@ bool DemoCheckout::prepare(Mode mode, const DemoSpec& demo, const DemoInstallOpt
                                          "restore", "--source", demo.commit, "--worktree", "--"};
         args.insert(args.end(), missing.begin() + begin, missing.begin() + std::min(begin + 128, missing.size()));
         if (tool_runner()->run_demo_tool(args, "", {}, git_unset_env(), opts, out, err, nullptr) != 0) {
-            err << "caliper: cannot restore missing demo files\n";
+            err << kDemoErrorPrefix << "cannot restore missing demo files\n";
             return false;
         }
     }
