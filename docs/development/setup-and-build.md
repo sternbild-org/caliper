@@ -454,8 +454,7 @@ For syntax searches, `sgconfig.yml` maps `.h` and `.inc` to C++ in ast-grep. It 
 `tools/navigation/move_files.py` reads a rules file with three tab-separated fields per line. The first `file` or `prefix` match sets the destination. A prefix ends with a slash on both sides. A `rename` rule uses a regular expression on the complete destination path. A path without a match stays in place.
 
 ```text
-file	src/core/old.h	src/core/types/value.h
-prefix	tests/old/	tests/new/
+--8<-- "examples/documentation/paths.moves.tsv"
 ```
 
 Keep the rules file outside the checkout or commit it before the move. Preview the paths, then use `--apply` in a clean checkout. The command stages the moves and updates literal paths in includes, CMake files, documentation, test lists and TypeScript imports. Check the staged diff for paths that code constructs from parts.
