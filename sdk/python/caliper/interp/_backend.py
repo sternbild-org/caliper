@@ -42,6 +42,7 @@ from ._memory import buffer_batch_pool_scope
 
 _device.enable_transformer_backend()
 
+_WEIGHTS_STAGE_LABEL = "Loading model weights (stage 1/3)"
 WINDOW_TOKENS = 33
 DEFAULT_CORPUS = (
     "Fact: the capital of the state containing Dallas is",
@@ -1307,7 +1308,7 @@ def load_backend(
 ) -> Backend:
     """Load a staged ``ReplacementModel`` or ``HookedTransformer`` (+ optional ``SAE``) backend."""
     if str(model_ref) == "tiny-lm":
-        _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
+        _emit_progress(progress, "weights", _WEIGHTS_STAGE_LABEL)
         dev = torch.device(device) if device is not None else torch.device(_device.HOST)
         dt = dtype if dtype is not None else torch.float32
         backend = make_tiny_backend(device=dev, dtype=dt, guard=guard)
@@ -1336,7 +1337,7 @@ def load_backend(
         from circuit_tracer.utils.hf_utils import load_transcoder_from_hub
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
+        _emit_progress(progress, "weights", _WEIGHTS_STAGE_LABEL)
         with autorelease_scope(dev):
             if is_local_model:
                 tok = AutoTokenizer.from_pretrained(str(model_path), local_files_only=True)
@@ -1403,7 +1404,7 @@ def load_backend(
     from transformer_lens import HookedTransformer
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
+    _emit_progress(progress, "weights", _WEIGHTS_STAGE_LABEL)
     with autorelease_scope(dev):
         if is_local_model:
             tok = AutoTokenizer.from_pretrained(str(model_path), local_files_only=True)
