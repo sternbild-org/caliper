@@ -101,7 +101,7 @@ Each row counts the line feeds in the files that Git tracks directly in that fol
 | 72. `tools/docs/readers` Table sources | 2,864 | MkDocs | Keep | The readers use C and C++ declarations for signatures, field defaults, service tables, file-scope constants and binary layouts that the registry and schemas omit. C declarations distinguish the IDs of base kinds from those of extensions. The Module Map takes the purpose of each component from its source file. |
 | 73. `tools/package/package_platform` Package host | 6 | Python platform | Keep | The platform name alone does not specify which host can build the disk image. |
 | 74. `tools/sanitizer-suppressions/evidence` Fault reproductions | 367 | ThreadSanitizer | Keep | A report cannot reproduce the driver calls that cause it. |
-| 75. `tools/shaders/naga-driver` Shader translator dependencies | 321 | Cargo | Keep | Cargo resolves the libraries but does not specify how to assign Metal resources. |
+| 75. `tools/shaders/naga-driver` Shader translator dependencies | 318 | Cargo | Keep | Cargo resolves the libraries but does not specify how to assign Metal resources. |
 | 76. `tools/shaders/naga-driver/src` Shader translation | 478 | Naga | Keep | The command line does not supply the Metal resource map. |
 | 77. `tools/shaders/shader_platform` Shader build | 54 | CMake | Keep | The shader tools and the target formats depend on the build platform. |
 | 78. `tools/boundaries/links` Native target links | 179 | CMake file API and Graphviz | Keep | CMake reports target dependencies. The check applies the layer order to each path through the graph. |
