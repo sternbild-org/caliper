@@ -22,6 +22,10 @@ inline std::string invalid_range(const std::string& path) {
     return path + ".min must be below " + path + ".max.";
 }
 
+inline constexpr char kIntegerLabel[] = "an integer";
+inline constexpr char kNumberLabel[] = "a number";
+inline constexpr char kTextLabel[] = "a text";
+
 // What a check reads: the blueprint, the resolver of catalog sources, what the
 // validator learned of each source so far (after its transforms), and the
 // sink of the report.

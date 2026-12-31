@@ -172,7 +172,7 @@ void check_select(const AdditionsCheck& c, std::size_t i) {
         const StateType type = field ? field->type : StateType::number;
         c.sink.error(caliper_codes::kBlueprintReferenceType,
                      "The pick field " + quote(w.field) + " gives " +
-                         (type == StateType::integer ? "an integer" : type == StateType::number ? "a number" : "a text") +
+                         (type == StateType::integer ? kIntegerLabel : type == StateType::number ? kNumberLabel : kTextLabel) +
                          ", which does not fit the " + state_type_name(s->type) + " state " + quote(s->id) + ".",
                      path + ".field");
     }
