@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import caliper
 from caliper._controls_selection import ItemSpace
-from caliper._controls_types import Param
+from caliper._controls_types import _DEFAULT_CONTROLS_HEIGHT, Param
 
 
 def step(step=None) -> None:
@@ -260,7 +260,7 @@ def items(space: str, details=None) -> ItemSpace:
     return caliper._CTL.items(space, details)
 
 
-def controls(*, height: int = 160):
+def controls(*, height: int = _DEFAULT_CONTROLS_HEIGHT):
     """Show the run controls, parameters and actions of the script in a notebook widget.
 
     The widget is like [`widget`][caliper.widget]. It shows the run state, the Pause, Resume and
