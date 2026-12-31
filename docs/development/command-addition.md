@@ -6,6 +6,8 @@ Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent e
 
 The command table in `registry/commands.toml` has one `[[commands]]` row per registered command. The table stores shared schema fragments in `[fragments]`. The comment at the top of the file explains each key of a row.
 
+MkDocs generates the OpenAPI document for [Caliper API](../agents/http-api.md#post-v0commandsname) from the same expanded schemas as the command layer.
+
 Follow these steps to add a minimal read or session command:
 
 1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
