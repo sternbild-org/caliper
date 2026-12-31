@@ -9,6 +9,9 @@ namespace caliper_host {
 
 struct DemoInstallOptions;
 
+// Settings removes this prefix from the installer's error before it displays the note.
+inline constexpr char kDemoErrorPrefix[] = "caliper: ";
+
 // Installs an external demo into <runtime_dir>/demos/<id>/. Returns 0 on success.
 int install_demo(const std::string& id_or_example_id,
                  const DemoInstallOptions& opts,
