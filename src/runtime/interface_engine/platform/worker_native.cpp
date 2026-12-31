@@ -801,6 +801,8 @@ void UiLivePanel::Placement::commit(UiPanelDrawOutput& out, const UiFrameInput& 
         panel->input_.discard_hits();
         out.kept_last_good_frame = false;
         out.loading = !out.empty_state;
+        // A ready picture still waits for the group to put it on screen.
+        out.input_changed = out.loading;
         if (!out.running) out.widgets.clear();
         out.shown_step.reset();
         return;
@@ -1161,6 +1163,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         } else {
             input_.release();
         }
+    } else if (!hidden && out.loading && !out.empty_state) {
+        // The data can settle before the worker supplies the first picture.
+        out.input_changed = true;
     }
     if (out.published && !shown_.pixels.retainable()) shown_.pixels.clear();
     if (out.slow_frame) draw_ui_slow_frame_mark(min, max, out.frame_ms, look, anchor->DrawList);

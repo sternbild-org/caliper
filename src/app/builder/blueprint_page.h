@@ -275,7 +275,7 @@ public:
     // body and published no new one. `marked_other_step` says that the panel marks its frame, kept or published,
     // as one of another step than the step of the cursor.
     std::string source_frame_json() const;
-    // The visible UI panels whose pixels use earlier inputs in this draw.
+    // Visible UI panels that await their first picture or show a picture from earlier inputs.
     const std::vector<std::string>& changed_ui_inputs() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;

@@ -174,12 +174,12 @@ std::uint64_t mix_generation(std::uint64_t h, std::uint64_t g) {
     return z ^ (z >> 31);
 }
 
-// A live tensor and the window over it must use the same retained root. An evaluation
-// with no history still reads the provider's newest reply at every cursor.
+// A live tensor and its window use the same retained root. A named run keeps
+// history after detach, but only the provider can say if the view is still live.
 std::optional<StepHistory::Root> frame_root(const blueprint::Blueprint& bp, const Chain& chain,
-                                             const DataSources& sources) {
+                                             const DataSources& sources, std::uint64_t provider) {
     const auto* history = sources.frame_history();
-    if (!history || chain.kind != RootKind::served_tensor || chain.catalog_kind != CatalogKind::live ||
+    if (!history || !provider || chain.kind != RootKind::served_tensor || chain.catalog_kind != CatalogKind::live ||
         reads_newest_evaluation(bp, *chain.path.back())) return {};
     return history->retained_root(chain.catalog);
 }
@@ -187,7 +187,7 @@ std::optional<StepHistory::Root> frame_root(const blueprint::Blueprint& bp, cons
 std::uint64_t root_generation(const blueprint::Blueprint& bp, const Chain& chain, const DataSources& sources) {
     // The generation probe also registers demand with a live provider.
     const auto provider = sources.generation(chain.catalog);
-    const auto root = frame_root(bp, chain, sources);
+    const auto root = frame_root(bp, chain, sources, provider);
     return root ? mix_generation(0, root->revision) : provider;
 }
 
@@ -838,14 +838,15 @@ private:
         // A cache entry is used only when it was computed from the generation of the data that this
         // read sees: inside a drawn frame, the frame's set of copies or the read the frame keeps.
         std::optional<ServedData> read;
-        const auto retained = frame_root(blueprint_, chain, *sources_);
+        const auto provider = sources_->generation(chain.catalog);
+        const auto retained = frame_root(blueprint_, chain, *sources_, provider);
         if (retained) {
             read.emplace();
             read->tensor = retained->value;
             read->step = retained->step;
             read->generation = mix_generation(0, retained->revision);
         } else if (sources_->frame_keeps_reads(chain.catalog)) read = sources_->read(chain.catalog, request);
-        const std::uint64_t now = read ? (read->error ? 0 : read->generation) : sources_->generation(chain.catalog);
+        const std::uint64_t now = read ? (read->error ? 0 : read->generation) : provider;
         if (cached_form && now != 0 &&
             sources_->find_cached(key, now, &out->tensor, &out->snapshot_step, &out->evaluation_id,
                                   &out->parent_evaluation)) {
@@ -930,8 +931,9 @@ private:
             // its window keeps the steps of the history.
             ChainContext end = chain_;
             if (chain_.cursor_live && chain.kind == RootKind::served_tensor && sources_ && sources_->get(chain.catalog_kind)) {
-                if (auto root = frame_root(blueprint_, chain, *sources_)) end.cursor_step = root->step;
-                else {
+                if (auto root = frame_root(blueprint_, chain, *sources_, sources_->generation(chain.catalog))) {
+                    end.cursor_step = root->step;
+                } else {
                     ServedData copy = sources_->read(chain.catalog, {});
                     if (copy.error.code == caliper_codes::kResolveWaiting) return source_error(chain, std::move(copy.error));
                     if (!copy.error && copy.step) end.cursor_step = *copy.step;
