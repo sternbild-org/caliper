@@ -314,8 +314,7 @@ private:
         }
         if (!ok) {
             c_.sink.error(caliper_codes::kBlueprintBadReference,
-                          path + " is not a binding reference; it needs one of control, selection and state with a "
-                                 "text value, and may add field, entity and default.",
+                          path + kInvalidReference,
                           path);
             return true;
         }
