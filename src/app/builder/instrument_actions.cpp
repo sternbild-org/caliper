@@ -9,6 +9,7 @@
 #include "core/session/instrument_files.h"
 #include "core/session/session.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/ui/save_question.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/blueprint/format.h>
@@ -40,7 +41,7 @@ const char* label(Action action) {
         case Action::duplicate: return "Duplicate";
         case Action::rename:    return "Rename";
         case Action::remove:    return "Remove";
-        case Action::save_copy: return "Save as Copy";
+        case Action::save_copy: return caliper_ui::kSaveCopyLabel;
         case Action::save:      return "Save Instrument";
     }
     return "";
@@ -245,7 +246,7 @@ std::string InstrumentActions::validation() const {
     }
     if (!caliper_builder::valid_id(target_.data()))
         return "Start the ID with a lowercase letter. Use lowercase letters, digits, underscores, or hyphens.";
-    if (name_in_use(target_.data(), *action_ != Action::rename)) return "The destination ID is already in use.";
+    if (name_in_use(target_.data(), *action_ != Action::rename)) return caliper_builder::session_detail::kDestinationInUse;
     return {};
 }
 
@@ -275,7 +276,7 @@ bool InstrumentActions::apply(AppSession& app) {
         case Action::save_copy: {
             const auto open = editor_document(app);
             if (!open || open->id != source_ || app.documents_opened() != save_documents_) {
-                error_ = "The open instrument changed.";
+                error_ = caliper_builder::session_detail::kOpenInstrumentChanged;
                 return false;
             }
             copy_document_ = open->document_id;
@@ -286,7 +287,7 @@ bool InstrumentActions::apply(AppSession& app) {
             // under the ID. The open document becomes the saved instrument.
             const auto open = editor_document(app);
             if (!open || open->id || app.documents_opened() != save_documents_) {
-                error_ = "The open instrument changed.";
+                error_ = caliper_builder::session_detail::kOpenInstrumentChanged;
                 return false;
             }
             return run("instrument.save", {{"id", target}, {"document_id", open->document_id}});

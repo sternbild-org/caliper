@@ -145,7 +145,7 @@ CommandOutput Session::Impl::blueprint_new(const CommandContext& ctx) {
     std::lock_guard<std::mutex> lock(doc_mutex);
     const auto expected = ctx.invocation.expected_document;
     if (expected && *expected != (doc ? doc->id : 0))
-        return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
+        return fail(caliper_codes::kHistoryConflict, session_detail::kOpenInstrumentChanged);
     Document next;
     next.id = next_doc++;
     next.blueprint = new_blueprint_from_args(ctx.invocation.args);
@@ -204,7 +204,7 @@ CommandOutput Session::Impl::instrument_open(const CommandContext& ctx) {
         return fail(caliper_codes::kCommandNotAllowed, "The tab switch was canceled.");
     const auto expected = ctx.invocation.expected_document;
     if (expected && *expected != (doc ? doc->id : 0))
-        return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
+        return fail(caliper_codes::kHistoryConflict, session_detail::kOpenInstrumentChanged);
     const std::string id = str_arg(ctx.invocation.args, "id");
     caliper_load::Span span{"instrument.open", id};
     LoadedBlueprint loaded = load_instrument(id, resolver(id));
@@ -915,7 +915,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         return fail(caliper_codes::kCommandInvalidArgs, "The save dialog can name only a new instrument with an id.");
     if (a.contains(cmd::InstrumentSaveArgs::kDocumentId) &&
         a.at(cmd::InstrumentSaveArgs::kDocumentId).get<std::uint64_t>() != doc->id)
-        return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
+        return fail(caliper_codes::kHistoryConflict, session_detail::kOpenInstrumentChanged);
     const std::string requested = str_arg(a, cmd::InstrumentSaveArgs::kId);
     // Only an explicit overwrite can replace an existing instrument.
     const bool overwrite = bool_arg(a, cmd::InstrumentSaveArgs::kOverwrite, false);
@@ -939,7 +939,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
-        if (!draft) return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
+        if (!draft) return fail(caliper_codes::kHistoryConflict, session_detail::kOpenInstrumentChanged);
         std::error_code lock_error;
         caliper_workspace::WorkspaceLock workspace_lock(root, lock_error, {}, true, &control);
         if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
@@ -1073,7 +1073,7 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
                  {"dirty", dirty == id},
                  {"updated_at", updated ? json(*updated) : json(nullptr)}});
         }
-        if (ec) return fail(caliper_codes::kSessionIo, "The instrument folders could not be listed.");
+        if (ec) return fail(caliper_codes::kSessionIo, session_detail::kFolderListFailed);
         std::sort(found.begin(), found.end(), [](const json& x, const json& y) { return x["id"] < y["id"]; });
         json result{{"instruments", std::move(found)}};
         if (include_occupied) result["occupied_ids"] = occupied;
