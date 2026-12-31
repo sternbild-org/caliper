@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 from .._env_gen import CALIPER_MODEL_API_KEY
 from .offline import is_loopback_host
 
+_PRESETS_VERSION = 0  # Supported table format in presets.json.
 PRESETS_FILE = Path(__file__).resolve().with_name("presets.json")
 MAX_PRESETS_BYTES = 64 << 10
 KEY_NEEDS = ("required", "optional", "none")
@@ -102,8 +103,9 @@ def _read_table(path: str | Path | None) -> dict:
     if len(data) > MAX_PRESETS_BYTES:
         raise PresetError("The presets file is larger than 64 KiB.")
     doc = json.loads(data)
-    if not isinstance(doc, dict) or doc.get("version") != 0 or not isinstance(doc.get("presets"), list):
-        raise PresetError("The presets file is not version 0 of the table.")
+    if (not isinstance(doc, dict) or doc.get("version") != _PRESETS_VERSION
+            or not isinstance(doc.get("presets"), list)):
+        raise PresetError(f"The presets file is not version {_PRESETS_VERSION} of the table.")
     return doc
 
 
