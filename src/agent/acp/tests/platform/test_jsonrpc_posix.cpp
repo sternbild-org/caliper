@@ -224,7 +224,8 @@ TEST_CASE("calls fail only after the disconnect handler, also a call made in it"
     a.on_close([&](const Error&) { closed.set_value(); });
     a.start();
     a.call_async("pending", json::object(), 0, failed("pending"));
-    pair.b.reset();
+    // The input of the other side stays open. A failed write would also end the connection, with another reason.
+    pair.b->close_write();
     closed.get_future().get();
     CHECK(order == std::vector<std::string>{"The other side closed its output.", "pending rpc.closed", "late rpc.closed"});
 }
