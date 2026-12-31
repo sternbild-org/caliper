@@ -1,5 +1,7 @@
 #pragma once
-// What an item of the status bar draws itself with, as the run and the connection do: a box, a text and a tooltip.
+// These helpers draw a box, text and a tooltip for status bar items such as the run and the connection.
+// The frame thread owns the active ImGui context. The helpers borrow the
+// window's draw list, fonts and text. MeasuredText keeps a borrowed font pointer.
 
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"

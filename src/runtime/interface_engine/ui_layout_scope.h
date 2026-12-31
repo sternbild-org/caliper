@@ -1,4 +1,5 @@
-// The piece thread owns one layout scope per VM. It tracks nested callbacks and open controls.
+// A layout scope tracks nested callbacks and open controls.
+// The piece thread owns one layout scope per VM.
 // Luau reports depth errors. The backend closes the remaining controls when the frame ends.
 #pragma once
 

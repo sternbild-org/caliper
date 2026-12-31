@@ -1,7 +1,8 @@
 #pragma once
-// node_editor_layout.h: deterministic four-phase port-aware Sugiyama layered
-// layout for NodeGraphModel, honoring saved Blueprint::x["node_editor"]["pos"]
-// overrides when present (design/node-editor.md).
+// The node editor arranges NodeGraphModel in layers with a deterministic,
+// port-aware Sugiyama layout in four phases (docs/builder/node-editor.md).
+// Valid positions in Blueprint::x["node_editor"]["pos"] override the computed positions.
+// The calculation runs on the caller's thread. The caller owns the returned layout.
 #include "app/builder/node_editor_model.h"
 
 #include <nlohmann/json.hpp>

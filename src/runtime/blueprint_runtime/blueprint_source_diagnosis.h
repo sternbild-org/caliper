@@ -1,4 +1,6 @@
 // The source checks identify empty, missing and nonfinite data without a draw.
+// The checks run on the caller's thread and retain no state.
+// The slot scan appends source names to the caller's lists.
 #pragma once
 
 #include "core/blueprint/blueprint.h"
