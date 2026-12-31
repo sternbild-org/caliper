@@ -63,6 +63,7 @@ Branch protection on `main` requires the ten checks `macos`, `asan`, `tsan`, `wi
 
 The Layout workflow checks all tracked paths because a test can occur in any folder. A documentation change can also change the [Layers](system-architecture.md#layers) table. The workflow uses the merge checkout for pull requests and merge groups. Run the same commands from the repository root.
 
+<!-- recipe -->
 ```sh
 python3 -m unittest tests/commands/tools/test_check_layout.py -v
 python3 tools/boundaries/check_layout.py layers
@@ -257,6 +258,7 @@ Before a merge, a contributor reviews the log, summary, and available artifacts 
 
 To run a suite locally, pass the worktree, sanitizer, step, and machine configure arguments to `tools/sanitizers/sanitize.sh`. The configure arguments apply to each configure of the build folder:
 
+<!-- recipe -->
 ```bash
 tools/sanitizers/sanitize.sh "$PWD" asan build -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
   -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
@@ -274,6 +276,7 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 
 `.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on each pull request that is ready for review. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
 
+<!-- recipe -->
 ```sh
 python -m pytest -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
