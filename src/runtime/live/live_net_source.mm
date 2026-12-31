@@ -614,7 +614,7 @@ private:
 
     void protocol_error(const std::string& why) {
         set_problem("protocol error: " + why);
-        client_->close(CALIPER_NET_CLOSE_PROTOCOL_ERROR, why.substr(0, 120));
+        client_->close(CALIPER_NET_CLOSE_PROTOCOL_ERROR, why);
     }
 
     void run() {

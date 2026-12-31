@@ -635,6 +635,16 @@ TEST_CASE("net/wire: frame rules beyond the golden set") {
     CHECK(fe.close_code == CALIPER_NET_CLOSE_TOO_BIG);
 }
 
+TEST_CASE("net/wire: a refused value keeps complete UTF-8 characters before the dots") {
+    // The opening quote and 75 letters leave one byte before the dots in the 80-byte excerpt.
+    const std::string prefix(75, 'a');
+    const auto frame = frame_of(CALIPER_NET_MSG_HELLO, "{\"role\":\"" + prefix + "\xe2\x82\xacxyz\"}");
+    Message message;
+    const auto result = decode_bytes(frame, &message);
+    REQUIRE(result.status == DecodeResult::Status::BadMessage);
+    CHECK(result.message.ends_with("\"" + prefix + "..."));
+}
+
 TEST_CASE("net/wire: invalid messages are answered with bad_request, the frame being well formed") {
     const float f4[4] = {1, 2, 3, 4};
     const uint8_t px[16] = {};
