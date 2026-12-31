@@ -217,8 +217,8 @@ struct PanelRevision {
 
     void first() {
         host.reconcile(blueprint);
+        // Nothing holds this compile, thus it can end before its own draw does.
         p.draw();
-        REQUIRE(p.view.compiling());
         p.complete();
         p.draw();
         REQUIRE(p.view.program_step() == step);
