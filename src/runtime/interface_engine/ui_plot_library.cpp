@@ -258,7 +258,7 @@ void read_number_array(
                 self->record_nan_source(nan_source.empty() ? std::string(what) : std::string(nan_source));
             luaL_error(
                 state,
-                require_finite ? "%s element %d must be a finite number" : "%s element %d must be a number",
+                require_finite ? kFiniteNumberElementFormat : "%s element %d must be a number",
                 what,
                 static_cast<int>(i) + 1);
         }

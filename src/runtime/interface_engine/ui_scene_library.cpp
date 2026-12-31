@@ -48,7 +48,7 @@ void read_finite_float_array(
                 if (UiVm::Impl* self = UiVm::Impl::from_state(state))
                     self->record_nan_source(what);
             }
-            luaL_error(state, "%s element %d must be a finite number", what, static_cast<int>(i) + 1);
+            luaL_error(state, kFiniteNumberElementFormat, what, static_cast<int>(i) + 1);
         }
         out[i] = static_cast<float>(v);
     }
@@ -90,7 +90,7 @@ void read_color_u32_array(
         const double v = lua_tonumberx(state, -1, &isnum);
         lua_pop(state, 1);
         if (!isnum || !std::isfinite(v))
-            luaL_error(state, "%s element %d must be a finite number", what, static_cast<int>(i) + 1);
+            luaL_error(state, kFiniteNumberElementFormat, what, static_cast<int>(i) + 1);
         out[i] = double_to_color_u32(v);
     }
 }
