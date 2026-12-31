@@ -1037,7 +1037,7 @@ private:
         if (!valid_utf8(binding) || !valid_id(src) ||
             (dot != std::string::npos && (column.empty() || has_control(column, TextKind::line)))) {
             sink_.error(caliper_codes::kBlueprintBadBinding,
-                        quote(binding) + " is not a binding; a binding is <source> or <source>.<column>.", path);
+                        quote(binding) + kInvalidBinding, path);
             return b;
         }
         if (dot != std::string::npos && code_points(column) > limits::kColumnChars) {

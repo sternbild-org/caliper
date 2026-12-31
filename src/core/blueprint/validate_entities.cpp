@@ -136,7 +136,7 @@ private:
         const std::size_t dot = b.find('.');
         const std::string src = b.substr(0, dot);
         if (!valid_id(src) || (dot != std::string::npos && dot + 1 >= b.size())) {
-            error(caliper_codes::kBlueprintBadBinding, quote(b) + " is not a binding; a binding is <source> or <source>.<column>.",
+            error(caliper_codes::kBlueprintBadBinding, quote(b) + kInvalidBinding,
                   at);
             return;
         }
