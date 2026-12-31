@@ -426,6 +426,9 @@ add_test(NAME caliper_gpu_skip_tests COMMAND caliper_gpu_skip_tests)
 set_tests_properties(caliper_gpu_skip_tests PROPERTIES TIMEOUT 0 ENVIRONMENT "CALIPER_REQUIRE_GPU=0")
 caliper_headless_test(caliper_gpu_skip_tests)
 
+caliper_module_tests(desktop_menu SOURCES ../src/app/platform/tests/test_desktop_menu.cpp
+    LIBS caliper_shortcuts)
+
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
 add_executable(caliper_login_shell_tests support/test_main.cpp

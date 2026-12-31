@@ -211,6 +211,7 @@
       "acceptance"
     ],
     "caliper_demo_workspace_tests": [],
+    "caliper_desktop_menu_tests": [],
     "caliper_device_cuda": [
       "device"
     ],

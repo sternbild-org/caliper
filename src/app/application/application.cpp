@@ -115,20 +115,15 @@ CaliperApp::CaliperApp(std::vector<std::string> instrument_dirs, bool hidden)
     : instrument_dirs_(std::move(instrument_dirs)), hidden_(hidden) {}
 
 bool CaliperApp::initialize() {
-    // The hidden window takes the mechanism of the test binaries that open
-    // hidden windows (tests/support/glfw_background.h): the background activation
-    // policy before and after glfwInit(), and no menu bar from GLFW, so the
-    // process has no Dock icon, takes no menu bar and is never activated.
-    // The window is created invisible and unfocused (create_window_and_init)
-    // and nothing shows it later; run() hides it again should anything do.
-    if (!caliper_host::has_window_server()) {
-        caliper_host::StderrLine() << "caliper: this process has no macOS desktop session, so it cannot open a "
-                                      "window. Log in at the screen of this computer, then start Caliper again.";
+    const char* session_error = nullptr;
+    if (!caliper_host::has_window_server(&session_error)) {
+        caliper_host::StderrLine() << session_error;
         return false;
     }
+    // GLFW can change the activation policy. Apply it before and after initialization.
     if (hidden_) {
         caliper_host::use_background_activation_policy();
-        glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE);
+        caliper_host::disable_background_menu();
     }
     if (!glfwInit()) {
         caliper_host::StderrLine() << "GLFW init failed";
