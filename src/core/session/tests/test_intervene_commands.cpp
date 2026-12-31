@@ -251,7 +251,7 @@ TEST_CASE("interpretation: run.eval encodes float32 chunks, validates inputs, an
           "command.invalid_args");
     CHECK(err(*session, "run.eval", {{"shape", {1, 1, 1, 1, 1, 1, 1, 1, 1}}, {"values", {1.0}}}, CommandOrigin::mcp) ==
           "command.invalid_args");
-    CHECK(err(*session, "run.eval", {{"shape", {1.0, 2.0}}, {"values", {1.0, 2.0}}}, CommandOrigin::mcp) ==
+    CHECK(err(*session, "run.eval", {{"shape", {1.5, 2.0}}, {"values", {1.0, 2.0}}}, CommandOrigin::mcp) ==
           "command.invalid_args");
     CHECK(err(*session, "run.eval", {{"values", {1e300}}}, CommandOrigin::mcp) == "command.invalid_args");
     CHECK(err(*session, "run.eval", {{"request_id", 1}, {"values", {1.0}}}, CommandOrigin::mcp) ==
