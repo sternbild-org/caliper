@@ -10,6 +10,7 @@
 // validate_references.cpp, which checks its target and type.
 #include "core/blueprint/validate_additions.h"
 
+#include "core/blueprint/internal.h"
 #include <core/blueprint/colormaps.h>
 #include <core/blueprint/entity.h>
 
@@ -136,7 +137,7 @@ private:
         const std::size_t dot = b.find('.');
         const std::string src = b.substr(0, dot);
         if (!valid_id(src) || (dot != std::string::npos && dot + 1 >= b.size())) {
-            error(caliper_codes::kBlueprintBadBinding, quote(b) + " is not a binding; a binding is <source> or <source>.<column>.",
+            error(caliper_codes::kBlueprintBadBinding, quote(b) + kInvalidBinding,
                   at);
             return;
         }

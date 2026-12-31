@@ -67,7 +67,37 @@ std::string quote(std::string_view s);
 std::string key_path(const std::string& base, std::string_view key);
 std::string index_path(const std::string& base, std::size_t index);
 
+// The document path of the transform list of a source, from the path of the source.
+std::string transform_path(const std::string& source);
+
 // ---- diagnostics ----------------------------------------------------------
+
+inline constexpr char kInvalidBinding[] = " is not a binding; a binding is <source> or <source>.<column>.";
+
+inline constexpr char kInvalidReference[] =
+    " is not a binding reference; it needs one of control, selection and state with a text "
+    "value, and may add field, entity and default.";
+
+inline constexpr char kInvalidSlotId[] = " is not a valid slot id of a ui panel.";
+
+// The message for an option key that a panel or a control of this kind does not take.
+std::string unknown_panel_option(const std::string& key, const std::string& kind,
+                                 const std::vector<std::string>& allowed);
+
+// The message for a key that `owner` does not take.
+std::string unknown_key(const std::string& key, const std::string& owner);
+
+inline constexpr char kUnsupportedValue[] = " is not a value a blueprint can hold.";
+
+// The message for a document that holds more values than `limit`.
+std::string too_many_values(std::size_t limit);
+
+inline constexpr char kInvalidUtf8[] = " is not valid UTF-8.";
+
+// The message for a text at `where` that is longer than `limit` characters.
+std::string text_too_long(const std::string& where, std::size_t limit);
+
+inline constexpr char kLibraryFailure[] = "The blueprint library failed unexpectedly.";
 
 class Sink {
 public:

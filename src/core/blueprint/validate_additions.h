@@ -18,6 +18,13 @@
 
 namespace caliper_builder::blueprint::detail {
 
+// The message for a range at `path` whose min is not below its max.
+std::string invalid_range(const std::string& path);
+
+inline constexpr char kIntegerLabel[] = "an integer";
+inline constexpr char kNumberLabel[] = "a number";
+inline constexpr char kTextLabel[] = "a text";
+
 // What a check reads: the blueprint, the resolver of catalog sources, what the
 // validator learned of each source so far (after its transforms), and the
 // sink of the report.

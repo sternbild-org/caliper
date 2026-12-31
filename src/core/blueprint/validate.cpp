@@ -11,6 +11,7 @@
 #include <cmath>
 #include <set>
 
+#include <core/blueprint/format.h>
 #include "core/blueprint/internal.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/blueprint/validate_additions.h"
@@ -164,12 +165,12 @@ private:
 
     void text(const std::string& s, const std::string& path, std::size_t limit, TextKind kind, bool allow_empty) {
         if (!valid_utf8(s)) {
-            sink_.error(caliper_codes::kBlueprintBadValue, path + " is not valid UTF-8.", path);
+            sink_.error(caliper_codes::kBlueprintBadValue, path + kInvalidUtf8, path);
             return;
         }
         if (code_points(s) > limit) {
             sink_.error(caliper_codes::kBlueprintStringTooLong,
-                        path + " is longer than " + std::to_string(limit) + " characters.", path);
+                        text_too_long(path, limit), path);
             return;
         }
         if (has_control(s, kind)) {
@@ -336,7 +337,7 @@ private:
             }
         if (!bounded) return;
         if (o.min && o.max && !(*o.min < *o.max))
-            sink_.error(caliper_codes::kBlueprintOutOfRange, op + ".min must be below " + op + ".max.", op + ".min");
+            sink_.error(caliper_codes::kBlueprintOutOfRange, invalid_range(op), op + ".min");
         if (o.step && !(*o.step > 0))
             sink_.error(caliper_codes::kBlueprintOutOfRange, op + ".step must be above 0.", op + ".step");
         if (o.log && *o.log && o.min && !(*o.min > 0))
@@ -711,9 +712,9 @@ private:
             sink_.error(caliper_codes::kBlueprintTooMany,
                         "The source " + quote(s.id) + " has " + std::to_string(s.transforms.size()) +
                             " transforms; the limit is " + std::to_string(limits::kTransforms) + ".",
-                        path + ".transform");
+                        transform_path(path));
         for (std::size_t j = 0; j < s.transforms.size(); ++j)
-            transforms_ok_[i].push_back(transform_local(s.transforms[j], index_path(path + ".transform", j)));
+            transforms_ok_[i].push_back(transform_local(s.transforms[j], index_path(transform_path(path), j)));
         extension(s.x, path + ".x");
     }
 
@@ -723,7 +724,7 @@ private:
         const std::string owner = std::string("a ") + to_string(t.op) + " transform";
         auto field = [&](bool set, const char* key) {
             if (set && !contains(allowed, key))
-                sink_.error(caliper_codes::kBlueprintUnknownKey, quote(key) + " is not a key of " + owner + ".", path + "." + key);
+                sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key(key, owner), path + "." + key);
         };
         field(!t.axis.empty(), "axis");
         field(t.index.has_value(), "index");
@@ -921,7 +922,7 @@ private:
     void apply_transforms(std::size_t k, SourceInfo& info) {
         const Source& s = blueprint_.sources[k];
         for (std::size_t j = 0; j < s.transforms.size(); ++j) {
-            const std::string path = index_path(index_path("source", k) + ".transform", j);
+            const std::string path = index_path(source_transform_path(k), j);
             if (info.kind == DataKind::tabular) {
                 sink_.error(caliper_codes::kBlueprintBadTransform,
                             "Transforms apply only to tensors, and the source " + quote(s.id) + " is tabular.", path);
@@ -1037,13 +1038,12 @@ private:
         if (!valid_utf8(binding) || !valid_id(src) ||
             (dot != std::string::npos && (column.empty() || has_control(column, TextKind::line)))) {
             sink_.error(caliper_codes::kBlueprintBadBinding,
-                        quote(binding) + " is not a binding; a binding is <source> or <source>.<column>.", path);
+                        quote(binding) + kInvalidBinding, path);
             return b;
         }
         if (dot != std::string::npos && code_points(column) > limits::kColumnChars) {
             sink_.error(caliper_codes::kBlueprintStringTooLong,
-                        "The column name in " + path + " is longer than " + std::to_string(limits::kColumnChars) +
-                            " characters.",
+                        text_too_long("The column name in " + path, limits::kColumnChars),
                         path);
             return b;
         }
@@ -1179,7 +1179,7 @@ private:
             if (p.primitive == Primitive::ui) {
                 if (!valid_id(slot)) {
                     sink_.error(caliper_codes::kBlueprintUnknownSlot,
-                                quote(slot) + " is not a valid slot id of a ui panel.", sp);
+                                quote(slot) + kInvalidSlotId, sp);
                     continue;
                 }
             } else if (!contains(slots_of(p.primitive), slot)) {
@@ -1395,9 +1395,7 @@ private:
         for (const std::string& name : o.set_names())
             if (!contains(allowed, name))
                 sink_.error(caliper_codes::kBlueprintUnknownOption,
-                            quote(name) + " is not an option of a " + to_string(p.primitive) +
-                                (allowed.empty() ? std::string("; it takes no options.")
-                                                 : "; its options are " + join(allowed) + "."),
+                            unknown_panel_option(name, to_string(p.primitive), allowed),
                             op + "." + name);
         using Label = std::pair<const char*, const std::optional<std::string>*>;
         const Label labels[] = {{"x_label", &o.x_label}, {"y_label", &o.y_label}, {"z_label", &o.z_label}};
@@ -1643,7 +1641,7 @@ ValidationReport validate(const LuauChecks& checks, const Blueprint& blueprint, 
     try {
         Validator(checks, blueprint, resolver, report).run();
     } catch (...) {
-        report.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        report.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     return report;
 }
