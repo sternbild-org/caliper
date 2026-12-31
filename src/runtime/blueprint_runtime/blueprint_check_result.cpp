@@ -244,6 +244,7 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
     for (const auto& check : result.checks) {
         auto payload = blueprint_check_output(check).result;
         payload.erase(cmd::BlueprintCheckResult::kChecks);
+        payload.erase(cmd::BlueprintCheckResult::kCanEvaluate);
         payload.erase(cmd::BlueprintCheckResult::kGuardUsage);
         for (auto& panel : payload[cmd::BlueprintCheckResult::kPanels]) {
             panel = {{cmd::BlueprintCheckResult::kId, panel[cmd::BlueprintCheckResult::kId]},
@@ -304,6 +305,7 @@ caliper_builder::CommandOutput blueprint_check_output(const BlueprintCheckResult
         });
     }
     return caliper_builder::CommandOutput::ok({
+        {cmd::BlueprintCheckResult::kCanEvaluate, result.can_evaluate},
         {cmd::BlueprintCheckResult::kFixture, result.fixture},
         {cmd::BlueprintCheckResult::kWidth, result.width},
         {cmd::BlueprintCheckResult::kHeight, result.height},

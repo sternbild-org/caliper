@@ -436,6 +436,10 @@ struct InstrumentListResult {
 };
 
 struct BlueprintCheckResult {
+    static constexpr char kCanEvaluate[] = "can_evaluate";
+    static constexpr char kWidth[] = "width";
+    static constexpr char kHeight[] = "height";
+    static constexpr char kFixture[] = "fixture";
     static constexpr char kOk[] = "ok";
     static constexpr char kStaged[] = "staged";
     static constexpr char kRevealed[] = "revealed";
@@ -461,8 +465,6 @@ struct BlueprintCheckResult {
     static constexpr char kColumn[] = "column";
     static constexpr char kId[] = "id";
     static constexpr char kPrimitive[] = "primitive";
-    static constexpr char kWidth[] = "width";
-    static constexpr char kHeight[] = "height";
     static constexpr char kPngBase64[] = "png_base64";
     static constexpr char kFrameMs[] = "frame_ms";
     static constexpr char kRuntimeError[] = "runtime_error";
@@ -479,7 +481,6 @@ struct BlueprintCheckResult {
     static constexpr char kMutatedLinks[] = "mutated_links";
     static constexpr char kLinkedChanged[] = "linked_changed";
     static constexpr char kAnimSettled[] = "anim_settled";
-    static constexpr char kFixture[] = "fixture";
 };
 
 struct BlueprintValidateResult {

@@ -2122,6 +2122,69 @@ return {
     s.close();
 }
 
+TEST_CASE("blueprint.check reports the window of the primary draw without a size matrix") {
+    if (!canvas()) return;
+    const auto ws = fresh_dir("check-primary");
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    auto& session = *opened.session;
+    session.set_host(std::make_shared<FakeHost>(canvas(), &session));
+    ok(session, "blueprint.new", {{"staged", true}});
+    const auto empty = ok(session, "blueprint.check");
+    for (const char* name : {"can_evaluate", "width", "height", "fixture"}) CHECK_FALSE(empty.contains(name));
+
+    ok(session, "panel.create", caliper_test::panel_args("context", "ui", json::object()));
+    const std::string script = R"luau(--!strict
+return {draw = function(ctx: UiContext)
+    assert(ctx.can_evaluate == false)
+    ui.text("Evaluation unavailable")
+end}
+)luau";
+    ok(session, "program.create", {{"id", "probe"}, {"panel", "context"},
+        {"inline", {{"name", "probe"}, {"ui", json::object()}, {"files", {{"ui", script}}}}}});
+    // Distinct dimensions expose swapped axes and differ from the default window.
+    const auto result = ok(session, "blueprint.check", {{"width", 720}, {"height", 420}, {"reveal", false}});
+    REQUIRE(result.at("ok") == true);
+    REQUIRE(result.at("runtime_errors").empty());
+    REQUIRE(result.at("checks").empty());
+    CHECK(result.at("can_evaluate") == false);
+    CHECK(result.at("width") == 720);
+    CHECK(result.at("height") == 420);
+    CHECK(result.at("fixture") == "live");
+    session.set_host(nullptr);
+    session.close();
+}
+
+TEST_CASE("blueprint.check keeps the primary window across gesture replay and source probes") {
+    if (!canvas()) return;
+    const auto root = fresh_dir("check-context");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    session->set_host(std::make_shared<FakeHost>(canvas(), session.get()));
+    // Both probe sizes differ from the primary window. A pointer move exercises replay without a click.
+    const auto result = ok(*session, "blueprint.check", {
+        {"width", 800}, {"height", 500}, {"sizes", {{640, 480}, {960, 600}}},
+        {"check_bad_data", true}, {"gestures", {{{"op", "move"}, {"x", 0}, {"y", 0}}}}});
+    REQUIRE_FALSE(result.at("panels").empty());
+    REQUIRE(result.at("replay").size() == 1);
+    CHECK(result.at("can_evaluate") == false);
+    CHECK(result.at("width") == 800);
+    CHECK(result.at("height") == 500);
+    CHECK(result.at("fixture") == "live");
+    const auto& checks = result.at("checks");
+    REQUIRE(checks.size() == 10);  // Two sizes, each with live data and four bad-data fixtures.
+    std::size_t i = 0;
+    for (int width : {640, 960}) {
+        for (const char* fixture : {"live", "empty", "nan", "constant", "oversized"}) {
+            const auto& draw = checks.at(i++);
+            CHECK(draw.at("width") == width);
+            CHECK(draw.at("height") == (width == 640 ? 480 : 600));
+            CHECK(draw.at("fixture") == fixture);
+        }
+    }
+    session->set_host(nullptr);
+    session->close();
+}
+
 TEST_CASE("blueprint.check: size matrix and bad-data probes preserve live sources") {
     if (!canvas()) return;
     namespace bp = caliper_builder::blueprint;

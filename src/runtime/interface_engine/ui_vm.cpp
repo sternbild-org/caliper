@@ -188,7 +188,7 @@ int prepare_draw(lua_State* state) {
     lua_setfield(state, -2, "step");
     lua_pushboolean(state, in.viewer_only ? 1 : 0);
     lua_setfield(state, -2, "viewer_only");
-    lua_pushboolean(state, in.can_evaluate && !in.viewer_only);
+    lua_pushboolean(state, in.evaluation_available());
     lua_setfield(state, -2, "can_evaluate");
     lua_pushboolean(state, in.app_evaluates);
     lua_setfield(state, -2, "app_evaluates");

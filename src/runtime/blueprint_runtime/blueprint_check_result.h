@@ -82,6 +82,7 @@ struct GestureReplayStepResult {
 // Offscreen check result across every panel and control of a blueprint.
 struct BlueprintCheckResult {
     std::string fixture = "live";
+    bool can_evaluate{};  // A window without a UI program cannot request an evaluation.
     int width = 0;
     int height = 0;
     std::vector<BlueprintCheckResult> checks;

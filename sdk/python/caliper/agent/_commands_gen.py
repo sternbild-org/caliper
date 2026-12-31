@@ -504,6 +504,10 @@ class BlueprintCheckResultChecksItem(TypedDict):
 
 
 class BlueprintCheckResult(TypedDict):
+    can_evaluate: NotRequired[bool]
+    width: NotRequired[int]
+    height: NotRequired[int]
+    fixture: NotRequired[Literal['live']]
     ok: bool
     staged: bool
     revealed: bool
