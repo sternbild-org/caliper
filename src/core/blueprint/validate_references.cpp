@@ -48,10 +48,10 @@ enum class VT {
 const char* vt_name(VT t) {
     switch (t) {
         case VT::none: return "no value";
-        case VT::integer: return "an integer";
-        case VT::number: return "a number";
+        case VT::integer: return kIntegerLabel;
+        case VT::number: return kNumberLabel;
         case VT::boolean: return "true or false";
-        case VT::text: return "a text";
+        case VT::text: return kTextLabel;
         case VT::pair: return "a pair [lo, hi]";
         case VT::list: return "a list";
         case VT::pick: return "a pick";
@@ -314,8 +314,7 @@ private:
         }
         if (!ok) {
             c_.sink.error(caliper_codes::kBlueprintBadReference,
-                          path + " is not a binding reference; it needs one of control, selection and state with a "
-                                 "text value, and may add field, entity and default.",
+                          path + kInvalidReference,
                           path);
             return true;
         }
@@ -328,7 +327,7 @@ private:
             const auto& transforms = c_.blueprint.sources[i].transforms;
             for (std::size_t j = 0; j < transforms.size(); ++j) {
                 const Transform& t = transforms[j];
-                const std::string path = index_path(index_path("source", i) + ".transform", j);
+                const std::string path = index_path(source_transform_path(i), j);
                 for (const auto& [key, ref] : t.references) {
                     // The places of integer_places() (blueprint.h), whose range the
                     // resolver checks again for each value a reference gives.
@@ -522,7 +521,7 @@ private:
                     c_.sink.error(caliper_codes::kBlueprintReferenceInHistory,
                                   "The window reads the kept steps of " + quote(from->id) +
                                       ", whose own steps read a reference; read the source before those steps.",
-                                  index_path(index_path("source", i) + ".transform", 0));
+                                  index_path(source_transform_path(i), 0));
                     break;
                 }
         }

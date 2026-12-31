@@ -13,6 +13,7 @@
 // The writers are deterministic: parsing what they write gives back an equal
 // Blueprint, and writing that Blueprint gives the same text. The TOML writer keeps no
 // comments. None of these functions throws.
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
@@ -32,6 +33,9 @@ struct Position {
 // Document path ("source[1].transform[0].axis") to the position of its value
 // in the TOML text.
 using SourceMap = std::map<std::string, Position>;
+
+// The document path of the transform list for source index i.
+std::string source_transform_path(std::size_t i);
 
 struct ParseResult {
     Blueprint blueprint;

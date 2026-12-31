@@ -122,7 +122,7 @@ public:
         const auto& begin = n.source().begin;
         positions_[path] = {static_cast<int>(begin.line), static_cast<int>(begin.column)};
         if (++count_ > limits::kValues) {
-            sink_.error(caliper_codes::kBlueprintTooMany, "The document holds more than " + std::to_string(limits::kValues) + " values.",
+            sink_.error(caliper_codes::kBlueprintTooMany, detail::too_many_values(limits::kValues),
                         path);
             return false;
         }
@@ -176,7 +176,7 @@ public:
                             path);
                 return false;
             default:
-                sink_.error(caliper_codes::kBlueprintWrongType, path + " is not a value a blueprint can hold.", path);
+                sink_.error(caliper_codes::kBlueprintWrongType, path + detail::kUnsupportedValue, path);
                 return false;
         }
     }
@@ -514,7 +514,7 @@ ParseResult parse_toml(std::string_view text) {
         }
         locate(r.diagnostics, r.positions);
     } catch (...) {
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     if (!r.ok()) r.blueprint = Blueprint{};
     return r;
@@ -584,7 +584,7 @@ PieceParse piece_from_toml(std::string_view text) {
         positions[""] = {1, 1};
         locate(r.diagnostics, positions);
     } catch (...) {
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     if (!r.ok()) r.piece = Piece{};
     return r;
