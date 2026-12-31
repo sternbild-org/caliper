@@ -82,8 +82,9 @@ else()
     elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(caliper_platform PRIVATE
             src/core/platform/feed_provider_linux.cpp
-            src/core/platform/feed_hwmon_linux.cpp)
-        target_link_libraries(caliper_platform PRIVATE caliper_stores)
+            src/core/platform/feed_hwmon_linux.cpp
+            src/core/platform/feed_nvml_linux.cpp)
+        target_link_libraries(caliper_platform PRIVATE caliper_stores ${CMAKE_DL_LIBS})
     endif()
 endif()
 target_include_directories(caliper_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
