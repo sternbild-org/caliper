@@ -60,6 +60,7 @@ MAX_PROMPT_BYTES = 4096
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_ENTRIES = 64
 
+_MISSING_WRITE_POINT = "features require a configured dictionary write point"
 _HEAD_COUNTS = ("num_heads", "n_heads", "n_head")
 _PROJECTIONS = ("out_proj", "o_proj", "c_proj", "proj")
 _MAX_CHANNELS = 256
@@ -769,7 +770,7 @@ class InterventionExecutor:
         hook_name = getattr(getattr(getattr(self.dictionary, "cfg", None), "metadata", None), "hook_name", None)
         if hook_name and point == hook_name:
             return 0
-        raise InterventionError("features require a configured dictionary write point")
+        raise InterventionError(_MISSING_WRITE_POINT)
 
     def validate(self, request, *, resources: bool = True) -> dict:
         import torch

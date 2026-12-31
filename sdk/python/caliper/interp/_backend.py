@@ -18,7 +18,7 @@ import sys
 import numpy as np
 import torch
 
-from .._ablate import suspend
+from .._ablate import _MISSING_WRITE_POINT, suspend
 from .._codes_gen import INTERVENE_UNKNOWN_DICTIONARY
 from .._env_gen import CALIPER_AGENT_OFFLINE
 from .._interpret_protocol import MAX_STRING, text as _valid_text
@@ -421,7 +421,7 @@ class Backend:
             m_tl = re.fullmatch(rf"blocks\.(\d+)\.{re.escape(out_hook)}", point)
             if m_tl and int(m_tl.group(1)) in self.dictionary.covered_layers:
                 return int(m_tl.group(1))
-        raise InterventionError("features require a configured dictionary write point")
+        raise InterventionError(_MISSING_WRITE_POINT)
 
     def feature_count(self, layer: int, *, point: str | None = None) -> int:
         if self.dictionary is None or layer not in self.dictionary.covered_layers:
