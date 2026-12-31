@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 
 from tools.docs.readers import native_tables
 
+ROOT = Path(__file__).resolve().parents[3]
+
 
 class NativeTablesReader(unittest.TestCase):
     def setUp(self):
@@ -40,3 +42,22 @@ const std::vector<AgentPreset> presets = {
         self.source("compute/live/discovery.h", "enum class SessionState { New, NEXT(State) };")
         with self.assertRaisesRegex(ValueError, "SessionState"):
             native_tables.read("session states", self.root)
+
+    def test_context_targets_match_the_builder(self):
+        header = native_tables.source(ROOT, "src/app/builder/inline_chat_agent.h")
+        target = header.split("struct WidgetTarget {", 1)[1]
+        expected = native_tables.members(target, "Kind")
+        table = native_tables.read("target kinds", ROOT)
+        self.assertCountEqual([kind for kind, in table.rows], expected)
+
+    def test_mnist_instruments_match_the_demo_guide(self):
+        source = native_tables.source(ROOT, "src/runtime/loading/workspace_loading.cpp")
+        guide = native_tables.initializer(source, r"constexpr DemoGuide\s+mnist_guides\[\]")
+        table = native_tables.read("mnist exemplars", ROOT)
+        self.assertEqual([(title,) for _, (title, _, _) in guide], table.rows)
+
+    def test_landing_sections_follow_the_control_ids(self):
+        source = native_tables.source(ROOT, "src/app/pages/landing_screen.cpp")
+        ids = native_tables.initializer(source, r"constexpr const char\s*\*\s*kSectionIds\[\d*\]")
+        table = native_tables.read("sections", ROOT)
+        self.assertEqual([name.lower() for name, in table.rows], ids)
