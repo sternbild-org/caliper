@@ -10,7 +10,7 @@
 // panel (Panel::annotations, the array `annotation`).
 //
 // The codec reads and writes these keys. The grammar of a format is in
-// core/text/bound_text.h, and the validator's checks are in
+// docs/builder/bound-text.md, and the validator's checks are in
 // validate_bound_text.cpp and validate_annotations.cpp. Nothing here throws.
 #include <cstddef>
 #include <map>
