@@ -481,7 +481,8 @@ def render_former_names_header(data: dict[str, Any]) -> str:
 
 def render_callers_header(data: dict[str, Any]) -> str:
     """The commands of each limited caller, for the server of Caliper API, which builds without the command layer."""
-    lines = [f"// {BANNER}", "#pragma once", "", "#include <array>", "", "namespace caliper_api {", ""]
+    lines = ["// C++ tables of commands for each limited caller of Caliper API.",
+             f"// {BANNER}", "#pragma once", "", "#include <array>", "", "namespace caliper_api {", ""]
     for caller in CALLERS:
         names = [row["name"] for row in data["commands"] if caller in row.get("callers", ())]
         lines.append(f"inline constexpr std::array<const char*, {len(names)}> k{caller.title()}Commands{{{{")
