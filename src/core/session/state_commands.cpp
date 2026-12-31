@@ -207,10 +207,8 @@ CommandOutput control_set(const CommandContext& ctx, InteractiveContext& ic) {
     const auto t = blueprint::parse_control_target(c->bind);
     if (!t || (t->kind != blueprint::ControlTarget::Kind::value && t->kind != blueprint::ControlTarget::Kind::state))
         return CommandOutput::fail(Error(caliper_codes::kControlNotSettable,
-                                         "The control " + id + " binds " + c->bind +
-                                             (t && t->kind == blueprint::ControlTarget::Kind::param
-                                                  ? "; run.set_param sets a parameter."
-                                                  : "; control.set sets a control bound to value or to a state."),
+                                         control_binding_error(id, c->bind,
+                                                               t && t->kind == blueprint::ControlTarget::Kind::param),
                                          "args.id"));
     // The bounds of a range may read the cursor; read them as they are now.
     ic.values.set_cursor(ic.history.cursor());
