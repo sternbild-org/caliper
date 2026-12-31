@@ -44,7 +44,7 @@ The command `run.eval` (`run_eval` in Caliper MCP and `cmd.run("run.eval", ...)`
 
 For payloads up to `16,384` elements, the builder encodes little-endian IEEE-754 `float32` bytes into base64 chunks of `4,096` bytes (`data_b64`). For larger payloads such as a `3x512x512` tensor (`3 MiB`), the builder sends raw little-endian `float32` bytes as a Caliper Net v3.2 binary `Section` named `"input"` on the `Control` frame.
 
-The default journal records each completed `run.eval` from chat, Caliper MCP or Caliper API with its time and origin. The entry keeps the request ID, counts, source and shape when present. It omits the tensor values. Requests from a piece or a person at a window add no entry. As with [session changes](scene-and-state-tools.md#tool-kinds), evaluation leaves undo and redo intact.
+The default journal records each completed `run.eval` from chat, inline chat, Caliper MCP or Caliper API with its time and origin. The entry keeps the request ID, counts, source and shape when present. It omits the tensor values. Requests from a piece or a person at a window add no entry. As with [session changes](scene-and-state-tools.md#tool-kinds), evaluation leaves undo and redo intact.
 
 During rapid pointer drags, `RunControls` keeps at most one `run.eval` request in flight for each requester and overwrites the pending slot of that requester with the newest input. A request without a key is one requester, and each `key` of a scores request is another ([Requests by Key](../development/piece-interfaces.md#requests-by-key)). As soon as the active reply of a requester arrives, the transport sends the newest pending input of that requester immediately. Rapid UI piece updates thus stay responsive and never trigger `interpret.busy`.
 

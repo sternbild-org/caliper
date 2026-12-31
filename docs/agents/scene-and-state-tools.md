@@ -6,7 +6,7 @@ An agent uses [Caliper MCP](mcp-server.md) to edit the open blueprint in Caliper
 
 The table lists the tools in the order of the [command table](../development/command-addition.md#command-rules-and-tool-order). An edit changes the open blueprint. Like `panel.create`, it has a dry run, a diff, an undo step, a journal entry and a review for its origin. A change moves the cursor or sets a value in the session. Each mode except read only runs a change at once. A read changes nothing.
 
-By default, the journal records each completed `state.set`, `control.set`, `selection.set`, `cursor.set` and `cursor.step` from chat, Caliper MCP or Caliper API. The same rule applies to [model evaluation](run-control-and-events.md#read-only-model-evaluation). Each entry has its own time and origin, even for two commands in quick succession. Requests from a piece or a person at a window add no entry. None of these commands changes undo or redo.
+By default, the journal records each completed `state.set`, `control.set`, `selection.set`, `cursor.set` and `cursor.step` from chat, inline chat, Caliper MCP or Caliper API. The same rule applies to [model evaluation](run-control-and-events.md#read-only-model-evaluation). Each entry has its own time and origin, even for two commands in quick succession. Requests from a piece or a person at a window add no entry. None of these commands changes undo or redo.
 
 <!-- BEGIN generated commands tools layout control state selection entity annotation cursor camera -->
 | Tool | Kind | Purpose |

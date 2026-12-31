@@ -662,10 +662,11 @@ TEST_CASE("the default journal records each session command by sender and preser
         const char* client;
         bool recorded;
     };
-    const Sender senders[] = {{CommandOrigin::agent, "chat", true}, {CommandOrigin::mcp, "", true},
-                              {CommandOrigin::api, "", true}, {CommandOrigin::agent, "piece", false},
-                              {CommandOrigin::ui, "", false}, {CommandOrigin::builder, "", false},
-                              {CommandOrigin::viewer, "", false}};
+    // Inline chat sends the client "widget".
+    const Sender senders[] = {{CommandOrigin::agent, "chat", true}, {CommandOrigin::agent, "widget", true},
+                              {CommandOrigin::mcp, "", true}, {CommandOrigin::api, "", true},
+                              {CommandOrigin::agent, "piece", false}, {CommandOrigin::ui, "", false},
+                              {CommandOrigin::builder, "", false}, {CommandOrigin::viewer, "", false}};
     const std::pair<std::string, json> commands[] = {
         {"state.set", {{"id", "index"}, {"value", 1}}},
         {"state.set", {{"id", "index"}, {"value", 0}}},
