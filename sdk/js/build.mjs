@@ -1,7 +1,7 @@
 // Build the app bundles and the private Caliper JS package from the same sources.
 import * as esbuild from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +21,9 @@ await esbuild.build({
   outdir: dist,
   minify: true, legalComments: 'none', logLevel: 'warning', banner,
 });
+
+// The type check also writes to dist/, and the archive takes each module and declaration there.
+rmSync(path.join(here, 'dist'), { recursive: true, force: true });
 
 // Resolve the workspace compiler even when Node runs this script outside npm.
 const typescript = new URL(import.meta.resolve('typescript/package.json'));

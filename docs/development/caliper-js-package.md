@@ -23,7 +23,7 @@ Each file in `sdk/js/entry/` exports names from the modules that own them. All o
 Run `npm ci` at the repository root. Then run `npm run build -w sdk/js`.
 This command runs `sdk/js/build.mjs`. You can also run `node sdk/js/build.mjs` from the repository root.
 The [app build](setup-and-build.md#caliper-js-bundles) writes four bundles to `build/js/dist/`.
-The script also writes the package modules and their declarations to the `dist/` folder under `sdk/js/`.
+The script also empties the `dist/` folder under `sdk/js/`. Then it writes the package modules and their declarations there.
 The package uses ES2022 to match the app bundle.
 
 The archive contains `package.json`, the ES modules and the TypeScript declarations for each entry point and its dependencies.
