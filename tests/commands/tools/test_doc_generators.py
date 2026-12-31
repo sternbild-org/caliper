@@ -250,20 +250,9 @@ class PieceGeneratorTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self._write(
-            gen_piece.PIECE_H_REL,
-            """\
-namespace piece_limits {
-inline constexpr std::size_t kInputs = 8; // max inputs
-}
-inline constexpr std::array<const char*, 3> kPieceFiles{"common.wgsl", "derive.wgsl", "draw.wgsl"};
-inline constexpr std::array<const char*, 2> kTensorDtypes{"f32", "i32"};
-inline constexpr std::array<const char*, 1> kTextureFormats{"rgba8unorm"};
-enum class InputKind { tensor, buffer };
-""",
-        )
-        self._write(
-            gen_piece.PIECES_H_REL,
+        for rel in (gen_piece.PIECE_H_REL, gen_piece.SCHEMA_REL, gen_piece.LIMITS_REL):
+            self._write(rel, (HERE.parent / rel).read_text(encoding="utf-8"))
+        self._write_pieces_with_selection(
             """\
 inline constexpr const char* kPieceBadManifest = "piece.bad_manifest"; // invalid manifest
 // ---- bind groups of a composed module
@@ -274,9 +263,6 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
             gen_piece.CHECKS_CPP_REL,
             'Verdict f() { return fail(kPieceBadManifest, "bad"); }\n',
         )
-        defs = {k: {"type": "object", "required": [], "properties": {}} for k, _, _ in gen_piece.SCHEMA_SECTIONS}
-        defs["piece_input"]["properties"]["kind"] = {"type": "string", "enum": ["buffer", "tensor"]}
-        self._write(gen_piece.SCHEMA_REL, json.dumps({"$defs": defs}))
         self._write(gen_piece.UI_DEFS_REL, "declare canvas: {\n    drag: (id: string) -> (),\n}\n")
         self._write(gen_piece.UI_VM_REL, 'constexpr std::string_view kUiColormapNames[] = {"greys"};\n')
 
@@ -287,6 +273,10 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
         p = self.root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
+
+    def _write_pieces_with_selection(self, text: str) -> None:
+        # run() needs the binding in pieces.h but reads its value from the registry.
+        self._write(gen_piece.PIECES_H_REL, text + "inline constexpr std::uint32_t kMaxSelected = {};\n")
 
     def test_write_and_check_passes(self):
         problems, rendered = gen_piece.run(self.root, write=True)
@@ -351,7 +341,7 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
 
         # End-to-end run() resolves caliper_codes::k* from src/caliper_codes.gen.h.
         self._write(gen_piece.CODES_H_REL, codes_h_text)
-        self._write(gen_piece.PIECES_H_REL, pieces_h_text)
+        self._write_pieces_with_selection(pieces_h_text)
         problems, rendered = gen_piece.run(self.root, write=True)
         self.assertEqual(problems, [])
         self.assertIn("| `piece.bad_manifest` | `kPieceBadManifest` | Manifest check | Invalid manifest entry. |", rendered)
@@ -359,8 +349,7 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
         self.assertIn("| `piece.literal_ok` | `kPieceLiteral` | Composer and reflection | literal fallback |", rendered)
 
         # Offscreen text layout lint codes classify separately from static UI checks.
-        self._write(
-            gen_piece.PIECES_H_REL,
+        self._write_pieces_with_selection(
             """\
 inline constexpr const char* kPieceBadManifest = "piece.bad_manifest"; // invalid manifest
 inline constexpr const char* kPieceUiLintEmptyPanel = "piece.ui_lint_empty_panel"; // empty panel
