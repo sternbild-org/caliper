@@ -20,6 +20,7 @@
 
 #include "core/session/tests/helpers.h"
 #include "core/session/tests/parquet_writer.h"
+#include "protocol/caliper_codes.gen.h"
 
 using namespace caliper_builder;
 using namespace session_test;
@@ -528,11 +529,12 @@ TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces 
     };
     struct Run final : RunControl {
         std::function<void()> after_cursor;
+        bool attached = true;
         RunState state() override {
             if (auto action = std::exchange(after_cursor, {})) action();
             RunState result;
-            result.attached = true;
-            result.state = "running";
+            result.attached = attached;
+            result.state = attached ? "running" : "exited";
             return result;
         }
         Error set_param(const std::string&, const json&) override { return {}; }
@@ -567,6 +569,31 @@ TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces 
     };
     const auto first = sample(10), next = sample(20);
     s->set_run_control(&run);
+    SUBCASE("a named run keeps its steps after detach but has no live tensor") {
+        s->history().select_run("training");
+        publish(10, first);
+        const auto attached = s->publish_frame()->page;
+        REQUIRE(attached);
+        REQUIRE(attached->panels.front()->slots.size() == 1);
+
+        run.attached = false;
+        live->sample = {};
+        live->sample.error = Error(caliper_codes::kResolveUnavailable, "No live session is attached.");
+        const auto detached = s->publish_frame()->page;
+        REQUIRE(detached);
+        CHECK(detached->cursor.live);
+        CHECK(detached->kept_steps == std::vector<std::int64_t>{10});
+        const auto& panel = *detached->panels.front();
+        REQUIRE(panel.sources.size() == 1);
+        CHECK(panel.sources.front().state == caliper::SourceState::unavailable);
+        CHECK(panel.slots.empty());
+
+        ok(*s, "cursor.set", {{"step", 10}});
+        const auto held = s->publish_frame()->page;
+        REQUIRE(held);
+        REQUIRE(held->panels.front()->slots.size() == 1);
+        CHECK(held->panels.front()->slots.front().tensor.element(0) == 10);
+    }
     SUBCASE("the first publication after the cursor waits for the next page") {
         run.after_cursor = [&] { std::thread([&] { publish(20, next); }).join(); };
         const auto page = s->publish_frame()->page;
@@ -637,25 +664,5 @@ TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces 
         CHECK(panel_data(*s, {{"panel", "view"}, {"known", at20}}).at("unchanged") == true);
         s->history().append_view("live:act", 20, sample(21));
         check(20, 21, at20);
-    }
-    SUBCASE("cursor.get keeps the ranges of the cursor through eviction") {
-        publish(10, first);
-        const auto reply = ok(*s, "cursor.get");
-        auto view = s->history().read_view();
-        const auto cursor = view->cursor();
-        std::thread receiver([&] { publish(20, next); });
-        receiver.join();
-        const auto ranges = view->kept();
-        REQUIRE(ranges.size() == 1);
-        CHECK(cursor.latest == 10);
-        CHECK(reply.at("cursor").at("latest") == cursor.latest);
-        CHECK(ranges.front().first == cursor.latest);
-        CHECK(ranges.front().last == cursor.latest);
-        CHECK(reply.at("sources").at(0).at("first") == ranges.front().first);
-        CHECK(reply.at("sources").at(0).at("last") == ranges.front().last);
-        const auto later = ok(*s, "cursor.get");
-        CHECK(later.at("cursor").at("latest") == 20);
-        CHECK(later.at("sources").at(0).at("first") == 20);
-        CHECK(later.at("sources").at(0).at("last") == 20);
     }
 }

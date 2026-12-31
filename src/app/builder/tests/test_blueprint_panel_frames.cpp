@@ -14,6 +14,7 @@
 #include "runtime/catalog_providers/live_catalog.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "support/builder/page_session.h"
+#include "support/interface_engine/test_clock.h"
 
 #include "core/commands/queue.h"
 #include "runtime/interface_engine/ui_live.h"
@@ -140,7 +141,7 @@ history = 8)", R"({ value = "value" })");
     caliper_ui::UiLiveWaitClock::current() = nullptr;
 }
 
-TEST_CASE("blueprint page: capture.frame names a UI panel held on an earlier state") {
+TEST_CASE("blueprint page: capture.frame names a UI panel until it shows the current inputs") {
     namespace cb = caliper_builder;
     constexpr ImU32 kOldColor = 0xFF228844u;
     constexpr ImU32 kNewColor = 0xFF4455AAu;
@@ -205,10 +206,15 @@ default = -1)");
                snap && snap->page && snap->page->states.at("drawn") == expected;
     };
 
-    // Wait for the initial draw at phase = 0 to settle.
-    while (!settled_on(0)) draw_frame();
-    REQUIRE(has_color(kOldColor));
-    REQUIRE_FALSE(has_color(kNewColor));
+    bool first_picture = false;
+    SUBCASE("The panel awaits its first picture") {
+        first_picture = true;
+    }
+    SUBCASE("The panel holds a picture from an earlier state") {
+        while (!settled_on(0)) draw_frame();
+        REQUIRE(has_color(kOldColor));
+        REQUIRE_FALSE(has_color(kNewColor));
+    }
 
     // Change state to phase = 1 while the UI panel's ShownPanel data phase stays settled.
     blueprint_test::ok(session, "state.set", {{"id", "phase"}, {"value", 1}});
@@ -220,8 +226,7 @@ default = -1)");
     REQUIRE(shown != nullptr);
     REQUIRE(shown->phase() == cb::ShownPanel::Phase::settled);
 
-    // Arm capture.frame, then draw one frame without waiting on the worker.
-    // The worker blocks across the three scene service calls, so UiLivePanel replays phase = 0.
+    // The scene needs several service calls. A draw without a wait cannot finish it.
     cb::CommandInvocation first_req;
     first_req.origin = cb::CommandOrigin::mcp;
     first_req.name = "capture.frame";
@@ -229,17 +234,9 @@ default = -1)");
     fixture.frames_until([&] { return requested.has_value(); });
     requested.reset();
 
-    struct ScopedNoWait {
-        caliper_ui::UiLiveWaitClock clock;
-        caliper_ui::UiLiveWaitClock* prev = caliper_ui::UiLiveWaitClock::current();
-        ScopedNoWait() {
-            clock.on_await = [](auto) { return false; };
-            caliper_ui::UiLiveWaitClock::current() = &clock;
-        }
-        ~ScopedNoWait() { caliper_ui::UiLiveWaitClock::current() = prev; }
-    };
     {
-        ScopedNoWait no_wait;
+        ScopedLiveWaitClock no_wait;
+        no_wait.clock.on_await = [](auto) { return false; };
 
         ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
         const auto held = fixture.page.stroke_runtime()->ui_panel_output("main");
@@ -248,10 +245,16 @@ default = -1)");
         REQUIRE_MESSAGE(held->error.ok(), held->error.code << ": " << held->error.message);
         REQUIRE(host != nullptr);
         REQUIRE_FALSE(held->published);
-        REQUIRE(held->kept_last_good_frame);
+        if (first_picture) {
+            REQUIRE(held->loading);
+            REQUIRE_FALSE(held->kept_last_good_frame);
+            REQUIRE_FALSE(has_color(kOldColor));
+        } else {
+            REQUIRE(held->kept_last_good_frame);
+            REQUIRE(host->busy());
+            REQUIRE(has_color(kOldColor));
+        }
         CHECK(held->input_changed);
-        REQUIRE(host->busy());
-        REQUIRE(has_color(kOldColor));
         REQUIRE_FALSE(has_color(kNewColor));
         fixture.app.capture_drawn(true, fixture.page.changed_ui_inputs());
         fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
@@ -275,7 +278,8 @@ default = -1)");
     requested.reset();
     // With identical input a second busy draw replays the right picture.
     {
-        ScopedNoWait no_wait;
+        ScopedLiveWaitClock no_wait;
+        no_wait.clock.on_await = [](auto) { return false; };
         ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
         const auto replay = fixture.page.stroke_runtime()->ui_panel_output("main");
         REQUIRE(replay);

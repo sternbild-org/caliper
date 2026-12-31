@@ -44,6 +44,15 @@ public:
         return *this;
     }
 
+    // Only a copy that replaces the sole writer continues the same ring. Readers
+    // of the frozen copy can keep their marks across the next change.
+    void inherit_marks(const KeptValues& frozen) {
+        ring_ = frozen.ring_;
+        revision_ = frozen.revision_;
+        change_ = frozen.change_;
+        changes_ = frozen.changes_;
+    }
+
     const_iterator begin() const { return items_.begin(); }
     const_iterator end() const { return items_.end(); }
     auto rbegin() const { return items_.rbegin(); }
