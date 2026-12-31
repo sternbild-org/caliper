@@ -99,6 +99,8 @@ inline std::string text_too_long(const std::string& where, std::size_t limit) {
     return where + " is longer than " + std::to_string(limit) + " characters.";
 }
 
+inline constexpr char kLibraryFailure[] = "The blueprint library failed unexpectedly.";
+
 class Sink {
 public:
     explicit Sink(std::vector<Diagnostic>& out) : out_(out) {}
