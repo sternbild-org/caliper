@@ -45,7 +45,8 @@ class _PromotedLabelsMixin:
         if type(feature) is not int or not 0 <= feature < n_latents:
             raise ValueError("feature index outside dictionary")
         if hasattr(self.dictionary, "covered_layers") and layer not in self.dictionary.covered_layers:
-            raise ValueError(f"dictionary has no layer {layer}")
+            from ._features import _MISSING_DICTIONARY_LAYER
+            raise ValueError(_MISSING_DICTIONARY_LAYER.format(layer=layer))
         return layer, feature
 
     def _check_open(self) -> None:
