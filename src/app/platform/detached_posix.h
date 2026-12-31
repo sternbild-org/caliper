@@ -1,4 +1,5 @@
-// The POSIX helper starts a detached child process.
+// The POSIX helper starts the child process of a detached launch. The caller sets the
+// attributes that detach it.
 // The caller owns the PID storage, argument vector, strings, file actions and
 // attributes. The helper runs on the caller's thread. On macOS it adds
 // `POSIX_SPAWN_CLOEXEC_DEFAULT` to `attr`. On Linux with glibc 2.34 or later,

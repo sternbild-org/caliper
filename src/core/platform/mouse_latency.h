@@ -1,5 +1,5 @@
-// The mouse recorder traces native events through GLFW and ImGui to the first
-// camera change for each press. The main thread owns the trace. The recorder
+// On macOS, the mouse recorder traces native events through GLFW and ImGui to the
+// first camera change for each press. On other systems it does nothing. The main thread owns the trace. The recorder
 // borrows the window and desktop ImGui context until `mouse_latency_stop`
 // restores the GLFW callbacks. If the recorder cannot open the log, it stays off.
 #pragma once
