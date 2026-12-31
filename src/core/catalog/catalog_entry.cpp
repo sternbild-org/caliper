@@ -144,7 +144,7 @@ Error validate_shape(const std::vector<std::int64_t>& shape) {
         if (d == 0) zero = true;
         if (!zero) {
             if (product > CatalogLimits::max_elements / d)
-                return invalid("The shape holds more than 2^62 elements.", "shape");
+                return invalid(kCatalogElementLimitText, "shape");
             product *= d;
         }
     }
@@ -287,7 +287,7 @@ Error validate_catalog_entry(const CatalogEntry& e) {
                 return invalid("The column type " + f + ".", at + ".type");
         }
     }
-    if (e.dtype && !catalog_dtype_name(*e.dtype)) return invalid("The dtype is not a known dtype.", "dtype");
+    if (e.dtype && !catalog_dtype_name(*e.dtype)) return invalid(kCatalogUnknownDtypeText, "dtype");
     if (e.shape)
         if (Error err = validate_shape(*e.shape)) return err;
     if (e.rate_hz) {
