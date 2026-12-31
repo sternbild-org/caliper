@@ -16,6 +16,7 @@ Run either script once on a fresh clone. Both scripts delete `third_party/` and 
 ./init-submodules.sh
 ```
 
+<!-- recipe -->
 ```bat
 REM Windows Command Prompt
 init-submodules.bat
@@ -207,6 +208,7 @@ The script configures `sdk/python/netio/CMakeLists.txt` and builds the sender an
 It copies `_netio` into `sdk/python/caliper/` and any installed package.
 The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and socket tests in `caliper_net_tests`.
 
+<!-- recipe -->
 ```sh
 .venv/bin/python tools/package/build_netio.py
 ```
@@ -215,6 +217,7 @@ The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and
 
 On macOS, run `tools/package/py_stage.sh` after you build the extensions and `caliper-viewer`. The script installs the CMake component `python` into `<build-dir>/py`. It links the Python source files, JSON data and web assets from `sdk/python/caliper` into the package. Run the script again after you rebuild a binary or add a module.
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build --preset release-notorch --target _native _live _netio _producer caliper-viewer
@@ -270,6 +273,7 @@ uv pip install dist/caliper-*.whl
 
 Check the three native modules in the installed wheel. This command does not need a display.
 
+<!-- recipe -->
 ```sh
 python -I -c "from caliper import _netio, _live, _producer; print(_producer.ABI_VERSION)"
 ```
@@ -406,6 +410,7 @@ An editor uses the same settings with the repository root as its workspace root.
 
 The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py refs src/protocol/base/app_paths.h 43 13
 ```
@@ -431,18 +436,21 @@ python3 tools/navigation/code_lookup.py diagnose src/core/blueprint/annotation.c
 
 `fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Both diagnostic commands use a temporary clangd configuration with strict include checks. Only `fix-includes` reports those findings. The editor keeps its own settings.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.cpp
 ```
 
 `unused` lists the uses outside declarations and definitions. It returns status 0 only if the server finds no use and no other line of the same language holds the word. A name that code constructs from strings and a call from another language can still escape it.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py unused src/protocol/base/app_paths.h 43 13
 ```
 
 `rename` applies the edits of the server and prints the edit count for each file. Then a word search of all tracked files lists each line that keeps the old name as `not changed`. Check these lines. Code for another platform, untyped Python code, comments, documentation and export aliases can need an edit by hand.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py rename src/compute/gfx/core.cpp 244 20 kHandleGenerationLimit
 ```
