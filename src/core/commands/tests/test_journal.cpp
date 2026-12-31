@@ -421,3 +421,89 @@ TEST_CASE("a journal path that is a folder is refused") {
     CHECK(opened.error.code == "journal.open_failed");
     CHECK(CommandJournal::open("").error.code == "journal.open_failed");
 }
+
+TEST_CASE("a failed journal rotation preserves every sequence and reports the failed move") {
+    JournalOptions options;
+    options.max_bytes = 1024;  // The minimum segment size in CommandJournal::open.
+    const auto event = do_event("toy.set", {{"text", std::string(options.max_bytes, 'x')}});
+    // Two segments reproduce the loss on the third append. The default also
+    // exercises each intermediate move. Each line fills a segment.
+    for (int keep : {2, JournalOptions{}.keep}) {
+        options.keep = keep;
+        CAPTURE(keep);
+        for (int slot = 1; slot <= options.keep; ++slot) {
+            CAPTURE(slot);
+            const auto dir = fresh_dir("blocked-" + std::to_string(keep) + "-" + std::to_string(slot));
+            const auto path = dir + "/commands.jsonl";
+            auto opened = CommandJournal::open(path, options);
+            REQUIRE(opened.error.ok());
+            for (int i = 0; i < slot; ++i)
+                REQUIRE(opened.journal->append(event).error.ok());
+            const auto blocked = cb::journal_rotated_path(path, slot);
+            REQUIRE(fs::create_directory(blocked));
+            append_raw(blocked + "/keep", "occupied");
+            const auto current = read_file(path);
+            const auto result = opened.journal->append(event);
+            CHECK(result.error.code == "journal.rotate_failed");
+            CHECK(result.seq == slot + 1);
+            CHECK(opened.journal->last_seq() == result.seq);
+            CHECK(read_file(blocked + "/keep") == "occupied");
+            CHECK(read_file(path).find(current) == 0);
+            const auto read = cb::read_journal(path);
+            REQUIRE(read.error.ok());
+            CHECK(read.problems.empty());
+            CHECK(read.events.size() == slot + 1);
+            for (std::size_t i = 0; i < read.events.size(); ++i)
+                CHECK(read.events[i].seq == i + 1);
+        }
+    }
+}
+
+TEST_CASE("journal rotation keeps the requested segments and advances only after a write") {
+    JournalOptions options;
+    options.max_bytes = 1024;  // The minimum segment size. Each event fills one segment.
+    options.keep = 2;          // One saved file can replace the other.
+    const auto event = do_event("toy.set", {{"text", std::string(options.max_bytes, 'x')}});
+    const auto dir = fresh_dir("retention");
+    const auto path = dir + "/current/commands.jsonl";
+    const auto first = cb::journal_rotated_path(path, 1);
+    const auto last = cb::journal_rotated_path(path, options.keep);
+
+    SUBCASE("rotation replaces the oldest segment when both destinations exist") {
+        auto opened = CommandJournal::open(path, options);
+        REQUIRE(opened.error.ok());
+        // The fourth event displaces the first from the two saved files.
+        for (int i = 1; i <= 4; ++i) {
+            const auto result = opened.journal->append(event);
+            REQUIRE(result.error.ok());
+            CHECK(result.seq == i);
+        }
+        CHECK(json::parse(read_file(last)).at("seq") == 2);
+        CHECK(json::parse(read_file(first)).at("seq") == 3);
+        CHECK(json::parse(read_file(path)).at("seq") == 4);
+    }
+
+    SUBCASE("zero retention leaves only the new event") {
+        options.keep = 0;
+        auto opened = CommandJournal::open(path, options);
+        REQUIRE(opened.error.ok());
+        REQUIRE(opened.journal->append(event).seq == 1);
+        const auto result = opened.journal->append(event);
+        CHECK(result.error.ok());
+        CHECK(result.seq == 2);
+        CHECK_FALSE(fs::exists(first));
+        CHECK(json::parse(read_file(path)).at("seq") == 2);
+    }
+
+    SUBCASE("a missing parent folder prevents the reopen and consumes no sequence") {
+        auto opened = CommandJournal::open(path, options);
+        REQUIRE(opened.error.ok());
+        REQUIRE(opened.journal->append(event).seq == 1);
+        fs::rename(dir + "/current", dir + "/saved");
+        const auto result = opened.journal->append(event);
+        CHECK(result.error.code == "journal.write_failed");
+        CHECK(result.seq == 0);
+        CHECK(opened.journal->last_seq() == 1);
+        CHECK(json::parse(read_file(dir + "/saved/commands.jsonl")).at("seq") == 1);
+    }
+}

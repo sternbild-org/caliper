@@ -352,12 +352,14 @@ Error CommandJournal::rotate() {
     std::error_code ec;
     Error result;
     if (options_.keep > 0) {
-        fs::remove(to_path(journal_rotated_path(path_, options_.keep)), ec);
-        for (int k = options_.keep - 1; k >= 1; --k) {
+        // A rename replaces its destination. Stop before a newer file can
+        // replace a segment that failed to move. Only files are segments.
+        for (int k = options_.keep - 1; k >= 1 && !ec; --k) {
             const fs::path from = to_path(journal_rotated_path(path_, k));
-            if (fs::exists(from, ec)) fs::rename(from, to_path(journal_rotated_path(path_, k + 1)), ec);
+            if (fs::exists(from, ec) && fs::is_regular_file(from, ec))
+                fs::rename(from, to_path(journal_rotated_path(path_, k + 1)), ec);
         }
-        fs::rename(p, to_path(journal_rotated_path(path_, 1)), ec);
+        if (!ec) fs::rename(p, to_path(journal_rotated_path(path_, 1)), ec);
     } else {
         fs::remove(p, ec);
     }
@@ -381,11 +383,8 @@ CommandJournal::Append CommandJournal::append(JournalEvent event) {
     event.args = redact_journal_args(event.args, options_.redact_over);
     const std::string line = dump(journal_event_to_json(event)) + "\n";
     if (size_ > 0 && size_ + line.size() > options_.max_bytes) {
-        Error err = rotate();
-        if (!file_) {
-            out.error = std::move(err);
-            return out;
-        }
+        out.error = rotate();
+        if (!file_) return out;
     }
     const std::size_t written = std::fwrite(line.data(), 1, line.size(), file_);
     const bool flushed = std::fflush(file_) == 0;

@@ -28,6 +28,7 @@ import sys
 # A direct script call needs the checkout root to import the shared Markdown formatter.
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.boundaries.native_source import strip_comments  # noqa: E402
 from tools.registry.registry_markdown import md_cell as text_cell, md_code  # noqa: E402
 
 PIECE_H_REL = "src/compute/programs/piece.h"
@@ -51,7 +52,7 @@ CODE_RE = re.compile(
 CODES_GEN_RE = re.compile(
     r'^\s*inline constexpr (?:const char\*|char)\s+(k[A-Za-z0-9_]+)(?:\[\])?\s*=\s*"([^"]+)";(?:\s*//.*)?$'
 )
-ENUM_RE = re.compile(r"^\s*enum class\s+([A-Za-z0-9_]+)\s*\{\s*([^}]+)\};")
+ENUM_RE = re.compile(r"^\s*enum\s+class\s+(\w+)\s*\{([^{}]*)\}\s*;", re.M)
 ARRAY_STR_RE = re.compile(
     r'inline constexpr std::array<const char\*,\s*\d+>\s+(k[A-Za-z0-9_]+)\{([^}]+)\};'
 )
@@ -112,7 +113,7 @@ def parse_piece_h(text: str) -> tuple[list[tuple[str, str, str]], dict[str, list
         arrays[m.group(1)] = vals
 
     enums: list[tuple[str, list[str]]] = []
-    for m in ENUM_RE.finditer(text):
+    for m in ENUM_RE.finditer(strip_comments(text)):
         ename = m.group(1)
         members = [x.strip() for x in m.group(2).split(",") if x.strip()]
         members = ["inline" if x == "inline_piece" else x for x in members]
@@ -262,6 +263,50 @@ SCHEMA_SECTIONS = [
 ]
 
 
+def enum_fields(path: str, schema: dict):
+    """Visit fields of nested objects and array items in a manifest definition."""
+    if "enum" in schema:
+        yield path, frozenset(schema["enum"])
+    for name, field in schema.get("properties", {}).items():
+        yield from enum_fields(f"{path}.{name}", field)
+    if "items" in schema:
+        yield from enum_fields(f"{path}[]", schema["items"])
+
+
+def check_enums(defs: dict, enums: list[tuple[str, list[str]]]) -> list[str]:
+    # The three schema lists declare the strings for Layout.element. In C++,
+    # element_layout in piece_checks.cpp checks plain_type and narrow_per_word.
+    # The array kTextureFormats in piece.h declares the strings for Resource.format.
+    string_fields = {
+        "piece_input.element", "piece_resource.element", "piece_draw.buffers[].element",
+        "piece_resource.format",
+    }
+    # Match each field once. The schema and the header can list values in different orders.
+    fields: dict[frozenset[str], list[str]] = {}
+    for name, definition in defs.items():
+        if not (name.startswith("piece_") or name in ("piece", "program_instance")):
+            continue
+        for field, values in enum_fields(name, definition):
+            if name == "program_instance" and field != "program_instance.piece.from":
+                continue
+            if field not in string_fields:
+                fields.setdefault(values, []).append(field)
+
+    problems = []
+    if not fields:
+        problems.append(f"{SCHEMA_REL}: no manifest enum fields for {PIECE_H_REL}")
+    for name, members in enums:
+        matches = fields.get(frozenset(members))
+        if matches:
+            matches.pop()
+        else:
+            problems.append(f"{PIECE_H_REL}: no field in {SCHEMA_REL} matches {name} {members}")
+    for values, names in fields.items():
+        for field in names:
+            problems.append(f"{SCHEMA_REL}: no enumeration in {PIECE_H_REL} matches {field} {sorted(values)}")
+    return problems
+
+
 def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
     problems: list[str] = []
     for rel in (PIECE_H_REL, PIECES_H_REL, CHECKS_CPP_REL, SCHEMA_REL):
@@ -301,6 +346,7 @@ def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
         )
 
     defs = schema.get("$defs") or {}
+    problems.extend(check_enums(defs, enums))
     for def_key, _, _ in SCHEMA_SECTIONS:
         if def_key not in defs:
             problems.append("%s: missing $defs.%s" % (SCHEMA_REL, def_key))
