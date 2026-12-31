@@ -26,10 +26,8 @@
 
 namespace caliper_builder::blueprint {
 
-inline std::string path_column_error(std::int64_t column, std::int64_t count) {
-    return "The path reads the column " + std::to_string(column) + ", and its input has " +
-           std::to_string(count) + " columns.";
-}
+// The message for a path column that the input does not have.
+std::string path_column_error(std::int64_t column, std::int64_t count);
 
 inline constexpr char kWindowFirst[] = "A window is the first step of a source.";
 
