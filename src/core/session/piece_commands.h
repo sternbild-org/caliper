@@ -110,8 +110,9 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 // composed and compiled when the composer and the compiler are in this
 // build. The result has the keys of piece.check; `piece` gets the decoded
 // piece. A composer that is not built yet gives a warning and no pass.
-// A saved piece can still draw with an unknown key or text in place of an
-// option table. This check warns. piece.check, piece.update and piece.save refuse it.
+// A saved piece can still draw with an unknown key, text in place of a table
+// or a wrong field type in a plot style. This check warns. The commands
+// piece.check, piece.update and piece.save refuse these errors.
 nlohmann::json check_piece_json(const LuauChecks& checks, const nlohmann::json& piece_json, bool headers, blueprint::Piece* piece);
 
 // What piece.save or piece.update does, checked and worked out before anything is

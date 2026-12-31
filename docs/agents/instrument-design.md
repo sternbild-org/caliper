@@ -188,7 +188,7 @@ The registry gives the thresholds for UI lint.
 | `piece.ui_lint_raw_color` | `warning` | Constant color in a draw or style position |
 | `piece.ui_lint_raw_spacing` | `warning` | Pixel constant where a spacing token fits |
 | `piece.ui_lint_manual_drag` | `warning` | Manual handle or region capture state |
-| `piece.ui_lint_invalid_options` | `warning` | An option table has an unknown key or a value without a key, or text takes the place of the table. `piece.check`, `piece.update` and `piece.save` refuse these errors. |
+| `piece.ui_lint_invalid_options` | `warning` | An option table has an unknown key or a value without a key, or text takes the place of the table. A plot style can also have a field of the wrong type. `piece.check`, `piece.update` and `piece.save` refuse these errors. |
 | `blueprint.lint_no_continuous_link` | `warning` | No continuous control with a linked view |
 | `blueprint.lint_broken_link` | `error` | Linked pixels fail to update in the event frame |
 | `piece.ui_lint_text_clipped` | `error` | Text extends beyond its clip rectangle |

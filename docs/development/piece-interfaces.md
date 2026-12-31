@@ -696,7 +696,11 @@ The embedded `.d.luau` declarations define exact field names and types for every
 
 A call takes its option table or a `TensorData` table in the call, from a variable with the declared type, or from a variable with no declared type. Declare the type of the variable if the script sets a field with fixed text values after it makes the table. Declare `{ GestureMark }` or `{ TableHeaderSwatch }` for a variable that holds a list of these records.
 
-`piece.check`, `piece.update` and `piece.save` refuse an unknown key, a value without a key or text in place of an option table. They report `piece.ui_lint_invalid_options` at the line and column of the error. A saved piece with one of these errors still loads. The commands `blueprint.validate` and `blueprint.check` return the code as a warning.
+`piece.check`, `piece.update` and `piece.save` refuse an unknown key, a value without a key or text in place of an option table. They report `piece.ui_lint_invalid_options` at the line and column of the error.
+
+An overload of `plot.line`, `plot.bars` or `plot.shaded` can accept a style table as an empty list. For `plot.scatter` with a source, one option type can omit a field that the other type declares. If Luau accepts such a call, the check compares each value with the types that the field accepts. A wrong type gives the same code at the value.
+
+A saved piece with one of these errors still loads. The commands `blueprint.validate` and `blueprint.check` return the code as a warning.
 
 The rule reads a table in the call, a table with a declared type, and a local table that has no declared type. It also reads the fields that the script sets later in this local table. A source name remains valid where the call accepts a string.
 

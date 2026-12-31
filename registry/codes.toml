@@ -3409,7 +3409,7 @@ copies = [
 ]
 
 [entries."piece.ui_lint_invalid_options"]
-summary = "A table in ui.luau has an undeclared key or a value without a key, or the script supplies text in place of the table."
+summary = "A table in ui.luau has an undeclared key or a value without a key, or the script supplies text in place of the table. A plot style can also have a field of the wrong type."
 source = "src/runtime/interface_engine/ui_lint.cpp"
 status = "active"
 copies = [
