@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import math
 import struct
+import subprocess
 import sys
 import zlib
 
@@ -31,6 +32,7 @@ import torch
 
 import caliper
 from caliper import _net_scene, _scene, _wire as w
+from conftest import ACCELERATORS
 
 # The tests use DEVICES, Viewer and run, but the server fixture reads MODES in test_net_scene.
 from test_net_scene import DEVICES, MODES, Viewer, run  # noqa: F401
@@ -65,6 +67,26 @@ def _quat_matrix(q, t, s=(1.0, 1.0, 1.0)):
     m[:3, :3] = r * np.asarray(s)
     m[:3, 3] = t
     return m
+
+
+@pytest.mark.parametrize("device", ACCELERATORS)
+def test_static_scene_exits_without_a_device_event_traceback(device):
+    # Keep the scene in the script until exit. A host vector also exercises the upload.
+    script = """
+import sys
+import caliper
+import torch
+from caliper import _device
+
+scene = caliper.scene("world")
+origin = torch.zeros(1, 3, device=sys.argv[1])
+assert _device.queues_copies(origin.device)
+assert scene.arrows("wind", origin, [[1., 0., 0.]], static=True)
+caliper.close()
+"""
+    result = subprocess.run([sys.executable, "-c", script, device], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
 
 
 @pytest.mark.parametrize("device", DEVICES)

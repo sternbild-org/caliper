@@ -253,6 +253,13 @@ def _upload(t, device):
     return out
 
 
+def finish_uploads() -> None:
+    """Keep each host copy alive until the device finishes its read at exit."""
+    for _, event in _UPLOADS:
+        event.synchronize()
+    _UPLOADS.clear()
+
+
 def _given_on(value):
     """The device on which a caller gives ``value``. Numbers and arrays are in host memory."""
     import torch
