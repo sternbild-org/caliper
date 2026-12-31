@@ -214,7 +214,7 @@ ManifestResult parse_manifest_file(const std::string& path) {
     } catch (const toml::parse_error& e) {
         return fail(std::string("manifest parse error: ") + e.what());
     } catch (...) {
-        return fail("manifest unreadable: " + path);
+        return fail(detail::kManifestUnreadablePrefix + path);
     }
     std::ostringstream oss; oss << toml::toml_formatter(root);
     return parse_manifest_text(oss.str());
