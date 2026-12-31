@@ -10,7 +10,7 @@ CONTRIBUTING.md, and README.md outside fenced code blocks and fails when a page 
   3. an inline-code command or refusal code `<group>.<name>` in a command-table
      group with no command or code declaration;
   4. an inline-code `caliper <subcommand>` CLI invocation whose subcommand is
-     not parsed by src/cli/cli.h;
+     absent from registry/cli.toml and the session command groups;
   5. an inline-code `caliper.<symbol>` or `caliper.<subpackage>.<symbol>`
      Python symbol (including `caliper.live`, `caliper.interp`,
      `caliper.examples`, and `caliper.agent`) that does not exist.
@@ -40,7 +40,7 @@ HOOK_REL = "docs-theme/hooks/c_reference.py"
 COMMAND_TABLE_REL = "src/core/commands/command_table.json"
 CODES_REGISTRY_REL = "registry/codes.toml"
 EXAMPLES_REGISTRY_REL = "registry/examples.toml"
-HOST_CLI_REL = "src/cli/cli.h"
+CLI_REGISTRY_REL = "registry/cli.toml"
 
 FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 ATX_RE = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
@@ -347,11 +347,11 @@ def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str
 
 
 def load_cli_subcommands(root: pathlib.Path) -> set[str]:
-    cli_path = root / HOST_CLI_REL
-    if not cli_path.is_file():
-        return set()
-    txt = cli_path.read_text(encoding="utf-8")
-    return set(re.findall(r'\barg\s*==\s*"([a-z][a-z0-9_-]*)"', txt))
+    with (root / CLI_REGISTRY_REL).open("rb") as source:
+        entries = tomllib.load(source)["entries"]
+    # The default invocation has no verb. Session groups use the command table.
+    return {verb for entry in entries.values() for verb in (entry["verb"], *entry.get("aliases", ()))
+            if re.fullmatch(r"[a-z][a-z0-9_-]*", verb)}
 
 
 def ast_exports(py_file: pathlib.Path) -> set[str]:
@@ -450,7 +450,10 @@ def check(root: pathlib.Path) -> list[str]:
     virt_anchors = virtual_docs_anchors(root)
     commands, known_cmds = load_known_commands_and_codes(root)
     cmd_groups = {name.split(".", 1)[0] for name in commands}
-    cli_subcmds = load_cli_subcommands(root)
+    try:
+        cli_subcmds = load_cli_subcommands(root)
+    except (OSError, ValueError, KeyError) as error:
+        return [f"{CLI_REGISTRY_REL}: {error}"]
     py_modules, service_ids = load_python_symbols(root)
 
     md_files: list[pathlib.Path] = []
@@ -526,7 +529,7 @@ def check(root: pathlib.Path) -> list[str]:
 
                 # 3. CLI subcommand `caliper <subcmd>`.
                 m_cli = cli_re.match(code)
-                if m_cli and cli_subcmds:
+                if m_cli:
                     sub = m_cli.group(1)
                     if sub in cmd_groups:
                         if len(words) < 3 or words[2].startswith(("-", "<")) or f"{sub}.{words[2]}" in commands:
@@ -534,7 +537,8 @@ def check(root: pathlib.Path) -> list[str]:
                         sub += " " + words[2]
                     if sub not in cli_subcmds:
                         problems.append(
-                            "%s:%d: unknown CLI subcommand `caliper %s`" % (rel_file, line_no, sub)
+                            f"{rel_file}:{line_no}: unknown CLI subcommand `caliper {sub}`. "
+                            f"{CLI_REGISTRY_REL} declares {sorted(cli_subcmds)}"
                         )
                     continue
 
