@@ -59,6 +59,7 @@ struct NodeEditorState {
     // drag commits updated coordinates to Blueprint::x["node_editor"] once.
     std::map<std::string, std::pair<float, float>> baseline_grid_pos;
     bool dragging_nodes = false;
+    bool positions_pending = false;
 
     // Popup & post-add selection state.
     bool open_add_popup_next = false;

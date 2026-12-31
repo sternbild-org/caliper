@@ -1060,3 +1060,134 @@ TEST_CASE("builder-draft-reply") {
     CHECK(pane.text().find("Second") != std::string::npos);
     CHECK_FALSE(pane.text() == first);
 }
+
+namespace {
+
+constexpr char kFlagNode[] = "graph:node:state:flag";
+
+struct DeferredGraphPort : ReadOnlyMemoryPort {
+    using ReadOnlyMemoryPort::ReadOnlyMemoryPort;
+    std::vector<cb::CommandInvocation> sent;
+    std::promise<cb::CommandResult> reply;
+
+    std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+        REQUIRE(edits.size() == 1);
+        sent.push_back(std::move(edits.front()));
+        reply = {};
+        return reply.get_future();
+    }
+};
+
+struct DeferredGraph {
+    HeadlessImGui ui;
+    BuilderPane pane;
+    DeferredGraphPort& pending;
+    BlueprintRect before;
+    std::string original;
+
+    static std::unique_ptr<DeferredGraphPort> make_port() {
+        blueprint::Blueprint bp;
+        blueprint::StateVar flag;
+        flag.id = "flag";
+        flag.type = blueprint::StateType::boolean;
+        flag.default_value = false;
+        bp.states.push_back(std::move(flag));
+        return std::make_unique<DeferredGraphPort>(std::move(bp));
+    }
+
+    DeferredGraph() : pane(make_port(), {{}, {}, {}, true}), pending(static_cast<DeferredGraphPort&>(pane.port())) {
+        pane.set_build_mode(true);
+        pane.set_graph_mode(true);
+        ui.draw_frame(pane);
+        original = pane.text();
+        REQUIRE(pane.item_rect(kFlagNode, &before));
+    }
+
+    void select_flag() {
+        ui.click_point(pane, before.x + before.w * 0.5f, before.y + 12.0f);
+        REQUIRE(pane.selected_graph_node() == "state:flag");
+    }
+
+    void refuse_edit() {
+        REQUIRE(pending.sent.size() == 1);
+        pending.reply.set_value(cb::CommandResult::failure(pending.sent.front().id,
+                                                           cb::Error("test.readonly", "The port refused the edit.")));
+        pane.update();
+        ui.draw_frame(pane);
+        CHECK(pane.error().code == "test.readonly");
+        CHECK(pane.text() == original);
+    }
+};
+
+}  // namespace
+
+TEST_CASE_FIXTURE(DeferredGraph, "node_editor: a delayed move refusal restores both coordinates") {
+    // Drag the title bar in both directions before the mouse release.
+    const float x = before.x + before.w * 0.5f;
+    const float y = before.y + 12.0f;
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(x, y);
+    ui.draw_frame(pane);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    ui.draw_frame(pane);
+    io.AddMousePosEvent(x + 80.0f, y + 50.0f);
+    ui.draw_frame(pane);
+    REQUIRE(pending.sent.empty());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    ui.draw_frame(pane);
+    REQUIRE(pending.sent.size() == 1);
+    REQUIRE(pending.sent.front().name == "blueprint.set_text");
+
+    ui.draw_frame(pane);
+    BlueprintRect preview;
+    REQUIRE(pane.item_rect(kFlagNode, &preview));
+    REQUIRE(preview.x != before.x);
+    REQUIRE(preview.y != before.y);
+    refuse_edit();
+
+    BlueprintRect after;
+    REQUIRE(pane.item_rect(kFlagNode, &after));
+    CHECK(after.x == before.x);
+    CHECK(after.y == before.y);
+}
+
+TEST_CASE_FIXTURE(DeferredGraph, "node_editor: a delayed Delete refusal keeps the selection available to Delete") {
+    select_flag();
+    const auto press_delete = [&] {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, true);
+        ui.draw_frame(pane, true);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, false);
+        ui.draw_frame(pane, true);
+    };
+    press_delete();
+    refuse_edit();
+    CHECK(pane.selected_graph_node() == "state:flag");
+
+    // Delete uses the selection snapshot from the graph draw.
+    press_delete();
+    REQUIRE(pending.sent.size() == 2);
+    CHECK(pending.sent.back().name == "state.remove");
+    CHECK(pending.sent.back().args.at("id") == "flag");
+}
+
+TEST_CASE_FIXTURE(DeferredGraph, "node_editor: a refused add never selects a later state with the same ID") {
+    select_flag();
+    REQUIRE(pane.graph_add_node({NodeAddRequest::Kind::state, "number", {}}));
+    refuse_edit();
+    REQUIRE(pending.sent.front().args.at("id") == "number");
+    CHECK(pane.selected_graph_node() == "state:flag");
+
+    // Another editor publishes the same ID in this document.
+    const auto& open = pane.open_blueprint();
+    REQUIRE(open.has_value());
+    auto updated = open->blueprint;
+    blueprint::StateVar number;
+    number.id = "number";
+    number.type = blueprint::StateType::number;
+    number.default_value = 0.0;
+    updated.states.push_back(std::move(number));
+    pending.set_blueprint(std::move(updated), open->id.value());
+    ui.draw_frame(pane);
+    REQUIRE(pane.item_rect("graph:node:state:number", nullptr));
+    CHECK(pane.selected_graph_node() == "state:flag");
+}

@@ -13,6 +13,11 @@ public:
     const NodeEditorSelection& selection() const { return state_.selection; }
     void request_node(const std::string& key) { state_.selection.request_node(key); }
     void request_clear() { state_.selection.request_clear(); }
+    void set_positions_pending(bool pending) {
+        state_.positions_pending = pending;
+        // A refusal leaves the document unchanged, so projection alone cannot undo the preview.
+        if (!pending) state_.layout_applied = false;
+    }
     void reset_view() { state_.reset_view(); }
     void leave();
     void open_add(const BuilderItems& items);

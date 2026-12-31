@@ -2,6 +2,7 @@
 // The caller supplies the current document and applies the request after a successful edit.
 #pragma once
 
+#include "app/builder/builder_plan.h"
 #include "app/builder/builder_port.h"
 #include "app/builder/builder_sources.h"
 #include "app/builder/node_editor_edit.h"
@@ -14,9 +15,8 @@
 namespace caliper_host {
 
 struct GraphEdit {
-    enum class View { keep, clear_selection, reset };
     NodeEditPlan plan;
-    View view = View::keep;
+    GraphViewRequest view = GraphViewRequest::keep;
 };
 
 class BuilderGraph {
