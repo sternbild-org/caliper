@@ -2,9 +2,11 @@
 
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tools.docs.bound_examples import fences
 from tools.docs.example_checks import Fence, data
+from tools.navigation.move_files import MoveError
 
 ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = "examples/documentation/**/*.*"
@@ -40,6 +42,12 @@ class DataExamples(unittest.TestCase):
         ):
             with self.subTest(language=language, body=body), self.assertRaises(ValueError):
                 data.validate(Fence("page.md", 1, language, body, "no marker"), ROOT)
+        with TemporaryDirectory() as folder:
+            # Spaces in place of the tabs make the rule invalid.
+            rules = Path(folder) / "bad.moves.tsv"
+            rules.write_text("file src/core/old.h src/core/types/value.h\n", encoding="utf-8")
+            with self.assertRaisesRegex(MoveError, "Invalid rule on line 1"):
+                data.validate_file(rules, ROOT)
 
     def test_module_syntax_without_evaluation(self):
         body = "import { view } from './missing.js'; throw new Error(view);"
