@@ -12,32 +12,29 @@ namespace {
 
 // The session keeps its subscriptions private. C++ does not check access for a name in an explicit instantiation,
 // thus the rate case reads them and the library needs no member for the test.
-template <class Key, typename Key::type Member>
+template <class Key, auto Member>
 struct PrivateMember {
-    friend typename Key::type private_member(Key) { return Member; }
+    friend auto private_member(Key) { return Member; }
 };
-struct SessionState {
-    using type = std::shared_ptr<caliper::detail::SessionImpl> Run::*;
-    friend type private_member(SessionState);
+struct RunState {
+    friend auto private_member(RunState);
 };
-struct SessionLock {
-    using type = std::mutex caliper::detail::SessionImpl::*;
-    friend type private_member(SessionLock);
+struct StateLock {
+    friend auto private_member(StateLock);
 };
-struct SessionSubscriptions {
-    using type = std::map<std::pair<caliper_net::ConnId, uint32_t>, caliper::detail::ActiveSub>
-        caliper::detail::SessionImpl::*;
-    friend type private_member(SessionSubscriptions);
+struct Subscriptions {
+    friend auto private_member(Subscriptions);
 };
-template struct PrivateMember<SessionState, &Run::impl_>;
-template struct PrivateMember<SessionLock, &caliper::detail::SessionImpl::mu_>;
-template struct PrivateMember<SessionSubscriptions, &caliper::detail::SessionImpl::subs_>;
+template struct PrivateMember<RunState, &Run::impl_>;
+using State = std::remove_reference_t<decltype(*(std::declval<Run&>().*private_member(RunState{})))>;
+template struct PrivateMember<StateLock, &State::mu_>;
+template struct PrivateMember<Subscriptions, &State::subs_>;
 
 // The maximum rate that the session holds for the subscription with this number.
 std::optional<double> stored_rate(Run& run, uint32_t sub) {
-    caliper::detail::SessionImpl& state = *(run.*private_member(SessionState{}));
-    std::lock_guard<std::mutex> lock(state.*private_member(SessionLock{}));
-    for (const auto& [key, held] : state.*private_member(SessionSubscriptions{}))
+    State& state = *(run.*private_member(RunState{}));
+    std::lock_guard<std::mutex> lock(state.*private_member(StateLock{}));
+    for (const auto& [key, held] : state.*private_member(Subscriptions{}))
         if (key.second == sub) return held.max_rate;
     return std::nullopt;
 }
