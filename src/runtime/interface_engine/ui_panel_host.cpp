@@ -79,10 +79,11 @@ struct UiPanelHost::Impl {
         UiBrowserPanelControl panel_control;
 
         double deadline();
-        void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
+        void control(const ImRect& body, bool draw_button, const UiLookColors& look, UiPanelDrawOutput& out);
     };
     std::unique_ptr<Browser> browser;
     void discard_browser_work();
+    void reset_browser(bool stopped);
     UiImageTexturePool image_pool;
     UiPanelPublication publication;
     std::string program_id;
@@ -110,11 +111,14 @@ double UiPanelHost::Impl::Browser::deadline() {
     return tick + cadence_ms;
 }
 
-void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
+void UiPanelHost::Impl::Browser::control(const ImRect& body, bool draw_button, const UiLookColors& look,
+                                         UiPanelDrawOutput& out) {
     out.running = out.held_mark = !stopped;
     out.stopped = stopped;
     if (!stopped) out.elapsed_ms = caliper_ui::elapsed_ms() - started_ms;
-    out.widgets.push_back(panel_control.draw(min, max, look, stopped, out.elapsed_ms));
+    if (draw_button && body.GetWidth() > 0 && body.GetHeight() > 0)
+        out.widgets.push_back(panel_control.draw(body.Min, body.Max, look, stopped, out.elapsed_ms));
+    else panel_control.invalidate();
 }
 
 void UiPanelHost::Impl::discard_browser_work() {
@@ -184,11 +188,7 @@ void UiPanelHost::set_piece(
         return;
     }
 
-    if (impl_->browser) {
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-        impl_->browser->load = true;
-    }
+    if (impl_->browser) impl_->reset_browser(/*stopped=*/false);
     impl_->program_id = std::move(program_id);
     impl_->piece_hash = std::move(piece_hash);
     impl_->source = std::move(source);
@@ -383,25 +383,7 @@ UiPanelDrawOutput UiPanelHost::draw(
                 : publication.present(display);
         }
         finish_child_scope();
-        if (!input.held_mark_in_chrome) {
-            browser->control(content_min, content_max, look, out);
-            control_press(input.panel_id);
-            return;
-        }
-        auto bounds = body_clip;
-        const auto& panel = *ImGui::GetCurrentWindow();
-        if (content_min.y - panel.Pos.y >= ImGui::GetFrameHeight()) {
-            ImRect strip(panel.Pos, ImVec2(panel.Pos.x + panel.Size.x, content_min.y));
-            strip.ClipWith(panel.OuterRectClipped);
-            if (strip.GetHeight() >= ImGui::GetFrameHeight()) bounds = strip;
-        }
-        if (!host_child->Hidden && bounds.GetWidth() > 0.0f && bounds.GetHeight() > 0.0f)
-            browser->control(bounds.Min, bounds.Max, look, out);
-        else {
-            browser->panel_control.invalidate();
-            out.running = out.held_mark = !browser->stopped;
-            out.stopped = browser->stopped;
-        }
+        browser->control(body_clip, !input.script_menu && !host_child->Hidden, look, out);
         control_press(input.panel_id);
     };
     if (waiting) {
@@ -789,13 +771,23 @@ UiPanelDrawOutput UiLivePanel::draw_linked(UiPanelHost& host, ImVec2 min, ImVec2
     return out;
 }
 
+void UiPanelHost::Impl::reset_browser(bool stopped) {
+    discard_browser_work();
+    vm = std::make_unique<UiVm>();
+    browser->stopped = stopped;
+    browser->load = !stopped;
+}
+
 void UiPanelHost::stop() {
-    if (impl_->live && impl_->has_piece) impl_->live->stop();
+    if (!impl_->has_piece) return;
+    if (impl_->browser) impl_->reset_browser(/*stopped=*/true);
+    else if (impl_->live) impl_->live->stop();
 }
 
 void UiPanelHost::restart() {
-    if (impl_->live && impl_->has_piece)
-        impl_->live->load(impl_->program_id, impl_->source, impl_->limits, true);
+    if (!impl_->has_piece) return;
+    if (impl_->browser) impl_->reset_browser(/*stopped=*/false);
+    else if (impl_->live) impl_->live->load(impl_->program_id, impl_->source, impl_->limits, true);
 }
 
 bool UiPanelHost::busy() const { return impl_->live && impl_->live->busy(); }
@@ -826,23 +818,15 @@ bool UiPanelHost::control_press(const std::string& panel_id) {
     if (!impl_->has_piece) return false;
     if (auto* browser = impl_->browser.get()) {
         if (!pressed(browser->panel_control, browser->panel_control.visible())) return false;
-        const bool restart = browser->stopped;
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-        browser->stopped = !restart;
-        browser->load = restart;
-    } else {
-        if (!impl_->live || !pressed(*impl_->live, impl_->live->control_visible())) return false;
-        if (stopped()) restart();
-        else stop();
-    }
+    } else if (!impl_->live || !pressed(*impl_->live, impl_->live->control_visible())) return false;
+    if (stopped()) restart();
+    else stop();
     return true;
 }
 
 void UiPanelHost::reset_frames() {
     if (impl_->browser) {
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
+        impl_->reset_browser(/*stopped=*/false);
         impl_->browser->load = impl_->has_piece;
         impl_->publication.set_frame_count(0);
     }

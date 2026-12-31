@@ -41,7 +41,12 @@ export const browserConfig = defineConfig({
       testIgnore: CI ? CI_SWIFTSHADER_SKIPS : undefined,
       use: { ...base, launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=swiftshader'] } },
     },
-    { name: 'canvas2d', use: { ...base, launchOptions: { args: ['--disable-features=WebGPU'] } } },
+    {
+      name: 'canvas2d',
+      // Script controls belong to the WebAssembly page. Canvas 2D has no script host.
+      testIgnore: 'script-controls.spec.ts',
+      use: { ...base, launchOptions: { args: ['--disable-features=WebGPU'] } },
+    },
     {
       name: 'audio',
       testMatch: /audio\.spec\.ts/,
