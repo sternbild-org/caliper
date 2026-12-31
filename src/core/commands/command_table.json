@@ -11465,7 +11465,7 @@
             "type": "string"
           },
           "unsettled": {
-            "description": "The list names panels that need data or show an earlier result. It includes visible UI panels whose picture uses earlier inputs.",
+            "description": "The list names panels that need data or show an earlier result. It includes visible UI panels that await their first picture or show a picture from earlier inputs.",
             "items": {
               "type": "string"
             },
@@ -11484,7 +11484,7 @@
         ],
         "type": "object"
       },
-      "summary": "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates."
+      "summary": "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that await data, await their first picture or show an earlier result in this frame. The command does not wait for updates."
     },
     {
       "agents": true,
