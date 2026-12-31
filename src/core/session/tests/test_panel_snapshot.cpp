@@ -124,6 +124,21 @@ SlotData column(const std::string& slot, std::size_t index, const std::string& b
     return s;
 }
 
+EntityData scene_layers() {
+    SlotData surface;
+    surface.slot = "geometry";
+    surface.binding = "grid";
+    surface.source = "grid";
+    surface.geometry["positions"] = typed<float>(DType::f32, {2, 2, 3}, {0, 0, 1, 1, 0, 2, 0, 1, 3, 1, 1, 4});
+    surface.geometry["values"] = typed<double>(DType::f64, {2, 2}, {1, 2, 3, 4});
+    surface.geometry["rows"] = typed<std::int32_t>(DType::i32, {2}, {0, 1});
+    EntityData layers;
+    layers.path = "net/layers";
+    layers.generation = 99;
+    layers.slots = {surface, column("color", 0, "m.acc", {0.1, 0.2, 0.3, 0.4})};
+    return layers;
+}
+
 }  // namespace
 
 TEST_CASE("panel snapshot: a series keeps every line of a list slot, its kind, binding and cursor fields") {
@@ -231,26 +246,23 @@ TEST_CASE("panel snapshot: tables, texts and cells keep their columns, rows and 
     CHECK(back.slots[0].values == json::array({"nan", 1.5, "-inf"}));
 }
 
-TEST_CASE("panel snapshot: a scene panel keeps its entities, their errors and an operator's geometry") {
+TEST_CASE("panel snapshot: a scene entity keeps an operator's geometry and color column") {
+    PanelData d;
+    d.panel = "world";
+    d.primitive = blueprint::Primitive::scene;
+    d.entities = {scene_layers()};
+    same_panel(d, round_trip(d));
+}
+
+TEST_CASE("panel snapshot: scene errors stay with the panel and the affected entity") {
     PanelData d;
     d.panel = "world";
     d.primitive = blueprint::Primitive::scene;
     d.error = Error("resolve.out_of_range", "The index 12 is past 9.", "source[2].transform[0].index");
-    SlotData surface;
-    surface.slot = "geometry";
-    surface.binding = "grid";
-    surface.source = "grid";
-    surface.geometry["positions"] = typed<float>(DType::f32, {2, 2, 3}, {0, 0, 1, 1, 0, 2, 0, 1, 3, 1, 1, 4});
-    surface.geometry["values"] = typed<double>(DType::f64, {2, 2}, {1, 2, 3, 4});
-    surface.geometry["rows"] = typed<std::int32_t>(DType::i32, {2}, {0, 1});
-    EntityData e1;
-    e1.path = "net/layers";
-    e1.generation = 99;
-    e1.slots = {surface, column("color", 0, "m.acc", {0.1, 0.2, 0.3, 0.4})};
-    EntityData e2;
-    e2.path = "net/broken";
-    e2.error = Error("entity.length", "positions has 4 rows and color 3.", "entity[1].color");
-    d.entities = {e1, e2};
+    EntityData broken;
+    broken.path = "net/broken";
+    broken.error = Error("entity.length", "positions has 4 rows and color 3.", "entity[1].color");
+    d.entities = {scene_layers(), broken};
     same_panel(d, round_trip(d));
 }
 
