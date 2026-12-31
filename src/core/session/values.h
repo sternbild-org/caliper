@@ -32,6 +32,9 @@
 
 namespace caliper_builder {
 
+// The refusal message for the binding of a control. `parameter` selects the advice for run.set_param.
+std::string control_binding_error(const std::string& id, const std::string& binding, bool parameter);
+
 struct CursorState;  // history.h
 
 // The fields of one pick (design/instrument-interface.md, Pick Fields). A
