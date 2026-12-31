@@ -977,10 +977,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
             guide = std::move(old.guide);
         } else if (copy && draft->instrument_id) {
             // The edited blueprint has no guide. Read the original under the same workspace lock.
+            // A manifest that cannot be read gives no guide, and the copy still keeps the edits.
             const auto& source = *draft->instrument_id;
-            auto original = read_manifest(root, root / "instruments" / source / (source + ".caliper.toml"));
-            if (original.error) return CommandOutput::fail(original.error);
-            guide = std::move(original.guide);
+            guide = read_manifest(root, root / "instruments" / source / (source + ".caliper.toml")).guide;
         }
         if (manifest_id.empty()) manifest_id = manifest_id_for(id);
         if (Error e = check_manifest_id(root / "instruments", manifest_id, id, named ? "args.manifest_id" : "args.id"))
