@@ -828,7 +828,7 @@ end`;
     });
 
     for (const feed of ['ui', 'session'] as const) {
-      test(`${feed} draws each UI piece with its declared frame budget`, async ({ page }) => {
+      test(`${feed} draws each piece with its declared frame budget`, async ({ page }) => {
         // Both budgets are below the quality cap. The fractions expose any loss of precision.
         const budgets = [0.5, 1.5];
         const source = 'return { draw = function(_ctx: UiContext): () ui.text("Budget") end }';
