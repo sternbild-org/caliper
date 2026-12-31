@@ -106,6 +106,25 @@ void validate_audio_tensor_meta(const std::string& name, const TensorView& sampl
 }
 constexpr int kSceneDrainPollMs = 4;
 
+// Only a series has budget.max_backfill. Without this field, -1 requests all retained values.
+int64_t series_backfill(const Json& resolved) {
+    int64_t count = -1;
+    if (const Json* budget = resolved.find("budget")) {
+        if (const Json* most = budget->find("max_backfill")) most->get_i64(&count);
+    }
+    return count;
+}
+
+// Both scene requests must resolve to the default because a scene has no selectable data view.
+void resolve_scene_request(const Json& request, wire::ViewReply* reply) {
+    std::string refusal;
+    if (wire::resolve_scene_data_view(Json::object(), request, &reply->data_view, &refusal)) return;
+    Json err = Json::object();
+    err.set("code", CALIPER_NET_ERR_BAD_DATA_VIEW);
+    err.set("message", refusal);
+    reply->error = std::move(err);
+}
+
 std::string random_hex_str(size_t nbytes) {
     std::vector<uint8_t> buf(nbytes);
     platform::secure_random(buf.data(), buf.size());
@@ -1072,9 +1091,10 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
         const double max_rate = msg.max_rate.value_or(CALIPER_NET_DEFAULT_RATE_HZ);
 
         if (vr.is_scene && vr.scene) {
-            is_scene = true;
-            reply.data_view = Json::object();
+            resolve_scene_request(msg.data_view, &reply);
             if (net_) net_->send_message(conn, reply);
+            if (!reply.error.is_null()) return;
+            is_scene = true;
             const auto pit = peers_.find(conn);
             SceneSub ss;
             ss.conn = conn;
@@ -1130,13 +1150,8 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
         }
 
         reply.data_view = resolved;
-        int64_t backfill = -1;
-        if (vr.kind == CALIPER_NET_KIND_SERIES) {
-            if (const Json* bf = resolved.find("backfill")) {
-                int64_t bv = 0;
-                if (bf->get_i64(&bv)) backfill = bv;
-            }
-        } else {
+        const int64_t backfill = series_backfill(resolved);
+        if (vr.kind != CALIPER_NET_KIND_SERIES) {
             const std::string key = resolved.dump();
             auto git = group_by_key_.find({vr.name, key});
             if (git == group_by_key_.end()) {
@@ -1201,8 +1216,15 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
             if (net_) net_->send_message(conn, reply);
             return;
         }
-        view_name = msg.view.empty() ? sit->second.view : msg.view;
-        reply.view = view_name;
+        if (msg.view != sit->second.view) {
+            Json err = Json::object();
+            err.set("code", CALIPER_NET_ERR_BAD_REQUEST);
+            err.set("message", "subscription " + std::to_string(msg.sub) + " is to view '" + sit->second.view + "'");
+            reply.error = std::move(err);
+            if (net_) net_->send_message(conn, reply);
+            return;
+        }
+        view_name = msg.view;
         auto vit = views_.find(view_name);
         if (vit == views_.end()) {
             Json err = Json::object();
@@ -1214,7 +1236,7 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
         }
         ViewRecord& vr = vit->second;
         if (vr.is_scene) {
-            reply.data_view = Json::object();
+            resolve_scene_request(msg.data_view, &reply);
             if (net_) net_->send_message(conn, reply);
             return;
         }
@@ -1265,12 +1287,8 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
             }
         }
 
-        int64_t backfill = -1;
+        const int64_t backfill = series_backfill(resolved);
         if (vr.kind == CALIPER_NET_KIND_SERIES) {
-            if (const Json* bf = resolved.find("backfill")) {
-                int64_t bv = 0;
-                if (bf->get_i64(&bv)) backfill = bv;
-            }
             sit->second.group = -1;
         } else {
             const std::string key = resolved.dump();
@@ -1291,7 +1309,6 @@ void SessionImpl::handle_view_request(ConnId conn, const wire::ViewRequest& msg)
             }
             sit->second.group = group_id;
         }
-        sit->second.view = vr.name;
         sit->second.kind = vr.kind;
 
         reply.data_view = resolved;

@@ -16,6 +16,9 @@ class BlueprintInstancesReader(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.demo = self.root / "examples/demo"
+        module = self.root / wire_frames.PYTHON
+        module.parent.mkdir(parents=True)
+        shutil.copyfile(Path(__file__).resolve().parents[3] / wire_frames.PYTHON, module)
 
     def blueprint(self, name, text):
         folder = self.demo / "instruments" / name
@@ -68,3 +71,27 @@ program = [{id = "samples"}, {piece = {name = "line", version = 3}}]
         recording.write_bytes(catalog("old") + catalog("value", "index"))
         table = blueprint_instances.read("demo replay", self.root)
         self.assertEqual(table.rows, [("value",), ("index",)])
+
+    def replay_header(self, text):
+        header = self.root / wire_frames.HEADER
+        header.parent.mkdir(parents=True)
+        header.write_text(text, encoding="utf-8")
+        recording = self.demo / "recording/recording.calrec"
+        recording.parent.mkdir(parents=True)
+        shutil.copyfile(Path(__file__).resolve().parents[3] / wire_frames.FIXTURES / "views.bin", recording)
+
+    def test_replay_reads_a_final_catalog_id_without_a_comma(self):
+        text = (Path(__file__).resolve().parents[3] / wire_frames.HEADER).read_text(encoding="utf-8")
+        # The catalog frame in views.bin has type 0x0020.
+        views = next(line for line in text.splitlines() if "= 0x0020," in line)
+        end = "} CaliperNetMessageType;"
+        last = views.partition(",")[0]
+        self.replay_header(text.replace(views, "").replace(end, f",\n{last}\n{end}"))
+        table = blueprint_instances.read("demo replay", self.root)
+        self.assertEqual(table.rows, [("attn",), ("embedding",), ("loss",)])
+
+    def test_replay_rejects_a_different_selection_id(self):
+        text = (Path(__file__).resolve().parents[3] / wire_frames.HEADER).read_text(encoding="utf-8")
+        self.replay_header(text.replace("0x0060", "0x0061"))
+        with self.assertRaisesRegex(ValueError, "SELECTION"):
+            blueprint_instances.read("demo replay", self.root)

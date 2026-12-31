@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <variant>
@@ -83,6 +84,27 @@ bool caliper::detail::await_selection_details(std::future<SelectionDetailsOutcom
     if (details_wait) return details_wait(outcome);
     outcome.wait();
     return true;
+}
+
+TEST_CASE("run controls: an integer parameter takes whole numbers in decimal and exponent form") {
+    auto controls = std::make_shared<ControlsState>();
+    auto parameter = controls->register_integer("x", 1, {});
+    const auto set = [&](const std::string& text) {
+        caliper_net::Json value;
+        std::string error;
+        REQUIRE_MESSAGE(caliper_net::Json::parse(text.data(), text.size(), &value, &error), error);
+        return controls->script_set_param(*parameter, value).dump();
+    };
+    CHECK(set("64") == "64");
+    CHECK(set("65.0") == "65");
+    CHECK(set("6.6e1") == "66");
+    // Binary64 represents all integers through 2^53 exactly. Test the boundary and the first values beyond it.
+    CHECK(set("-9007199254740992.0") == "-9007199254740992");
+    for (const char* number : {"64.5", "9007199254740993", "9007199254740994.0", "1e300", "true", "\"64\""}) {
+        CAPTURE(number);
+        CHECK_THROWS_AS(set(number), std::invalid_argument);
+    }
+    CHECK(controls->read_param_value(*parameter).dump() == "-9007199254740992");
 }
 
 TEST_CASE("run controls: a frame built before a state change never reaches the transport after the newer state") {
