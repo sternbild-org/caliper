@@ -175,7 +175,6 @@ def run_env(monkeypatch):
     c = C.Controls()
     monkeypatch.setattr(C, "CONTROLS", c)
     monkeypatch.setattr(caliper, "_CTL", c)
-    monkeypatch.setattr(C, "WAIT_POLL_S", 0.01)
     with caliper.LOCK:
         caliper._ROUTES.set_auto_tried(False)
     yield c
