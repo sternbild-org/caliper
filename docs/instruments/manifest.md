@@ -122,7 +122,7 @@ The loader reads the guide only if both values are nonempty strings. If either v
 
 Caliper App shows the guide on the cover while the instrument loads. The cover uses the current manifest after a workspace rescan. For each MNIST instrument, the start screen shows the name and question. The instruction appears only on the cover.
 
-When you create an instrument from a new blueprint, it starts without a guide. **Duplicate**, **Open as Copy** and **Save as Copy** keep the `[guide]` table of the original instrument. When `instrument.save` overwrites an instrument, it keeps the guide in the target manifest.
+When you create an instrument from a new blueprint, it starts without a guide. **Duplicate**, **Open as Copy** and **Save as Copy** keep the `[guide]` table of the original instrument. If **Save as Copy** cannot read the original manifest, the copy starts without a guide. When `instrument.save` overwrites an instrument, it keeps the guide in the target manifest.
 
 The copy keeps its guide until you change or remove the `[guide]` table in the manifest of the copy. Caliper App has no control to change or remove the guide.
 
