@@ -616,7 +616,7 @@ The component tables list the files of each module. Each path starts at the repo
 <!-- BEGIN generated module_map src/core/text -->
 | Component | Purpose | Files | Contract |
 |---|---|---|---|
-| `bound_text` | caliper\_builder::text: the format language of bound texts (design/instrument-interface.md, section Bound Text). | `src/core/text/bound_text.h`, `src/core/text/bound_text.cpp`, `src/core/text/tests/test_bound_text.cpp` | text = { literal \| "{{" \| "}}" \| field } field = "{" name \[ ":" format \] "}" format = \[ "," \] \[ "." digits \] ( "d" \| "f" \| "e" \| "g" \| "%" \| "s" ) \| "si" \[ "." digits \] The parser and formatter count Unicode code points. When the output exceeds its limit, the last character is an ellipsis. The language has no expressions. It needs no ImGui and no platform code, so that the browser's blueprint runtime can build it to WebAssembly. The functions are defined in src/core/text/bound\_text.cpp. Nothing here throws. |
+| `bound_text` | This module parses bound text and formats the values of its fields. | `src/core/text/bound_text.h`, `src/core/text/bound_text.cpp`, `src/core/text/tests/test_bound_text.cpp` | The caller owns the parsed text and the result. Both functions run on the caller's thread and retain no state between calls. The parser reports a format error through its return value. The formatter counts Unicode code points and ends truncated text with an ellipsis. See docs/builder/bound-text.md for the format language. It has no expressions. The module needs no ImGui or platform code, and the browser can use it in WebAssembly. |
 <!-- END generated module_map src/core/text -->
 
 ## Caliper Py, Interpretability, and Tools
