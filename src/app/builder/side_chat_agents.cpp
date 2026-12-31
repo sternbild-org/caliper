@@ -78,7 +78,7 @@ Error custom_chat_agent(const std::string& name, const std::string& line, const 
     if (Error e = acp::split_command_line(line, &argv)) return e;
     ChatAgent a;
     a.id = "custom";
-    a.title = trimmed(name).empty() ? std::string("Custom agent") : trimmed(name);
+    a.title = trimmed(name).empty() ? std::string(kCustomAgentTitle) : trimmed(name);
     a.custom = true;
     a.needs = {argv[0]};
     const std::string found = acp::find_executable(argv[0], path_list.empty() ? env_path() : path_list);
