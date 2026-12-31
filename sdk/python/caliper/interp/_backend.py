@@ -31,9 +31,11 @@ from .._trace_defaults_gen import (
 )
 from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
+    _INVALID_PROMPT_TOKENS,
     Graph,
     LARGE_EDGE_CAP,
     LARGE_NODE_CAP,
+    TOKEN_CAP,
     resolve_pruning_thresholds,
 )
 from .._autorelease_mac import autorelease_scope
@@ -287,8 +289,8 @@ class Backend:
         ids = self.model.to_tokens(prompt, prepend_bos=prepend)
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
-        if ids.ndim != 2 or ids.shape[0] != 1 or not 1 <= int(ids.shape[1]) <= 32:
-            raise ValueError("prompt must contain 1 to 32 integer tokens in one row")
+        if ids.ndim != 2 or ids.shape[0] != 1 or not 1 <= int(ids.shape[1]) <= TOKEN_CAP:
+            raise ValueError(_INVALID_PROMPT_TOKENS)
         vocab = int(self.model.cfg.d_vocab)
         if int(ids.min().item()) < 0 or int(ids.max().item()) >= vocab:
             raise ValueError("prompt contains a token outside the vocabulary")

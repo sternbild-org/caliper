@@ -29,6 +29,7 @@ EDGE_CAP = 8192
 LARGE_NODE_CAP = 8192
 LARGE_EDGE_CAP = 262144
 TOKEN_CAP = 32
+_INVALID_PROMPT_TOKENS = f"prompt must contain 1 to {TOKEN_CAP} integer tokens in one row"
 KINDS = {"token": 0, "feature": 1, "error": 2, "logit": 3}
 
 LAYOUT_PAIR_BUDGET = 50_000_000
