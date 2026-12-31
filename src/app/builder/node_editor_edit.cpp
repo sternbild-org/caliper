@@ -1745,7 +1745,7 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
             json create = {{"id", id}, {"primitive", blueprint::to_string(prim)}};
 
             if (prim == blueprint::Primitive::text) {
-                create["options"] = {{"text", "Text"}};
+                create["options"] = {{"text", kDefaultPanelText}};
             } else if (prim == blueprint::Primitive::ui) {
                 // Valid standalone UI panel with no required bindings.
             } else if (prim == blueprint::Primitive::scene) {
