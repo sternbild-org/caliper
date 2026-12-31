@@ -15,6 +15,8 @@ namespace caliper_live { class Attachment; }
 
 namespace caliper_host {
 
+class InstrumentLoader;
+
 using caliper_builder::RunReadout;
 using caliper_builder::RunSample;
 
@@ -45,15 +47,15 @@ public:
         }
     }
     // A published page borrows the state for this draw. The enclosing desktop
-    // scope still owns the demo readout and the project guide.
+    // scope still supplies the demo readout and the instrument catalog.
     LoadingRun(const std::optional<caliper_builder::RunState>& state, std::string page_state)
         : LoadingRun(nullptr, std::move(page_state)) {
         if (state) published_ = &*state;
     }
     // The app window. `rate` keeps the arrivals of the step from frame to frame.
     LoadingRun(caliper_builder::RunControl* run, const caliper_live::Attachment& attachment,
-               bool mnist_project, bool mnist_attachment, std::string_view demo_state = {}, std::string failure = {},
-               StepRate* rate = nullptr);
+               bool mnist_project, bool demo_attachment, std::string_view demo_state = {}, std::string failure = {},
+               StepRate* rate = nullptr, const InstrumentLoader* instruments = nullptr);
     ~LoadingRun() { current_ = previous_; }
     LoadingRun(const LoadingRun&) = delete;
     LoadingRun& operator=(const LoadingRun&) = delete;
@@ -117,9 +119,10 @@ public:
         return frame ? frame->failure_ : std::string();
     }
 
-    static bool mnist_project() {
+    // The app owns the catalog. A rescan can replace its entries between draws.
+    static const InstrumentLoader* instruments() {
         const auto* frame = page_frame();
-        return frame && frame->mnist_project_;
+        return frame ? frame->instruments_ : nullptr;
     }
 
 private:
@@ -141,7 +144,7 @@ private:
     std::optional<double> rate_;
     std::string failure_;
     bool frame_ = false;
-    bool mnist_project_ = false;
+    const InstrumentLoader* instruments_ = nullptr;
     inline static thread_local LoadingRun* current_ = nullptr;
 };
 

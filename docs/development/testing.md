@@ -836,11 +836,13 @@ The full check also verifies the disk image checksum, signature and integrity. S
 
 `caliper_theme_colors` (label `boundary`) runs `tools/colors/check_theme_colors.py`. The script fails if `src/runtime/ui/sternbild_theme.h`, `src/runtime/ui/sternbild_theme_colors.inc`, `src/runtime/ui/sternbild_theme.cpp`, or `src/runtime/ui/sternbild_fonts.h` holds a manual color literal outside the region marked `colours without a token`. Without explicit file arguments, the script also checks that generated theme and colormap files match `tools/colors/shared_colors.json`, like `python3 tools/colors/shared_colors.py --check`. `caliper_theme_colors_script` runs the tests of the script.
 
-`caliper_host_names_no_instrument` (label `boundary`) runs `tools/boundaries/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. Its baseline permits the five MNIST titles in `src/runtime/loading/workspace_loading.cpp`. A new title or a stale entry fails the check. CMake registers the test only when it finds Python 3.
+`caliper_host_names_no_instrument` (label `boundary`) runs `tools/boundaries/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. The check permits no exception for the MNIST titles. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
 
 With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also compiles the [headless builder modules](module-map.md#headless-builder-modules). CTest then runs those tests beside the tests of Caliper App. CTest names the module entries `builder_<module>`, such as `builder_blueprint`, `builder_loaders` and `builder_session`. Other entries run Caliper MCP (`caliper-mcp`), `caliper-acp-harness`, and `caliper-builder-host` as child processes against a stub agent. `builder_agent_py` runs the pytest suite of Caliper AI (`caliper-agent`). The command `ctest --test-dir cmake-build-release -R '^builder_'` runs only these suites.
+
+The `builder_session` suite checks that `instrument.save` keeps the [guide](../instruments/manifest.md#instrument-guides) of the target manifest after an overwrite. It also checks that a new instrument does not inherit the guide. On macOS and Linux, `caliper_blueprint_instrument_session` checks that the loader reads the guide after a manifest rewrite.
 
 Two environment variables control the entries that need outside tools:
 

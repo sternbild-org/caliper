@@ -159,6 +159,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${_pane_dir}/tests/test_blueprint_unread_tabs.cpp
             ${_pane_dir}/tests/test_demo_navigation.cpp
             ${_pane_dir}/tests/test_instrument_actions.cpp
+            ${_pane_dir}/tests/test_instrument_guide_cover.cpp
             ${_pane_dir}/tests/test_panel_evaluation.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/tests/test_page_capture.cpp
             ${CMAKE_SOURCE_DIR}/tests/support/builder/page_session.cpp
