@@ -108,8 +108,7 @@ TensorReadResult read_npz(const std::string& path, const TensorFilter& filter, c
                 TensorResult c = npy_convert(bytes.data() + h.data_offset, h, limits, where);
                 if ((result.error = c.error)) return result;
                 t.data = std::move(c.tensor);
-                t.warnings.push_back(h.fortran_order ? "converted from Fortran order to row-major order"
-                                                     : "converted from big-endian to little-endian bytes");
+                t.warnings.push_back(h.fortran_order ? kNpyOrderWarning : kNpyEndianWarning);
             }
             t.derived = true;
         }

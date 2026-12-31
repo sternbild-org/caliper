@@ -2,6 +2,7 @@
 #include <core/loaders/readers.h>
 
 #include <core/loaders/python_loader.h>
+#include "core/loaders/refusals.h"
 
 #include "protocol/caliper_codes.gen.h"
 
@@ -183,11 +184,11 @@ Error validate_reader_options(ReaderKind reader, const nlohmann::json& options) 
             }
         } else if (reader == ReaderKind::image && key == "channels") {
             if (!v.is_number_integer() || v.get<int64_t>() < 0 || v.get<int64_t>() > 4) {
-                return bad_value(key, "`channels` is 0, 1, 2, 3 or 4.");
+                return bad_value(key, detail::kImageChannelsError);
             }
         } else {
             return Error(caliper_codes::kLoaderUnknownKey,
-                         std::string("The ") + reader_name(reader) + " reader has no option `" + key + "`.",
+                         unknown_reader_option(reader, key),
                          "reader." + key);
         }
     }
