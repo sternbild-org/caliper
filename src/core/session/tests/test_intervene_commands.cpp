@@ -160,7 +160,7 @@ TEST_CASE("interpretation: trace settings reach the transport with unified limit
     CHECK(err(*session, "trace.run", with_profile) == "command.invalid_args");
     for (const auto* field : {"max_n_logits", "batch_size", "update_interval"}) {
         auto malformed = params;
-        malformed[field] = 4.0;
+        malformed[field] = 4.5;
         CHECK(err(*session, "trace.run", malformed) == "command.invalid_args");
     }
     auto automatic = params;
