@@ -319,6 +319,7 @@ BlueprintCheckResult BlueprintCheck::run(BlueprintOffscreen& canvas, BlueprintLi
             caliper_ui::UiPanelDrawOutput ui_out;
             bool ui_has_program = false;
             if (ui_session) {
+                out.can_evaluate |= ui_session->can_evaluate();
                 ui_has_program = ui_session->has_program();
                 ui_out = ui_session->last_output();
                 pr.frame_ms_cap = ui_session->frame_ms_cap();

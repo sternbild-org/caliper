@@ -898,7 +898,7 @@ Renders a blueprint offscreen to check layout, gestures, sizes, bad data, and li
 
 **Summary**
 
-Checks a staged blueprint offscreen before display. Follow the five-step method in docs/agents/instrument-design.md and the generated docs/reference/ui-call-card.md. Reports static token and drag lints, gesture replay with same-frame linked_changed, window-size checks, bad-data probes, post-GC heap growth, the 16 ms quality rule, and peak guard use. Pass check_sizes true or sizes, and check_bad_data true. Inspect every returned image. Review design warnings and fix errors before reveal.
+Checks a staged blueprint offscreen before display. The check draws as a window that cannot evaluate. Each piece receives `ctx.can_evaluate` set to `false`. See the [rule for results](../development/piece-interfaces.md#theme-tokens-data-access-picks-and-commands). The top level describes the primary live window of the panel images before gesture replay. The replay and checks arrays give separate results for gestures, other sizes and data fixtures. Follow the five-step method in docs/agents/instrument-design.md and the generated docs/reference/ui-call-card.md. Reports static token and drag lints, gesture replay with same-frame linked_changed, window-size checks, bad-data probes, post-GC heap growth, the 16 ms quality rule, and peak guard use. Pass check_sizes true or sizes, and check_bad_data true. Inspect every returned image. Review design warnings and fix errors before reveal.
 
 **Parameters**
 
@@ -938,6 +938,10 @@ The reply supplies the result directly.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
+| `$.can_evaluate` | Optional | boolean | Whether the primary window can evaluate the model. Its context describes the panel images before gesture replay and excludes additional checks. The result omits all four context fields if no draw occurs. |
+| `$.width` | Optional | integer | Width of the primary window in pixels. Absent without a draw. |
+| `$.height` | Optional | integer | Height of the primary window in pixels. Absent without a draw. |
+| `$.fixture` | Optional | one of `"live"` | Source fixture of the primary window. Absent without a draw. |
 | `$.ok` | Required | boolean | True when schema validation passes, at least one panel exists, all panels are ready, and the check reports no blocking findings. Runtime errors, non-finite values, clipped or overlapping text, non-eval missing or empty sources, broken same-frame links, and error-severity lints block reveal. Design and slow-frame warnings allow reveal when all other checks pass. |
 | `$.staged` | Required | boolean | Whether the open blueprint remains staged offscreen after this call. |
 | `$.revealed` | Required | boolean | True when this call promoted a staged blueprint onto the live display. |

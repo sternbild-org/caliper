@@ -212,6 +212,9 @@ struct UiFrameInput {
     std::uint64_t picks_next_seq = 0;
     UiCursorInfo cursor;
     UiAudioInfo audio;
+
+    // A viewer can read stored results but cannot start a model evaluation.
+    bool evaluation_available() const { return can_evaluate && !viewer_only; }
 };
 
 struct UiGuardEntry {
