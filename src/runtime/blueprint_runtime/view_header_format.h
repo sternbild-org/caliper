@@ -1,3 +1,7 @@
+// These functions format step and age labels and remove internal source IDs from panel and tab headers.
+// The caller owns the filtered text. Each `PanelHeaderFreshness` value owns its labels.
+// Each thread owns its slot for the freshness callback. A query runs the callback on
+// that thread or returns `std::nullopt` if the slot is empty.
 #pragma once
 
 #include <cstdint>
