@@ -662,8 +662,7 @@ TEST_CASE("the default journal records each session command by sender and preser
         const char* client;
         bool recorded;
     };
-    // Inline chat sends the client "widget".
-    const Sender senders[] = {{CommandOrigin::agent, "chat", true}, {CommandOrigin::agent, "widget", true},
+    const Sender senders[] = {{CommandOrigin::agent, "chat", true}, {CommandOrigin::agent, caliper_builder::kInlineChatClient, true},
                               {CommandOrigin::mcp, "", true}, {CommandOrigin::api, "", true},
                               {CommandOrigin::agent, "piece", false}, {CommandOrigin::ui, "", false},
                               {CommandOrigin::builder, "", false}, {CommandOrigin::viewer, "", false}};

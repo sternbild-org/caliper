@@ -190,6 +190,9 @@ inline bool takes_instrument(std::string_view name) {
     return false;
 }
 
+// The client of the inline chat agent (CommandInvocation::client).
+inline constexpr const char* kInlineChatClient = "widget";
+
 struct CommandInvocation {
     std::string id;  // empty: the registry assigns "c-<n>"
     std::string name;
