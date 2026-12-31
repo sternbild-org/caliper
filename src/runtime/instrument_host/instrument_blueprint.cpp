@@ -1,5 +1,6 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/instrument_host/instrument_blueprint.h"
+#include "runtime/instrument_host/instrument_loader.h"
 #include <core/blueprint/format.h>
 #include <filesystem>
 #include <fstream>

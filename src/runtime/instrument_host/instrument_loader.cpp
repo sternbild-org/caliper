@@ -296,6 +296,10 @@ std::string workspace_library_reason() {
            "installed in the user instruments folder.";
 }
 
+std::string oversized_blueprint_file(const std::string& name) {
+    return "blueprint file " + name + " is larger than 512 KiB";
+}
+
 std::string blueprint_file_problem(const std::string& blueprint_path,
                               const std::string& manifest_file) {
     const fs::path p(blueprint_path);
