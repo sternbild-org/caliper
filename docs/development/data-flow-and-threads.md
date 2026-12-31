@@ -298,24 +298,24 @@ Bound text and plot annotations read the cursor, values, picks and run parameter
 sequenceDiagram
     participant Client as "Agent or UI Client"
     participant Session as "Session and RunControl"
-    participant Link as "RunConnection and Hub"
+    participant Connection as "RunConnection and Hub"
     participant Controls as "Python Controls"
     participant Service as "InterpretationService"
     participant Pub as "Publish and Caliper Net"
 
     Client->>Session: "trace.run or feature.examples"
-    Session->>Link: "CONTROL op interpret (<= 256 KiB)"
-    Link->>Controls: "Caliper Net wire-protocol CONTROL frame"
+    Session->>Connection: "CONTROL op interpret (<= 256 KiB)"
+    Connection->>Controls: "Caliper Net wire-protocol CONTROL frame"
     Controls->>Service: "submit() into 32-slot queue"
     Service-->>Controls: "Immediate status queued"
-    Controls-->>Link: "CONTROL_REPLY queued (request_id)"
+    Controls-->>Connection: "CONTROL_REPLY queued (request_id)"
     Note over Service: "Next step or inference boundary on run thread"
     Service->>Service: "Run TransformerLens or circuit-tracer work"
     Service->>Pub: "Verify _WatchLease under _programs._LOCK"
-    Pub->>Link: "Publish live:trace.* or live:examples.* atomically"
+    Pub->>Connection: "Publish live:trace.* or live:examples.* atomically"
     Service-->>Controls: "Deferred ok or error (same request_id)"
-    Controls-->>Link: "CONTROL_REPLY ok or error"
-    Link-->>Session: "Deliver final command output"
+    Controls-->>Connection: "CONTROL_REPLY ok or error"
+    Connection-->>Session: "Deliver final command output"
 ```
 
 Interpretability and intervention commands travel over the same run link as ordinary controls without a second socket. Interpretability commands (`run.eval` and the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md)) and intervention commands (the `intervene` group) enter `Session`. `Session` delegates each call to `RunControl` (`AppRunControl` for the attached script or `ModelRunner::control_of()` for a managed run). That control handle sends `CONTROL` frames over the wire protocol through `RunConnection` or `NetSource` and `Hub`.
