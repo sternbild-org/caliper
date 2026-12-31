@@ -13,7 +13,9 @@
 // the features that read them refuse what they do not build yet.
 #include "core/blueprint/validate_additions.h"
 
+#include "core/blueprint/internal.h"
 #include <core/blueprint/colormaps.h>
+#include <core/blueprint/format.h>
 #include <core/blueprint/state.h>
 
 #include <algorithm>

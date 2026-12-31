@@ -1095,8 +1095,7 @@ public:
                 for (auto k = opts.begin(); k != opts.end(); ++k) {
                     if (k.key() == "x" || contains(control_option_names(), k.key())) continue;
                     sink_.error(caliper_codes::kBlueprintUnknownOption,
-                                quote(k.key()) + " is not an option of a control; its options are " +
-                                    join(control_option_names()) + ".",
+                                unknown_panel_option(k.key(), "control", control_option_names()),
                                 key_path(op, k.key()));
                 }
                 out.min = or_reference(opts, "min", op, out.references, [&] { return number(opts, "min", op); });

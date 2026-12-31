@@ -10,6 +10,7 @@
 // validate_references.cpp, which checks its target and type.
 #include "core/blueprint/validate_additions.h"
 
+#include "core/blueprint/internal.h"
 #include <core/blueprint/colormaps.h>
 #include <core/blueprint/entity.h>
 

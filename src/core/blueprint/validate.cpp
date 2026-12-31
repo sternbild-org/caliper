@@ -11,6 +11,7 @@
 #include <cmath>
 #include <set>
 
+#include <core/blueprint/format.h>
 #include "core/blueprint/internal.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/blueprint/validate_additions.h"
@@ -1042,8 +1043,7 @@ private:
         }
         if (dot != std::string::npos && code_points(column) > limits::kColumnChars) {
             sink_.error(caliper_codes::kBlueprintStringTooLong,
-                        "The column name in " + path + " is longer than " + std::to_string(limits::kColumnChars) +
-                            " characters.",
+                        text_too_long("The column name in " + path, limits::kColumnChars),
                         path);
             return b;
         }

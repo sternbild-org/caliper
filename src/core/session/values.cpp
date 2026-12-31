@@ -22,6 +22,7 @@
 
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
+#include <core/blueprint/format.h>
 #include <core/blueprint/state.h>
 
 #include <algorithm>
@@ -67,7 +68,7 @@ void each_reference(const blueprint::Blueprint& s,
     for (std::size_t i = 0; i < s.sources.size(); ++i)
         for (std::size_t j = 0; j < s.sources[i].transforms.size(); ++j)
             for (const auto& [key, ref] : s.sources[i].transforms[j].references)
-                f(index(index("source", i) + ".transform", j), ref);
+                f(index(blueprint::source_transform_path(i), j), ref);
     for (std::size_t i = 0; i < s.panels.size(); ++i) {
         const blueprint::Panel& p = s.panels[i];
         const std::string pp = index("panel", i);

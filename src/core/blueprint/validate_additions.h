@@ -18,9 +18,8 @@
 
 namespace caliper_builder::blueprint::detail {
 
-inline std::string invalid_range(const std::string& path) {
-    return path + ".min must be below " + path + ".max.";
-}
+// The message for a range at `path` whose min is not below its max.
+std::string invalid_range(const std::string& path);
 
 inline constexpr char kIntegerLabel[] = "an integer";
 inline constexpr char kNumberLabel[] = "a number";

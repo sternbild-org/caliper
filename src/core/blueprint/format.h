@@ -12,7 +12,7 @@
 //
 // The writers are deterministic: parsing what they write gives back an equal
 // Blueprint, and writing that Blueprint gives the same text. The TOML writer keeps no
-// comments. None of these functions throws.
+// comments. The parsers, to_toml and to_json_text do not throw.
 #include <cstddef>
 #include <map>
 #include <string>

@@ -67,9 +67,8 @@ std::string quote(std::string_view s);
 std::string key_path(const std::string& base, std::string_view key);
 std::string index_path(const std::string& base, std::size_t index);
 
-inline std::string transform_path(const std::string& source) {
-    return key_path(source, "transform");
-}
+// The document path of the transform list of a source, from the path of the source.
+std::string transform_path(const std::string& source);
 
 // ---- diagnostics ----------------------------------------------------------
 
@@ -81,27 +80,22 @@ inline constexpr char kInvalidReference[] =
 
 inline constexpr char kInvalidSlotId[] = " is not a valid slot id of a ui panel.";
 
-inline std::string unknown_panel_option(const std::string& key, const std::string& kind,
-                                        const std::vector<std::string>& allowed) {
-    return quote(key) + " is not an option of a " + kind +
-           (allowed.empty() ? "; it takes no options." : "; its options are " + join(allowed) + ".");
-}
+// The message for an option key that a panel or a control of this kind does not take.
+std::string unknown_panel_option(const std::string& key, const std::string& kind,
+                                 const std::vector<std::string>& allowed);
 
-inline std::string unknown_key(const std::string& key, const std::string& owner) {
-    return quote(key) + " is not a key of " + owner + ".";
-}
+// The message for a key that `owner` does not take.
+std::string unknown_key(const std::string& key, const std::string& owner);
 
 inline constexpr char kUnsupportedValue[] = " is not a value a blueprint can hold.";
 
-inline std::string too_many_values(std::size_t limit) {
-    return "The document holds more than " + std::to_string(limit) + " values.";
-}
+// The message for a document that holds more values than `limit`.
+std::string too_many_values(std::size_t limit);
 
 inline constexpr char kInvalidUtf8[] = " is not valid UTF-8.";
 
-inline std::string text_too_long(const std::string& where, std::size_t limit) {
-    return where + " is longer than " + std::to_string(limit) + " characters.";
-}
+// The message for a text at `where` that is longer than `limit` characters.
+std::string text_too_long(const std::string& where, std::size_t limit);
 
 inline constexpr char kLibraryFailure[] = "The blueprint library failed unexpectedly.";
 

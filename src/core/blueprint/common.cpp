@@ -302,7 +302,29 @@ std::string index_path(const std::string& base, std::size_t index) {
     return base + "[" + std::to_string(index) + "]";
 }
 
+std::string transform_path(const std::string& source) {
+    return key_path(source, "transform");
+}
+
 // ---- diagnostics ----------------------------------------------------------
+
+std::string unknown_panel_option(const std::string& key, const std::string& kind,
+                                 const std::vector<std::string>& allowed) {
+    return quote(key) + " is not an option of a " + kind +
+           (allowed.empty() ? "; it takes no options." : "; its options are " + join(allowed) + ".");
+}
+
+std::string unknown_key(const std::string& key, const std::string& owner) {
+    return quote(key) + " is not a key of " + owner + ".";
+}
+
+std::string too_many_values(std::size_t limit) {
+    return "The document holds more than " + std::to_string(limit) + " values.";
+}
+
+std::string text_too_long(const std::string& where, std::size_t limit) {
+    return where + " is longer than " + std::to_string(limit) + " characters.";
+}
 
 void Sink::add(Severity s, std::string code, std::string message, std::string path) {
     if (s == Severity::error) ++errors_;
