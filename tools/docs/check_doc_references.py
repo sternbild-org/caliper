@@ -8,7 +8,7 @@ CONTRIBUTING.md, and README.md outside fenced code blocks and fails when a page 
      C API reference anchors);
   2. a stale repository path in inline code, including tools/ paths in commands;
   3. an inline-code command or refusal code `<group>.<name>` in a command-table
-     group that does not exist in command_table.json or the codebase;
+     group with no command or code declaration;
   4. an inline-code `caliper <subcommand>` CLI invocation whose subcommand is
      not parsed by src/cli/cli.h;
   5. an inline-code `caliper.<symbol>` or `caliper.<subpackage>.<symbol>`
@@ -32,6 +32,8 @@ import tomllib
 
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.boundaries.native_source import strip_comments  # noqa: E402
+from tools.docs.generate_piece_reference import SCHEMA_REL  # noqa: E402
 from tools.docs.readers import interfaces  # noqa: E402
 
 HOOK_REL = "docs-theme/hooks/c_reference.py"
@@ -301,35 +303,36 @@ def virtual_docs_anchors(root: pathlib.Path) -> dict[str, set[str]]:
     return anchors
 
 
-def command_names(root: pathlib.Path) -> set[str]:
+def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str]]:
     path = root / COMMAND_TABLE_REL
-    if not path.is_file():
-        return set()
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {row["name"] for row in data.get("commands") or []}
-
-
-def load_known_commands_and_codes(root: pathlib.Path, commands: set[str]) -> tuple[set[str], set[str]]:
-    groups = {name.split(".", 1)[0] for name in commands}
+    rows = json.loads(path.read_text(encoding="utf-8"))["commands"] if path.is_file() else []
+    commands = {row["name"] for row in rows}
     known = set(DOCUMENTED_DOTTED_FIELDS) | commands
-    dotted_str_re = re.compile(r'"([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)"|\'([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)\'')
-    for folder in ("src", "sdk/c/include", "sdk/instrument", "sdk/python", "tools/bench", "sdk/js", "web/src"):
-        base = root / folder
-        if not base.is_dir():
-            continue
-        for fpath in base.rglob("*"):
-            if not fpath.is_file() or fpath.suffix.lstrip(".") not in {"h", "hpp", "cpp", "mm", "py", "ts", "json"}:
-                continue
-            if "__pycache__" in fpath.parts or "node_modules" in fpath.parts:
-                continue
-            try:
-                txt = fpath.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
-            for m in dotted_str_re.finditer(txt):
-                tok = m.group(1) or m.group(2)
-                if tok.split(".", 1)[0] in groups:
-                    known.add(tok)
+
+    # A tool schema path and a blueprint field can look like commands.
+    for row in rows:
+        patch = row.get("args", {}).get("properties", {}).get("patch", {})
+        known.update("patch." + name for name in patch.get("properties", {}))
+    schema = root / SCHEMA_REL
+    if schema.is_file():
+        definitions = json.loads(schema.read_text(encoding="utf-8"))["$defs"]
+        known.update("provenance." + key for key in definitions["provenance"]["properties"])
+
+    publication = root / "sdk/python/caliper/_publish.py"
+    if publication.is_file():
+        for node in ast.parse(publication.read_text(encoding="utf-8")).body:
+            if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id == "INTERPRETATION_TENSORS" and isinstance(node.value, ast.Call)):
+                known.update(ast.literal_eval(node.value.args[0]))
+
+    # The pen accepts a local command before it submits stroke.input.
+    pen = root / "src/runtime/blueprint_runtime/page_pen.h"
+    if pen.is_file():
+        header = strip_comments(pen.read_text(encoding="utf-8"))
+        command = re.search(r'class PagePen\s*\{\s*public:\s*static constexpr const char\* kCommand = "([^"]+)";', header)
+        if command:
+            known.add(command[1])
+
     codes_path = root / CODES_REGISTRY_REL
     if codes_path.is_file():
         try:
@@ -339,7 +342,8 @@ def load_known_commands_and_codes(root: pathlib.Path, commands: set[str]) -> tup
         entries = codes_data.get("entries")
         if isinstance(entries, dict):
             known.update(key for key in entries if isinstance(key, str))
-    return groups, known
+        known.update(codes_data.get("false_positives", {}))
+    return commands, known
 
 
 def load_cli_subcommands(root: pathlib.Path) -> set[str]:
@@ -444,8 +448,8 @@ def check(root: pathlib.Path) -> list[str]:
     anchor_cache: dict[pathlib.Path, set[str] | None] = {}
     virt_pages = virtual_docs_pages(root)
     virt_anchors = virtual_docs_anchors(root)
-    commands = command_names(root)
-    cmd_groups, known_cmds = load_known_commands_and_codes(root, commands)
+    commands, known_cmds = load_known_commands_and_codes(root)
+    cmd_groups = {name.split(".", 1)[0] for name in commands}
     cli_subcmds = load_cli_subcommands(root)
     py_modules, service_ids = load_python_symbols(root)
 
