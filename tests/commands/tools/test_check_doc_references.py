@@ -20,7 +20,7 @@ class CheckDocReferencesTest(unittest.TestCase):
             "mkdocs.yml",
             "site_name: Test\nexclude_docs: |\n  ignored.md\nmarkdown_extensions:\n  - pymdownx.superfences:\n      custom_fences:\n        - format: !!python/name:pymdownx.superfences.fence_code_format\n",
         )
-        self._write("src/cli/cli.h", 'if (arg == "dev") {} else if (arg == "list") {}\n')
+        self._write("registry/cli.toml", '[entries.dev]\nverb="dev"\n[entries.list]\nverb="list"\naliases=["ls"]\n')
         self._write("src/host/real.cpp", "int x = 0;\n")
         self._write(
             "src/core/commands/command_table.json",
@@ -57,6 +57,14 @@ class CheckDocReferencesTest(unittest.TestCase):
 
     def test_valid_references_pass(self):
         self.assertEqual(chk.check(self.root), [])
+
+    def test_cli_alias_comes_from_the_registry(self):
+        self._write("docs/guide.md", "Use `caliper ls`.\n")
+        self.assertEqual(chk.check(self.root), [])
+        self._write("registry/cli.toml", '[entries.list]\nverb="list"\naliases=["show"]\n')
+        problems = chk.check(self.root)
+        self.assertTrue(any("guide.md" in p and "unknown CLI subcommand `caliper ls`" in p
+                            and "show" in p for p in problems), problems)
 
     def test_broken_relative_link_fails(self):
         self._write("docs/guide.md", "# Guide\n\nSee [Missing](missing.md).\n")
