@@ -338,3 +338,30 @@ TEST_CASE("a staged panel never moves the visible scene with the same name" * do
         CHECK(ok(session, "camera.get", {{"panel", "world"}}) == visible);
     });
 }
+
+TEST_CASE("camera.set refuses view and orbit together and preserves the camera" * doctest::test_suite("gpu")) {
+    using blueprint_test::ok;
+    PageSession fixture(blueprint_test::fresh_dir("camera-arguments"));
+    auto& session = *fixture.app.session();
+    fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer([&session] { return &session; }));
+    stage_trace(session);
+    const auto camera = [&] { return ok(session, "camera.get", {{"panel", "world"}}).at("orbit"); };
+    const auto saved = camera();
+    ok(session, "camera.save", {{"panel", "world"}, {"name", "start"}});
+    auto orbit = saved;
+    orbit["distance"] = saved.at("distance").get<double>() * 2;
+    const auto moved = ok(session, "camera.set", {{"panel", "world"}, {"orbit", orbit}}).at("orbit");
+    REQUIRE(moved != saved);
+
+    caliper_builder::CommandInvocation both;
+    both.origin = caliper_builder::CommandOrigin::ui;
+    both.name = "camera.set";
+    orbit["distance"] = saved.at("distance").get<double>() * 3;
+    both.args = {{"panel", "world"}, {"view", "start"}, {"orbit", orbit}};
+    const auto result = session.invoke(std::move(both));
+    CHECK_FALSE(result.ok);
+    CHECK(result.error.code == caliper_codes::kCommandInvalidArgs);
+    CHECK(camera() == moved);
+    ok(session, "camera.set", {{"panel", "world"}, {"view", "start"}});
+    CHECK(camera().at("distance") == saved.at("distance"));
+}

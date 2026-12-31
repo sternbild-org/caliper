@@ -1281,9 +1281,12 @@ void Session::set_host(std::shared_ptr<SessionHost> host) {
     Impl* raw = &im;
     for (const char* name : {"camera.get", "camera.set"})
         im.registry->bind(name, [raw](const CommandContext& ctx) {
+            const auto& inv = ctx.invocation;
+            if (inv.name == "camera.set" && inv.args.contains("view") && inv.args.contains("orbit"))
+                return fail(caliper_codes::kCommandInvalidArgs, "camera.set takes view or orbit.", "args");
             auto h = raw->current_host();
-            return h ? h->camera_command(ctx.invocation.name, ctx.invocation.args)
-                     : fail(caliper_codes::kCommandNotBound, ctx.invocation.name + " needs the app.");
+            return h ? h->camera_command(inv.name, inv.args)
+                     : fail(caliper_codes::kCommandNotBound, inv.name + " needs the app.");
         });
     im.registry->bind("app.info", [raw](const CommandContext&) {
         auto h = raw->current_host();
