@@ -31,6 +31,8 @@ struct ImFont;
 
 namespace sternbild {
 
+inline constexpr char kFontLogPrefix[] = "[fonts] ";
+
 struct Fonts {
     ImFont* ui      = nullptr;   // labels, pane headers, menus, prose
     ImFont* mono    = nullptr;   // data cells, identifiers, paths, the command line
