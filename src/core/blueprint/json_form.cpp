@@ -68,7 +68,7 @@ public:
               const std::string& owner) {
         for (auto it = o.begin(); it != o.end(); ++it) {
             if (it.key() == "x" || contains(allowed, it.key())) continue;
-            sink_.error(caliper_codes::kBlueprintUnknownKey, quote(it.key()) + " is not a key of " + owner + ".",
+            sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key(it.key(), owner),
                         key_path(path, it.key()));
         }
     }
@@ -420,7 +420,7 @@ public:
                      const std::string& owner) {
         for (auto it = o.begin(); it != o.end(); ++it) {
             if (contains(allowed, it.key())) continue;
-            sink_.error(caliper_codes::kBlueprintUnknownKey, quote(it.key()) + " is not a key of " + owner + ".",
+            sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key(it.key(), owner),
                         key_path(path, it.key()));
         }
     }
@@ -1157,7 +1157,7 @@ public:
         for (const char* k : {"distance", "azimuth", "elevation"})
             if (auto n = number(v, k, path)) out[k] = *n;
         if (v.find("x") != v.end())
-            sink_.error(caliper_codes::kBlueprintUnknownKey, "\"x\" is not a key of an orbit table.", key_path(path, "x"));
+            sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key("x", "an orbit table"), key_path(path, "x"));
         return out;
     }
 
@@ -1314,7 +1314,7 @@ public:
                     if (p.primitive == Primitive::ui) {
                         if (!valid_id(s.key())) {
                             sink_.error(caliper_codes::kBlueprintUnknownSlot,
-                                        quote(s.key()) + " is not a valid slot id of a ui panel.", sp);
+                                        quote(s.key()) + kInvalidSlotId, sp);
                             continue;
                         }
                     } else if (!contains(slots_of(p.primitive), s.key())) {
@@ -1359,9 +1359,7 @@ public:
                 for (auto k = opts.begin(); k != opts.end(); ++k) {
                     if (k.key() == "x" || contains(allowed, k.key())) continue;
                     sink_.error(caliper_codes::kBlueprintUnknownOption,
-                                quote(k.key()) + " is not an option of a " + prim_name +
-                                    (allowed.empty() ? std::string("; it takes no options.")
-                                                     : "; its options are " + join(allowed) + "."),
+                                unknown_panel_option(k.key(), prim_name, allowed),
                                 key_path(op, k.key()));
                 }
                 Options& out = p.options;
