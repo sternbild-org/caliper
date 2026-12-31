@@ -1562,12 +1562,12 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.options.legend` | Optional | one of `"auto"` or one of `true`, `false` | auto, true or false; auto shows a legend for two series or more, or a colormap. |
 | `$.options.box` | Optional | string, minLength `4`, maxLength `4` or list of number, minItems `3`, maxItems `3` | scene with entities: the data box, auto or three positive proportions of its x, y and z sides. |
 | `$.options.box[*]` | Each item | number, minimum `0` |  |
-| `$.options.views` | Optional | list of object, maxItems `16` | scene: the saved views, each with a unique name. |
+| `$.options.views` | Optional | list of object, minItems `1`, maxItems `16` | scene: the saved views, each with a unique name. |
 | `$.options.views[*].name` | Required | string, minLength `1`, maxLength `64` | The view's name, unique in the panel. |
-| `$.options.views[*].target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
-| `$.options.views[*].distance` | Optional | number, minimum `0` | The distance from the target. |
-| `$.options.views[*].azimuth` | Optional | number | The orbit's azimuth in degrees. |
-| `$.options.views[*].elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
+| `$.options.views[*].target` | Required | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.options.views[*].distance` | Required | number, minimum `0` | The distance from the target. |
+| `$.options.views[*].azimuth` | Required | number | The orbit's azimuth in degrees. |
+| `$.options.views[*].elevation` | Required | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
 | `$.options.select` | Optional | object | A pick on the panel writes one of its fields into a state variable. |
 | `$.options.select.state` | Required | string, minLength `1`, maxLength `64` | The state variable that the pick writes. |
 | `$.options.select.field` | Required | string, minLength `1`, maxLength `32` | The pick field it writes, such as column, row, index or value. |
@@ -1746,12 +1746,12 @@ If review is necessary, command.needs_approval returns the approval ID at once. 
 | `$.patch.options.legend` | Optional | one of `"auto"` or one of `true`, `false` or null | auto, true or false; auto shows a legend for two series or more, or a colormap. |
 | `$.patch.options.box` | Optional | string, minLength `4`, maxLength `4` or list of number, minItems `3`, maxItems `3` or null | scene with entities: the data box, auto or three positive proportions of its x, y and z sides. |
 | `$.patch.options.box[*]` | Each item | number, minimum `0` |  |
-| `$.patch.options.views` | Optional | list of object, maxItems `16` or null | scene: the saved views, each with a unique name. |
+| `$.patch.options.views` | Optional | list of object, minItems `1`, maxItems `16` or null | scene: the saved views, each with a unique name. |
 | `$.patch.options.views[*].name` | Required | string, minLength `1`, maxLength `64` | The view's name, unique in the panel. |
-| `$.patch.options.views[*].target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
-| `$.patch.options.views[*].distance` | Optional | number, minimum `0` | The distance from the target. |
-| `$.patch.options.views[*].azimuth` | Optional | number | The orbit's azimuth in degrees. |
-| `$.patch.options.views[*].elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
+| `$.patch.options.views[*].target` | Required | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.patch.options.views[*].distance` | Required | number, minimum `0` | The distance from the target. |
+| `$.patch.options.views[*].azimuth` | Required | number | The orbit's azimuth in degrees. |
+| `$.patch.options.views[*].elevation` | Required | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
 | `$.patch.options.select` | Optional | object or null | A pick on the panel writes one of its fields into a state variable. |
 | `$.patch.options.select.state` | Optional | string, minLength `1`, maxLength `64` or null | The state variable that the pick writes. |
 | `$.patch.options.select.field` | Optional | string, minLength `1`, maxLength `32` or null | The pick field it writes, such as column, row, index or value. |
@@ -1904,12 +1904,12 @@ The command can require approval. Use `approval.result` after the decision.
 | `$.panel.options.legend` | Optional | one of `"auto"` or one of `true`, `false` | auto, true or false; auto shows a legend for two series or more, or a colormap. |
 | `$.panel.options.box` | Optional | string, minLength `4`, maxLength `4` or list of number, minItems `3`, maxItems `3` | scene with entities: the data box, auto or three positive proportions of its x, y and z sides. |
 | `$.panel.options.box[*]` | Each item | number, minimum `0` |  |
-| `$.panel.options.views` | Optional | list of object, maxItems `16` | scene: the saved views, each with a unique name. |
+| `$.panel.options.views` | Optional | list of object, minItems `1`, maxItems `16` | scene: the saved views, each with a unique name. |
 | `$.panel.options.views[*].name` | Required | string, minLength `1`, maxLength `64` | The view's name, unique in the panel. |
-| `$.panel.options.views[*].target` | Optional | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
-| `$.panel.options.views[*].distance` | Optional | number, minimum `0` | The distance from the target. |
-| `$.panel.options.views[*].azimuth` | Optional | number | The orbit's azimuth in degrees. |
-| `$.panel.options.views[*].elevation` | Optional | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
+| `$.panel.options.views[*].target` | Required | list of number, minItems `3`, maxItems `3` | The point the orbit looks at. |
+| `$.panel.options.views[*].distance` | Required | number, minimum `0` | The distance from the target. |
+| `$.panel.options.views[*].azimuth` | Required | number | The orbit's azimuth in degrees. |
+| `$.panel.options.views[*].elevation` | Required | number, minimum `-89`, maximum `89` | The orbit's elevation in degrees. |
 | `$.panel.options.select` | Optional | object | A pick on the panel writes one of its fields into a state variable. |
 | `$.panel.options.select.state` | Required | string, minLength `1`, maxLength `64` | The state variable that the pick writes. |
 | `$.panel.options.select.field` | Required | string, minLength `1`, maxLength `32` | The pick field it writes, such as column, row, index or value. |
