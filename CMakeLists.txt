@@ -1125,9 +1125,12 @@ if(BUILD_TESTS)
     add_subdirectory(tests)
     if(TARGET caliper_pages_tests)
         target_sources(caliper_pages_tests PRIVATE src/app/pages/tests/test_stream_status.cpp)
-        if(APPLE)
+        if(TARGET caliper_live_posix)
+            # The list accepts only the stream record of the host platform.
+            target_include_directories(caliper_pages_tests PRIVATE tests)
             target_sources(caliper_pages_tests PRIVATE
-                src/app/pages/tests/platform/test_session_rows_mac.cpp)
+                src/app/pages/tests/platform/test_session_rows_posix.cpp
+                tests/support/platform/stream_file_${_live_os}.cpp)
         endif()
     endif()
     # Only the Mac and Linux display builds supply the network source in libcaliper.

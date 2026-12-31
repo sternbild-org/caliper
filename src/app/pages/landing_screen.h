@@ -36,6 +36,7 @@
 #pragma once
 
 #include "app/shell/demo_workspace.h"
+#include "app/shell/stream_attach.h"
 #include "app/platform/folder_picker.h"
 #include "app/pages/landing_command_editor.h"
 #include "app/pages/landing_demo_model.h"
@@ -151,7 +152,7 @@ public:
         // link, or the http:// page link that caliper.serve() prints. Null
         // hides the link field under the session list. A stream listed from
         // its stream file attaches through it too, with the file's link.
-        std::function<void(const std::string&)> attach_url;
+        std::function<void(caliper_host::StreamAttachRequest)> attach_url;
         // The attached live session, or null. With it the command bar shows
         // the live diamond, its script and Live Page, which calls
         // show_live, as F5 does; its row of the session list reads
@@ -212,7 +213,7 @@ public:
     void draw(const Context& ctx);
 
     // A pending stream occupies the event line until the attempt ends.
-    void set_attaching(const std::string& link, std::function<void()> cancel = {});
+    void set_attaching(const caliper_host::StreamAttachRequest& request, std::function<void()> cancel = {});
 
     // Appends an event to the log (When, Event, Object, Detail; newest first,
     // relative time). `event` is a short verb ("launch", "scanned", "home");

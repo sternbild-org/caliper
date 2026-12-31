@@ -214,7 +214,7 @@ private:
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
     void attach_refused();
-    void begin_stream(const std::string& link, const std::string& managed, bool cancels,
+    void begin_stream(const caliper_host::StreamAttachRequest& request, const std::string& managed,
                       caliper_live::Attachment::StreamReady ready);
     void attach_session(const std::string& token);
     void attach_session_now(const std::string& token);
