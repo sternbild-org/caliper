@@ -3,7 +3,7 @@
 
 Reads:
   - src/runtime/interface_engine/ui_defs.d.luau
-  - src/runtime/interface_engine/ui_colormap.cpp
+  - tools/colors/shared_colors.json
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
   - src/compute/programs/piece_checks.cpp
@@ -32,6 +32,7 @@ import tomllib
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools.boundaries.native_source import strip_comments  # noqa: E402
+from tools.colors import shared_colors  # noqa: E402
 from tools.registry.registry_markdown import md_cell as text_cell  # noqa: E402
 from tools.registry.registry_markdown import md_code  # noqa: E402
 
@@ -44,8 +45,6 @@ SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.d.luau"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
-# The call card takes the colormap names from the same table as the Luau lookup.
-UI_VM_REL = "src/runtime/interface_engine/ui_colormap.cpp"
 
 CONSTANT_RE = re.compile(
     r"^\s*inline constexpr\s+[A-Za-z0-9_:]+\s+(k[A-Za-z0-9_]+)\s*=[^;]+;(?:\s*//\s*(.*))?$"
@@ -614,13 +613,9 @@ def script_types(text: str) -> str:
     return re.sub(r"\breadonly<(\w+)>", r"\1", text)
 
 
-def render_call_card(text: str, colormap_source: str) -> str:
+def render_call_card(text: str, colormaps: list[str]) -> str:
     """Read public module fields, including overloads and named furniture types."""
     text = script_types(text)
-    match = re.search(r"constexpr std::string_view kUiColormapNames\[\] = \{(.*?)\};", colormap_source, re.S)
-    if not match:
-        raise ValueError("no public UI colormap names parsed")
-    colormaps = re.findall(r'"([^"\n]+)"', match.group(1))
     records = dict(re.findall(r"^export type (\w+) = \{\n(.*?)^\}", text, re.M | re.S))
     declarations = list(re.finditer(r"^declare (\w+): (?:\{\n(.*?)^\}|(\w+))", text, re.M | re.S))
     if not declarations:
@@ -666,8 +661,9 @@ def run(root: pathlib.Path, write: bool) -> tuple[list[str], str]:
         return problems, ""
     rendered = render_markdown(parsed)
     try:
+        entries = shared_colors.load_definitions(root)["colormaps"]["entries"]
         card = render_call_card((root / UI_DEFS_REL).read_text(encoding="utf-8"),
-                                (root / UI_VM_REL).read_text(encoding="utf-8"))
+                                [entry["name"] for entry in entries])
     except (OSError, ValueError) as exc:
         return ["%s: %s" % (UI_DEFS_REL, exc)], rendered
     for relative, contents in ((OUTPUT_REL, rendered), (CALL_CARD_REL, card)):
