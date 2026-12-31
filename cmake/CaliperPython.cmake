@@ -7,7 +7,9 @@ execute_process(
     OUTPUT_VARIABLE nanobind_ROOT)
 find_package(nanobind CONFIG REQUIRED)
 
-add_subdirectory(sdk/python)
+# The wheel and CI collect the host and sender modules from this build subdirectory.
+set(CALIPER_PYTHON_SUBDIR sdk/python)
+add_subdirectory(${CALIPER_PYTHON_SUBDIR})
 if(TARGET libcaliper)
     include(src/runtime/embed/python.cmake)
 endif()

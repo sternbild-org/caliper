@@ -16,9 +16,8 @@ if(APPLE)
 
     target_include_directories(_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/python/src)
     target_compile_options(_native PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-    # CI and the wheel collect all extension modules from one directory.
     set_target_properties(_native PROPERTIES
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sdk/python")
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CALIPER_PYTHON_SUBDIR}")
 
     target_link_libraries(_native PRIVATE
         libcaliper

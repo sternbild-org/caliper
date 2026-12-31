@@ -82,6 +82,20 @@ jobs:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
       - &agent-python
         uses: ./.github/actions/agent-python
+      # The Linux jobs use only the Python option. The preset controls Torch and enables the tests.
+      - &python-options
+        name: Python Extension Options
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+
+          with open("pyproject.toml", "rb") as project:
+              defines = tomllib.load(project)["tool"]["scikit-build"]["cmake"]["define"]
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("WHEEL_BUILD_PYTHON=" + defines["CALIPER_BUILD_PYTHON"], file=env)
+              print("WHEEL_WITH_TORCH=" + defines["CALIPER_WITH_TORCH"], file=env)
+              print("WHEEL_BUILD_TESTS=" + defines["BUILD_TESTS"], file=env)
+          PY
       # The source WGSL build uses the Cargo graph in the release build folder.
       - &release-cargo
         id: cargo
@@ -110,10 +124,10 @@ jobs:
           -DCALIPER_SDK_PROBE_DIR="$RUNNER_TEMP/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$RUNNER_TEMP/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$RUNNER_TEMP/cpp-probe"
-          -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
-          -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
+          -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
+          -DCALIPER_BUILDER_TEST_PYTHON="$ACCEPTANCE_PYTHON"
           -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
-          -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$RUNNER_TEMP/agent-py/bin/python"
+          -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_PYTHON"
       # Leave the worker count to Ninja because hosted images have different CPU counts.
       # The checks use the release binaries. Each check runs after this build, also when an earlier check fails.
       - &release-build
@@ -174,7 +188,7 @@ jobs:
         id: agent_python_check
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
-          "$RUNNER_TEMP/agent-py/bin/python" -I -c
+          "$AGENT_PYTHON" -I -c
           "import numpy, pydantic_ai, anthropic, openai, pytest, acp.schema, xdist"
       # The caliper-agent pytest suite (src/agent/sidecar/tests/), including conformance and ACP
       # schema validation. A skip here means CI did not select the agent Python.
@@ -204,10 +218,10 @@ jobs:
           # build_netio.py passes no compiler launcher, thus CMake reads it from the environment.
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
         run: |
-          "$RUNNER_TEMP/acceptance-py/bin/python" tools/package/build_netio.py
-          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
+          "$ACCEPTANCE_PYTHON" tools/package/build_netio.py
+          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
       # Build the Python extension modules (_producer, _native and _live) in a second folder with
-      # CALIPER_WITH_TORCH=OFF so they carry no LibTorch alongside Python's own torch. That folder
+      # the wheel's Torch setting to keep LibTorch separate from Python's own Torch. That folder
       # reuses the WGSL compiler library from cmake-build-release, keeps CALIPER_WITH_BUILDER=ON for
       # the producer sandbox, and copies all three extensions into sdk/python/caliper beside caliper._netio.
       # _native and _live allow test_import.py, test_live_run.py (CPU tests) and test_routing.py
@@ -218,12 +232,12 @@ jobs:
         run: |
           set -e
           # This separate build needs optimized modules in a single output directory. BUILD_TESTS defaults to OFF.
-          cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCALIPER_WITH_TORCH=OFF \
+          cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS="$WHEEL_BUILD_TESTS" \
+            -DCALIPER_WITH_TORCH="$WHEEL_WITH_TORCH" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache \
             -DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a" \
-            -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python"
+            -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
           cmake --build cmake-build-python --target _producer _native _live
           for mod in _producer _native _live; do
             built=$(find cmake-build-python/sdk/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
@@ -233,7 +247,7 @@ jobs:
             fi
             cp "$built" sdk/python/caliper/
           done
-          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
+          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
       # The Python modules add the last objects of this archive. The job macos-long does not build them. Thus
       # only this job saves the archive.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
@@ -267,7 +281,7 @@ jobs:
           # xdist assigns one worker per CPU. A BLAS pool per worker would oversubscribe it.
           OMP_NUM_THREADS: '1'
           VECLIB_MAXIMUM_THREADS: '1'
-        run: &caliper-py-tests '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/caliper_py_tests.py'
+        run: &caliper-py-tests '"$ACCEPTANCE_PYTHON" tools/ci/caliper_py_tests.py'
       # Two default probe intervals (10 steps each) exercise an initial update and its successor.
       # The seeded ten-class example must produce finite losses and
       # improves over 10-class uniform random chance (loss < ln(10), accuracy > 10%).
@@ -281,10 +295,10 @@ jobs:
           set -euo pipefail
           mkdir -p "$CALIPER_DATA_DIR"
           log="$RUNNER_TEMP/mnist-example.log"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m caliper.examples.mnist --help >/dev/null
+          "$ACCEPTANCE_PYTHON" -m caliper.examples.mnist --help >/dev/null
           CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            "$RUNNER_TEMP/acceptance-py/bin/python" -m caliper.examples.mnist --mode none --steps 20 | tee "$log"
-          "$RUNNER_TEMP/acceptance-py/bin/python" - "$log" <<'PY'
+            "$ACCEPTANCE_PYTHON" -m caliper.examples.mnist --mode none --steps 20 | tee "$log"
+          "$ACCEPTANCE_PYTHON" - "$log" <<'PY'
           import math, re, sys
           text = open(sys.argv[1], encoding="utf-8").read()
           m = re.search(
@@ -315,8 +329,8 @@ jobs:
           TRANSFORMERS_OFFLINE: '1'
           PYTHONPATH: sdk/python
         run: |
-          "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._netio"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -p no:cacheprovider tests/commands/interp/test_native_capability.py
+          "$ACCEPTANCE_PYTHON" -c "import caliper._netio"
+          "$ACCEPTANCE_PYTHON" -m pytest -p no:cacheprovider tests/commands/interp/test_native_capability.py
       - if: *python-ready
         name: Interpretation Command Sidecar
         env:
@@ -335,7 +349,7 @@ jobs:
           mkdir -p "$TMPDIR" "$CALIPER_DATA_DIR"
           test -x "$CALIPER_INTERPRET_HOST"
           test -x "$CALIPER_MCP_EXE"
-          "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
+          "$ACCEPTANCE_PYTHON" -m pytest -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
       # Separate named results for the cases that need only the native extensions.
       - name: Native acceptance
         if: *python-ready
@@ -469,7 +483,7 @@ jobs:
           CALIPER_TEST_RUN: '1'
           CALIPER_DATA_DIR: ${{ runner.temp }}/scene-data
           PYTHONPATH: ${{ github.workspace }}/sdk/python
-          CALIPER_PYTHON: ${{ runner.temp }}/acceptance-py/bin/python
+          CALIPER_PYTHON: ${{ env.ACCEPTANCE_PYTHON }}
         run: node scene.mjs --adapter swiftshader --out "$RUNNER_TEMP/scene.png"
       # The app fixture needs Chromium, the native executable and PyArrow.
       # The spec requires SwiftShader. The results reporter rejects a run with no passing case.
@@ -477,7 +491,7 @@ jobs:
         working-directory: web
         env:
           CALIPER_BIN: ${{ github.workspace }}/cmake-build-release/caliper
-          CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
+          CALIPER_PYTHON: ${{ env.AGENT_PYTHON }}
         run: npx playwright test --project=swiftshader --reporter=list,./check-results.mjs test/blueprint-e2e.spec.ts
       # Compare the native fixtures with the WebGPU output. The long job owns the @long cases.
       - name: Browser Layout and Selection
@@ -502,7 +516,7 @@ jobs:
           CALIPER_AGENT_OFFLINE: '1'
           HF_HUB_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
-        run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/ci/check_reach.py record cmake-build-release'
+        run: '"$ACCEPTANCE_PYTHON" tools/ci/check_reach.py record cmake-build-release'
       # Only the job reach reads the inventory. It is no required check, and it names each inventory that is absent.
       - &inventory
         uses: ./.github/actions/upload-report
@@ -701,7 +715,7 @@ jobs:
           log="$RUNNER_TEMP/draw-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DRAW_PARITY_DIR="$out" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-          CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
+          CALIPER_PYTHON="$AGENT_PYTHON" \
             npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
           grep -q "draw parity: ok" "$log"
           grep -q "live tower:" "$log"
@@ -803,7 +817,7 @@ jobs:
         working-directory: web
         env: &long-cases-env
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
-          CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
+          CALIPER_PYTHON: ${{ env.AGENT_PYTHON }}
         run: npx playwright test --project=swiftshader --grep @long --reporter=list,./check-results.mjs test/gpu_marks.spec.ts test/wasm.spec.ts
       - name: Long Browser Cases on the GPU
         if: *long-cases
@@ -982,6 +996,7 @@ jobs:
             tests/install
             tests/commands/platform
             examples/mnist
+            tools/package
             tools/registry
             tools/ci
             tools/shaders
@@ -1004,27 +1019,50 @@ jobs:
           sudo apt-get install -y ninja-build python3-dev python3-venv
           python3 -m venv .venv
           .venv/bin/python - <<'PY'
-          import subprocess, sys, tomllib
+          import json, os, subprocess, sys, tomllib
+          from pathlib import Path
+
+          with open("CMakePresets.json") as source:
+              presets = json.load(source)["configurePresets"]
+          sender, = (p for p in presets if p["name"] == "release-notorch")
+          directory = Path(sender["binaryDir"]).relative_to("${sourceDir}")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"SENDER_BUILD_DIR={directory}", file=env)
+
           with open("pyproject.toml", "rb") as project:
               requirements = tomllib.load(project)["build-system"]["requires"]
           subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
+          PY
+      - *python-options
+      - &linux-wheel-modules
+        name: Linux Wheel Modules
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          from tools.package.package_linux import linux_wheel_modules
+
+          print("LINUX_WHEEL_MODULES=" + " ".join(sorted(linux_wheel_modules())))
           PY
       - name: Protocol, Compute and SDK Tests
         run: |
           # Hosted runners have no GPU. The torch-free preset builds WGSL
           # from source and the CPU tests exercise the wire and sender.
           . .venv/bin/activate
-          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
+          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON"
           cmake --build --preset release-notorch
           # The reach job needs both the registered names and the result of each sender test.
-          python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender
+          python tools/ci/check_reach.py inventory "$SENDER_BUILD_DIR" --profile sender
           mkdir -p "$RUNNER_TEMP/ctest-junit"
           # An empty test selection cannot verify the sender.
           ctest --preset release-notorch --no-tests=error --output-junit "$RUNNER_TEMP/ctest-junit/sender.xml"
-          python tools/ci/check_reach.py record cmake-build-notorch
+          python tools/ci/check_reach.py record "$SENDER_BUILD_DIR"
           # Import the extension files directly to detect unresolved symbols
           # without the optional training packages.
-          PYTHONPATH=cmake-build-notorch/sdk/python python -c 'import _live, _netio, _producer'
+          PYTHONPATH="$SENDER_BUILD_DIR/sdk/python" python - <<'PY'
+          import importlib, os
+
+          for module in os.environ["LINUX_WHEEL_MODULES"].split():
+              importlib.import_module(module)
+          PY
       - *inventory
 
   linux:
@@ -1052,6 +1090,8 @@ jobs:
           python3 -m pip install --target "$RUNNER_TEMP/cli-tools" "uv==$uv_version"
           echo "$RUNNER_TEMP/cli-tools/bin" >> "$GITHUB_PATH"
       - *acceptance-python
+      - *python-options
+      - *linux-wheel-modules
       # The linux prefix also matches linux-asan and linux-tsan. Their
       # instrumented objects cannot serve the release build.
       - id: sccache
@@ -1064,7 +1104,7 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           cmake --preset release-notorch -B "$BUILD_DIR" \
-            -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$RUNNER_TEMP/acceptance-py/bin/python" \
+            -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           # Catch new registrations before the job selects its CPU subset.
           python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
@@ -1074,12 +1114,13 @@ jobs:
       - name: Build
         id: build
         env: *offline
-        run: >-
-          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
-          caliper_platform_tests caliper_machine_budget_tests caliper_renderer_tests caliper_system_tests
-          caliper_gfx_cuda_tests caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
-          caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
-          caliper_no_image_tests _live _netio _producer
+        run: |
+          read -r -a modules <<< "$LINUX_WHEEL_MODULES"
+          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests \
+            caliper_platform_tests caliper_machine_budget_tests caliper_renderer_tests caliper_system_tests \
+            caliper_gfx_cuda_tests caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests \
+            caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests \
+            caliper_no_image_tests "${modules[@]}"
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -1117,7 +1158,12 @@ jobs:
       - name: Install the Python modules
         run: |
           cmake --install "$BUILD_DIR/sdk/python" --component python --prefix "$GITHUB_WORKSPACE/sdk/python"
-          PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._live, caliper._netio, caliper._producer"
+          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" - <<'PY'
+          import importlib, os
+
+          for module in os.environ["LINUX_WHEEL_MODULES"].split():
+              importlib.import_module(f"caliper.{module}")
+          PY
       # The asset tests run npm in a fixture.
       - *browser-node
       - name: Python tests of Caliper Py
