@@ -90,6 +90,31 @@ std::vector<uint8_t> raw_frame_of(uint16_t type, const std::string& meta_json) {
 
 }  // namespace
 
+TEST_CASE("net/wire: a program declaration requires at least the minimum time_ms") {
+    const auto bytes = read_bytes(fixtures() / "v3_2/program_set_pixels.bin");
+    Frame frame;
+    FrameError error;
+    REQUIRE(decode_frame(bytes.data(), bytes.size(), &frame, &error));
+    frame.meta.erase("sections");
+    REQUIRE(frame.meta.has("declaration"));
+    Json declaration = *frame.meta.find("declaration");
+    std::vector<uint8_t> input;
+    auto receive = [&](double time_ms) {
+        declaration.set("limits", Json::object()).set("time_ms", time_ms);
+        frame.meta.set("declaration", declaration);
+        REQUIRE(encode_frame(frame.type, frame.meta, frame.sections, &input, &error, frame.minor));
+        Message message;
+        return decode_bytes(input, &message);
+    };
+
+    // Half the minimum in registry/limits.toml is positive but outside the declared range.
+    constexpr double minimum = 0.01;
+    CHECK(receive(minimum).ok());
+    const auto result = receive(minimum / 2);
+    CHECK(result.status == DecodeResult::Status::BadMessage);
+    CHECK(result.error_code == CALIPER_NET_ERR_BAD_REQUEST);
+}
+
 TEST_CASE("net/wire: control receivers ignore unknown sections and validate input") {
     const float value = 2.0f;
     Section extra;

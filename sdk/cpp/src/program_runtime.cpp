@@ -541,8 +541,7 @@ bool parse_and_validate_piece(const wire::Program& msg, ProgramRecord& p, Json* 
             p.every_min = static_cast<uint32_t>(u);
         }
         if (const Json* tm = drv->find("time_ms"); tm && !tm->is_null()) {
-            if (!tm->is_number() || tm->is_bool() || !std::isfinite(tm->as_double()) || tm->as_double() <= 0.0 ||
-                tm->as_double() > static_cast<double>(CALIPER_NET_PROGRAM_TIME_MS_MAX)) {
+            if (!wire::program_time_ms_ok(*tm)) {
                 return fail(caliper_codes::kProgramOverLimits, "derive.time_ms out of range.");
             }
             p.time_ms = tm->as_double();
@@ -667,8 +666,7 @@ bool parse_and_validate_one_pass(const wire::Program& msg, ProgramRecord& p, Jso
             p.every_min = static_cast<uint32_t>(u);
         }
         if (const Json* tm = lim->find("time_ms"); tm && !tm->is_null()) {
-            if (!tm->is_number() || tm->is_bool() || !std::isfinite(tm->as_double()) || tm->as_double() <= 0.0 ||
-                tm->as_double() > static_cast<double>(CALIPER_NET_PROGRAM_TIME_MS_MAX)) {
+            if (!wire::program_time_ms_ok(*tm)) {
                 return fail(caliper_codes::kProgramOverLimits, "limits.time_ms out of range.");
             }
             p.time_ms = tm->as_double();

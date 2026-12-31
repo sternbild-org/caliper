@@ -488,6 +488,9 @@ struct TimeState {                   // server to viewer
     bool live = false;
 };
 // ---- 3.2 draft: GPU programs (capability "programs"; design/gpu-programs.md, Wire Path) ----
+// A stated time_ms has the same range in a program declaration and a derive half.
+bool program_time_ms_ok(const Json& value);
+
 // The rules of the block "GPU programs and interventions" at the end of _wire.py.
 struct Program {                     // viewer to producer: install or replace (op set) or remove (op remove) one program
     static constexpr uint16_t kType = CALIPER_NET_MSG_PROGRAM;
