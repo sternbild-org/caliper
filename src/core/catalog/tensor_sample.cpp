@@ -1,5 +1,6 @@
 #include <core/catalog/tensor_sample.h>
 
+#include <core/catalog/catalog_entry.h>
 #include "protocol/caliper_codes.gen.h"
 
 #include <cmath>
