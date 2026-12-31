@@ -79,7 +79,7 @@ The schema gives the option names and types. A question mark identifies an optio
 | `legend` | `auto or Boolean` | See [Legends and Scale Bars](annotations.md#legends-and-scale-bars) | A scene accepts only `auto` at runtime. |
 | `select` | `select` | None | A pick writes the value of a [field](scene-entities.md#pick-fields) to a state variable. Use `{ state, field }` with an optional `entity` path. |
 | `box` | `auto or Array (3) of Number (above 0)` | `auto` | The proportions of the [data box](scene-entities.md#data-box) of the entities |
-| `views` | `Array (up to 16) of {name, target?, distance?, azimuth?, elevation?}` | None | A table for each saved camera view |
+| `views` | `Array (1 to 16) of {name, target, distance, azimuth, elevation}` | None | A table for each saved camera view |
 | `x` | `extension` | — | A table of extensions |
 <!-- END checked schemas scene-options -->
 

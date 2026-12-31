@@ -564,11 +564,12 @@
             },
             "views": {
               "type": "array",
+              "minItems": 1,
               "maxItems": 16,
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name"],
+                "required": ["name", "target", "distance", "azimuth", "elevation"],
                 "properties": {
                   "name": { "type": "string", "minLength": 1, "maxLength": 255 },
                   "target": { "$ref": "#/$defs/vec3" },
