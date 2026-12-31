@@ -187,7 +187,7 @@ Error validate_reader_options(ReaderKind reader, const nlohmann::json& options) 
             }
         } else {
             return Error(caliper_codes::kLoaderUnknownKey,
-                         std::string("The ") + reader_name(reader) + " reader has no option `" + key + "`.",
+                         unknown_reader_option(reader, key),
                          "reader." + key);
         }
     }
