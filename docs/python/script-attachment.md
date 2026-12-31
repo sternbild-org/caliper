@@ -26,6 +26,7 @@ Local attachment uses shared memory on macOS Metal, while in-process windows and
 
 A local producer writes a JSON file and makes a socket in the `live/` directory of the Caliper data folder ([Folders and Environment](../reference/folders-and-environment.md)). The data folder defaults to the app-data folder and follows `$CALIPER_DATA_DIR` when set. Session tokens take the form `clp-41222-9f03ab`.
 
+<!-- recipe -->
 ```sh
 ls ~/Library/Application\ Support/Caliper/live/
 ```
@@ -50,6 +51,7 @@ The Sessions section lists both shared-memory sessions and local `caliper.serve(
 
 To attach automatically at app launch, set `CALIPER_AUTOATTACH=<pid>`:
 
+<!-- recipe -->
 ```sh
 CALIPER_AUTOATTACH=41222 CALIPER_WINDOW_SIZE=1440x900 caliper
 ```
@@ -73,6 +75,7 @@ sess.wait_attached(15.0)
 
 Call `caliper.window()` before training to open a Metal window inside the Python process. Because macOS sends window events only to the main thread, run training on a worker thread with `caliper.run()`. Call `caliper.spin()` afterward to hold the window open:
 
+<!-- fragment: Supply the training function, model, optimizer and data loader on a Mac with Metal. -->
 ```python
 caliper.window(1280, 800, title="caliper: mnist")
 result = caliper.run(train, model, optimizer, train_loader)
@@ -85,6 +88,7 @@ A process can open at most one in-process window. See [MNIST](../examples/mnist.
 
 Inside JupyterLab or VS Code notebooks (with the `caliper[notebook]` extra from [Installation](../introduction/installation.md)), `caliper.widget()` and `caliper.controls()` embed live views directly in cell outputs. Each widget connects straight to the loopback WebSocket of `caliper.serve()` and continues updating while a training cell runs:
 
+<!-- fragment: Supply a notebook and a producer for the loss, filter and embedding views. -->
 ```python
 from ipywidgets import HBox, VBox
 
@@ -98,6 +102,7 @@ If no server runs yet, `caliper.widget()` or `caliper.controls()` starts `calipe
 
 Read interactive selections or request a different data view from Python using widget traits:
 
+<!-- fragment: Use the embedding and filter widgets from the preceding cell. -->
 ```python
 print(emb_w.selection)
 filters_w.data_view = {"index": {"filter": 3}}
