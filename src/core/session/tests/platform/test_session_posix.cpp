@@ -59,10 +59,6 @@ struct UpdateFd {
 
 void check_held_python_update(const std::string& name, bool cancel) {
     const std::string python = CALIPER_BUILDER_TEST_PYTHON;
-    if (python.empty()) {
-        MESSAGE("Skipped: CALIPER_BUILDER_TEST_PYTHON is not set, so this case does not run Python.");
-        return;
-    }
     std::function<void()> task;
     Fixture f(name);
     const auto input = f.ws + "/data/in.bin";
@@ -166,20 +162,19 @@ def load(path, out):
 
 }  // namespace
 
-TEST_CASE("a Python loader update keeps the previous recipe and outputs visible during load") {
+TEST_CASE("a Python loader update keeps the previous recipe and outputs visible during load" *
+          doctest::skip(std::string(CALIPER_BUILDER_TEST_PYTHON).empty())) {
     check_held_python_update("python-update-visibility", false);
 }
 
-TEST_CASE("a Python loader update reports its result after refusing cancellation during load") {
+TEST_CASE("a Python loader update reports its result after refusing cancellation during load" *
+          doctest::skip(std::string(CALIPER_BUILDER_TEST_PYTHON).empty())) {
     check_held_python_update("python-update-cancel", true);
 }
 
-TEST_CASE("a failed recipe rollback reports the blocked file and the Python run error") {
+TEST_CASE("a failed recipe rollback reports the blocked file and the Python run error" *
+          doctest::skip(std::string(CALIPER_BUILDER_TEST_PYTHON).empty())) {
     const std::string python = CALIPER_BUILDER_TEST_PYTHON;
-    if (python.empty()) {
-        MESSAGE("Skipped: CALIPER_BUILDER_TEST_PYTHON is not set, so this case does not run Python.");
-        return;
-    }
     Fixture f("loader-rollback");
     const std::string file = f.ws + "/loaders/scores.loader.toml";
     const std::string recipe =
