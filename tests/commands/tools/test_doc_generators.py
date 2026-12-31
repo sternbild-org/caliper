@@ -69,9 +69,9 @@ class TableCellTest(unittest.TestCase):
             piece = gen_piece.render_markdown(dict(defs=definitions, limits=[], arrays={}, enums=[],
                                                    codes=[], bindings=[], used_in_checks=set()))
             check("piece", piece, [value, value, "No", f"pattern {value}; {plain}"], [value, value, value])
-            card = gen_piece.render_call_card(f"declare ui: {{\n    item: {value}\n}}",
-                                              'constexpr std::string_view kUiColormapNames[] = {"gray"};')
+            card = gen_piece.render_call_card(f"declare ui: {{\n    item: {value}\n}}", ["viridis", "magma"])
             check("call card", card, ["ui.item", value], ["ui.item", value])
+            self.assertIn("`viridis`, `magma`.", card.splitlines())
 
             events = {"kinds": {"job": [value]}, "causes": {"job": plain},
                       "records": {"job": {}}, "meanings": {"job": {}}, "ends": [],
@@ -82,8 +82,9 @@ class TableCellTest(unittest.TestCase):
 
     def test_call_card_names_the_option_type_that_a_script_declares(self):
         card = gen_piece.render_call_card("declare ui: {\n    draw: (opts: readonly<DrawOpts>?) -> (),\n}",
-                                          'constexpr std::string_view kUiColormapNames[] = {"gray"};')
+                                          ["greys", "cividis"])
         self.assertIn("(opts: DrawOpts?) -> ()", card)
+        self.assertIn("`greys`, `cividis`.", card.splitlines())
 
     def test_draw_pass_type_alternatives_share_one_cell(self):
         parsed, problems = gen_piece.load_and_check(HERE.parent)
@@ -250,7 +251,8 @@ class PieceGeneratorTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        for rel in (gen_piece.PIECE_H_REL, gen_piece.SCHEMA_REL, gen_piece.LIMITS_REL):
+        for rel in (gen_piece.PIECE_H_REL, gen_piece.SCHEMA_REL, gen_piece.LIMITS_REL,
+                    gen_piece.shared_colors.SOURCE_REL):
             self._write(rel, (HERE.parent / rel).read_text(encoding="utf-8"))
         self._write_pieces_with_selection(
             """\
@@ -264,7 +266,6 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
             'Verdict f() { return fail(kPieceBadManifest, "bad"); }\n',
         )
         self._write(gen_piece.UI_DEFS_REL, "declare canvas: {\n    drag: (id: string) -> (),\n}\n")
-        self._write(gen_piece.UI_VM_REL, 'constexpr std::string_view kUiColormapNames[] = {"greys"};\n')
 
     def tearDown(self):
         self.tmp.cleanup()
