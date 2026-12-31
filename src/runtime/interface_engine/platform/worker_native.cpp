@@ -743,7 +743,8 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
     if (!filter.dropped_effects) ControlPress::acknowledge(std::move(candidate_.activation));
-    worker_->context->slider_edits.present(input_.sliders, candidate_.output.cursor_writes);
+    worker_->context->slider_edits.present(input_.sliders, candidate_.output.cursor_writes,
+        {candidate_.display_states, candidate_.state_reads, candidate_.output.state_writes});
     if (scan_.active()) candidate_.scan.emplace(std::move(scan_));
     shown_ = std::move(candidate_);
     candidate_ = {};

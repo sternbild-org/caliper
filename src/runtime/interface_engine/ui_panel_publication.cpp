@@ -297,7 +297,8 @@ UiPanelPublication::Promotion UiPanelPublication::promote(
         pending_mask_captures.clear();
         scene_provider->set_key_spaces(nullptr);
     }
-    display.host.context.slider_edits.present(display.host.input.sliders, out.cursor_writes);
+    display.host.context.slider_edits.present(display.host.input.sliders, out.cursor_writes,
+        {pending_states, pending_state_reads, out.state_writes});
     clear_pending_upload(browser);
     shown_step = out.source_gate.step;
     shown_revision = pending_revision;
@@ -375,7 +376,8 @@ void UiPanelPublication::publish(const Display& display, Candidate next, bool pu
     shown_scene_sources = scene_snapshot;
     out.shown_step = shown_step;
     holding_last_good_frame = false;
-    display.host.context.slider_edits.present(display.host.input.sliders, res.cursor_writes);
+    display.host.context.slider_edits.present(display.host.input.sliders, res.cursor_writes,
+        {dispatch_snapshot.states, res.state_reads, res.state_writes});
     display.present(candidate, publish_input);
     if (cacheable)
         last_good_frame = std::move(candidate);

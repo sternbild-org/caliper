@@ -4,6 +4,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_draw_surface.h"
+#include "runtime/interface_engine/ui_frame.h"
 #include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_area.h"
@@ -26,6 +27,7 @@
 #include <imgui_internal.h>
 #include <implot.h>
 #include <implot3d.h>
+#include <nlohmann/json.hpp>
 
 #include <array>
 #include <cstddef>
@@ -33,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -61,26 +64,15 @@ public:
     void publish() {
         for (auto& [id, edit] : edits) edit.published = true;
     }
-    // Only a cursor write that survived the snapshot filter can keep an
-    // edit ahead of the data. State and command results belong to the panel.
-    void present(UiSliderDrag& drag, const std::vector<UiCursorWrite>& writes) {
-        if (!writes.empty()) publish();
-        if (!live) return;
-        const auto& request = live->request;
-        if (request.sequence && !request.changed && !writes.empty() && writes.back().step) {
-            for (auto& track : live->tracks) {
-                if (track.id != request.id) continue;
-                // A step slider can return an adjusted step. A slider in
-                // other units (such as a history index) keeps its own value.
-                const double step = static_cast<double>(*writes.back().step);
-                const bool steps = track.shown == live->step && track.lo <= step && step <= track.hi;
-                track.value = steps ? step : request.value;
-                edits[track.id] = {track.value, true};
-            }
-        }
-        drag.publish(std::move(*live));
-        live.reset();
-    }
+    // The display thread borrows the draw inputs and filtered writes until present returns.
+    struct PageState {
+        const nlohmann::json& input;
+        const std::set<std::string>& reads;
+        const std::vector<UiStateWrite>& writes;
+
+        bool accepts(double shown, double requested) const;
+    };
+    void present(UiSliderDrag& drag, const std::vector<UiCursorWrite>& cursors, const PageState& state);
     void discard(UiSliderDrag& drag) {
         if (live) drag.discard(*live);
         live.reset();

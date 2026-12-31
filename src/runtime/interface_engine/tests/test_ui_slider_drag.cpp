@@ -142,13 +142,16 @@ struct SliderPage {
 return { draw = function(_ctx: UiContext)
     local step = cursor.get().step
     if state.get("hide") then return end
-    local next, changed = ui.SLIDER("Step", step, 1, 9)
+    local value = state.get("value")
+    local next, changed = ui.SLIDER("Step", value or step, 1, 9)
     if state.get("count_ends") and ui.item_deactivated_after_edit() then
         state.set("ends", state.get("ends") + 1)
     end
     if changed then
         if state.get("refuse") then
             if state.get("report") then state.set("reported", true) end
+        elseif value then
+            state.set("value", next)
         else
             cursor.set(if state.get("adjust") then 6 else next)
         end
@@ -439,6 +442,41 @@ TEST_CASE("ui_piece: an uninterrupted slider drag preserves its cursor write seq
         REQUIRE(page.writes.size() == 2);
         CHECK(page.writes[0] == 2);
         CHECK(page.writes[1] == 8);
+    }
+}
+
+TEST_CASE("ui_piece: a page state write keeps the slider handle until the next complete draw") {
+    SliderPage page;
+    page.input.states["value"] = 4;
+    page.prepare();
+    const auto four = page.number();
+    page.pointer = page.at(8);
+    const auto reply = page.publish();
+    REQUIRE(reply.state_writes.size() == 1);
+    REQUIRE(reply.state_writes.front().id == "value");
+    REQUIRE(page.input.states.at("value") == 8);
+    CHECK(page.writes.empty());
+    page.check_handle(8);
+    CHECK(page.number() == four);
+
+    page.down = false;
+    SUBCASE("the script reads the new state") {
+        page.hold();
+        page.check_handle(8);
+        CHECK(page.number() == four);
+        page.scene.release();
+        CHECK(page.publish().state_writes.empty());
+        page.check_handle(8);
+        CHECK(page.number() != four);
+    }
+    SUBCASE("the script supplies the previous value again") {
+        page.input.states["value"] = 4;
+        page.hold();
+        page.check_handle(8);
+        page.scene.release();
+        CHECK(page.publish().state_writes.empty());
+        page.check_handle(4);
+        CHECK(page.number() == four);
     }
 }
 
