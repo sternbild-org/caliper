@@ -201,6 +201,38 @@ TEST_CASE("ui_piece: a key that the type of a table does not declare is a findin
         CHECK(places(body) == std::vector<Place>{});
 }
 
+TEST_CASE("ui_piece: a call with several overloads takes a value of type any") {
+    const auto check = [](const std::string& body) {
+        return caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n" + body + "\nend }\n");
+    };
+    for (const char* call : {
+             "plot.line('p', { 1 }, state.get('v'))",
+             "plot.line('p', state.get('v'), { 1 })",
+             "plot.scatter('p', state.get('v'))",
+             "plot.scatter('p', state.get('v'), state.get('v'))",
+             "plot.bars('p', state.get('v'))",
+             "plot.bars('p', { 1 }, state.get('v'))",
+             "plot.shaded('p', { 1 }, { 1 }, state.get('v'))",
+         }) {
+        CAPTURE(call);
+        const auto accepted = check(call);
+        CHECK_MESSAGE(accepted.ok(), accepted.diagnostic.message);
+    }
+    // The other arguments keep their check.
+    for (const char* call : {
+             "plot.line('p', state.get('v'), true)",
+             "plot.line('p', true, state.get('v'))",
+             "plot.bars(1, state.get('v'))",
+             "plot.shaded('p', { 1 }, true, state.get('v'))",
+         }) {
+        CAPTURE(call);
+        const auto refused = check("plot.bars('p', state.get('v'))\n" + std::string(call));
+        CHECK(refused.diagnostic.code == caliper_codes::kPieceUiTypeError);
+        CHECK(refused.diagnostic.line == 3);
+    }
+}
+
 TEST_CASE("ui_piece: a piece loads only with the scene option values that a draw accepts") {
     // The option stands on line 4.
     const auto script = [](const std::string& option) {
@@ -233,5 +265,56 @@ TEST_CASE("ui_piece: a piece loads only with the scene option values that a draw
             for (const char* accepted : {key == "up" ? "\"y\"" : "\"pan_zoom\"", key == "up" ? "\"z\"" : "\"orbit\""})
                 CHECK_MESSAGE(refused.message.find(accepted) != std::string::npos, refused.message);
         }
+    }
+}
+
+TEST_CASE("ui_piece: plot calls take typed lists and state values") {
+    const auto check = [](const std::string& body) {
+        return caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n" + body + "\nend }\n");
+    };
+    for (const char* call : {
+             "plot.line('loss', { 1, 2 }, state.get('values'))",
+             "local xs = { 1, 2 } local ys: any = state.get('values') plot.line('l', xs, ys)",
+             "local xs: any = state.get('values') plot.line('l', xs, { 1, 2 })",
+             "local ys: any = state.get('values') plot.line('l', ys)",
+             "local xs = { 1, 2 } local ys: any = state.get('values') plot.line('l', xs, ys, { color = 1 })",
+             "local xs = { 1, 2 } local ys: { number } = state.get('values') plot.line('l', xs, ys)",
+             "plot.heatmap('map', state.get('values'), 2, 2)",
+             "ui.image('map', state.get('values'), 2, 2)",
+             "plot.scatter('p', { 1 }, { 2 })",
+             "plot.bars('p', { 1 })",
+             "plot.shaded('p', { 1 }, { 2 }, 0)",
+             "local function pair(): (any, { number }) return state.get('v'), { 2 } end plot.line('p', pair())",
+         }) {
+        CAPTURE(call);
+        const auto accepted = check(call);
+        CAPTURE(accepted.diagnostic.code);
+        CAPTURE(accepted.diagnostic.line);
+        CHECK_MESSAGE(accepted.ok(), accepted.diagnostic.message);
+    }
+
+    // The assignment on line 3 is the first error after the plot.
+    const auto assignment = check("plot.line('loss', { 1, 2 }, state.get('values'))\n"
+                                  "local x: number = false\nplot.line('loss')");
+    CHECK(assignment.diagnostic.code == caliper_codes::kPieceUiTypeError);
+    CHECK(assignment.diagnostic.line == 3);
+}
+
+TEST_CASE("ui_piece: invalid plot arguments keep their type error") {
+    for (const char* body : {
+             "plot.line('loss', state.get('values'), true)",
+             "plot.line('loss', { 1, 2 }, true)",
+             "plot.line('loss', 'source', { 1, 2 }, { color = 1 })",
+             "plot.line('loss')",
+             // The last expression supplies both arguments, including the invalid boolean.
+             "local function pair(): (any, boolean) return state.get('v'), true end plot.line('p', pair())",
+         }) {
+        CAPTURE(body);
+        const auto refused = caliper_ui::check_and_compile_ui_piece(
+            "return { draw = function(_ctx: UiContext): ()\n" + std::string(body) + "\nend }\n");
+        CHECK(refused.diagnostic.code == caliper_codes::kPieceUiTypeError);
+        CHECK_FALSE(refused.diagnostic.message.empty());
+        CHECK(refused.diagnostic.line == 2);
     }
 }
