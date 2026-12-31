@@ -1,8 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "composite": false,
-    "outDir": "dist"
+    "composite": false
   },
-  "include": ["index.ts"]
+  "include": ["entry/*.ts"]
 }

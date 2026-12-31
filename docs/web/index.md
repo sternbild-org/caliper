@@ -13,6 +13,11 @@ flowchart LR
     app["Caliper App"] -->|GET /v0/blueprint| bp["Blueprint Page"]
 ```
 
+## Package Entry Points
+
+The private [Caliper JS package](../development/caliper-js-package.md#entry-points) registers the two live elements when a browser imports `@caliper/view`.
+The `protocol`, `colors` and `client` entry points work without a DOM.
+
 ## Browser Architecture
 
 View elements draw snapshots or series samples from the producer. The browser runs no model code and no tensor reduction. In automatic mode, a supported single view can use WebAssembly when the browser supplies a WebGPU adapter and the module loads. Otherwise, `<caliper-view>` draws heatmaps, images, point clouds, series, and histograms with Canvas 2D in TypeScript.

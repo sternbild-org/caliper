@@ -1,19 +1,33 @@
 # Caliper JS Package
 
-The private `@caliper/view` workspace has one ES module entry point. The module exports the names from `sdk/js/index.ts`.
+The private `@caliper/view` workspace lists its public entry points in the `exports` map of `sdk/js/package.json`.
+The root module exports the names from `sdk/js/index.ts`.
 In a browser, the module registers both [live elements](../web/browser-elements.md).
 Node can import the module without a DOM. Use a browser to create the elements.
+
+## Entry Points
+
+Use `@caliper/view` for the two elements, the stream client and replay.
+The other entry points work without a DOM and register no elements.
+
+- Use `@caliper/view/protocol` for the wire codec, message constants, command types and generated wire names, codes and versions.
+- Use `@caliper/view/colors` for the palette and colormap functions.
+- Use `@caliper/view/client` for `connect`, the `StreamClient` type and the audio query check.
+  The `hasAdapter` function checks for a WebGPU adapter before the first mount.
+  The `LOADER_FILE` constant gives the file name of the loader in the app bundle.
+
+Each file in `sdk/js/entry/` exports names from the modules that own them. All other package paths are private.
 
 ## Build Outputs
 
 Run `npm ci` at the repository root. Then run `npm run build -w sdk/js`.
 This command runs `sdk/js/build.mjs`. You can also run `node sdk/js/build.mjs` from the repository root.
 The [app build](setup-and-build.md#caliper-js-bundles) writes four bundles to `build/js/dist/`.
-The script also writes the package module and its declarations to the `dist/` folder under `sdk/js/`.
+The script also empties the `dist/` folder under `sdk/js/`. Then it writes the package modules and their declarations there.
 The package uses ES2022 to match the app bundle.
 
-The archive contains `package.json`, `dist/index.js` and the TypeScript declarations for the entry point and its dependencies.
-The `types` condition selects `dist/index.d.ts`. The `import` condition selects `dist/index.js`.
+The archive contains `package.json`, the ES modules and the TypeScript declarations for each entry point and its dependencies.
+For each entry point, `types` selects its declaration in `dist/entry/` and `import` selects its module in `dist/`.
 The registry checks the manifest and the workspace entry in `package-lock.json` against `entries.product` in `registry/versions.toml`.
 
 The notebook widgets and the replay shell use separate app bundles.
@@ -34,7 +48,7 @@ If the selected loader fails, the element keeps its [renderer fallback](../web/w
 After the build, run `node tools/package/check-js.mjs` at the repository root.
 The script runs `npm pack` and installs the local archive in an empty temporary project.
 Both npm commands run offline. TypeScript checks a consumer file with the installed declarations.
-Node runs the same file and resolves the package entry point. The script removes the project and archive when the check ends.
+Node runs the same file and resolves each package entry point. The script removes the project and archive when the check ends.
 
 Use `node tools/package/check-js.mjs --browser` to include the browser check.
 The test in `tests/install/js-package.mjs` uses the Chromium headless shell from the [browser tests](testing.md#views-suite).

@@ -1,14 +1,14 @@
 // Build the app bundles and the private Caliper JS package from the same sources.
 import * as esbuild from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const common = { absWorkingDir: here, bundle: true, format: 'esm', target: 'es2022' };
 const dist = path.join(here, '../../build/js/dist');
-const { name } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
+const { name, exports: entries } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
 const banner = { js: `/* ${name}, Apache License 2.0 */` };
 await esbuild.build({
   ...common,
@@ -22,6 +22,9 @@ await esbuild.build({
   minify: true, legalComments: 'none', logLevel: 'warning', banner,
 });
 
+// The type check also writes to dist/, and the archive takes each module and declaration there.
+rmSync(path.join(here, 'dist'), { recursive: true, force: true });
+
 // Resolve the workspace compiler even when Node runs this script outside npm.
 const typescript = new URL(import.meta.resolve('typescript/package.json'));
 const { bin } = JSON.parse(readFileSync(typescript, 'utf8'));
@@ -31,7 +34,7 @@ execFileSync(process.execPath, [tsc, '-p', 'tsconfig.package.json'], { cwd: here
 const element = path.join(here, 'element.ts');
 await esbuild.build({
   ...common,
-  entryPoints: ['index.ts'],
+  entryPoints: ['entry/index.ts'],
   inject: ['./node-dom.mjs'],
   outfile: 'dist/index.js',
   // Only the package has its own asset folder. Its adapter delegates to the
@@ -44,4 +47,11 @@ await esbuild.build({
       });
     },
   }],
+});
+
+// The other entry points need neither the DOM bindings nor the asset adapter.
+await esbuild.build({
+  ...common,
+  entryPoints: Object.keys(entries).filter(key => key !== '.').map(key => `entry/${key.slice(2)}.ts`),
+  outdir: 'dist',
 });

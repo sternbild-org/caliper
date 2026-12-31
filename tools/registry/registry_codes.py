@@ -564,6 +564,8 @@ def _iter_codes_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]
                 for d in dirs
                 if d not in reg.ENV_SKIP_DIR_PARTS
                 and d != "tests"
+                # The package build copies registered codes into bundles and type declarations.
+                and (rel_dir / d).parts != ("sdk", "js", "dist")
                 and (rel_dir / d).parts[:4] != ("sdk", "python", "caliper", "_web")
             )
             for fname in sorted(files):

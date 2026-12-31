@@ -5,7 +5,7 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "noEmit": false,
-    "outDir": "../../build/js/types"
+    "outDir": "dist"
   },
   "include": ["**/*.ts"],
   "exclude": ["tests", "playwright.config.ts", "node_modules", "dist"]
