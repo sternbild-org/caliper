@@ -148,6 +148,10 @@ inline constexpr std::uintmax_t kMaxBlueprintManifestBytes = 64 * 1024;
 // The largest blueprint file: the blueprint format's limit of 512 KiB (blueprint.too_large).
 inline constexpr std::uintmax_t kMaxBlueprintFileBytes = 512 * 1024;
 
+inline std::string oversized_blueprint_file(const std::string& name) {
+    return "blueprint file " + name + " is larger than 512 KiB";
+}
+
 // True when this build validates kind = "blueprint" instruments (it was built with the
 // builder's blueprint library); false when every kind = "blueprint" instrument is Refused.
 bool blueprint_runtime_available();

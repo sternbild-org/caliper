@@ -1,4 +1,5 @@
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/instrument_host/platform/loader.h"
 #include "protocol/platform/process.h"
 #include "core/workspace/workspace_files.h"
@@ -310,7 +311,7 @@ std::string blueprint_file_problem(const std::string& blueprint_path,
     if (!fs::is_regular_file(st)) return "blueprint file " + name + " is not a regular file";
     const std::uintmax_t size = fs::file_size(p, ec);
     if (ec) return "blueprint file " + name + " could not be read";
-    if (size > kMaxBlueprintFileBytes) return "blueprint file " + name + " is larger than 512 KiB";
+    if (size > kMaxBlueprintFileBytes) return oversized_blueprint_file(name);
     return {};
 }
 
@@ -457,7 +458,7 @@ ManifestResult read_bounded_manifest(const fs::path& path, const fs::path& root)
     std::string text;
     const auto ec = caliper_workspace::read_regular(root, path.lexically_relative(root), kMaxBlueprintManifestBytes, text);
     if (ec == std::errc::file_too_large) return manifest_failure("manifest is larger than 64 KiB");
-    if (ec) return manifest_failure("manifest unreadable: " + path.string());
+    if (ec) return manifest_failure(detail::kManifestUnreadablePrefix + path.string());
     if (longest_dotted_key(text) > 32)
         return manifest_failure("manifest has a dotted key of more than 32 parts");
     return parse_manifest_text(text);
