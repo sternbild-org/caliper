@@ -76,6 +76,10 @@ struct Chain {
 
 bool is_served(RootKind k) { return k == RootKind::served_tensor || k == RootKind::served_table; }
 
+bool source_absent(const Error& err) {
+    return err.code == caliper_codes::kResolveUnavailable || err.code == caliper_codes::kResolveWaiting;
+}
+
 // Returns true if catalog is not a live:program.* view or names a declared producer
 // program in blueprint (or an operator program).
 bool waiting_is_declared_program(const blueprint::Blueprint& blueprint, std::string_view catalog) {
@@ -402,9 +406,14 @@ public:
             data.column = parts.column;
             bool served = false;
             if (Error err = fill(*panel, data, &served, &out.text_columns[binding])) {
-                out.error = std::move(err);
-                if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
-                return out;
+                // A missing value leaves the field null. Only the panel's slots
+                // and entities decide whether it has data to show.
+                if (!source_absent(err)) {
+                    out.error = std::move(err);
+                    if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
+                    return out;
+                }
+                if (served) data.generation = sources_->generation(chain_of(data.source).catalog);
             }
             if (served) out.generation = mix_generation(out.generation, data.generation);
         }
@@ -431,7 +440,7 @@ public:
         // First, what each tabular root must give, so that each is read once.
         for (const BoundSlot& b : bound)
             if (Error err = note_binding(*panel, b.slot, b.binding)) {
-                if (err.code == caliper_codes::kResolveUnavailable || err.code == caliper_codes::kResolveWaiting) continue;
+                if (source_absent(err)) continue;
                 out.error = err;
                 if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
                 return out;
@@ -451,7 +460,7 @@ public:
             bool slot_served = false;
             Error err = fill(*panel, data, &slot_served);
             if (err && slot_served) data.generation = sources_->generation(c.catalog);
-            const bool absent = err.code == caliper_codes::kResolveUnavailable || err.code == caliper_codes::kResolveWaiting;
+            const bool absent = source_absent(err);
             const bool on_demand = optional_unavailable && !c.error && caliper::is_on_demand_catalog(c.catalog) &&
                                    (!err || absent);
             out.sources.push_back({data.source, data.slot,
