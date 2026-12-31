@@ -611,6 +611,14 @@ The component tables list the files of each module. Each path starts at the repo
 | `surface` | The operator surface (design/instrument-interface.md, Surface Operator): pools a row-major (rows, cols) tensor into a height field of out\_rows by out\_cols cells, blocks of factor by factor cells, skipping NaN values; a block of NaN values gives NaN. | `src/core/operators/wgsl/surface.wgsl` | One invocation computes one cell, visiting rows then columns as the CPU reference does (compute/programs/operator\_kernels.h). |
 <!-- END generated module_map src/core/operators -->
 
+**`src/core/text/`**
+
+<!-- BEGIN generated module_map src/core/text -->
+| Component | Purpose | Files | Contract |
+|---|---|---|---|
+| `bound_text` | caliper\_builder::text: the format language of bound texts (design/instrument-interface.md, section Bound Text). | `src/core/text/bound_text.h`, `src/core/text/bound_text.cpp`, `src/core/text/tests/test_bound_text.cpp` | text = { literal \| "{{" \| "}}" \| field } field = "{" name \[ ":" format \] "}" format = \[ "," \] \[ "." digits \] ( "d" \| "f" \| "e" \| "g" \| "%" \| "s" ) \| "si" \[ "." digits \] The parser and formatter count Unicode code points. When the output exceeds its limit, the last character is an ellipsis. The language has no expressions. It needs no ImGui and no platform code, so that the browser's blueprint runtime can build it to WebAssembly. The functions are defined in src/core/text/bound\_text.cpp. Nothing here throws. |
+<!-- END generated module_map src/core/text -->
+
 ## Caliper Py, Interpretability, and Tools
 
 The base modules of Caliper Py supply the contracts that the optional `caliper.interp` package uses.
