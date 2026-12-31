@@ -971,6 +971,7 @@ void ControlsState::begin_step(std::optional<int64_t> step_number) {
 
 void ControlsState::checkpoint(const std::function<void()>& at_end) {
     bool publish = false;
+    bool step_report = true;
     bool should_pause = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -984,6 +985,7 @@ void ControlsState::checkpoint(const std::function<void()>& at_end) {
                 state_ = CALIPER_NET_RUN_PAUSING;
             }
             publish = true;
+            step_report = false;   // the frame also shows the steps that are left
         } else if (state_ == CALIPER_NET_RUN_RUNNING) {
             if ((!reported_step_.has_value() || *reported_step_ != step_n_) &&
                 (!last_step_broadcast_.has_value() ||
@@ -992,7 +994,7 @@ void ControlsState::checkpoint(const std::function<void()>& at_end) {
             }
         }
     }
-    if (publish) broadcast_controls();
+    if (publish) publish_controls(step_report);
     service_work();
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -1018,7 +1020,7 @@ void ControlsState::flush_step_if_due(bool force) {
             }
         }
     }
-    if (publish) broadcast_controls();
+    if (publish) publish_controls(/*step_report=*/true);
 }
 
 void ControlsState::on_control(ConnId conn, const wire::Control& msg) {
@@ -1248,7 +1250,7 @@ void ControlsState::deliver_selection_snapshot(const std::function<void(const wi
     }
 }
 
-void ControlsState::broadcast_controls() {
+void ControlsState::publish_controls(bool step_report) {
     std::lock_guard<std::mutex> publish(publish_mu_);
     std::function<void(const wire::Message&, const std::string&)> broadcast_fn;
     wire::Controls msg;
@@ -1256,6 +1258,7 @@ void ControlsState::broadcast_controls() {
         std::lock_guard<std::mutex> lk(mu_);
         broadcast_fn = hooks_.broadcast;
         if (!broadcast_fn) return;
+        if (step_report && reported_step_ == step_n_) return;
         msg = build_controls_msg_locked();
         last_step_broadcast_ = std::chrono::steady_clock::now();
         if (state_ != CALIPER_NET_RUN_NONE) {
