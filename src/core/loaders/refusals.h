@@ -11,6 +11,7 @@
 namespace caliper_builder {
 namespace detail {
 
+inline constexpr int kMaxImageChannels = 4;
 inline constexpr char kImageChannelsError[] = "`channels` is 0, 1, 2, 3 or 4.";
 
 // loader.pickle_refused, with the message of the contracts: the safe routes are
