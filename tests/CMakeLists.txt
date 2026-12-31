@@ -928,6 +928,18 @@ add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=l
 set_tests_properties(caliper_gfx_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 24 RESOURCE_LOCK gpu
     ENVIRONMENT "CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
 
+if(TARGET caliper_draw AND (APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)))
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/scene_compile.cpp)
+    if(APPLE)
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/scene_renderer_mac.cpp)
+    else()
+        target_sources(caliper_gfx_tests PRIVATE support/gfx/platform/scene_renderer_linux.cpp)
+    endif()
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_draw)
+    set_property(TEST caliper_gfx_tests APPEND PROPERTY ENVIRONMENT
+        "CALIPER_LOAD_LOG=${CMAKE_CURRENT_BINARY_DIR}/scene-compile.tsv")
+endif()
+
 # caliper_gfx_texture_tests: the texture path's rows of the graphics suite (tests/interface/gfx/
 # gfx_texture_path.mm). Each case puts a tensor into a texture through the tensor bridge, an embed
 # view or a heatmap or image live view of an offscreen core and reads it back, against the

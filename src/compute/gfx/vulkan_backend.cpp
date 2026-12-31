@@ -1,6 +1,7 @@
 // Vulkan compute and optional graphics on one ordered queue. The core validates handles and ranges.
 #include "compute/gfx/vulkan_backend.h"
 #include "compute/gfx/backend_impl.h"
+#include "compute/gfx/program_factory.h"
 #include "compute/gfx/vulkan_graphics.h"
 
 #include <algorithm>
@@ -178,6 +179,159 @@ struct PipelineObjects {
 
 #include "compute/gfx/vulkan_render.inc"
 
+std::shared_ptr<ProgramObjects> build_program(const std::shared_ptr<VulkanDevice>& device,
+                                              const GraphicsPipelines* graphics, const ProgramDesc& desc,
+                                              std::string* error) {
+    const auto& d = *device;
+    auto program = std::make_shared<ProgramObjects>();
+    program->device = device;
+    for (uint32_t i = 0; i < desc.entry_count; ++i) {
+        const auto& entry = desc.entries[i];
+        if (!graphics && entry.stage != kStageCompute) {
+            *error = "the headless Vulkan backend accepts compute entries";
+            return {};
+        }
+        if (entry.spirv || entry.spirv_bytes) {
+            auto& module = program->entries[{entry.stage, entry.name}];
+            if (!program->compile(entry.spirv, entry.spirv_bytes, module, error)) return {};
+        } else if (!program->shader && !program->compile(desc.spirv, desc.spirv_bytes, program->shader, error)) {
+            return {};
+        }
+    }
+    if (!descriptor_limits(desc, d.properties.limits)) {
+        *error = "the program exceeds the device descriptor limits";
+        return {};
+    }
+    std::array<std::vector<VkDescriptorSetLayoutBinding>, kMaxBindGroups> bindings;
+    uint32_t group_count = 0;
+    for (uint32_t i = 0; i < desc.binding_count; ++i) {
+        const BindingDesc& b = desc.bindings[i];
+        if (!graphics && (!is_buffer_binding(b.type) || b.stages != kStageCompute)) {
+            *error = "the headless Vulkan backend accepts compute buffer bindings";
+            return {};
+        }
+        if ((b.stages & kStageFragment) &&
+            (b.type == BindingType::StorageReadWrite || b.type == BindingType::StorageTexture) &&
+            !graphics->features.fragmentStoresAndAtomics) {
+            *error = "writable fragment resources require fragmentStoresAndAtomics";
+            return {};
+        }
+        if (b.type == BindingType::StorageTexture && b.storage_format == Format::RG32Uint &&
+            !graphics->features.shaderStorageImageExtendedFormats) {
+            *error = "RG32Uint storage requires shaderStorageImageExtendedFormats";
+            return {};
+        }
+        bindings[b.group].push_back({b.binding, descriptor_type(b), 1, shader_stages(b.stages), nullptr});
+        group_count = std::max(group_count, uint32_t(b.group) + 1);
+    }
+    VkResult result;
+    for (uint32_t group = 0; group < group_count; ++group) {
+        auto& entries = bindings[group];
+        std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+            return a.binding < b.binding;
+        });
+        // Include empty sets for holes in the WGSL group indices.
+        VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        set.bindingCount = uint32_t(entries.size());
+        set.pBindings = entries.data();
+        result = d.vk.vkCreateDescriptorSetLayout(d.device, &set, nullptr, &program->groups[group]);
+        if (result != VK_SUCCESS) { *error = result_message("vkCreateDescriptorSetLayout", result); return {}; }
+    }
+    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layout.setLayoutCount = group_count;
+    layout.pSetLayouts = program->groups.data();
+    result = d.vk.vkCreatePipelineLayout(d.device, &layout, nullptr, &program->layout);
+    if (result != VK_SUCCESS) { *error = result_message("vkCreatePipelineLayout", result); return {}; }
+    return program;
+}
+
+std::shared_ptr<PipelineObjects> build_render(GraphicsPipelines& graphics, VkPipelineCache cache,
+                                              const std::shared_ptr<ProgramObjects>& program,
+                                              const ProgramInfo& layout, const RenderPipelineDesc& desc,
+                                              std::string* error) {
+    uint32_t outputs = desc.id_target ? 2 : 1;
+    for (const auto& b : layout.bindings) {
+        if (!(b.stages & kStageFragment)) continue;
+        if (b.type == BindingType::Storage || b.type == BindingType::StorageReadWrite ||
+            b.type == BindingType::StorageTexture) ++outputs;
+    }
+    if (outputs > program->device->properties.limits.maxFragmentCombinedOutputResources) {
+        *error = "the pipeline exceeds the device limit for fragment resources and color attachments";
+        return {};
+    }
+    auto pipeline = std::make_shared<PipelineObjects>();
+    pipeline->program = program;
+    if (!graphics.create_pipeline(*pipeline, desc, cache, error)) return {};
+    return pipeline;
+}
+
+std::shared_ptr<PipelineObjects> build_compute(VkPipelineCache cache, const std::shared_ptr<ProgramObjects>& program,
+                                               const ProgramInfo& layout, const ComputePipelineDesc& desc,
+                                               std::string* error) {
+    const auto& d = *program->device;
+    const EntryInfo* entry = layout.entry(desc.entry, kStageCompute);
+    uint64_t invocations = 1;
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        if (!entry->workgroup_size[axis] || entry->workgroup_size[axis] > d.properties.limits.maxComputeWorkGroupSize[axis]) {
+            *error = "the workgroup size exceeds the device limits";
+            return {};
+        }
+        invocations *= entry->workgroup_size[axis];
+    }
+    if (invocations > d.properties.limits.maxComputeWorkGroupInvocations) {
+        *error = "the workgroup invocation count exceeds the device limit";
+        return {};
+    }
+    auto pipeline = std::make_shared<PipelineObjects>();
+    pipeline->program = program;
+    VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    info.stage.module = pipeline->program->module(kStageCompute, desc.entry);
+    info.stage.pName = desc.entry;
+    info.layout = pipeline->program->layout;
+    VkResult result = d.vk.vkCreateComputePipelines(d.device, cache, 1, &info,
+                                                  nullptr, &pipeline->pipeline);
+    if (result != VK_SUCCESS) { *error = result_message("vkCreateComputePipelines", result); return {}; }
+    return pipeline;
+}
+
+// Copy the device facts on the frame. The worker owns every render pass and cache it uses.
+class VulkanPrograms final : public ProgramFactory {
+public:
+    VulkanPrograms(std::shared_ptr<VulkanDevice> device, const Limits& limits, const Graphics& source)
+        : ProgramFactory(device.get(), limits), device_(std::move(device)), graphics_(*device_) {
+        graphics_.features = source.features;
+        graphics_.format_properties = source.format_properties;
+    }
+
+    ~VulkanPrograms() override {
+        if (cache_) device_->vk.vkDestroyPipelineCache(device_->device, cache_, nullptr);
+    }
+
+private:
+    std::shared_ptr<void> make_program(const ProgramDesc& desc, std::string* error) override {
+        if (!cache_) {
+            VkPipelineCacheCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+            const auto result = device_->vk.vkCreatePipelineCache(device_->device, &info, nullptr, &cache_);
+            if (result != VK_SUCCESS) { *error = result_message("vkCreatePipelineCache", result); return {}; }
+        }
+        return build_program(device_, &graphics_, desc, error);
+    }
+    std::shared_ptr<void> make_render(const RenderPipelineDesc& desc, const PreparedProgram& p,
+                                      std::string* error) override {
+        return build_render(graphics_, cache_, std::static_pointer_cast<ProgramObjects>(p.object),
+                            *p.layout, desc, error);
+    }
+    std::shared_ptr<void> make_compute(const ComputePipelineDesc& desc, const PreparedProgram& p,
+                                       std::string* error) override {
+        return build_compute(cache_, std::static_pointer_cast<ProgramObjects>(p.object), *p.layout, desc, error);
+    }
+    std::shared_ptr<VulkanDevice> device_;
+    GraphicsPipelines graphics_;
+    VkPipelineCache cache_ = VK_NULL_HANDLE;
+};
+
 struct Submission {
     std::shared_ptr<VulkanDevice> device;
     VkCommandPool command_pool = VK_NULL_HANDLE;
@@ -297,7 +451,14 @@ public:
         return true;
     }
 
+    const void* compile_device() const override { return objects_->graphics ? objects_->device.get() : nullptr; }
+    std::shared_ptr<ProgramFactory> program_factory() const override {
+        if (!objects_->graphics) return {};
+        return std::make_shared<VulkanPrograms>(objects_->device, caps().limits, *objects_->graphics);
+    }
+
     ~VulkanBackend() override {
+        compiler.reset();
         const auto& d = *objects_->device;
         const VkResult result = d.vk.vkDeviceWaitIdle(d.device);
         if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) {
@@ -359,123 +520,44 @@ protected:
         return true;
     }
 
-    bool on_create_render_pipeline(uint32_t slot, const RenderPipelineDesc& desc, std::string* error) override {
-        if (!graphics_ready(error)) return false;
-        uint32_t outputs = desc.id_target ? 2 : 1;
-        for (const auto& b : program_info(desc.program).bindings) {
-            if (!(b.stages & kStageFragment)) continue;
-            if (b.type == BindingType::Storage || b.type == BindingType::StorageReadWrite ||
-                b.type == BindingType::StorageTexture) ++outputs;
-        }
-        if (outputs > objects_->device->properties.limits.maxFragmentCombinedOutputResources) {
-            *error = "the pipeline exceeds the device limit for fragment resources and color attachments";
-            return false;
-        }
-        auto pipeline = std::make_shared<PipelineObjects>();
-        pipeline->program = objects_->programs[handle_slot(desc.program.id)];
-        if (!objects_->graphics->create_pipeline(*pipeline, desc, objects_->pipeline_cache, error)) return false;
+    bool on_adopt_program(uint32_t slot, const PreparedProgram& p) override {
+        if (!healthy(nullptr)) return false;
+        grow(objects_->programs, slot);
+        objects_->programs[slot] = std::static_pointer_cast<ProgramObjects>(p.object);
+        return true;
+    }
+    bool on_adopt_pipeline(uint32_t slot, Program, const PreparedPipeline& p) override {
+        if (!healthy(nullptr)) return false;
         grow(objects_->pipelines, slot);
-        objects_->pipelines[slot] = std::move(pipeline);
+        objects_->pipelines[slot] = std::static_pointer_cast<PipelineObjects>(p.object);
         return true;
     }
 
     bool on_create_program(uint32_t slot, const ProgramDesc& desc, std::string* error) override {
         if (!healthy(error)) return false;
-        const auto& d = *objects_->device;
-        auto program = std::make_shared<ProgramObjects>();
-        program->device = objects_->device;
-        for (uint32_t i = 0; i < desc.entry_count; ++i) {
-            const auto& entry = desc.entries[i];
-            if (!objects_->graphics && entry.stage != kStageCompute) {
-                *error = "the headless Vulkan backend accepts compute entries";
-                return false;
-            }
-            if (entry.spirv || entry.spirv_bytes) {
-                auto& module = program->entries[{entry.stage, entry.name}];
-                if (!program->compile(entry.spirv, entry.spirv_bytes, module, error)) return false;
-            } else if (!program->shader && !program->compile(desc.spirv, desc.spirv_bytes, program->shader, error)) {
-                return false;
-            }
-        }
-        if (!descriptor_limits(desc, d.properties.limits)) {
-            *error = "the program exceeds the device descriptor limits";
-            return false;
-        }
-        std::array<std::vector<VkDescriptorSetLayoutBinding>, kMaxBindGroups> bindings;
-        uint32_t group_count = 0;
-        for (uint32_t i = 0; i < desc.binding_count; ++i) {
-            const BindingDesc& b = desc.bindings[i];
-            if (!objects_->graphics && (!is_buffer_binding(b.type) || b.stages != kStageCompute)) {
-                *error = "the headless Vulkan backend accepts compute buffer bindings";
-                return false;
-            }
-            if ((b.stages & kStageFragment) &&
-                (b.type == BindingType::StorageReadWrite || b.type == BindingType::StorageTexture) &&
-                !objects_->graphics->features.fragmentStoresAndAtomics) {
-                *error = "writable fragment resources require fragmentStoresAndAtomics";
-                return false;
-            }
-            if (b.type == BindingType::StorageTexture && b.storage_format == Format::RG32Uint &&
-                !objects_->graphics->features.shaderStorageImageExtendedFormats) {
-                *error = "RG32Uint storage requires shaderStorageImageExtendedFormats";
-                return false;
-            }
-            bindings[b.group].push_back({b.binding, descriptor_type(b), 1, shader_stages(b.stages), nullptr});
-            group_count = std::max(group_count, uint32_t(b.group) + 1);
-        }
-        VkResult result;
-        for (uint32_t group = 0; group < group_count; ++group) {
-            auto& entries = bindings[group];
-            std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-                return a.binding < b.binding;
-            });
-            // Include empty sets for holes in the WGSL group indices.
-            VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            set.bindingCount = uint32_t(entries.size());
-            set.pBindings = entries.data();
-            result = d.vk.vkCreateDescriptorSetLayout(d.device, &set, nullptr, &program->groups[group]);
-            if (result != VK_SUCCESS) { *error = result_message("vkCreateDescriptorSetLayout", result); return false; }
-        }
-        VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        layout.setLayoutCount = group_count;
-        layout.pSetLayouts = program->groups.data();
-        result = d.vk.vkCreatePipelineLayout(d.device, &layout, nullptr, &program->layout);
-        if (result != VK_SUCCESS) { *error = result_message("vkCreatePipelineLayout", result); return false; }
         grow(objects_->programs, slot);
-        objects_->programs[slot] = std::move(program);
-        return true;
+        auto& program = objects_->programs[slot];
+        program = build_program(objects_->device, objects_->graphics.get(), desc, error);
+        return bool(program);
+    }
+
+    bool on_create_render_pipeline(uint32_t slot, const RenderPipelineDesc& desc, std::string* error) override {
+        if (!graphics_ready(error)) return false;
+        const auto& program = objects_->programs[handle_slot(desc.program.id)];
+        grow(objects_->pipelines, slot);
+        auto& pipeline = objects_->pipelines[slot];
+        pipeline = build_render(*objects_->graphics, objects_->pipeline_cache, program,
+                                program_info(desc.program), desc, error);
+        return bool(pipeline);
     }
 
     bool on_create_compute_pipeline(uint32_t slot, const ComputePipelineDesc& desc, std::string* error) override {
         if (!healthy(error)) return false;
-        const auto& d = *objects_->device;
-        const EntryInfo* entry = program_info(desc.program).entry(desc.entry, kStageCompute);
-        uint64_t invocations = 1;
-        for (uint32_t axis = 0; axis < 3; ++axis) {
-            if (!entry->workgroup_size[axis] || entry->workgroup_size[axis] > d.properties.limits.maxComputeWorkGroupSize[axis]) {
-                *error = "the workgroup size exceeds the device limits";
-                return false;
-            }
-            invocations *= entry->workgroup_size[axis];
-        }
-        if (invocations > d.properties.limits.maxComputeWorkGroupInvocations) {
-            *error = "the workgroup invocation count exceeds the device limit";
-            return false;
-        }
-        auto pipeline = std::make_shared<PipelineObjects>();
-        pipeline->program = objects_->programs[handle_slot(desc.program.id)];
-        VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        info.stage.module = pipeline->program->module(kStageCompute, desc.entry);
-        info.stage.pName = desc.entry;
-        info.layout = pipeline->program->layout;
-        VkResult result = d.vk.vkCreateComputePipelines(d.device, objects_->pipeline_cache, 1, &info,
-                                                      nullptr, &pipeline->pipeline);
-        if (result != VK_SUCCESS) { *error = result_message("vkCreateComputePipelines", result); return false; }
+        const auto& program = objects_->programs[handle_slot(desc.program.id)];
         grow(objects_->pipelines, slot);
-        objects_->pipelines[slot] = std::move(pipeline);
-        return true;
+        auto& pipeline = objects_->pipelines[slot];
+        pipeline = build_compute(objects_->pipeline_cache, program, program_info(desc.program), desc, error);
+        return bool(pipeline);
     }
 
     bool on_create_bind_group(uint32_t, const BindGroupDesc&, std::string* error) override {
@@ -708,6 +790,7 @@ private:
 
     void record_failure(VkResult result, const char* operation) {
         if (failure_ == VK_ERROR_DEVICE_LOST) return;
+        if (result == VK_ERROR_DEVICE_LOST && compiler) compiler->device_lost();
         failure_ = result;
         failure_message_ = result_message(operation, result);
         if (result == VK_ERROR_DEVICE_LOST)

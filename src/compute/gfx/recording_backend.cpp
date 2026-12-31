@@ -1,5 +1,6 @@
 // recording_backend.cpp: the graphics layer's backend without a GPU (recording_backend.h).
 #include "compute/gfx/recording_backend.h"
+#include "compute/gfx/program_factory.h"
 
 #include <algorithm>
 #include <cstring>
@@ -16,6 +17,22 @@ Caps RecordingBackend::default_caps() {
 
 RecordingBackend::RecordingBackend(const Caps& caps) : Backend(caps) {}
 RecordingBackend::~RecordingBackend() = default;
+
+std::shared_ptr<ProgramFactory> RecordingBackend::program_factory() const {
+    struct Factory final : ProgramFactory {
+        using ProgramFactory::ProgramFactory;
+        std::shared_ptr<void> make_program(const ProgramDesc&, std::string*) override {
+            return std::make_shared<Program>();
+        }
+        std::shared_ptr<void> make_render(const RenderPipelineDesc&, const PreparedProgram&, std::string*) override {
+            return std::make_shared<Pipeline>();
+        }
+        std::shared_ptr<void> make_compute(const ComputePipelineDesc&, const PreparedProgram&, std::string*) override {
+            return std::make_shared<Pipeline>();
+        }
+    };
+    return std::make_shared<Factory>(compile_device(), caps().limits);
+}
 
 size_t RecordingBackend::count(OpKind k, HandleKind object) const {
     return size_t(std::count_if(ops_.begin(), ops_.end(), [&](const Op& o) {

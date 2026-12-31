@@ -22,6 +22,7 @@
 //    newBufferWithBytesNoCopy: no copy on either route.
 #include "compute/gfx/metal_backend.h"
 #include "compute/gfx/backend_impl.h"
+#include "compute/gfx/program_factory.h"
 
 #import <Metal/Metal.h>
 
@@ -268,6 +269,139 @@ Caps metal_caps(id<MTLDevice> device) {
     return c;
 }
 
+class MetalPrograms final : public ProgramFactory {
+public:
+    explicit MetalPrograms(id<MTLDevice> device)
+        : ProgramFactory((__bridge const void*)device, metal_caps(device).limits), device_(device) {}
+
+    std::shared_ptr<Precompiled> library(const ProgramDesc& d, std::string* error) {
+        if (d.msl == nullptr) { *error = "the program has no MSL source"; return {}; }
+        Precompiled pre = take_precompiled(device_.registryID, d.fast_math, d.msl);
+        id<MTLLibrary> lib = pre.library;
+        if (lib == nil) {
+            NSError* err = nil;
+            lib = [device_ newLibraryWithSource:[NSString stringWithUTF8String:d.msl]
+                                        options:compile_options(d.fast_math)
+                                          error:&err];
+            if (lib == nil) { *error = "MSL compile failed: " + ns_error(err); return {}; }
+        }
+        for (uint32_t i = 0; i < d.entry_count; ++i)
+            if ([lib newFunctionWithName:[NSString stringWithUTF8String:d.entries[i].name]] == nil) {
+                *error = std::string("the MSL has no function ") + d.entries[i].name;
+                return {};
+            }
+        pre.library = lib;
+        return std::make_shared<Precompiled>(std::move(pre));
+    }
+
+    // Override constants never reach a backend (decision 16 of gfx.h).
+    static id<MTLFunction> function(id<MTLLibrary> lib, const char* name) {
+        return [lib newFunctionWithName:[NSString stringWithUTF8String:name]];
+    }
+
+    std::shared_ptr<MPipe> render_pipe(id<MTLLibrary> lib, const RenderPipelineDesc& d, std::string* error) {
+        id<MTLFunction> vs = function(lib, d.vertex_entry);
+        id<MTLFunction> fs = function(lib, d.fragment_entry);
+        if (vs == nil || fs == nil) {
+            *error = "a function is missing from the program's MSL";
+            return {};
+        }
+        MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
+        pd.vertexFunction = vs;
+        pd.fragmentFunction = fs;
+        if (d.label) pd.label = [NSString stringWithUTF8String:d.label];
+        if (d.vertex_layout_count > 0) {
+            MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
+            for (uint32_t i = 0; i < d.vertex_layout_count; ++i) {
+                const VertexLayout& l = d.vertex_layouts[i];
+                MTLVertexBufferLayoutDescriptor* bl = vd.layouts[kMetalVertexBufferBase + i];
+                uint32_t end = 4;
+                for (uint32_t a = 0; a < l.attribute_count; ++a)
+                    end = std::max(end, l.attributes[a].offset + vertex_format_bytes(l.attributes[a].format));
+                if (l.stride == 0) {   // a constant stream: one element for every vertex
+                    bl.stepFunction = MTLVertexStepFunctionConstant;
+                    bl.stepRate = 0;
+                    bl.stride = (NSUInteger)align_up(end, 4);
+                } else {
+                    bl.stepFunction = l.step == Step::Instance ? MTLVertexStepFunctionPerInstance
+                                                               : MTLVertexStepFunctionPerVertex;
+                    bl.stepRate = 1;
+                    bl.stride = l.stride;
+                }
+                for (uint32_t a = 0; a < l.attribute_count; ++a) {
+                    MTLVertexAttributeDescriptor* ad = vd.attributes[l.attributes[a].location];
+                    ad.format = vertex_format(l.attributes[a].format);
+                    ad.offset = l.attributes[a].offset;
+                    ad.bufferIndex = kMetalVertexBufferBase + i;
+                }
+            }
+            pd.vertexDescriptor = vd;
+        }
+        pd.inputPrimitiveTopology = topology_class(d.topology);
+        MTLRenderPipelineColorAttachmentDescriptor* ca = pd.colorAttachments[0];
+        ca.pixelFormat = pixel_format(d.color_format);
+        if (d.blend != Blend::Opaque) {
+            ca.blendingEnabled = YES;
+            ca.rgbBlendOperation = ca.alphaBlendOperation = MTLBlendOperationAdd;
+            if (d.blend == Blend::Alpha) {   // the geometry service's equations
+                ca.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+                ca.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+                ca.sourceAlphaBlendFactor = MTLBlendFactorOne;
+                ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+            } else {
+                ca.sourceRGBBlendFactor = ca.destinationRGBBlendFactor = MTLBlendFactorOne;
+                ca.sourceAlphaBlendFactor = ca.destinationAlphaBlendFactor = MTLBlendFactorOne;
+            }
+        }
+        if (d.id_target) pd.colorAttachments[1].pixelFormat = MTLPixelFormatRG32Uint;
+        if (d.depth) pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+        NSError* err = nil;
+        MPipe p;
+        p.render = [device_ newRenderPipelineStateWithDescriptor:pd error:&err];
+        if (p.render == nil) { *error = "render pipeline: " + ns_error(err); return {}; }
+        if (d.depth) {
+            MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
+            dd.depthCompareFunction = d.depth_test ? MTLCompareFunctionLessEqual : MTLCompareFunctionAlways;
+            dd.depthWriteEnabled = d.depth_write;
+            p.depth = [device_ newDepthStencilStateWithDescriptor:dd];
+            if (!p.depth) { *error = "no depth state"; return {}; }
+        }
+        p.prim = primitive(d.topology);
+        p.vertex_layouts = d.vertex_layout_count;
+        return std::make_shared<MPipe>(std::move(p));
+    }
+
+    std::shared_ptr<MPipe> compute_pipe(id<MTLLibrary> lib,
+                                       const std::vector<std::pair<std::string, ComputePipe>>& cached,
+                                       const ComputePipelineDesc& d, const EntryInfo& entry, std::string* error) {
+        auto p = std::make_shared<MPipe>();
+        for (const auto& [name, pipe] : cached)
+            if (name == d.entry) p->compute = pipe;
+        if (!p->compute.state && !make_compute_pipe(device_, lib, d.entry, p->compute, error)) return {};
+        p->workgroup = MTLSizeMake(entry.workgroup_size[0], entry.workgroup_size[1], entry.workgroup_size[2]);
+        return p;
+    }
+
+private:
+    std::shared_ptr<void> make_program(const ProgramDesc& d, std::string* error) override {
+        @autoreleasepool { return library(d, error); }
+    }
+    std::shared_ptr<void> make_render(const RenderPipelineDesc& d, const PreparedProgram& p,
+                                      std::string* error) override {
+        @autoreleasepool {
+            return render_pipe(std::static_pointer_cast<Precompiled>(p.object)->library, d, error);
+        }
+    }
+    std::shared_ptr<void> make_compute(const ComputePipelineDesc& d, const PreparedProgram& p,
+                                       std::string* error) override {
+        @autoreleasepool {
+            const auto lib = std::static_pointer_cast<Precompiled>(p.object);
+            return compute_pipe(lib->library, lib->pipelines, d, *p.layout->entry(d.entry, kStageCompute), error);
+        }
+    }
+    id<MTLDevice> device_;
+};
+
 class MetalBackend final : public Backend {
 public:
     MetalBackend(id<MTLDevice> device, id<MTLCommandQueue> queue)
@@ -275,6 +409,11 @@ public:
         ring_.init(device);
         unified_ = device.hasUnifiedMemory;
         page_ = (uint64_t)getpagesize();
+    }
+
+    const void* compile_device() const override { return (__bridge const void*)device_; }
+    std::shared_ptr<ProgramFactory> program_factory() const override {
+        return std::make_shared<MetalPrograms>(device_);
     }
 
     bool reap_ = false;   // the destructor gives the objects to the reaper instead of a wait
@@ -301,6 +440,7 @@ public:
     // after that submit on the same queue completes when the driver ends the work, and its
     // handler releases them. The GPU cannot be stopped; the destroying thread only stops waiting.
     ~MetalBackend() override {
+        compiler.reset();
         if (!reap_) {
             if (!inflight_.empty()) [inflight_.back().cb waitUntilCompleted];
             return;
@@ -380,107 +520,45 @@ protected:
         return true;
     }
 
-    bool on_create_program(uint32_t slot, const ProgramDesc& d, std::string* error) override {
-        if (d.msl == nullptr) { *error = "the program has no MSL source"; return false; }
+    bool store_program(uint32_t slot, const std::shared_ptr<Precompiled>& pre) {
+        if (!pre) return false;
         grow(libraries_, slot);
         grow(precompiled_, slot);
-        Precompiled pre = take_precompiled(device_.registryID, d.fast_math, d.msl);
-        id<MTLLibrary> lib = pre.library;
-        if (lib == nil) {
-            NSError* err = nil;
-            lib = [device_ newLibraryWithSource:[NSString stringWithUTF8String:d.msl]
-                                        options:compile_options(d.fast_math)
-                                          error:&err];
-            if (lib == nil) { *error = "MSL compile failed: " + ns_error(err); return false; }
-        }
-        precompiled_[slot] = std::move(pre.pipelines);
-        for (uint32_t i = 0; i < d.entry_count; ++i)
-            if ([lib newFunctionWithName:[NSString stringWithUTF8String:d.entries[i].name]] == nil) {
-                *error = std::string("the MSL has no function ") + d.entries[i].name;
-                return false;
-            }
-        libraries_[slot] = lib;
+        libraries_[slot] = pre->library;
+        precompiled_[slot] = pre->pipelines;
         return true;
     }
 
-    // Override constants never reach a backend (decision 16 of gfx.h).
-    static id<MTLFunction> function(id<MTLLibrary> lib, const char* name) {
-        return [lib newFunctionWithName:[NSString stringWithUTF8String:name]];
+    bool store_pipe(uint32_t slot, Program program, const std::shared_ptr<MPipe>& pipe) {
+        if (!pipe) return false;
+        grow(pipes_, slot);
+        pipes_[slot] = *pipe;
+        fill_layout(pipes_[slot], program);
+        return true;
+    }
+
+    bool on_adopt_program(uint32_t slot, const PreparedProgram& p) override {
+        return store_program(slot, std::static_pointer_cast<Precompiled>(p.object));
+    }
+
+    bool on_adopt_pipeline(uint32_t slot, Program program, const PreparedPipeline& p) override {
+        return store_pipe(slot, program, std::static_pointer_cast<MPipe>(p.object));
+    }
+
+    bool on_create_program(uint32_t slot, const ProgramDesc& d, std::string* error) override {
+        return store_program(slot, MetalPrograms(device_).library(d, error));
     }
 
     bool on_create_render_pipeline(uint32_t slot, const RenderPipelineDesc& d, std::string* error) override {
-        grow(pipes_, slot);
-        id<MTLLibrary> lib = libraries_[handle_slot(d.program.id)];
-        id<MTLFunction> vs = function(lib, d.vertex_entry);
-        id<MTLFunction> fs = function(lib, d.fragment_entry);
-        if (vs == nil || fs == nil) {
-            *error = "a function is missing from the program's MSL";
-            return false;
-        }
-        MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
-        pd.vertexFunction = vs;
-        pd.fragmentFunction = fs;
-        if (d.label) pd.label = [NSString stringWithUTF8String:d.label];
-        if (d.vertex_layout_count > 0) {
-            MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
-            for (uint32_t i = 0; i < d.vertex_layout_count; ++i) {
-                const VertexLayout& l = d.vertex_layouts[i];
-                MTLVertexBufferLayoutDescriptor* bl = vd.layouts[kMetalVertexBufferBase + i];
-                uint32_t end = 4;
-                for (uint32_t a = 0; a < l.attribute_count; ++a)
-                    end = std::max(end, l.attributes[a].offset + vertex_format_bytes(l.attributes[a].format));
-                if (l.stride == 0) {   // a constant stream: one element for every vertex
-                    bl.stepFunction = MTLVertexStepFunctionConstant;
-                    bl.stepRate = 0;
-                    bl.stride = (NSUInteger)align_up(end, 4);
-                } else {
-                    bl.stepFunction = l.step == Step::Instance ? MTLVertexStepFunctionPerInstance
-                                                               : MTLVertexStepFunctionPerVertex;
-                    bl.stepRate = 1;
-                    bl.stride = l.stride;
-                }
-                for (uint32_t a = 0; a < l.attribute_count; ++a) {
-                    MTLVertexAttributeDescriptor* ad = vd.attributes[l.attributes[a].location];
-                    ad.format = vertex_format(l.attributes[a].format);
-                    ad.offset = l.attributes[a].offset;
-                    ad.bufferIndex = kMetalVertexBufferBase + i;
-                }
-            }
-            pd.vertexDescriptor = vd;
-        }
-        pd.inputPrimitiveTopology = topology_class(d.topology);
-        MTLRenderPipelineColorAttachmentDescriptor* ca = pd.colorAttachments[0];
-        ca.pixelFormat = pixel_format(d.color_format);
-        if (d.blend != Blend::Opaque) {
-            ca.blendingEnabled = YES;
-            ca.rgbBlendOperation = ca.alphaBlendOperation = MTLBlendOperationAdd;
-            if (d.blend == Blend::Alpha) {   // the geometry service's equations
-                ca.sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-                ca.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-                ca.sourceAlphaBlendFactor = MTLBlendFactorOne;
-                ca.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-            } else {
-                ca.sourceRGBBlendFactor = ca.destinationRGBBlendFactor = MTLBlendFactorOne;
-                ca.sourceAlphaBlendFactor = ca.destinationAlphaBlendFactor = MTLBlendFactorOne;
-            }
-        }
-        if (d.id_target) pd.colorAttachments[1].pixelFormat = MTLPixelFormatRG32Uint;
-        if (d.depth) pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-        NSError* err = nil;
-        MPipe p;
-        p.render = [device_ newRenderPipelineStateWithDescriptor:pd error:&err];
-        if (p.render == nil) { *error = "render pipeline: " + ns_error(err); return false; }
-        if (d.depth) {
-            MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
-            dd.depthCompareFunction = d.depth_test ? MTLCompareFunctionLessEqual : MTLCompareFunctionAlways;
-            dd.depthWriteEnabled = d.depth_write;
-            p.depth = [device_ newDepthStencilStateWithDescriptor:dd];
-        }
-        p.prim = primitive(d.topology);
-        fill_layout(p, d.program);
-        p.vertex_layouts = d.vertex_layout_count;
-        pipes_[slot] = p;
-        return true;
+        auto lib = libraries_[handle_slot(d.program.id)];
+        return store_pipe(slot, d.program, MetalPrograms(device_).render_pipe(lib, d, error));
+    }
+
+    bool on_create_compute_pipeline(uint32_t slot, const ComputePipelineDesc& d, std::string* error) override {
+        const auto index = handle_slot(d.program.id);
+        const auto& entry = *program_info(d.program).entry(d.entry, kStageCompute);
+        return store_pipe(slot, d.program, MetalPrograms(device_).compute_pipe(
+            libraries_[index], precompiled_[index], d, entry, error));
     }
 
     void fill_layout(MPipe& p, Program program) {
@@ -515,20 +593,6 @@ protected:
             if (p.storage_stages & kStageVertex) [enc setVertexBytes:sizes length:len atIndex:kMetalSizesIndex];
             if (p.storage_stages & kStageFragment) [enc setFragmentBytes:sizes length:len atIndex:kMetalSizesIndex];
         }
-    }
-
-    bool on_create_compute_pipeline(uint32_t slot, const ComputePipelineDesc& d, std::string* error) override {
-        grow(pipes_, slot);
-        id<MTLLibrary> lib = libraries_[handle_slot(d.program.id)];
-        MPipe p;
-        for (const auto& [name, pipe] : precompiled_[handle_slot(d.program.id)])
-            if (name == d.entry) p.compute = pipe;
-        if (p.compute.state == nil && !make_compute_pipe(device_, lib, d.entry, p.compute, error)) return false;
-        fill_layout(p, d.program);
-        const EntryInfo* e = program_info(d.program).entry(d.entry, kStageCompute);
-        p.workgroup = MTLSizeMake(e->workgroup_size[0], e->workgroup_size[1], e->workgroup_size[2]);
-        pipes_[slot] = p;
-        return true;
     }
 
     bool on_create_bind_group(uint32_t slot, const BindGroupDesc& d, std::string*) override {

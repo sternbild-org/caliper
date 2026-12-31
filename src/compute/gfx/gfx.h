@@ -439,6 +439,14 @@ struct BufferInfo;
 struct TextureInfo;
 class Core;
 class CompletionSink;
+class ProgramFactory;
+struct PreparedProgram;
+struct PreparedPipeline;
+
+struct CompileService {
+    virtual ~CompileService() = default;
+    virtual void device_lost() = 0;
+};
 
 // ---- The backend interface -------------------------------------------------------------------
 
@@ -455,6 +463,13 @@ public:
     Buffer    create_buffer(const BufferDesc& desc);
     Texture   create_texture(const TextureDesc& desc);
     Sampler   create_sampler(const SamplerDesc& desc);
+    // The frame owns the service and each handle. Backends of one device can share a service.
+    virtual const void* compile_device() const { return nullptr; }
+    virtual std::shared_ptr<ProgramFactory> program_factory() const { return {}; }
+    std::shared_ptr<CompileService> compiler;
+    Program adopt(const PreparedProgram&);
+    Pipeline adopt(Program, const PreparedPipeline&);
+
     Program   create_program(const ProgramDesc& desc);
     Pipeline  create_render_pipeline(const RenderPipelineDesc& desc);   // cached by descriptor (decision 11)
     Pipeline  create_compute_pipeline(const ComputePipelineDesc& desc);
@@ -538,6 +553,8 @@ protected:
     virtual bool on_create_buffer(uint32_t slot, const BufferDesc& d, std::string* error) = 0;
     virtual bool on_create_texture(uint32_t slot, const TextureDesc& d, std::string* error) = 0;
     virtual bool on_create_sampler(uint32_t slot, const SamplerDesc& d, std::string* error) = 0;
+    virtual bool on_adopt_program(uint32_t, const PreparedProgram&) { return false; }
+    virtual bool on_adopt_pipeline(uint32_t, Program, const PreparedPipeline&) { return false; }
     virtual bool on_create_program(uint32_t slot, const ProgramDesc& d, std::string* error) = 0;
     virtual bool on_create_render_pipeline(uint32_t slot, const RenderPipelineDesc& d, std::string* error) = 0;
     virtual bool on_create_compute_pipeline(uint32_t slot, const ComputePipelineDesc& d, std::string* error) = 0;

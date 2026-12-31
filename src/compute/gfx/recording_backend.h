@@ -22,6 +22,8 @@ public:
 
     explicit RecordingBackend(const Caps& caps = default_caps());
     ~RecordingBackend() override;
+    const void* compile_device() const override { return this; }
+    std::shared_ptr<ProgramFactory> program_factory() const override;
 
     enum class OpKind : uint32_t { Create, Destroy, WriteBuffer, WriteTexture, Import, Submit, ReadTexture };
     struct Op {
@@ -53,6 +55,8 @@ protected:
     bool on_create_buffer(uint32_t slot, const BufferDesc& d, std::string* error) override;
     bool on_create_texture(uint32_t slot, const TextureDesc& d, std::string* error) override;
     bool on_create_sampler(uint32_t slot, const SamplerDesc& d, std::string* error) override;
+    bool on_adopt_program(uint32_t, const PreparedProgram&) override { return true; }
+    bool on_adopt_pipeline(uint32_t, Program, const PreparedPipeline&) override { return true; }
     bool on_create_program(uint32_t slot, const ProgramDesc& d, std::string* error) override;
     bool on_create_render_pipeline(uint32_t slot, const RenderPipelineDesc& d, std::string* error) override;
     bool on_create_compute_pipeline(uint32_t slot, const ComputePipelineDesc& d, std::string* error) override;

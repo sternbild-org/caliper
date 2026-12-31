@@ -60,124 +60,17 @@ struct Image {
     }
 };
 
-struct Graphics {
+struct GraphicsPipelines {
     const VulkanDevice& device;
-    VulkanTextureSink& sink;
-    VkQueueFamilyProperties family{};
-    VkPhysicalDeviceMemoryProperties memory{};
     VkPhysicalDeviceFeatures features{};
-    PFN_vkGetPhysicalDeviceImageFormatProperties image_properties = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties format_properties = nullptr;
     std::map<std::tuple<Format, bool, bool, bool>, VkRenderPass> passes;
-    std::vector<std::shared_ptr<Image>> images;
-    std::vector<VkSampler> samplers;
-    std::vector<VulkanBuffer> readbacks;
 
-    Graphics(const VulkanDevice& d, VulkanTextureSink& textures) : device(d), sink(textures) {}
-
-    ~Graphics() {
+    explicit GraphicsPipelines(const VulkanDevice& d) : device(d) {}
+    GraphicsPipelines(const GraphicsPipelines&) = delete;
+    ~GraphicsPipelines() {
         for (const auto& pass : passes)
             if (pass.second) device.vk.vkDestroyRenderPass(device.device, pass.second, nullptr);
-        for (VkSampler sampler : samplers)
-            if (sampler) device.vk.vkDestroySampler(device.device, sampler, nullptr);
-    }
-
-    bool initialize(std::string* error) {
-        // Instance queries must still refer to this device when another canvas loads volk.
-        const auto queues = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
-            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceQueueFamilyProperties"));
-        const auto get_memory = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(
-            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceMemoryProperties"));
-        const auto get_features = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(
-            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceFeatures"));
-        image_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties>(
-            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceImageFormatProperties"));
-        format_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
-            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceFormatProperties"));
-        if (!queues || !get_memory || !get_features || !image_properties || !format_properties) {
-            *error = "Vulkan could not load the physical device queries";
-            return false;
-        }
-        uint32_t count = 0;
-        queues(device.physical, &count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(count);
-        queues(device.physical, &count, families.data());
-        constexpr auto required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
-        if (device.family >= count || (families[device.family].queueFlags & required) != required) {
-            *error = "Vulkan graphics requires a shared graphics and compute queue";
-            return false;
-        }
-        family = families[device.family];
-        get_memory(device.physical, &memory);
-        get_features(device.physical, &features);
-        return true;
-    }
-
-    bool create_image(Image& out, const TextureDesc& desc, std::string* error) {
-        const auto& d = device;
-        const bool depth = is_depth_format(desc.format);
-        out.aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-        out.format = desc.format;
-        out.extent = {desc.width, desc.height, 1};
-        out.usage = desc.usage;
-        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        info.imageType = VK_IMAGE_TYPE_2D;
-        info.format = texture_format(desc.format);
-        info.extent = out.extent;
-        info.mipLevels = info.arrayLayers = 1;
-        info.samples = VK_SAMPLE_COUNT_1_BIT;
-        info.tiling = VK_IMAGE_TILING_OPTIMAL;
-        if (desc.usage & kSampled) info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
-        if (desc.usage & kStorageTex) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-        if (desc.usage & kCopySrcTex) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        if (desc.usage & kCopyDstTex) info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        if (desc.usage & kRenderTarget) {
-            info.usage |= depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-            const auto& limits = d.properties.limits;
-            if (desc.width > std::min(limits.maxFramebufferWidth, limits.maxViewportDimensions[0]) ||
-                desc.height > std::min(limits.maxFramebufferHeight, limits.maxViewportDimensions[1])) {
-                *error = "the render target exceeds the framebuffer or viewport limits";
-                return false;
-            }
-        }
-        VkImageFormatProperties props{};
-        VkResult result = image_properties(d.physical, info.format, info.imageType, info.tiling, info.usage, 0, &props);
-        if (result != VK_SUCCESS) { *error = result_message("vkGetPhysicalDeviceImageFormatProperties", result); return false; }
-        if (desc.width > props.maxExtent.width || desc.height > props.maxExtent.height) {
-            *error = "the texture exceeds the extent for this Vulkan format and usage";
-            return false;
-        }
-        result = d.vk.vkCreateImage(d.device, &info, nullptr, &out.image);
-        if (result != VK_SUCCESS) { *error = result_message("vkCreateImage", result); return false; }
-        VkMemoryRequirements req{};
-        d.vk.vkGetImageMemoryRequirements(d.device, out.image, &req);
-        VkMemoryDedicatedAllocateInfo dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
-        dedicated.image = out.image;
-        VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        alloc.pNext = &dedicated;
-        alloc.allocationSize = req.size;
-        while (alloc.memoryTypeIndex < memory.memoryTypeCount &&
-               (!(req.memoryTypeBits & (1u << alloc.memoryTypeIndex)) ||
-                !(memory.memoryTypes[alloc.memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)))
-            ++alloc.memoryTypeIndex;
-        if (alloc.memoryTypeIndex == memory.memoryTypeCount) {
-            *error = "no device-local memory fits the texture";
-            return false;
-        }
-        result = d.vk.vkAllocateMemory(d.device, &alloc, nullptr, &out.memory);
-        if (result != VK_SUCCESS) { *error = result_message("vkAllocateMemory", result); return false; }
-        result = d.vk.vkBindImageMemory(d.device, out.image, out.memory, 0);
-        if (result != VK_SUCCESS) { *error = result_message("vkBindImageMemory", result); return false; }
-        // An image with only transfer usage cannot have an image view.
-        if (!(desc.usage & (kSampled | kStorageTex | kRenderTarget))) return true;
-        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        view.image = out.image;
-        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        view.format = info.format;
-        view.subresourceRange = {out.aspect, 0, 1, 0, 1};
-        result = d.vk.vkCreateImageView(d.device, &view, nullptr, &out.view);
-        if (result != VK_SUCCESS) { *error = result_message("vkCreateImageView", result); return false; }
-        return true;
     }
 
     // Load and clear versions share pipeline compatibility. Attachment order is color, ID, depth.
@@ -312,6 +205,121 @@ struct Graphics {
         if (!info.renderPass) return false;
         VkResult result = device.vk.vkCreateGraphicsPipelines(device.device, cache, 1, &info, nullptr, &out.pipeline);
         if (result != VK_SUCCESS) { *error = result_message("vkCreateGraphicsPipelines", result); return false; }
+        return true;
+    }
+};
+
+struct Graphics : GraphicsPipelines {
+    VulkanTextureSink& sink;
+    VkQueueFamilyProperties family{};
+    VkPhysicalDeviceMemoryProperties memory{};
+    PFN_vkGetPhysicalDeviceImageFormatProperties image_properties = nullptr;
+    std::vector<std::shared_ptr<Image>> images;
+    std::vector<VkSampler> samplers;
+    std::vector<VulkanBuffer> readbacks;
+
+    Graphics(const VulkanDevice& d, VulkanTextureSink& textures) : GraphicsPipelines(d), sink(textures) {}
+
+    ~Graphics() {
+        for (VkSampler sampler : samplers)
+            if (sampler) device.vk.vkDestroySampler(device.device, sampler, nullptr);
+    }
+
+    bool initialize(std::string* error) {
+        // Instance queries must still refer to this device when another canvas loads volk.
+        const auto queues = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
+            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceQueueFamilyProperties"));
+        const auto get_memory = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(
+            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceMemoryProperties"));
+        const auto get_features = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(
+            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceFeatures"));
+        image_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceImageFormatProperties"));
+        format_properties = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
+            vkGetInstanceProcAddr(device.instance, "vkGetPhysicalDeviceFormatProperties"));
+        if (!queues || !get_memory || !get_features || !image_properties || !format_properties) {
+            *error = "Vulkan could not load the physical device queries";
+            return false;
+        }
+        uint32_t count = 0;
+        queues(device.physical, &count, nullptr);
+        std::vector<VkQueueFamilyProperties> families(count);
+        queues(device.physical, &count, families.data());
+        constexpr auto required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        if (device.family >= count || (families[device.family].queueFlags & required) != required) {
+            *error = "Vulkan graphics requires a shared graphics and compute queue";
+            return false;
+        }
+        family = families[device.family];
+        get_memory(device.physical, &memory);
+        get_features(device.physical, &features);
+        return true;
+    }
+
+    bool create_image(Image& out, const TextureDesc& desc, std::string* error) {
+        const auto& d = device;
+        const bool depth = is_depth_format(desc.format);
+        out.aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+        out.format = desc.format;
+        out.extent = {desc.width, desc.height, 1};
+        out.usage = desc.usage;
+        VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = texture_format(desc.format);
+        info.extent = out.extent;
+        info.mipLevels = info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        if (desc.usage & kSampled) info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (desc.usage & kStorageTex) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (desc.usage & kCopySrcTex) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (desc.usage & kCopyDstTex) info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (desc.usage & kRenderTarget) {
+            info.usage |= depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            const auto& limits = d.properties.limits;
+            if (desc.width > std::min(limits.maxFramebufferWidth, limits.maxViewportDimensions[0]) ||
+                desc.height > std::min(limits.maxFramebufferHeight, limits.maxViewportDimensions[1])) {
+                *error = "the render target exceeds the framebuffer or viewport limits";
+                return false;
+            }
+        }
+        VkImageFormatProperties props{};
+        VkResult result = image_properties(d.physical, info.format, info.imageType, info.tiling, info.usage, 0, &props);
+        if (result != VK_SUCCESS) { *error = result_message("vkGetPhysicalDeviceImageFormatProperties", result); return false; }
+        if (desc.width > props.maxExtent.width || desc.height > props.maxExtent.height) {
+            *error = "the texture exceeds the extent for this Vulkan format and usage";
+            return false;
+        }
+        result = d.vk.vkCreateImage(d.device, &info, nullptr, &out.image);
+        if (result != VK_SUCCESS) { *error = result_message("vkCreateImage", result); return false; }
+        VkMemoryRequirements req{};
+        d.vk.vkGetImageMemoryRequirements(d.device, out.image, &req);
+        VkMemoryDedicatedAllocateInfo dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+        dedicated.image = out.image;
+        VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        alloc.pNext = &dedicated;
+        alloc.allocationSize = req.size;
+        while (alloc.memoryTypeIndex < memory.memoryTypeCount &&
+               (!(req.memoryTypeBits & (1u << alloc.memoryTypeIndex)) ||
+                !(memory.memoryTypes[alloc.memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)))
+            ++alloc.memoryTypeIndex;
+        if (alloc.memoryTypeIndex == memory.memoryTypeCount) {
+            *error = "no device-local memory fits the texture";
+            return false;
+        }
+        result = d.vk.vkAllocateMemory(d.device, &alloc, nullptr, &out.memory);
+        if (result != VK_SUCCESS) { *error = result_message("vkAllocateMemory", result); return false; }
+        result = d.vk.vkBindImageMemory(d.device, out.image, out.memory, 0);
+        if (result != VK_SUCCESS) { *error = result_message("vkBindImageMemory", result); return false; }
+        // An image with only transfer usage cannot have an image view.
+        if (!(desc.usage & (kSampled | kStorageTex | kRenderTarget))) return true;
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = out.image;
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = info.format;
+        view.subresourceRange = {out.aspect, 0, 1, 0, 1};
+        result = d.vk.vkCreateImageView(d.device, &view, nullptr, &out.view);
+        if (result != VK_SUCCESS) { *error = result_message("vkCreateImageView", result); return false; }
         return true;
     }
 };
