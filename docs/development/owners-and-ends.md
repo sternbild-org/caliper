@@ -41,7 +41,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Headless drain thread | `CommandQueue` | The closing state, then a join in the destructor | None |
 | Session state writer | `SessionStateWriter` (`src/core/session/session_state.cpp`) | A closed flag, one last write, then a join | None |
 | Snapshot encoder | The gateway of `AppSession` (`src/app/api/snapshot_encoder.cpp`) | A stop flag, a join, then the answer `command.shutdown` for each write that waits | None |
-| Hub thread and capture encoder | `Server` (`src/app/api/api_server.cpp`) | A stop flag, the answer 503 for each call that waits, then two joins | At quit, the hub writes each final HTTP reply until the socket would block. An abort can discard the rest. |
+| Hub thread and capture encoder | `Server` (`src/app/api/api_server.cpp`) | After the close of the session: the answer of each held command that has one, a stop flag, the answer 503 for each other call that waits, then two joins | At quit, the hub writes each final HTTP reply until the socket would block. An abort can discard the rest. |
 | Event wait thread of Caliper API | `EventRing` | The reader returns after an event, cancellation or session close. The ring joins the reader after queue shutdown. | None. |
 | Stand-in server acceptor | `CommandServer` (`src/core/session/platform/command_server_posix.cpp`) | A wake pipe, then a join | A poll each 250 ms covers a failed write to the wake pipe. |
 | Stand-in connection thread | `CommandServer` | The same wake pipe, then a join | The queue answers each command. A follow ends when the socket becomes readable. |
@@ -147,11 +147,11 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 <!-- by hand: The cleanup calls in src/app/application, tests/support/builder/platform/builder_host_posix.cpp, src/app/shot.cpp and embed_core.cpp determine the order and waits for each host. -->
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
-| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
+| Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, providers, model runner, session, Caliper API, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
 | Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
-| Shot mode | Caliper API, session, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
+| Shot mode | Session, Caliper API, blueprint page, host jobs, instruments, services, renderer | The joins of Caliper API when enabled, the session, and host jobs. Shot mode has no chat agent, probes, or network sources. |
 | Embed host (`caliper_core_shutdown` in `src/runtime/embed/embed_core.cpp`) | Host jobs, instruments, live sources, views, services, renderer, UI contexts | The join of each host job |
 
 The step for the services closes the three DuckDB stores of the process, for metrics, artifacts and data. It is their only end. The store objects have no static destructor, because the DuckDB close reads `thread_local` objects, and at exit the runtime destroys them first. A process that ends without this step leaves the write-ahead log of each database. The next open applies it.

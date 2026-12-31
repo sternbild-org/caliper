@@ -84,8 +84,8 @@ struct ShotSession {
     // As a member, it puts the earlier handlers back after the destructor removed the file.
     std::optional<SignalStop> stop;
     fs::path temp_root;                      // removed last, when set
-    std::unique_ptr<AppApi> api;             // stopped first: waiting calls get 503
-    std::unique_ptr<AppSession> session;     // closed next, before the host's stores
+    std::unique_ptr<AppSession> session;     // closed first, before the host's stores
+    std::unique_ptr<AppApi> api;             // stopped next: it sends the answers of the closed session
     std::unique_ptr<InstrumentLoader> loader;
     std::unique_ptr<InstrumentPage> page;    // the dock-hint sink points into it
     std::unique_ptr<BlueprintPage> blueprint_page;     // its records go after the canvas
@@ -95,10 +95,6 @@ struct ShotSession {
     bool services = false;
 
     ~ShotSession() {
-        if (api) {
-            api->stop();
-            api->set_command_gateway(nullptr);
-        }
 #if CALIPER_WITH_BUILDER
         set_program_workspace({});
 #endif
@@ -107,6 +103,10 @@ struct ShotSession {
             // while the shot's UI context is still there.
             session->set_panel_renderer(nullptr);
             session->close();
+        }
+        if (api) {
+            api->stop();
+            api->set_command_gateway(nullptr);
         }
         if (blueprint_page) blueprint_page->shutdown();
         if (services) {
@@ -159,6 +159,7 @@ int run_shot(const CommandLine& cl) {
     const char* data_env = std::getenv(caliper_env::kDataDir);
     const bool own_root = !(data_env && *data_env);
 
+    WorkspaceEvents workspace_events;   // ends after the session, which gives each waiting reader its last event
     ShotSession s;
     if (own_root) {
         s.temp_root = make_temp_root();
@@ -243,7 +244,6 @@ int run_shot(const CommandLine& cl) {
     s.page = std::make_unique<InstrumentPage>();
     InstrumentPage& page = *s.page;
     services_init();
-    WorkspaceEvents workspace_events;
     workspace_events.start();
     s.services = true;
     set_dock_hint_sink(

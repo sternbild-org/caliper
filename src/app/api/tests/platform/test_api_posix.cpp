@@ -686,8 +686,9 @@ namespace {
 // A command the test lets finish: ready() once `release` is set.
 struct FakePending final : caliper_api::PendingCommand {
     std::shared_ptr<std::atomic<bool>> release;
+    std::optional<std::thread::id> reader;   // with a value, only this thread sees the answer
     std::string text;
-    bool ready() override { return release->load(); }
+    bool ready() override { return release->load() && (!reader || *reader == std::this_thread::get_id()); }
     std::string envelope() override { return text; }
     std::uint64_t completed() const override { return number; }
     std::uint64_t number = 0;
@@ -702,11 +703,13 @@ struct FakeGateway final : caliper_api::CommandGateway {
     std::vector<std::thread::id> threads;   // where submit() and approval_json() ran
     std::shared_ptr<std::atomic<bool>> release = std::make_shared<std::atomic<bool>>(true);
     std::string envelope;   // answers each command in place of its fields
+    std::optional<std::thread::id> reader;
 
     std::string table_json() const override { return "{\"commands\":[],\"version\":0}"; }
     std::unique_ptr<caliper_api::PendingCommand> submit(caliper_api::CommandRequest r) override {
         auto p = std::make_unique<FakePending>();
         p->release = release;
+        p->reader = reader;
         Json result = Json::object(), env = Json::object();
         result.set("name", r.name);
         result.set("origin", r.origin);
@@ -735,8 +738,8 @@ struct FakeGateway final : caliper_api::CommandGateway {
     }
 };
 
-std::string json_head(size_t n, const std::string& extra = {}) {
-    return bearer() + "Content-Type: application/json\r\nContent-Length: " + std::to_string(n) + "\r\n" + extra;
+std::string json_head(size_t n, const std::string& extra = {}, const std::string& token = kToken) {
+    return bearer(token) + "Content-Type: application/json\r\nContent-Length: " + std::to_string(n) + "\r\n" + extra;
 }
 
 // POST /v0/commands/<name> with a JSON body.
@@ -746,10 +749,11 @@ Response post_command(uint16_t port, const std::string& name, const std::string&
 }
 
 // Sends a command on a socket of its own and returns the socket, to read later.
-int send_command(uint16_t port, const std::string& name, const std::string& body, const std::string& extra) {
+int send_command(uint16_t port, const std::string& name, const std::string& body, const std::string& extra,
+                 const std::string& token = kToken) {
     const int fd = open_socket(port);
     const std::string r = "POST /v0/commands/" + name + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
-                          "\r\n" + json_head(body.size(), extra) + "\r\n" + body;
+                          "\r\n" + json_head(body.size(), extra, token) + "\r\n" + body;
     ::send(fd, r.data(), (int)r.size(), 0);
     return fd;
 }
@@ -1720,6 +1724,29 @@ TEST_CASE("api: a command and an approval lookup wait for the frame and stop ans
     CHECK(r.body.find("closing") != std::string::npos);
 }
 
+TEST_CASE("api: stopping sends the answer of each command that has one, and waits for no client") {
+    // The frame thread and the hub find no answer, as after the last frame of an app. Only the stop can send it.
+    auto app = std::make_unique<FakeApp>();
+    auto gw = std::make_shared<FakeGateway>();
+    gw->reader = std::this_thread::get_id();
+    SUBCASE("a small answer") {}
+    // The client reads nothing before the stop returns, and the sockets cannot hold the whole answer.
+    SUBCASE("an answer that fills the socket") {
+        gw->envelope = "{\"text\":\"" + std::string(64u << 20, 'x') + "\"}";
+    }
+    app->server->set_command_gateway(gw);
+    const int a = send_command(app->port(), "events.wait", "{}", "X-Caliper-Origin: mcp\r\n");
+    REQUIRE_MESSAGE(
+        wait_until([&] { return app->server->stats().commands_held == 1; }, [&] { return sock_readable(a); }),
+        "the command was answered or closed before it was held");
+    app.reset();
+    const Response r = parse_response(read_all(a));
+    ::close(a);
+    REQUIRE_MESSAGE(r.status == 200, r.body.substr(0, 200));
+    if (gw->envelope.empty()) CHECK(parse_json(r.body).find("result")->find("name")->as_string() == "events.wait");
+    else CHECK(r.body.size() < gw->envelope.size());
+}
+
 TEST_CASE("api: a late frame answers commands launches and lists") {
     auto o = frame_options();
     // Zero puts the deadline at admission. Only a capture or page snapshot can expire on the next tick.
@@ -1989,6 +2016,39 @@ static void check_launch_without_commands(const Response& r) {
 }
 #endif
 
+// Sends a call that waits for the end of the session, and returns its socket. The frame thread takes the calls in
+// their order, thus the answer of the second call shows that the first one waits. An app without a command layer
+// refuses both.
+static int wait_for_session_end(uint16_t port, const std::string& token) {
+    const int waits = send_command(port, "events.wait", R"({"kinds":["session"],"follow":true})", {}, token);
+    const int now = send_command(port, "events.wait", R"({"snapshot":true})", {}, token);
+    const Response r = parse_response(read_all(now));
+    ::close(now);
+#ifdef CALIPER_TESTS_NO_BUILDER
+    REQUIRE(r.status == 404);
+#else
+    REQUIRE_MESSAGE(r.status == 200, r.body);
+#endif
+    return waits;
+}
+
+// The process that ended gave the last event of its session, and not a refusal.
+static void check_session_end(int fd) {
+    const Response r = parse_response(read_all(fd));
+    ::close(fd);
+#ifdef CALIPER_TESTS_NO_BUILDER
+    CHECK(r.status == 404);
+#else
+    REQUIRE_MESSAGE(r.status == 200, r.body);
+    const Json reply = parse_json(r.body);
+    REQUIRE_MESSAGE(reply.find("ok")->as_bool(), r.body);
+    const auto& events = reply.find("result")->find("events")->items();
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].find("kind")->as_string() == "session");
+    CHECK(events[0].find("end")->as_string() == "shutdown");
+#endif
+}
+
 // Reads to the start line of the server. False after a skip message when the machine has no GPU for the shot.
 static bool shot_can_draw(Proc& p) {
     if (p.read_until("[api] Caliper API on ") || p.text.find("shot cannot draw offscreen") == std::string::npos) return true;
@@ -2205,8 +2265,10 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
 
     // SIGTERM ends the frames; the shot writes its image of the instrument it
     // shows and leaves neither the API file nor a listening socket.
+    const int waits = wait_for_session_end(port, person);
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK(p.wait() == 0);
+    check_session_end(waits);
 #if !defined(CALIPER_TESTS_NO_TORCH_INSTRUMENTS) && !defined(CALIPER_TESTS_NO_BUILDER)
     const std::string expected_shot_id = "ai.caliperapp.mnist";
 #else
@@ -2497,8 +2559,10 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
     // API file goes, nothing listens, no layout was written.
+    const int waits = wait_for_session_end(port, person);
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
+    check_session_end(waits);
     CHECK_FALSE(fs::exists(api_file));
     CHECK_FALSE(fs::exists(fs::path(data) / "imgui.ini"));
     CHECK(open_socket(port) == (int)-1);
@@ -2599,9 +2663,11 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
     REQUIRE(api.find("port")->get_u64(&port64));
     const uint16_t port = (uint16_t)port64;
     CHECK(http(port, "GET", "/v0/info", bearer(person)).status == 200);   // the file's token is the session token
+    const int waits = wait_for_session_end(port, person);
 
     REQUIRE(p.stop());   // the app still runs when the test stops it
     CHECK_MESSAGE(p.wait() == 0, p.text);
+    check_session_end(waits);   // no instrument process runs, thus the app stops the API directly after the session
     // The complete standard output and error hold no token: not the person's,
     // and not the two of the API file, which the second line names.
     CHECK(p.text.find(person) == std::string::npos);

@@ -580,7 +580,7 @@ A request with `follow: true` for `events.wait` or `page.snapshot` can wait for 
 
 If the client disconnects or closes only its sending side, the server removes the request from the queue. A command that the frame thread already took runs to completion, but the server drops its answer.
 
-Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
+Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, each held command that has its answer receives it. That answer is its result or `command.shutdown`. Each other pending request receives 503.
 
 The development stand-in uses `CommandServer`. Its HTTP limits follow [nginx 1.28.0](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c).
 The complete request head must arrive within 60 seconds. Each body read and response write allows 60 seconds between byte transfers.

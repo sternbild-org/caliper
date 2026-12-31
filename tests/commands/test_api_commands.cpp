@@ -281,14 +281,17 @@ struct SessionApp {
             session->queue().shutdown(caliper_builder::End(caliper_builder::EndReason::shutdown, "The test closed the queue.")); // Only the frame can apply the last job reply.
         });
     }
-    ~SessionApp() {
+    // The end of the app: the last frame closes the queue and the session goes, while the server still runs.
+    void end_session() {
         stop.store(true);
         if (frame.joinable()) frame.join();
-        mcp.reset();
-        server->set_command_gateway(nullptr);
-        server->stop();
-        session->close();
+        if (session) session->close();
         session.reset();
+    }
+    ~SessionApp() {
+        end_session();
+        mcp.reset();
+        server->stop();
         std::error_code ec;
         fs::remove_all(root, ec);
     }
@@ -1243,6 +1246,29 @@ TEST_CASE("api commands: events.wait is a long poll that the server holds until 
     CHECK(env["result"]["events"][0]["kind"] == "pick");
     CHECK(env["result"]["events"][0]["panel"] == "world");
     CHECK(ring.waiting() == 0);
+}
+
+TEST_CASE("api commands: a request after the end of the session gets the closing answer and reads no session") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    const int waits = send_command(port, "events.wait", {{"kinds", {"session"}}, {"follow", true}});
+    while (app.session->events().waiting(caliper_builder::EventKind::session) == 0) std::this_thread::yield();
+    app.end_session();
+    CHECK(get(port, "/v0/commands").status == 200);   // the table needs no session
+    // No frame takes these requests. Only the stop of the server can answer them before their deadline.
+    const int command = send_command(port, "blueprint.new", json::object());
+    const int read = send_command(port, "events.wait", {{"kinds", {"session"}}, {"follow", true}});
+    const int approval = send_request(port, "GET", "/v0/approvals/ap-1", bearer());
+    while (app.server->stats().pending - app.server->stats().commands_held < 3) std::this_thread::yield();
+    app.server->stop();
+    for (const int fd : {command, read, approval}) {
+        const Response r = read_response(fd);
+        CHECK(r.status == 503);
+        CHECK(r.body.find("the app is closing") != std::string::npos);
+    }
+    const json end = read_response(waits).value();
+    REQUIRE_MESSAGE(end["ok"] == true, end.dump());
+    CHECK(end["result"]["events"][0]["kind"] == "session");
 }
 
 TEST_CASE("api commands: a client that closes its waiting request gives the place back") {

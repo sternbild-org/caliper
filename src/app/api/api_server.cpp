@@ -1637,6 +1637,8 @@ bool Server::start(std::string* err) {
 void Server::stop() {
     if (!impl_) return;
     Impl& m = *impl_;
+    // A closed command layer already answered each command that it had. No later frame sends these answers.
+    m.poll_commands();
     std::vector<ConnId> waiting;
     {
         std::lock_guard<std::mutex> g(m.mu);
