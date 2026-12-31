@@ -1631,6 +1631,11 @@ private:
 
 }  // namespace
 
+std::string path_column_error(std::int64_t column, std::int64_t count) {
+    return "The path reads the column " + std::to_string(column) + ", and its input has " +
+           std::to_string(count) + " columns.";
+}
+
 ValidationReport validate(const LuauChecks& checks, const Blueprint& blueprint, const SourceResolver& resolver) {
     ValidationReport report;
     try {

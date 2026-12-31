@@ -111,8 +111,7 @@ bool apply_operator_shape(const Transform& t, SourceInfo& info, const std::strin
             for (std::size_t c = 0; c < t.columns.size(); ++c)
                 if (t.columns[c] >= shape[1]) {
                     sink.error(caliper_codes::kBlueprintOperatorShape,
-                               "The path reads the column " + std::to_string(t.columns[c]) + ", and its input has " +
-                                   std::to_string(shape[1]) + " columns.",
+                               path_column_error(t.columns[c], shape[1]),
                                index_path(path + ".columns", c));
                     info.shape.reset();
                     return false;
