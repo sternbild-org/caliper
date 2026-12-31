@@ -45,15 +45,19 @@ import sys
 from tools.package.package_linux import wheel_web_assets
 wheel, = sys.argv[1:]
 wheel_web_assets(Path(wheel))' "$stage"/wheels/caliper-*.whl
+modules=$(python3 -c 'from tools.package.package_linux import linux_wheel_modules
+print(*sorted(linux_wheel_modules()))')
 
 # Only the wheel crosses into the slim image. Require binary dependencies
 # because this install must work without a compiler or source tree.
 docker run --rm -i --cpuset-cpus "$cpus" -v "$stage/wheels:/wheel:ro" \
-    -e CALIPER_TEST_RUN=1 -e CALIPER_DATA_DIR=/tmp/caliper "python:$python_version-slim" sh -eu <<'TEST'
+    -e CALIPER_TEST_RUN=1 -e CALIPER_DATA_DIR=/tmp/caliper -e "WHEEL_MODULES=$modules" \
+    "python:$python_version-slim" sh -eu <<'TEST'
 set -- /wheel/*.whl
 python -I -m pip install --only-binary=:all: "$1"
-python -I -c 'import caliper._live, caliper._netio, caliper._producer
-print(caliper._live.__file__, caliper._netio.__file__, caliper._producer.__file__, sep="\n")'
+python -I -c 'import importlib, os
+modules = [importlib.import_module(f"caliper.{name}") for name in os.environ["WHEEL_MODULES"].split()]
+print(*(module.__file__ for module in modules), sep="\n")'
 # The hosted runner has no GPU. Resolve the examples extra from the CPU index
 # after the imports prove that the native modules load without PyTorch.
 python -I -m pip install --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu "$1[examples]"

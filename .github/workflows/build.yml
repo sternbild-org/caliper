@@ -231,7 +231,7 @@ jobs:
         id: pymods
         run: |
           set -e
-          # This separate build needs optimized modules in a single output directory. BUILD_TESTS defaults to OFF.
+          # This separate build needs optimized modules in a single output directory.
           cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS="$WHEEL_BUILD_TESTS" \
             -DCALIPER_WITH_TORCH="$WHEEL_WITH_TORCH" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \

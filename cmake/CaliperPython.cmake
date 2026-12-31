@@ -7,7 +7,7 @@ execute_process(
     OUTPUT_VARIABLE nanobind_ROOT)
 find_package(nanobind CONFIG REQUIRED)
 
-# The wheel and CI collect the host and sender modules from this build subdirectory.
+# CI reads the host and sender modules from this build subdirectory.
 set(CALIPER_PYTHON_SUBDIR sdk/python)
 add_subdirectory(${CALIPER_PYTHON_SUBDIR})
 if(TARGET libcaliper)
