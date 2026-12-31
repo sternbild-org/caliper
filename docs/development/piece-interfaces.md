@@ -583,6 +583,7 @@ The machine used an Apple M5 Max, with 80 percent free memory and load averages 
 These values are one replay measurement, not performance limits.
 The gallery includes CPU canvas and plot marks, and checks all four views in the gesture frame.
 
+<!-- fragment: Use the `draw` callback of a UI piece with the `picks` and `ui` globals and a `manifold` pick space. -->
 ```luau
 local count, version = picks.count("manifold")
 local mask, mask_version = picks.mask("manifold")
@@ -828,6 +829,7 @@ The run serves a request at its next checkpoint, and at once while it is paused 
 
 This call occludes the digit with a gray square of the dataset mean (`fill = 0`), as the occlusion of Zeiler and Fergus does:
 
+<!-- fragment: Supply the normalized digit in `normalized` and an integer tag in `request_tag` before this call from `draw`. -->
 ```luau
 cmd.run("run.eval", {
     shape = { 1, 1, 28, 28 },
@@ -1044,6 +1046,7 @@ The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_bluep
 
 Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and long suites.
 
+<!-- recipe -->
 ```sh
 CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|long)$'
 ```
