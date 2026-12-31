@@ -280,7 +280,8 @@ class Backend:
     def tokenize(self, prompt: str) -> torch.Tensor:
         """Encode one prompt into ``(1, T)`` token IDs on ``self.device`` with ``1 <= T <= 32``."""
         if not _valid_text(prompt, MAX_STRING, empty=False):
-            raise ValueError(f"prompt must contain 1 to {MAX_STRING} valid UTF-8 bytes without NUL")
+            from ._prompt import _INVALID_PROMPT_TEXT
+            raise ValueError(_INVALID_PROMPT_TEXT.format(limit=MAX_STRING))
         prepend = bool(getattr(self.model.cfg, "default_prepend_bos", True))
         ids = self.model.to_tokens(prompt, prepend_bos=prepend)
         if ids.ndim == 1:

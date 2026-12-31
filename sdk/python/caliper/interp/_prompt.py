@@ -8,11 +8,13 @@ import torch
 from .._interpret_protocol import MAX_STRING, text as _valid_text
 from ._graph import TOKEN_CAP, bounded_integer
 
+_INVALID_PROMPT_TEXT = "prompt must contain 1 to {limit} valid UTF-8 bytes without NUL"
+
 
 def prompt_inputs(model_or_backend, tokenizer, prompt: str) -> dict[str, torch.Tensor]:
     """Encode one bounded UTF-8 prompt into ``{"input_ids": (1, T)}`` with ``1 <= T <= 32``."""
     if not _valid_text(prompt, MAX_STRING, empty=False):
-        raise ValueError(f"prompt must contain 1 to {MAX_STRING} valid UTF-8 bytes without NUL")
+        raise ValueError(_INVALID_PROMPT_TEXT.format(limit=MAX_STRING))
     if hasattr(model_or_backend, "tokenize"):
         return {"input_ids": model_or_backend.tokenize(prompt)}
     model = model_or_backend
