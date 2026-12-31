@@ -844,8 +844,9 @@ bool LiveWorker::kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const U
         external = !panel.empty();
         bindings.insert(bindings.end(), panel.begin(), panel.end());
     }
-    const auto gate = uses_stored_inputs(scan_, make_dispatch_snapshot(input))
-        ? scan_.live_sources->stored : caliper::source_gate(bindings, ui_cursor_step(input));
+    const auto window_gate = caliper::source_gate(bindings, ui_cursor_step(input));
+    const auto gate = !window_gate.unavailable && uses_stored_inputs(scan_, make_dispatch_snapshot(input))
+        ? scan_.live_sources->stored : window_gate;
     if (gate.unavailable) return false;
     const bool retained = !gate.complete();
     if (retained && !(shown_.sources && (!external || shown_.scene))) return false;
@@ -900,7 +901,8 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         bindings.insert(bindings.end(), panel.begin(), panel.end());
     }
     const auto window_gate = caliper::source_gate(bindings, ui_cursor_step(input));
-    out.source_gate = uses_stored_inputs(scan_, make_dispatch_snapshot(input))
+    // The stored gate is always complete, thus only the window gate shows that a source left.
+    out.source_gate = !window_gate.unavailable && uses_stored_inputs(scan_, make_dispatch_snapshot(input))
         ? scan_.live_sources->stored : window_gate;
     const auto generation = worker_;
     const auto action_waits = [&] { return queued_action_ || input_.pending_action(); };
@@ -1074,7 +1076,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
             scan_.record_stage(stage_snapshot, scan.state_reads, scan.param_reads,
                                scan.key_space_reads, scan.state_writes);
             scan_.retain_live_sources(scan.source, provider_, scan.source.bound_sources);
-            if (scan_.live_sources) out.source_gate = scan_.live_sources->stored;
+            if (scan_.live_sources && !window_gate.unavailable) out.source_gate = scan_.live_sources->stored;
             for (auto& command : scan.commands)
                 if (command.name == "run.eval") out.commands.push_back(std::move(command));
             out.commands_queued = out.commands.size();

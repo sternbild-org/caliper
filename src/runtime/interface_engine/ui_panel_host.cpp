@@ -426,7 +426,9 @@ UiPanelDrawOutput UiPanelHost::draw(
         caliper_load::Span span{"gate.decision", input.panel_id};
         return stages.stage_gate(frame.check_sources());
     };
-    out.source_gate = !resuming && stages.live_sources ? stages.live_sources->stored : check_sources();
+    out.source_gate = check_sources();
+    // The stored gate is always complete, thus only the window gate shows that a source left.
+    if (!resuming && stages.live_sources && !out.source_gate.unavailable) out.source_gate = stages.live_sources->stored;
     out.shown_step = publication.step();
     auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
         mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
