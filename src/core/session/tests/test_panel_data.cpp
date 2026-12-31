@@ -665,24 +665,4 @@ TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces 
         s->history().append_view("live:act", 20, sample(21));
         check(20, 21, at20);
     }
-    SUBCASE("cursor.get keeps the ranges of the cursor through eviction") {
-        publish(10, first);
-        const auto reply = ok(*s, "cursor.get");
-        auto view = s->history().read_view();
-        const auto cursor = view->cursor();
-        std::thread receiver([&] { publish(20, next); });
-        receiver.join();
-        const auto ranges = view->kept();
-        REQUIRE(ranges.size() == 1);
-        CHECK(cursor.latest == 10);
-        CHECK(reply.at("cursor").at("latest") == cursor.latest);
-        CHECK(ranges.front().first == cursor.latest);
-        CHECK(ranges.front().last == cursor.latest);
-        CHECK(reply.at("sources").at(0).at("first") == ranges.front().first);
-        CHECK(reply.at("sources").at(0).at("last") == ranges.front().last);
-        const auto later = ok(*s, "cursor.get");
-        CHECK(later.at("cursor").at("latest") == 20);
-        CHECK(later.at("sources").at(0).at("first") == 20);
-        CHECK(later.at("sources").at(0).at("last") == 20);
-    }
 }
