@@ -6,7 +6,11 @@ Caliper renders GPU-resident tensors without CPU staging on Apple Silicon Metal 
 
 A platform provider selects the sensors that it can read. The descriptions in `src/core/platform/system_feed.h` give each shared channel its identifier, name and unit. The provider registers the channels in the [feed store](../instruments/services/caliper-feed-v1.md) before it starts its sampler.
 
-The mouse recorder associates GLFW callbacks with ImGui events by event ID. It records when ImGui consumes an event and when the camera first changes. The platform adapter supplies the clock and any native event data.
+Set `CALIPER_MOUSE_LOG` to a file path for a tab-separated mouse trace. The recorder matches GLFW callbacks to ImGui events by ID. It records input consumption and the first camera change after each press. On macOS, AppKit supplies the native event type, position and time. The Mac trace also includes pressure events.
+
+On Linux, the trace uses `steady_clock` seconds from the callback onward. GLFW does not pass the native event time or an AppKit type. Thus the Linux trace omits `event_s` and `ns_type`. The first comment gives the clock and the reason for the missing time.
+
+The Linux column `position_source` identifies the window coordinates. A motion callback supplies `motion`. For a button, `cursor_query` gives the X11 position at callback time, which can differ from the position of an earlier queued event. On Wayland, `last_position` gives the last position from the compositor. A scroll callback supplies only offsets, thus its position is `unavailable`.
 
 The renderer uses `FrameStatistics` for frame intervals, update counts and GPU times. The frame thread owns the counters. A completion handler keeps a reference to the GPU samples until the work ends. A reset starts a new measurement window and keeps the totals for the run.
 
