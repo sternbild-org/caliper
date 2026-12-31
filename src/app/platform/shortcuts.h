@@ -1,3 +1,6 @@
+// This interface supplies keyboard shortcut labels and formats chords for display.
+// The labels are constants. A `KeyCap` pairs a symbol with an ASCII fallback.
+// `chord` runs on the caller's thread and returns a string that the caller owns.
 #pragma once
 #include <imgui.h>
 #include <string>

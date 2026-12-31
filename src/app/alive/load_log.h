@@ -1,3 +1,7 @@
+// `LaunchLog` tracks the stages of a local run from launch to the first step or an earlier stop.
+// It owns the stage records, file offset and display state of the launch bar and its details.
+// `AliveHost` updates the app's log on the frame thread. The file reader rejects malformed rows
+// and leaves an incomplete final row for the next read.
 #pragma once
 
 #include <array>
