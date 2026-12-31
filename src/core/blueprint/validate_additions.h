@@ -18,6 +18,10 @@
 
 namespace caliper_builder::blueprint::detail {
 
+inline std::string invalid_range(const std::string& path) {
+    return path + ".min must be below " + path + ".max.";
+}
+
 // What a check reads: the blueprint, the resolver of catalog sources, what the
 // validator learned of each source so far (after its transforms), and the
 // sink of the report.

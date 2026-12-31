@@ -336,7 +336,7 @@ private:
             }
         if (!bounded) return;
         if (o.min && o.max && !(*o.min < *o.max))
-            sink_.error(caliper_codes::kBlueprintOutOfRange, op + ".min must be below " + op + ".max.", op + ".min");
+            sink_.error(caliper_codes::kBlueprintOutOfRange, invalid_range(op), op + ".min");
         if (o.step && !(*o.step > 0))
             sink_.error(caliper_codes::kBlueprintOutOfRange, op + ".step must be above 0.", op + ".step");
         if (o.log && *o.log && o.min && !(*o.min > 0))
