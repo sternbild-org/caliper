@@ -33,6 +33,8 @@
 
 namespace caliper_builder {
 
+inline constexpr char kSamePanelPlacement[] = "A panel cannot be placed next to itself.";
+
 Error layout_locked_error(const char* what);
 
 // The arguments of source.add and panel.create that recreate an item: its
