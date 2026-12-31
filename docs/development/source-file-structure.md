@@ -78,6 +78,11 @@ Includes stand in four groups, in this order, with one empty line between groups
 
 This is the order of LLVM, with the most specific group first. The Google guide puts the standard library before the project. The LLVM order finds more faults, because a project header that lacks a standard include fails in the first file that includes it.
 
+For a local check, put `clang-format` on the search path.
+Run `python -B -m tools.boundaries.includes.sort` with the paths of the new native files.
+The check sends only header names to `clang-format` because the formatter can also change other source lines.
+It reports each file with an incorrect order or group separator and changes no file.
+
 The layers limit the includes of a file to these headers:
 
 - Its own header and the headers of its module, with the internal headers of that module.
