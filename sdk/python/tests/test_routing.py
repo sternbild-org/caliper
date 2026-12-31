@@ -34,7 +34,7 @@ def _run(code: str, env_extra=None) -> str:
 def test_first_call_without_transport_is_a_cheap_no_op_when_sessions_are_off():
     code = ("import torch, caliper\n"
             "r = [caliper.show(torch.ones(4, 4)), caliper.series(1.0), caliper.points(torch.ones(3, 2))]\n"
-            "print(r, caliper._native_core() is None, len(caliper._routes))")
+            "print(r, caliper._native_core() is None, len(caliper._ROUTES.current()))")
     assert _run(code, {"CALIPER_SESSION": "0"}) == "[False, False, False] True 0"
 
 
@@ -43,7 +43,7 @@ def test_first_call_opens_the_session_or_warns_once():
             "with warnings.catch_warnings(record=True) as w:\n"
             "    warnings.simplefilter('always')\n"
             "    a = caliper.show(torch.ones(4, 4)); b = caliper.show(torch.ones(4, 4))\n"
-            "print(len(w), caliper._session_route is not None)\n"
+            "print(len(w), caliper._ROUTES.session() is not None)\n"
             "caliper.close()")
     out = _run(code)
     if _session_available():

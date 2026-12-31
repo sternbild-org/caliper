@@ -26,7 +26,7 @@ add_library(caliper_cli_setup STATIC
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
 target_include_directories(caliper_cli_setup PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net)
+target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net PRIVATE caliper_workspace_files)
 target_compile_definitions(caliper_cli_setup PRIVATE CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}")
 if(WIN32)
     target_sources(caliper_cli_setup PRIVATE src/cli/platform/tools_win.cpp)
@@ -99,12 +99,14 @@ if(BUILD_TESTS)
     if(UNIX)
         target_sources(caliper_cli_tests PRIVATE
             # Demo operations require the POSIX tool runner.
+            tests/commands/test_demo_removal.cpp
             src/cli/tests/test_demo_install.cpp
             src/cli/tests/test_cli_demo.cpp
             src/cli/tests/platform/test_cli_posix.cpp
             src/cli/tests/platform/test_demo_posix.cpp
             src/cli/tests/platform/test_setup_posix.cpp
             src/cli/tests/platform/test_url_posix.cpp)
+        target_link_libraries(caliper_cli_tests PRIVATE caliper_workspace_files)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             target_sources(caliper_cli_tests PRIVATE src/cli/tests/platform/test_setup_linux.cpp)
         endif()

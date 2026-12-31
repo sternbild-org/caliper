@@ -68,7 +68,8 @@ std::error_code remove_empty_directory(const std::filesystem::path& root, const 
 inline constexpr char kStageFiles[] = "files";
 std::error_code make_stage(const std::filesystem::path& root, std::filesystem::path& stage);
 std::error_code discard_stage(const std::filesystem::path& root, const std::filesystem::path& stage);
-std::error_code clean_instrument_staging(const std::filesystem::path& root);
+std::error_code clean_instrument_staging(const std::filesystem::path& root,
+                                         caliper_builder::JobControl* control = nullptr);
 
 // Opens only regular files under root. Each directory stays pinned while its child opens.
 using StreamRead = std::function<std::error_code(std::FILE*, std::uintmax_t)>;

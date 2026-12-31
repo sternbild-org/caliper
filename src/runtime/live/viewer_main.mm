@@ -3,7 +3,7 @@
 // (caliper/live.h session files), attaches to one and draws every view.
 // A minimal host: the session list, attach/detach and the status window are
 // libcaliper's (caliper_core_live_picker / _attach / the status window's
-// Detach button), so the Caliper app's "Attach to process" can reuse them.
+// Detach button), so the Caliper app can reuse them.
 //
 //   caliper-viewer [--session <token> | --url <link|->] [--data-dir <root>]
 //                  [--exit-after <s>] [--stats] [--latency-log <file>]
@@ -75,6 +75,7 @@
 #include "protocol/net/ws.h"
 #include "compute/live/live_shm.h"
 #include "runtime/live/live_activity.h"
+#include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_net_source.h"
 #include "runtime/live/stream_url.h"
@@ -201,7 +202,7 @@ static int viewer_frame() {
     if (const int rc = check_attach()) return rc;
     if (auto* controls = caliper_live_controls(g_core)) {
         for (const auto& line : controls->take_log())
-            std::fprintf(stderr, "[live] %s\n", shown_text(line.c_str(), "control update (private)").c_str());
+            std::fprintf(stderr, "[live] %s\n", shown_text(line.c_str(), caliper_live::RunControls::kPrivateLine).c_str());
     }
     caliper_core_frame(g_core);
     return 0;
@@ -608,14 +609,15 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     const std::string viewer_title(caliper_names::kProductViewerTitle);
     char b[256];
     if (st.attached) {
-        std::snprintf(b, sizeof b, "%s: %s (%d)%s", viewer_title.c_str(),
+        const bool ended = st.client_lost || !st.client_alive;
+        std::snprintf(b, sizeof b, "%s: %s (%d)%s%s", viewer_title.c_str(),
                       shown_text(st.script && st.script[0] ? st.script : st.session).c_str(),
                       st.client_pid,
-                      st.client_lost      ? " - session lost"
-                      : !st.client_alive  ? " - session ended"
+                      ended || st.pending ? " - " : "",
+                      ended               ? caliper_live::ended_session_words(st.client_lost)
                       : !st.pending       ? ""
-                      : g_opt.url.empty() ? " - waiting"
-                                          : " - starting");
+                      : g_opt.url.empty() ? "waiting"
+                                          : "starting");
     } else {
         std::snprintf(b, sizeof b, "%s: live sessions", viewer_title.c_str());
     }

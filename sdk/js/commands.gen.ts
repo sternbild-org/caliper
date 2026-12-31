@@ -321,6 +321,7 @@ export interface BlueprintGetResult {
   open_in_app?: boolean;
   text?: string;
   json?: Record<string, unknown>;
+  progress?: Record<string, unknown>;
 }
 
 export interface BlueprintSetTextArgs {

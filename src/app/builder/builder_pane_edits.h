@@ -176,11 +176,6 @@ bool pane_valid_id(const std::string& id);
 // A blueprint id from a catalog name ("run42_metrics", "attn.weights" ->
 // "attn_weights"), unique among the blueprint's sources.
 std::string pane_source_id(const std::string& catalog_name, const caliper_builder::blueprint::Blueprint& blueprint);
-// The instrument id of a new blueprint titled `title`: its letters and digits in
-// lower case, every other run of characters one '-', "dashboard" when
-// nothing is left, "d-" before an id that does not begin with a letter, and
-// then "-2", "-3", ... while `taken` says the id is used.
-std::string pane_new_blueprint_id(const std::string& title, const std::function<bool(const std::string&)>& taken);
 // The id of a new panel of `p`: its primitive's name, then "-2", "-3", ...
 std::string pane_panel_id(caliper_builder::blueprint::Primitive p, const caliper_builder::blueprint::Blueprint& blueprint);
 // The id of a new program that is an instance of the piece `piece_name`: the

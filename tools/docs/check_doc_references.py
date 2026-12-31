@@ -6,7 +6,7 @@ CONTRIBUTING.md, and README.md outside fenced code blocks and fails when a page 
 
   1. a broken relative Markdown link or missing #anchor (including generated
      C API reference anchors);
-  2. an inline-code repository file or directory path that no longer exists;
+  2. a stale repository path in inline code, including tools/ paths in commands;
   3. an inline-code command or refusal code `<group>.<name>` in a command-table
      group that does not exist in command_table.json or the codebase;
   4. an inline-code `caliper <subcommand>` CLI invocation whose subcommand is
@@ -59,6 +59,7 @@ REPO_PREFIXES = (
 ROOT_FILES = frozenset(
     {
         ".clangd",
+        # The syntax search instructions name this file outside the source folders.
         "sgconfig.yml",
         "CMakeLists.txt",
         "CMakePresets.json",
@@ -512,18 +513,19 @@ def check(root: pathlib.Path) -> list[str]:
                 if not code:
                     continue
 
-                # 2. Repository file/folder paths.
-                path_err = check_repo_path(root, code)
-                if path_err:
-                    problems.append("%s:%d: %s" % (rel_file, line_no, path_err))
-                    continue
+                # 2. Check standalone paths and each tool path in a command.
+                words = code.split()
+                for word in words:
+                    if len(words) > 1 and not word.startswith("tools/"):
+                        continue
+                    if path_err := check_repo_path(root, word):
+                        problems.append("%s:%d: %s" % (rel_file, line_no, path_err))
 
                 # 3. CLI subcommand `caliper <subcmd>`.
                 m_cli = cli_re.match(code)
                 if m_cli and cli_subcmds:
                     sub = m_cli.group(1)
                     if sub in cmd_groups:
-                        words = code.split()
                         if len(words) < 3 or words[2].startswith(("-", "<")) or f"{sub}.{words[2]}" in commands:
                             continue
                         sub += " " + words[2]

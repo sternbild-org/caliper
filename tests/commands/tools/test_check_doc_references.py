@@ -74,6 +74,25 @@ class CheckDocReferencesTest(unittest.TestCase):
             problems = chk.check(self.root)
             self.assertTrue(any(f"stale path `{name}`" in p for p in problems), problems)
 
+    def test_stale_tool_in_command_reports_page_and_line(self):
+        self._write(
+            "docs/guide.md",
+            "# Guide\n\nRun `python3 tools/ci/*.py tools/ci/missing.py --check`.\n",
+        )
+        self.assertEqual(
+            chk.check(self.root),
+            ["docs/guide.md:3: stale path `tools/ci/missing.py` does not exist"],
+        )
+
+    def test_tool_commands_accept_paths_patterns_and_placeholders(self):
+        self._write("tools/ci/check.py", "")
+        self._write(
+            "docs/guide.md",
+            "# Guide\n\nRun `python3 tools/ci/check.py --check`.\n"
+            "See `ls tools/ci/*.py` and `python3 tools/<area>/check.py`.\n",
+        )
+        self.assertEqual(chk.check(self.root), [])
+
     def test_unknown_command_fails(self):
         self._write("docs/guide.md", "# Guide\n\nRun `panel.nonexistent`.\n")
         problems = chk.check(self.root)

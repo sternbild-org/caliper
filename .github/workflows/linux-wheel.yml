@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # CMake needs the submodules before Docker mounts the source tree read-only.
           submodules: recursive
       - uses: ./.github/actions/emscripten
       # The WebAssembly build uses the Ninja generator on the runner.
@@ -25,4 +26,5 @@ jobs:
         with:
           name: caliper-py-linux-arm64
           path: ${{ runner.temp }}/dist/caliper-*.whl
+          # A successful run must supply the wheel that passed the isolated install test.
           if-no-files-found: error

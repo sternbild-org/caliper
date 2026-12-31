@@ -32,4 +32,5 @@ if(BUILD_TESTS)
     add_test(NAME builder_programs COMMAND caliper_builder_programs_tests)
     # Zero disables the CTest deadline.
     set_tests_properties(builder_programs PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_builder_programs_tests TESTS builder_programs)
 endif()

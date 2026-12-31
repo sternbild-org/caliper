@@ -301,7 +301,6 @@ export const CODES = {
   "loader.unknown_key": "loader.unknown_key",
   "loader.unsupported": "loader.unsupported",
   "mcp.app_busy": "mcp.app_busy",
-  "mcp.app_timeout": "mcp.app_timeout",
   "mcp.app_unreachable": "mcp.app_unreachable",
   "mcp.bad_api_file": "mcp.bad_api_file",
   "mcp.bad_command_table": "mcp.bad_command_table",
@@ -353,6 +352,7 @@ export const CODES = {
   "piece.ui_lint_button_panel": "piece.ui_lint_button_panel",
   "piece.ui_lint_discrete_filter_table": "piece.ui_lint_discrete_filter_table",
   "piece.ui_lint_empty_panel": "piece.ui_lint_empty_panel",
+  "piece.ui_lint_invalid_options": "piece.ui_lint_invalid_options",
   "piece.ui_lint_slow_frame": "piece.ui_lint_slow_frame",
   "piece.ui_lint_stock_chart_stack": "piece.ui_lint_stock_chart_stack",
   "piece.ui_lint_text_clipped": "piece.ui_lint_text_clipped",
@@ -875,7 +875,6 @@ export const LOADER_TRUNCATED = "loader.truncated";
 export const LOADER_UNKNOWN_KEY = "loader.unknown_key";
 export const LOADER_UNSUPPORTED = "loader.unsupported";
 export const MCP_APP_BUSY = "mcp.app_busy";
-export const MCP_APP_TIMEOUT = "mcp.app_timeout";
 export const MCP_APP_UNREACHABLE = "mcp.app_unreachable";
 export const MCP_BAD_API_FILE = "mcp.bad_api_file";
 export const MCP_BAD_COMMAND_TABLE = "mcp.bad_command_table";
@@ -927,6 +926,7 @@ export const PIECE_UI_LINT_BAKED_DATA = "piece.ui_lint_baked_data";
 export const PIECE_UI_LINT_BUTTON_PANEL = "piece.ui_lint_button_panel";
 export const PIECE_UI_LINT_DISCRETE_FILTER_TABLE = "piece.ui_lint_discrete_filter_table";
 export const PIECE_UI_LINT_EMPTY_PANEL = "piece.ui_lint_empty_panel";
+export const PIECE_UI_LINT_INVALID_OPTIONS = "piece.ui_lint_invalid_options";
 export const PIECE_UI_LINT_SLOW_FRAME = "piece.ui_lint_slow_frame";
 export const PIECE_UI_LINT_STOCK_CHART_STACK = "piece.ui_lint_stock_chart_stack";
 export const PIECE_UI_LINT_TEXT_CLIPPED = "piece.ui_lint_text_clipped";

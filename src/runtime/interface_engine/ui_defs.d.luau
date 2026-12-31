@@ -1,4 +1,18 @@
 
+-- A call only reads its option table or its tensor data, thus it also takes a table with no declared type.
+-- The declared types stay writable, because a script can set a field of its own table.
+-- The strict checker accepts a string for a table of optional read-only fields. The negation refuses it.
+type function readonly(value)
+    local view = types.negationof(types.string)
+    for _, part in if value:is("intersection") then value:components() else { value } do
+        for key in part:properties() do
+            part:setwriteproperty(key, nil)
+        end
+        view = types.intersectionof(part, view)
+    end
+    return view
+end
+
 export type UiContext = {
     width: number,
     height: number,
@@ -502,7 +516,7 @@ export type AnimOpts = {
 
 export type SceneOpts = {
     key_space: string?,
-    camera: string?,
+    camera: ("pan_zoom" | "orbit")?,
     interactive: boolean?,
     y_down: boolean?,
     center_x: number?,
@@ -513,7 +527,7 @@ export type SceneOpts = {
     distance: number?,
     azimuth: number?,
     elevation: number?,
-    up: string?,
+    up: ("y" | "z")?,
     axes: boolean?,
     labels: boolean?,
     scale_bar: boolean?,
@@ -616,11 +630,11 @@ declare ui: {
     item_deactivated_after_edit: () -> boolean,
     scroll: (id: string, w: number, h: number, fn: () -> ()) -> (),
     area: ((id: string, x: number, y: number, w: number, h: number, fn: () -> ()) -> ())
-        & ((id: string, x: number, y: number, w: number, h: number, opts: AreaOpts?, fn: () -> ()) -> ()),
-    begin_table: (id: string, cols: number, flags: TableOpts?) -> boolean,
+        & ((id: string, x: number, y: number, w: number, h: number, opts: readonly<AreaOpts>?, fn: () -> ()) -> ()),
+    begin_table: (id: string, cols: number, flags: readonly<TableOpts>?) -> boolean,
     table_setup_column: (label: string, width: number?) -> (),
     table_headers_row: (swatches: { TableHeaderSwatch }?) -> (),
-    table_source_rows: (source: string, opts: TableSourceRowsOpts?) -> (),
+    table_source_rows: (source: string, opts: readonly<TableSourceRowsOpts>?) -> (),
     table_next_row: () -> (),
     table_next_column: () -> boolean,
     end_table: () -> (),
@@ -639,28 +653,28 @@ declare ui: {
     small_button: (label: string) -> boolean,
     checkbox: (label: string, value: boolean) -> (boolean, boolean),
     toggle: (label: string, value: boolean) -> (boolean, boolean),
-    slider: (label: string, value: number, min: number, max: number, opts: SliderOpts?) -> (number, boolean),
-    slider_int: (label: string, value: number, min: number, max: number, opts: SliderOpts?) -> (number, boolean),
-    range: (label: string, lo: number, hi: number, min: number, max: number, opts: SliderOpts?) -> (number, number, boolean),
-    input_text: (label: string, value: string, opts: InputTextOpts?) -> (string, boolean),
+    slider: (label: string, value: number, min: number, max: number, opts: readonly<SliderOpts>?) -> (number, boolean),
+    slider_int: (label: string, value: number, min: number, max: number, opts: readonly<SliderOpts>?) -> (number, boolean),
+    range: (label: string, lo: number, hi: number, min: number, max: number, opts: readonly<SliderOpts>?) -> (number, number, boolean),
+    input_text: (label: string, value: string, opts: readonly<InputTextOpts>?) -> (string, boolean),
     combo: (label: string, current: number, items: { string }) -> (number, boolean),
     segmented: (label: string, current: number, items: { string }) -> (number, boolean),
     selectable: (label: string, selected: boolean) -> boolean,
     progress_bar: (fraction: number, label: string?) -> (),
     scan_progress: (() -> ()) & ((completed: number, total: number) -> ()),
     tooltip: (text: string) -> (),
-    image: ((id: string, source: string | TensorData, opts: ImageOpts?) -> ImageInput)
+    image: ((id: string, source: string | readonly<TensorData>, opts: ImageOpts?) -> ImageInput)
         & ((id: string, values: { number }, width: number, height: number, opts: ImageOpts?) -> ImageInput),
 }
 
 declare plot: {
-    begin: (title: string, opts: PlotOpts?) -> boolean,
+    begin: (title: string, opts: readonly<PlotOpts>?) -> boolean,
     line: ((label: string, ys: string | { number }, style: PlotSpec?) -> ())
         & ((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ()),
     scatter: ((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ())
         & ((label: string, source: string, opts: (PlotScatterSourceOpts | PlotSpec)?) -> ())
         & ((label: string, opts: PlotSpec) -> ()),
-    scatter3d: (label: string, source: string, opts: PlotScatter3DOpts?) -> (),
+    scatter3d: (label: string, source: string, opts: readonly<PlotScatter3DOpts>?) -> (),
     bars: ((label: string, values: { number }, style: PlotSpec?) -> ())
         & ((label: string, xs: { number }, ys: { number }, style: PlotSpec?) -> ())
         & ((label: string, source: string, style: PlotSpec?) -> ())
@@ -669,16 +683,16 @@ declare plot: {
         & ((label: string, xs: { number }, y1: { number }, y2: { number } | number, style: PlotSpec?) -> ()),
     vline: (label: string, xs: { number } | number, style: PlotSpec?) -> (),
     hline: (label: string, ys: { number } | number, style: PlotSpec?) -> (),
-    heatmap: ((label: string, source: string | TensorData, opts: HeatmapOpts?) -> ())
+    heatmap: ((label: string, source: string | readonly<TensorData>, opts: HeatmapOpts?) -> ())
         & ((label: string, values: { number }, rows: number, cols: number, opts: HeatmapOpts?) -> ()),
     hovered: () -> boolean,
     mouse_pos: () -> (number, number),
     clicked: (button: (string | number)?) -> (boolean, number, number),
     double_clicked: (button: (string | number)?) -> (boolean, number, number),
-    drag_line_x: (id: number | string, x: number, opts: PlotDragOpts?) -> (number, boolean),
-    drag_line_y: (id: number | string, y: number, opts: PlotDragOpts?) -> (number, boolean),
-    drag_point: (id: number | string, x: number, y: number, opts: PlotDragOpts?) -> (number, number, boolean),
-    drag_rect: (id: number | string, x1: number, y1: number, x2: number, y2: number, opts: PlotDragOpts?) -> (number, number, number, number, boolean),
+    drag_line_x: (id: number | string, x: number, opts: readonly<PlotDragOpts>?) -> (number, boolean),
+    drag_line_y: (id: number | string, y: number, opts: readonly<PlotDragOpts>?) -> (number, boolean),
+    drag_point: (id: number | string, x: number, y: number, opts: readonly<PlotDragOpts>?) -> (number, number, boolean),
+    drag_rect: (id: number | string, x1: number, y1: number, x2: number, y2: number, opts: readonly<PlotDragOpts>?) -> (number, number, number, number, boolean),
     plot_to_pixels: (x: number, y: number) -> (number, number),
     pixels_to_plot: (px: number, py: number) -> (number, number),
     limits: () -> PlotLimits,
@@ -698,9 +712,9 @@ declare canvas: {
     reserve: (id: string, w: number, h: number) -> (CanvasRect, CanvasInput),
     input: () -> CanvasInput,
     local_pointer: () -> CanvasLocalPointer,
-    drag: (id: string, x: number, y: number, opts: DragOpts?) -> (number, number, DragState),
-    brush: (id: string, opts: BrushOpts?) -> ({ MarkKey }, RegionGestureState),
-    lasso: (id: string, opts: LassoOpts?) -> ({ MarkKey }, RegionGestureState),
+    drag: (id: string, x: number, y: number, opts: readonly<DragOpts>?) -> (number, number, DragState),
+    brush: (id: string, opts: readonly<BrushOpts>?) -> ({ MarkKey }, RegionGestureState),
+    lasso: (id: string, opts: readonly<LassoOpts>?) -> ({ MarkKey }, RegionGestureState),
     mark: ((key: MarkKey, x: number, y: number, opts: CanvasMarkOpts?) -> ())
         & ((x: number, y: number, w: number, h: number, opts: CanvasMarkOpts) -> boolean),
     set_space: (space: CoordSpace) -> (),
@@ -741,12 +755,12 @@ declare canvas: {
     ellipse_filled: (cx: number, cy: number, rx: number, ry: number, color: number, opts: FillOpts?) -> (),
     text: (x: number, y: number, text: string, color: number, mono_or_opts: (boolean | CanvasTextOpts)?) -> (),
     text_size: (text: string, mono_or_opts: (boolean | CanvasTextOpts)?) -> (number, number),
-    image: ((x: number, y: number, w: number, h: number, source: string | TensorData, opts: ImageOpts?) -> ())
+    image: ((x: number, y: number, w: number, h: number, source: string | readonly<TensorData>, opts: ImageOpts?) -> ())
         & ((x: number, y: number, w: number, h: number, values: { number }, img_w: number, img_h: number, opts: ImageOpts?) -> ()),
 }
 
 declare scene: {
-    begin: (id: string, w: number, h: number, opts: SceneOpts?) -> boolean,
+    begin: (id: string, w: number, h: number, opts: readonly<SceneOpts>?) -> boolean,
     points: (id: string, opts: ScenePointsOpts) -> (),
     lines: (id: string, opts: SceneLinesOpts) -> (),
     rect: () -> CanvasRect,
@@ -835,14 +849,14 @@ declare picks: {
 
 declare cursor: {
     get: () -> CursorInfo,
-    set: (target: number | CursorSetOpts) -> (),
+    set: (target: number | readonly<CursorSetOpts>) -> (),
     step: (delta: number) -> (),
     follow: () -> (),
 }
 
 declare anim: {
-    value: (id: string, target: number, opts: AnimOpts?) -> number,
-    vec2: (id: string, tx: number, ty: number, opts: AnimOpts?) -> (number, number),
+    value: (id: string, target: number, opts: readonly<AnimOpts>?) -> number,
+    vec2: (id: string, tx: number, ty: number, opts: readonly<AnimOpts>?) -> (number, number),
     settled: (id: string?) -> boolean,
 }
 

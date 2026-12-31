@@ -1,3 +1,4 @@
+// AudioEngine controls native playback of mono and stereo clips and reports the playhead position.
 #pragma once
 
 #include "compute/live/audio_gate.h"

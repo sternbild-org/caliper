@@ -17,6 +17,7 @@
 #include <core/blueprint/format.h>
 #include <core/source_gate.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <random>
 #include <optional>
@@ -558,18 +559,14 @@ TEST_CASE("live catalog: another run serves no view of the old run") {
     catalog.apply(true, "run-b-session", {});
     const ServedData new_run = catalog.read("live:act", {});
     CHECK((new_run.error || !new_run.tensor.valid() || new_run.tensor.element(0) != 7));
-    // A switch back to the first run (AppProviders::restore) serves that run's own view again.
+    // Only the selected run supplies a value for this stream.
     history.select_run("run-a");
-    catalog.restore();
-    const ServedData restored = catalog.read("live:act", {});
-    REQUIRE_MESSAGE(!restored.error, restored.error.message);
-    CHECK(restored.tensor.element(0) == 7);
-    CHECK(restored.step == 5);
-    // And a switch to the second run again serves no view of the first.
+    const auto kept = history.at("live:act", INT64_MAX);
+    REQUIRE(kept);
+    CHECK(kept->second.element(0) == 7);
+    CHECK(kept->first == 5);
     history.select_run("run-b");
-    catalog.restore();
-    const ServedData second = catalog.read("live:act", {});
-    CHECK((second.error || !second.tensor.valid() || second.tensor.element(0) != 7));
+    CHECK_FALSE(history.at("live:act", INT64_MAX));
 }
 
 TEST_CASE("live catalog: capture survives Fine-Tune and Word Attribution reopens it") {
@@ -593,9 +590,6 @@ TEST_CASE("live catalog: capture survives Fine-Tune and Word Attribution reopens
         snapshot.shape[0] = snapshot.shape[1] = 2;
         snapshot.step = step;
         snapshot.copied_bytes = sizeof values;
-        caliper_live::PayloadMap map;
-        map.axes = {{"word", 0, 1, 2, 2}, {"pixel", 0, 1, 2, 2}};
-        snapshot.map = &map;
         catalog.retain_snapshot("attention", snapshot);
         ResourceVersion resource;
         resource.step = step;
@@ -614,7 +608,6 @@ TEST_CASE("live catalog: capture survives Fine-Tune and Word Attribution reopens
     REQUIRE(words.ok());
     history.configure(words.blueprint);
     history.select_run("capture");
-    catalog.restore();
     CHECK(history.window("attention", 1, 3).size() == 3);
     for (int step = 1; step <= 3; ++step) {
         const auto value = history.at("attention", step);
@@ -626,8 +619,9 @@ TEST_CASE("live catalog: capture survives Fine-Tune and Word Attribution reopens
         CHECK(resource->step == step);
         CHECK(resource->bytes->at(0) == step);
     }
-    CHECK(catalog.step("live:attention") == 3);
-    CHECK(catalog.dim_names("live:attention") == std::vector<std::string>{"word", "pixel"});
+    const auto attention = history.at("live:attention", INT64_MAX);
+    REQUIRE(attention);
+    CHECK(attention->first == 3);
     CHECK(history.retained_bytes() <= history.budget_bytes());
     // Every subsequent run shares that budget, including inactive captures.
     for (int run = 0; run < 40; ++run) {
@@ -637,7 +631,7 @@ TEST_CASE("live catalog: capture survives Fine-Tune and Word Attribution reopens
         CHECK(history.retained_bytes() <= history.budget_bytes());
     }
     history.select_run("capture");
-    CHECK(history.latest_views().empty());
+    CHECK_FALSE(history.at("live:attention", INT64_MAX));
     CHECK_FALSE(history.resource_at("words/maps", 1));
 }
 
@@ -825,10 +819,12 @@ TEST_CASE("an evaluation source without history reads the newest reply of its ru
     next.answer(9);
     CHECK(history.window("live:eval.reply", 0, 1000).size() == 1);
 
-    // Back to run-a, which the app restores from its kept views: its own
-    // newest reply, not the one of run-b.
+    // Run A keeps its own reply and cursor when the live source returns.
     history.select_run("run-a");
-    catalog->restore();
+    const auto reply = history.at("live:eval.reply", INT64_MAX);
+    REQUIRE(reply);
+    CHECK(reply->second.element(0) == 5.0f);
+    run.publish();
     CHECK(history.cursor().step == 30);
     CHECK(panel.tag("eval_reply") == 5.0f);
     CHECK(panel.tag("eval_recorded") == 1.0f);

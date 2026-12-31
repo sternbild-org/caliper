@@ -836,3 +836,41 @@ TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture")
         CHECK_FALSE(fs::exists(fx.runtime_dir / "demos"));
     }
 }
+
+TEST_CASE("cli demo: a model folder error stops an update before checkout and preserves the receipt") {
+    TempDir tmp("update-folders");
+    const auto demo = tmp.path / "demos" / "fixture";
+    const auto repo = demo / "repo";
+    fs::create_directories(repo);
+    write_text(demo / "models" / "hf", "regular file");
+    fs::create_directories(demo / "models" / "torch");
+    const std::string receipt = R"({"id":"fixture","installed_commit":"old"})";
+    write_text(demo / "demo.json", receipt);
+    write_text(tmp.path / "catalog.json", R"({"schema_version":1,"demos":[{
+        "id":"fixture","title":"Fixture","kind":"external","repository":"./local","commit":"new"}]})");
+
+    // The status probe can read HEAD. Record any fetch or checkout and stop before package setup.
+    const auto git = tmp.path / "bin" / "git";
+    write_text(git, R"(#!/bin/sh
+case "$3" in
+    rev-parse) echo old ;;
+    fetch) : > "$2/fetch" ;;
+    checkout) : > "$2/checkout"; exit 1 ;;
+    *) exit 1 ;;
+esac
+)");
+    fs::permissions(git, fs::perms::owner_exec, fs::perm_options::add);
+    fs::create_symlink(git, tmp.path / "bin" / "uv");
+    ScopedEnvVar tools("PATH");
+    tools.set(tmp.str("bin"));
+
+    CliContext ctx;
+    ctx.setup_runtime_dir = tmp.path.string();
+    ctx.demo_catalog_path = tmp.str("catalog.json");
+    const auto result = run_cli({"demo", "update", "fixture"}, ctx);
+    CHECK(result.code == 1);
+    CHECK(result.err.find("cannot prepare demo folders") != std::string::npos);
+    CHECK_FALSE(fs::exists(repo / "fetch"));
+    CHECK_FALSE(fs::exists(repo / "checkout"));
+    CHECK(slurp(demo / "demo.json") == receipt);
+}

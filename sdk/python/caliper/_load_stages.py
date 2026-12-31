@@ -165,13 +165,6 @@ def _restore_import_hook_locked(state: _TorchImportHookState) -> None:
         _ACTIVE_HOOK = None
 
 
-def uninstall_torch_import_hook() -> None:
-    """Restore ``builtins.__import__`` if the torch launch hook is still installed."""
-    with _HOOK_LOCK:
-        if _ACTIVE_HOOK is not None:
-            _restore_import_hook_locked(_ACTIVE_HOOK)
-
-
 def install_torch_import_hook(
     log_path: str | os.PathLike[str] | None = None,
     stamp_path: str | os.PathLike[str] | None = None,
@@ -393,55 +386,3 @@ def record_first_step(
         ):
             _FIRST_STEP_NS = now
         return now
-
-
-class LaunchStageRecorder:
-    """Stateful helper that binds one load-log path and verification stamp for a run."""
-
-    def __init__(
-        self,
-        log_path: str | os.PathLike[str] | None = None,
-        stamp_path: str | os.PathLike[str] | None = None,
-        platform_override: str | None = None,
-        spawn_ns: int | None = None,
-    ) -> None:
-        self.log_path = log_path
-        self.stamp_path = stamp_path
-        self.platform_override = platform_override
-        self.spawn_ns = spawn_ns if (spawn_ns is not None and spawn_ns > 0) else time.monotonic_ns()
-        self._first_step_recorded = False
-        self._first_step_ns = 0
-
-    def record_python_ready(self, spawn_ns: int | None = None) -> int:
-        return record_python_ready(
-            spawn_ns=self.spawn_ns if spawn_ns is None else spawn_ns,
-            log_path=self.log_path,
-        )
-
-    def install_torch_import_hook(self) -> bool:
-        return install_torch_import_hook(
-            log_path=self.log_path,
-            stamp_path=self.stamp_path,
-            platform_override=self.platform_override,
-        )
-
-    def device_warmup(self, device: str = _WARMUP_DEVICE):
-        return device_warmup(device=device, log_path=self.log_path)
-
-    def record_gpu_programs_installed(self, count: int, start_ns: int) -> int:
-        return record_gpu_programs_installed(
-            count=count,
-            start_ns=start_ns,
-            log_path=self.log_path,
-        )
-
-    def record_first_step(self, step: int = 1, start_ns: int | None = None) -> int:
-        if self._first_step_recorded:
-            return self._first_step_ns
-        self._first_step_ns = record_first_step(
-            step=step,
-            start_ns=start_ns,
-            log_path=self.log_path,
-        )
-        self._first_step_recorded = True
-        return self._first_step_ns

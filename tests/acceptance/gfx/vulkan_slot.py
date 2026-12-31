@@ -89,7 +89,7 @@ def publish_frame(caliper, session, reader, name, tensor, options):
             f"{name}: frame range differs from producer layout")
 
     # Inspect the producer aliases as in sdk/python/tests/test_live_run.py.
-    aliases = caliper._session_route.ring._views[name].slots[slot]
+    aliases = caliper._ROUTES.session().ring._views[name].slots[slot]
     for alias, offsets in ((aliases.payload, "slot_offsets"), (aliases.stats, "stats_offsets")):
         require(alias.device == tensor.device and alias.data_ptr() == info["host_ptr"] + info[offsets][slot],
                 f"{name}: GPU tensor does not alias its shared slot")

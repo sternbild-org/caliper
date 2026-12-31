@@ -76,6 +76,8 @@ std::vector<CommandDescriptor> history_command_descriptors() {
     return out;
 }
 
+bool CommandRegistry::Entry::bound() const { return handler || is_history(descriptor.name); }
+
 CommandRegistry::CommandRegistry(RegistryOptions options) : options_(std::move(options)), history_(options_.history) {
     if (!options_.steady_now) options_.steady_now = [] { return std::chrono::steady_clock::now(); };
     if (!options_.wall_now) options_.wall_now = [] { return std::chrono::system_clock::now(); };
@@ -83,7 +85,7 @@ CommandRegistry::CommandRegistry(RegistryOptions options) : options_(std::move(o
     for (auto& d : history_command_descriptors()) {
         if (d.mutates) d.claims = d.claims.with(Resource::history, ClaimMode::shared);
         const std::string name = d.name;
-        commands_.emplace(name, Entry{std::move(d), [](const CommandContext&) { return CommandOutput(); }});
+        commands_.emplace(name, Entry{std::move(d), {}});
         order_.push_back(name);
     }
 }
@@ -192,7 +194,7 @@ std::vector<CommandDescriptor> CommandRegistry::descriptors() const {
 bool CommandRegistry::is_bound(std::string_view name) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = commands_.find(name);
-    return it != commands_.end() && static_cast<bool>(it->second.handler);
+    return it != commands_.end() && it->second.bound();
 }
 
 void CommandRegistry::set_approval_policy(ApprovalPolicy policy) {
@@ -249,13 +251,24 @@ std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string
 
 CommandOutput CommandRegistry::approval_result(const std::string& id, const CommandInvocation& caller) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    // The public decision event identifies a card but grants no access to its output.
+    const auto not_allowed = [] {
+        return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+            "Only the caller or the person can read this response.", "args.approval"));
+    };
     for (const auto& answer : answers_) {
         if (answer.id != id) continue;
-        // The public decision event identifies a card but grants no access to its output.
-        if (!answer.owner.allows(caller))
-            return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
-                "Only the caller or the person can read this response.", "args.approval"));
+        if (!answer.owner.allows(caller)) return not_allowed();
         return CommandOutput::ok({{"response", command_result_to_json(answer.result)}});
+    }
+    for (const auto& card : pending_) {
+        if (card.approval != id) continue;
+        if (!CommandOwner(card.invocation).allows(caller)) return not_allowed();
+        CommandOutput waits = CommandOutput::fail(Error(caliper_codes::kCommandNeedsApproval,
+            card.invocation.name + " still waits for the person's approval. Read the approval event with events.wait "
+                                   "for the decision.", "args.approval"));
+        waits.approval = id;
+        return waits;
     }
     return CommandOutput::fail(Error(caliper_codes::kCommandUnknownApproval,
         "No result is available for this approval ID.", "args.approval"));
@@ -535,7 +548,7 @@ CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
                           inv.name + " is the person's own tool, so an agent cannot run it; to take back a change, "
                                      "send an edit that reverts it, which the person reviews.",
                           "origin"));
-    if (!entry.handler)
+    if (!entry.bound())
         return CommandResult::failure(
             inv.id, Error(caliper_codes::kCommandNotBound, inv.name + " is in the command table, but this app has no handler for it yet.",
                           "name"));
@@ -785,7 +798,9 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
         const bool journal_this = record_request(inv, changed);
         if (out.error) {
             if (journal_this) journal_do(kept, false, out.error.code, allowed_by);
-            return CommandResult::failure(inv.id, out.error);
+            result = CommandResult::failure(inv.id, out.error);
+            result.approval = std::move(out.approval);
+            return result;
         }
         const std::uint64_t seq = journal_this ? journal_do(kept, true, {}, allowed_by) : 0;
         const bool history_changed = changed && (!out.undo.kind.empty() || history_.can_redo());
@@ -873,7 +888,7 @@ CommandResult CommandRegistry::run_follow_ups(const CommandInvocation& inv, cons
         if (sub.group != group) return bad(k, "the follow-ups share one non-empty group.");
         if (Error err = check_command_invocation(sub)) return bad(k, err.message);
         const auto it = commands_.find(sub.name);
-        if (it == commands_.end() || !it->second.handler) return bad(k, sub.name + " is not a bound command.");
+        if (it == commands_.end() || !it->second.bound()) return bad(k, sub.name + " is not a bound command.");
         const CommandDescriptor& d = it->second.descriptor;
         drop_null_optional_args(d.args, &sub.args);
         if (!d.mutates || d.destructive || is_history(sub.name))

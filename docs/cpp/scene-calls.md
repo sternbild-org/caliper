@@ -32,7 +32,7 @@ The fields of `SceneOptions` configure a scene.
 
 ## Geometry Primitives
 
-Each method logs one part at entity `path` (empty string targets the scene root) and packs 3.2 piece resources split at 8 MiB. It returns `true` when accepted, or `false` if dropped by rate limit or removed scene:
+Each method logs one part at entity `path` (empty string targets the scene root) and packs 3.2 piece resources split at 8 MiB. It returns `true` when accepted, or `false` if dropped by rate limit or removed scene. It throws `std::invalid_argument` when a resource of the part is above the byte limit of a resource ([Limits](../reference/wire-protocol-3-2.md#limits)):
 
 ```cpp
 bool Scene::boxes(const std::string& path, const TensorView& centers,
@@ -144,6 +144,8 @@ bool Scene::clear(const std::string& path = "", bool recursive = true, bool is_s
 - `transform()` sets the column-major 4x4 affine transform of the entity. Throws `std::invalid_argument` if `path` is empty.
 - `classes()` publishes the sorted class table (`SceneClassEntry` holds `int32_t id = 0`, `std::string label`, and `std::optional<std::array<uint8_t, 4>> color`). Entries with no explicit color pick from a 16-entry palette by `id % 16`.
 - `clear()` removes entities at `path` (and descendants when `recursive` is `true`). Static items stay unless `is_static` is `true`.
+
+The session keeps the items that a slow viewer cannot take yet in a queue for each subscription. In this queue, a newer batch replaces the batch of the same entity and part, and a newer transform replaces the transform of the same entity. A clear drops the batches and transforms that it removes. The `max_rate` of the subscription holds for each part of an entity, and the newest batch waits until it can go. [Flow Control](../reference/wire-protocol-3-2.md#flow-control) gives the full rules.
 
 The fields of `SceneCameraOptions` configure a pinhole camera.
 
