@@ -99,6 +99,11 @@ std::string approval_what(const CommandInvocation& inv, const OpenBlueprint* ope
         if (target.empty()) target = str_arg(a, "id");
     } else if (n.rfind("source.", 0) == 0 || n.rfind("loader.", 0) == 0) {
         target = str_arg(a, "id");
+    } else if (n == "piece.save") {
+        target = str_arg(a, "name");
+    } else if (n == "piece.update") {
+        const auto piece = a.find("piece");
+        if (piece != a.end() && piece->is_object()) target = str_arg(*piece, "name");
     } else if (n == "layout.place") {
         target = panel_title(bp, str_arg(a, "panel"));
     } else if (n == "layout.set") {

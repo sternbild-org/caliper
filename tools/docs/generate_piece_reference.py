@@ -25,6 +25,7 @@ import pathlib
 import re
 import sys
 
+# A direct script call needs the checkout root to import the shared Markdown formatter.
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools.registry.registry_markdown import md_cell as text_cell, md_code  # noqa: E402
@@ -37,6 +38,7 @@ SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.d.luau"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
+# The call card takes the colormap names from the same table as the Luau lookup.
 UI_VM_REL = "src/runtime/interface_engine/ui_colormap.cpp"
 
 LIMIT_RE = re.compile(
@@ -457,8 +459,14 @@ def render_markdown(parsed: dict) -> str:
     return "\n".join(lines)
 
 
+def script_types(text: str) -> str:
+    """Name each parameter type as a script declares it. A script cannot name the read-only view of a type."""
+    return re.sub(r"\breadonly<(\w+)>", r"\1", text)
+
+
 def render_call_card(text: str, colormap_source: str) -> str:
     """Read public module fields, including overloads and named furniture types."""
+    text = script_types(text)
     match = re.search(r"constexpr std::string_view kUiColormapNames\[\] = \{(.*?)\};", colormap_source, re.S)
     if not match:
         raise ValueError("no public UI colormap names parsed")

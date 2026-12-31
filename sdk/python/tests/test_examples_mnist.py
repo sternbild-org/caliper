@@ -191,7 +191,7 @@ def test_app_mode_names_the_link_only_without_a_link_file(tmp_path, monkeypatch,
     # No app attaches and the wait is zero, so the example prints how to attach and ends with 3.
     assert mnist.main(["--mode", "app", "--wait", "0", "--device", "cpu"]) == 3
     out, err = capsys.readouterr()
-    assert "open this script's row" in out
+    assert "press F4 (Attach Session) and open this script's row" in out
     assert ("token=" in out) is not bool(private)
     assert "token=" not in err
     assert link.exists() is bool(private)
@@ -255,7 +255,7 @@ def _run_cuda_mnist(case):
             mnist.main(args)
         assert done.value.code == 0
 
-    assert caliper._server is None
+    assert caliper._ROUTES.server() is None
     assert not caliper._CTL.actions
     assert all(_publish._resolve(name) is None for name in names)
     assert published == set(_PROBE_INPUTS)
@@ -288,7 +288,7 @@ _run_cuda_mnist({request.param!r})
         child.close()
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.parametrize("managed_cuda_mnist", ["pace", "link", "no-viewer"], indirect=True)
 def test_managed_cuda_mnist_releases_probes_on_startup_exit(managed_cuda_mnist):
     child = managed_cuda_mnist
@@ -314,7 +314,7 @@ fn read_probe() {
 """
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.parametrize("managed_cuda_mnist", ["train"], indirect=True)
 def test_managed_cuda_mnist_refreshes_importable_probes(managed_cuda_mnist):
     import torch

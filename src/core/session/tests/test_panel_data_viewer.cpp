@@ -294,6 +294,7 @@ options = { min = 0.0, max = 2.0, value = 0.5 }
     CHECK(a["data"]["kind"] == "slider");
     CHECK(a["data"]["value"] == 0.5);
     CHECK(a["data"]["enabled"] == false);
+    check_panel_fields("control", keys_of(a["data"]));
     const json b = ok(*s, "panel.data", {{"instrument", "ctl"}, {"panel", "lr"}, {"known", a["version"]}}, CommandOrigin::viewer);
     CHECK(b["unchanged"] == true);
     // The viewer still may not set it.
@@ -828,6 +829,7 @@ options = { format = "Gain {gain:.2f} | Boosts {boosts:d} | Scale {scale:.1f} | 
     REQUIRE(s0["data"]["fields"].is_object());
     CHECK(s0["data"]["fields"]["gain"].get<double>() == doctest::Approx(1.5));
     CHECK(s0["data"]["fields"]["boosts"] == 0);
+    check_panel_fields("text", keys_of(s0["data"]));
 
     const json s_same = ok(*ses, "panel.data", {{"panel", "summary"}, {"known", s0["version"]}}, CommandOrigin::viewer);
     CHECK(s_same["unchanged"] == true);
@@ -1013,6 +1015,7 @@ TEST_CASE("panel.data delivers cursor_info for ui and scene panels, caps steps a
     const json sc0 = ok(*ses, "panel.data", {{"panel", "world"}}, CommandOrigin::viewer);
     REQUIRE(ui0["data"].contains("cursor_info"));
     REQUIRE(sc0["data"].contains("cursor_info"));
+    check_panel_fields("scene", keys_of(sc0["data"]));
     for (const json* ci : {&ui0["data"]["cursor_info"], &sc0["data"]["cursor_info"]}) {
         CHECK((*ci)["step"] == 0);
         CHECK((*ci)["first"] == 0);
@@ -1318,6 +1321,28 @@ TEST_CASE("viewer_ui_piece selects ui program after draw program and panel.data 
     CHECK(hp0["resources"][0]["resource"] == "points");
     CHECK(hp0["resources"][0]["step"] == 12);
     CHECK_FALSE(hp0["resources"][0]["base64"].get<std::string>().empty());
+
+    // With a run and an audio source, the answers together give each field that the help names for a ui panel.
+    FakeRun run;
+    run.st.attached = true;
+    run.st.state = "running";
+    ses->set_run_control(&run);
+    std::set<std::string> given = keys_of(ok(*ses, "panel.data", {{"panel", "hybrid_ui"}}, CommandOrigin::viewer)["data"]);
+    ses->set_run_control(nullptr);
+    TensorResult clip = TensorData::allocate(DType::f32, {2, 1});
+    REQUIRE(clip.error.ok());
+    clip.tensor.set_sample_rate_hz(16000);
+    PanelData heard{{}, {}, "hybrid_ui", sp::Primitive::ui};
+    heard.slots.emplace_back();
+    heard.slots.back().slot = "speech";
+    heard.slots.back().tensor = clip.tensor;
+    heard.slots.back().step = 7;
+    const json audio = panel_data_result(ses_bp, heard, 1)["data"];
+    CHECK(audio["audio_sources"].contains("speech"));
+    given.merge(keys_of(audio));
+    check_panel_fields("ui", given);
+    for (const std::string& name : described_panel_fields("ui").optional) CHECK_MESSAGE(given.count(name), name);
+    CHECK(given.count("cursor"));
 
     // Same version returns unchanged; state.set invalidates version and updates both states and programs.params.
     const json h_same =

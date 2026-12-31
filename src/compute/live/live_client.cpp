@@ -42,7 +42,7 @@ using namespace caliper_live;
 namespace {
 
 template <typename R> R fail(R r, std::string why) {
-    live_err() = std::move(why);
+    LiveError::set(std::move(why));
     return r;
 }
 
@@ -205,7 +205,7 @@ struct CaliperLiveClient final : SessionHost {
 
 extern "C" {
 
-const char* caliper_live_last_error(void) { return live_err().c_str(); }
+const char* caliper_live_last_error(void) { return LiveError::read().c_str(); }
 uint64_t caliper_live_now_ns(void) { return now_ns(); }
 
 CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
@@ -267,7 +267,7 @@ CaliperLiveClient* caliper_live_client_open(const CaliperLiveClientDesc* desc) {
         std::lock_guard<std::mutex> lk(c->mu);
         if (!c->write_file(&reason)) return refuse(reason);
     }
-    live_err().clear();
+    LiveError::clear();
     return owner.release();
 }
 
@@ -430,7 +430,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     s->table_index = row;
     c->rows[row] = s.release();
     c->write_file();
-    live_err().clear();
+    LiveError::clear();
     return c->rows[row];
 }
 
@@ -446,7 +446,7 @@ int caliper_live_client_remove_view(CaliperLiveClient* c, CaliperLiveSegment* s)
     c->table_end();
     c->release_row(row);
     c->write_file();
-    live_err().clear();
+    LiveError::clear();
     return 1;
 }
 
@@ -525,7 +525,7 @@ int caliper_live_segment_acquire(CaliperLiveSegment* s, int* busy) {
     // in-order stream, but under a sustained GPU backlog it starves publishing.)
     if (busy) *busy = 1;
     fetch_add(&h->dropped_client, (uint64_t)1);
-    live_err() = "live_acquire: every free slot holds an unpublished snapshot or a viewer claim (busy)";
+    LiveError::set("live_acquire: every free slot holds an unpublished snapshot or a viewer claim (busy)");
     return -1;
 }
 

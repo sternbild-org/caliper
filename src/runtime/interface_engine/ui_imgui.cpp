@@ -1,13 +1,8 @@
 // Submit a piece to ImGui and collect its input and draw results.
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
-#include "core/command_keys.gen.h"
-#include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_affine.h"
 #include "runtime/interface_engine/ui_backend.h"
-#include "runtime/interface_engine/ui_browser_panel_control.h"
-#include "runtime/interface_engine/ui_clock.h"
-#include "runtime/interface_engine/ui_context.h"
 #include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_controls.h"
@@ -16,25 +11,14 @@
 #include "runtime/interface_engine/ui_imgui_look.h"
 #include "runtime/interface_engine/ui_imgui_pointer.h"
 #include "runtime/interface_engine/ui_imgui_sliders.h"
-#include "runtime/interface_engine/ui_input.h"
-#include "runtime/interface_engine/ui_live.h"
 #include "runtime/interface_engine/ui_panel_status.h"
 #include "runtime/interface_engine/ui_piece_body.h"
-#include "runtime/interface_engine/ui_piece_context_scope.h"
-#include "runtime/interface_engine/ui_piece_frame.h"
 #include "runtime/interface_engine/ui_point_source.h"
-#include "runtime/interface_engine/ui_render_owner.h"
-#include "runtime/interface_engine/ui_replay.h"
-#include "runtime/interface_engine/ui_snapshot_filter.h"
 #include "runtime/interface_engine/ui_source_image_rgba.h"
 #include "runtime/interface_engine/ui_text_layout.h"
 #include "runtime/interface_engine/ui_theme_values.h"
 #include "runtime/interface_engine/ui_vector_path.h"
-#include "runtime/loading/load_frame.h"
-#include "runtime/loading/loading_run.h"
-#include "runtime/loading/view_loading.h"
 #include "runtime/scene/label_layout.h"
-#include "runtime/ui/control_press.h"
 #include "runtime/ui/frame_textures.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -71,7 +55,6 @@
 
 namespace caliper_ui {
 
-namespace cmd = caliper_builder::cmd;
 namespace {
 
 // Draw data of one window.
@@ -90,25 +73,6 @@ bool window_in_piece(const ImGuiWindow* window, const ImGuiWindow* body, bool in
             return true;
     }
     return false;
-}
-
-bool limits_equal(const UiFrameLimits& a, const UiFrameLimits& b) {
-    return a.max_source_bytes == b.max_source_bytes &&
-           a.max_memory_bytes == b.max_memory_bytes &&
-           a.max_frame_host_bytes == b.max_frame_host_bytes &&
-           a.quality_frame_ms == b.quality_frame_ms &&
-           a.max_commands == b.max_commands &&
-           a.max_cmd_array_values == b.max_cmd_array_values &&
-           a.max_cmd_buffer_bytes == b.max_cmd_buffer_bytes &&
-           a.max_tensor_values == b.max_tensor_values &&
-           a.max_table_rows == b.max_table_rows &&
-           a.max_resource_elements == b.max_resource_elements &&
-           a.max_scene_views == b.max_scene_views &&
-           a.max_anim_channels == b.max_anim_channels &&
-           a.max_area_depth == b.max_area_depth &&
-           a.max_source_texture_side == b.max_source_texture_side &&
-           a.max_source_texture_texels == b.max_source_texture_texels &&
-           a.max_source_scene_points == b.max_source_scene_points;
 }
 
 }  // namespace
@@ -252,10 +216,10 @@ ImGuiUiBackend::~ImGuiUiBackend() {
     plot_.restore_input_map();
 }
 
-void ImGuiUiBackend::before_item() {
+void ImGuiUiBackend::before_item(float width) {
     clear_last_field_item();
     finish_open_canvas_for_imgui();
-    flow_.before_item();
+    flow_.before_item(width);
 }
 
 void ImGuiUiBackend::record_last_item(const char* kind, const std::string& label) {
@@ -411,10 +375,6 @@ void ImGuiUiBackend::finish_key_mask_frame(bool commit) {
     key_marks_.finish_key_mask_frame(commit);
 }
 
-void ImGuiUiBackend::commit_key_mask_frame() {
-    key_marks_.commit_key_mask_frame();
-}
-
 bool ImGuiUiBackend::release_key_mask_frame() {
     return key_marks_.release_key_mask_frame();
 }
@@ -545,7 +505,8 @@ ImU32 look_color(ImU32 v, ImU32 fallback) {
 // ---- Layout helpers ---------------------------------------------------------
 
 void ImGuiUiBackend::row_begin() {
-    before_item();
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
     flow_.begin_group(true);
 }
 
@@ -566,7 +527,8 @@ void ImGuiUiBackend::column_end() {
 }
 
 void ImGuiUiBackend::group_begin() {
-    before_item();
+    clear_last_field_item();
+    finish_open_canvas_for_imgui();
     flow_.begin_group(false);
 }
 
@@ -576,7 +538,7 @@ void ImGuiUiBackend::group_end() {
 }
 
 void ImGuiUiBackend::field_row_begin(std::string_view label, std::optional<std::string_view> value_text) {
-    before_item();
+    before_item(controls::labeled_row_width());
     fields_.begin(*this, look_, flow_, label, value_text);
 }
 
@@ -791,7 +753,7 @@ std::pair<int, bool> ImGuiUiBackend::tabs(
     std::string_view id,
     const std::vector<std::string>& items,
     std::optional<int> current) {
-    before_item();
+    before_item(controls::tabs_width(look_, items));
     const std::string id_str = id.empty() ? std::string("##tabs") : std::string(id);
     const bool in_row = flow_.in_row();
     const auto result = controls::tabs(look_, id_str, items, current, in_row);
@@ -933,32 +895,32 @@ void ImGuiUiBackend::draw_text_item(std::string_view content, bool muted, bool m
 }
 
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::button_width(label_str, width));
     const auto result = controls::button(panel_id_, label_str, width, height);
     record_last_item("button", label_str);
     return result;
 }
 
 bool ImGuiUiBackend::small_button(std::string_view label) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::button_width(label_str, 0.0f));
     const auto result = controls::small_button(panel_id_, label_str);
     record_last_item("small_button", label_str);
     return result;
 }
 
 std::pair<bool, bool> ImGuiUiBackend::checkbox(std::string_view label, bool value) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::checkbox_width(label_str));
     const auto result = controls::checkbox(panel_id_, label_str, value);
     record_last_item("checkbox", label_str);
     return result;
 }
 
 std::pair<bool, bool> ImGuiUiBackend::toggle(std::string_view label, bool value) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::toggle_width(label_str, look_));
     const auto result = controls::toggle(panel_id_, label_str, value, look_);
     record_last_item("toggle", label_str);
     return result;
@@ -978,7 +940,7 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
     double min_v,
     double max_v,
     const UiSliderOptions& opts) {
-    before_item();
+    before_item(sliders::width(label));
     return sliders::draw(*this, fields_, slider_edits, look_, label, value, min_v, max_v, opts);
 }
 
@@ -996,7 +958,7 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
     int min_v,
     int max_v,
     const UiSliderOptions& opts) {
-    before_item();
+    before_item(sliders::width(label));
     return sliders::draw(*this, fields_, slider_edits, look_, label, value, min_v, max_v, opts);
 }
 
@@ -1007,7 +969,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
     double min_v,
     double max_v,
     const UiSliderOptions& opts) {
-    before_item();
+    before_item(sliders::width(label));
     return sliders::range(*this, fields_, look_, label, lo, hi, min_v, max_v, opts);
 }
 
@@ -1015,8 +977,8 @@ std::pair<std::string, bool> ImGuiUiBackend::input_text(
     std::string_view label,
     std::string_view value,
     const UiInputTextOptions& opts) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::field_width(label_str));
     auto result = controls::input_text(panel_id_, label_str, value, opts);
     record_last_item("input_text", label_str);
     return result;
@@ -1026,8 +988,8 @@ std::pair<int, bool> ImGuiUiBackend::combo(
     std::string_view label,
     int current,
     const std::vector<std::string>& items) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::field_width(label_str));
     const auto result = controls::combo(panel_id_, label_str, current, items);
     if (!items.empty())
         record_last_item("combo", label_str);
@@ -1038,7 +1000,7 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
     std::string_view label,
     int current,
     const std::vector<std::string>& items) {
-    before_item();
+    before_item(controls::segmented_width(look_, items));
     const std::string label_str(label);
     const auto result = controls::segmented(look_, label_str, items, current);
     if (result.bounds)
@@ -1047,8 +1009,8 @@ std::pair<int, bool> ImGuiUiBackend::segmented(
 }
 
 bool ImGuiUiBackend::selectable(std::string_view label, bool selected) {
-    before_item();
     const std::string label_str(label);
+    before_item(controls::label_width(label_str));
     const auto result = controls::selectable(panel_id_, label_str, selected, tables_.open());
     record_last_item("selectable", label_str);
     return result;
@@ -3780,1425 +3742,6 @@ void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const
     dl->PushClipRect(clip.Min, clip.Max, false);
     draw_ui_held_mark(content.Min, content.Max, *out.shown_step, out.held_stage, look, dl);
     dl->PopClipRect();
-}
-
-bool draw_ui_foreign_review_card(
-    ImVec2 rect_min,
-    ImVec2 rect_max,
-    const UiForeignReviewInfo& info,
-    const UiLookColors& look,
-    std::vector<UiWidgetRect>* widgets_out,
-    const std::string& panel_id) {
-    if (caliper_load::file) caliper_host::load_frame().error_card();
-    const float w = rect_max.x - rect_min.x;
-    const float h = rect_max.y - rect_min.y;
-    if (w <= 1.0f || h <= 1.0f)
-        return false;
-    caliper_host::ViewLoading::note_panel_loading_surface();
-
-    const ImU32 ground = look.ground ? look.ground : sternbild::col::ground;
-    const ImU32 deep = look.deep ? look.deep : sternbild::col::deep;
-    const ImU32 plate = look.plate ? look.plate : sternbild::col::plate;
-    const ImU32 plate_hover = look.plate_hover ? look.plate_hover : sternbild::col::plate_hover;
-    const ImU32 rule_faint = look.rule_faint ? look.rule_faint : sternbild::col::rule_faint;
-    const ImU32 text_col = look.text ? look.text : sternbild::col::parchment;
-    const ImU32 secondary = look.secondary ? look.secondary : sternbild::col::secondary;
-    const ImU32 faint = look.faint ? look.faint : sternbild::col::faint;
-    const ImU32 accent = look.accent ? look.accent : sternbild::col::bronze;
-
-    const float ui_size = look.ui_size > 0.0f ? look.ui_size : 15.0f;
-    const float small_size = look.small_size > 0.0f ? look.small_size : 13.0f;
-    const float mono_size = look.mono_size > 0.0f ? look.mono_size : 13.0f;
-
-    const float outer_inset = std::min(12.0f, std::min(w, h) * 0.06f);
-    const float avail_w = std::max(16.0f, w - 2.0f * outer_inset);
-    const float avail_h = std::max(16.0f, h - 2.0f * outer_inset);
-    const float card_w = std::floor(std::min(avail_w, 680.0f));
-    const float card_h = std::floor(info.source_preview.empty() ? std::min(avail_h, 240.0f) : avail_h);
-    const float card_x = std::floor(rect_min.x + std::max(outer_inset, (w - card_w) * 0.5f));
-    const float card_y = std::floor(rect_min.y + std::max(outer_inset, (h - card_h) * 0.5f));
-    const ImVec2 card_min(card_x, card_y);
-    const ImVec2 card_max(
-        std::min(rect_max.x - 1.0f, card_x + card_w),
-        std::min(rect_max.y - 1.0f, card_y + card_h));
-    const float accent_h = 3.0f;
-
-    bool approved = false;
-
-    ImGui::PushID(info.program_id.empty() ? "##foreign_review" : info.program_id.c_str());
-    ImGui::SetCursorScreenPos(rect_min);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ground);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-
-    if (ImGui::BeginChild(
-            "##foreign_review_bg",
-            ImVec2(w, h),
-            ImGuiChildFlags_None,
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        if (ImDrawList* bg_dl = ImGui::GetWindowDrawList()) {
-            bg_dl->AddRectFilled(card_min, card_max, plate);
-            bg_dl->AddRectFilled(
-                card_min,
-                ImVec2(card_max.x, std::min(card_max.y, card_min.y + accent_h)),
-                accent);
-            bg_dl->AddRect(card_min, card_max, accent, 0.0f, 1.0f);
-        }
-
-        const ImVec2 body_pos(card_min.x, std::min(card_max.y, card_min.y + accent_h));
-        const ImVec2 body_size(
-            std::max(1.0f, card_max.x - card_min.x),
-            std::max(1.0f, card_max.y - body_pos.y));
-        ImGui::SetCursorScreenPos(body_pos);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 5.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-
-        if (ImGui::BeginChild(
-                "##foreign_review_body",
-                body_size,
-                ImGuiChildFlags_AlwaysUseWindowPadding,
-                ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
-                    ImGuiWindowFlags_NoScrollWithMouse)) {
-            if (look.ui_font)
-                ImGui::PushFont(look.ui_font, ui_size);
-            ImGui::PushStyleColor(ImGuiCol_Text, accent);
-            ImGui::TextUnformatted("Foreign piece requires review");
-            ImGui::PopStyleColor();
-
-            std::string title_line = info.program_id;
-            if (!info.piece_pin.empty()) {
-                if (!title_line.empty())
-                    title_line += "  \xC2\xB7  ";
-                title_line += info.piece_pin;
-            }
-            if (!info.piece_from.empty())
-                title_line += " (" + info.piece_from + ")";
-            if (!title_line.empty()) {
-                ImGui::PushStyleColor(ImGuiCol_Text, text_col);
-                ImGui::TextUnformatted(title_line.data(), title_line.data() + title_line.size());
-                ImGui::PopStyleColor();
-            }
-            if (look.ui_font)
-                ImGui::PopFont();
-
-            if (look.mono_font)
-                ImGui::PushFont(look.mono_font, mono_size);
-            ImGui::PushStyleColor(ImGuiCol_Text, secondary);
-
-            const std::string origin_line =
-                "from: " + (info.origin.empty() ? std::string("foreign blueprint") : info.origin);
-            ImGui::TextUnformatted(origin_line.data(), origin_line.data() + origin_line.size());
-
-            if (!info.piece_hash.empty()) {
-                ImGui::TextUnformatted(
-                    info.piece_hash.data(),
-                    info.piece_hash.data() + info.piece_hash.size());
-            }
-
-            std::string limits_line = info.limits_summary;
-            if (limits_line.empty()) {
-                char lbuf[160];
-                std::snprintf(
-                    lbuf,
-                    sizeof lbuf,
-                    "frame_ms <= %.1f ms, memory <= %zu MiB",
-                    info.frame_ms,
-                    limits::kMemoryBytesMax >> 20);
-                limits_line = lbuf;
-            }
-            ImGui::TextUnformatted(limits_line.data(), limits_line.data() + limits_line.size());
-
-            ImGui::PopStyleColor();
-            if (look.mono_font)
-                ImGui::PopFont();
-
-            ImGui::Spacing();
-
-            const float footer_h = info.allow_approve
-                ? (std::max(ui_size + 10.0f, ImGui::GetFrameHeight()) + 10.0f)
-                : (small_size + 14.0f);
-
-            if (!info.source_preview.empty()) {
-                const float src_h = ImGui::GetContentRegionAvail().y - footer_h;
-                if (src_h >= mono_size * 2.5f) {
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, deep);
-                    ImGui::PushStyleColor(ImGuiCol_Border, rule_faint);
-                    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-                    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
-                    if (ImGui::BeginChild(
-                            "##foreign_piece_src",
-                            ImVec2(-1.0f, src_h),
-                            ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding,
-                            ImGuiWindowFlags_HorizontalScrollbar)) {
-                        if (look.mono_font)
-                            ImGui::PushFont(look.mono_font, mono_size);
-                        ImGui::PushStyleColor(ImGuiCol_Text, secondary);
-                        ImGui::TextUnformatted(
-                            info.source_preview.data(),
-                            info.source_preview.data() + info.source_preview.size());
-                        ImGui::PopStyleColor();
-                        if (look.mono_font)
-                            ImGui::PopFont();
-                    }
-                    ImGui::EndChild();
-                    ImGui::PopStyleVar(3);
-                    ImGui::PopStyleColor(2);
-                    ImGui::Spacing();
-                }
-            }
-
-            if (info.allow_approve) {
-                ImGui::PushStyleColor(ImGuiCol_Button, plate);
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, plate_hover);
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, accent);
-                ImGui::PushStyleColor(ImGuiCol_Border, accent);
-                ImGui::PushStyleColor(ImGuiCol_Text, text_col);
-                if (look.ui_font)
-                    ImGui::PushFont(look.ui_font, ui_size);
-                if (pressed("foreign_approve:" + panel_id, ImGui::Button("Approve piece")) ||
-                    pressed("foreign_approve:" + info.program_id, false) ||
-                    pressed("ui:" + panel_id + ":Approve_piece", false))
-                    approved = true;
-                if (widgets_out) {
-                    const ImVec2 bmin = ImGui::GetItemRectMin();
-                    const ImVec2 bmax = ImGui::GetItemRectMax();
-                    widgets_out->push_back(UiWidgetRect{
-                        "button",
-                        "Approve piece",
-                        {bmin.x, bmin.y, bmax.x - bmin.x, bmax.y - bmin.y},
-                    });
-                }
-                if (look.ui_font)
-                    ImGui::PopFont();
-                ImGui::PopStyleColor(5);
-            } else {
-                if (look.ui_font)
-                    ImGui::PushFont(look.ui_font, small_size);
-                ImGui::PushStyleColor(ImGuiCol_Text, faint);
-                ImGui::TextWrapped("Approve this piece in Caliper App to run it.");
-                ImGui::PopStyleColor();
-                if (look.ui_font)
-                    ImGui::PopFont();
-            }
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleVar(4);
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(1);
-    ImGui::PopID();
-
-    return approved;
-}
-
-namespace {
-
-bool audio_actions_match_clips(const UiAudioInfo& before,
-                               const UiAudioInfo& now,
-                               const std::vector<UiAudioAction>& actions) {
-    if (actions.empty()) return true;
-    if (!before.enabled || !now.enabled) return false;
-
-    // A play action selects the clip for any pause or seek that follows.
-    std::string_view active = now.active_source;
-    for (const auto& action : actions) {
-        if (action.kind == UiAudioAction::Kind::play) {
-            active = action.source;
-        } else if (active != action.source) {
-            return false;
-        }
-
-        if (action.source.empty()) continue;
-        const auto previous = before.clips.find(action.source);
-        const auto current = now.clips.find(action.source);
-        if (previous == before.clips.end() || current == now.clips.end()) return false;
-        const auto& a = previous->second;
-        const auto& b = current->second;
-        if (a.key != b.key || a.sample_rate != b.sample_rate ||
-            a.channels != b.channels || a.frames != b.frames) return false;
-    }
-    return true;
-}
-
-} // namespace
-
-struct UiPanelHost::Impl {
-    std::optional<PieceContext> context{std::in_place};
-    UiPieceInput input;
-    std::unique_ptr<UiVm> vm;
-    std::unique_ptr<UiLivePanel> live;
-    struct Browser {
-        bool load = false;
-        bool stopped = false;
-        std::unique_ptr<UiPieceFrame> paused;
-        UiAudioInfo pending_audio;
-        double started_ms = 0;
-        double previous_tick = -1;
-        double cadence_ms = caliper_ui::limits::kQualityFrameMs;
-        UiBrowserPanelControl panel_control;
-
-        double deadline();
-        void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
-    };
-    std::unique_ptr<Browser> browser;
-    void discard_browser_work();
-    UiImageTexturePool image_pool;
-    UiPieceReplay last_good_frame;
-    UiPieceReplay pending_frame;
-    std::shared_ptr<UiFrameInput> shown_input;
-    std::shared_ptr<UiFrameInput> pending_input;
-    std::shared_ptr<const UiSceneProvider::SourceSnapshot> shown_scene_sources;
-    std::shared_ptr<const UiSceneProvider::SourceSnapshot> pending_scene_sources;
-    UiPanelDrawOutput pending_output;
-    // Display snapshot at the script frame of a pending upload, its read
-    // dependencies, and any staged scan state.
-    nlohmann::json pending_states;
-    std::map<std::string, double> pending_params;
-    std::map<std::string, UiKeySpaceSnapshot> pending_key_spaces;
-    nlohmann::json pending_selections;
-    std::string pending_run;
-    std::optional<std::int64_t> pending_cursor_step;
-    std::set<std::string> pending_state_reads;
-    std::set<std::string> pending_param_reads;
-    std::set<std::string> pending_key_space_reads;
-    std::set<std::string> pending_mutated_mask_spaces;
-    std::map<std::string, std::shared_ptr<const void>> pending_mask_captures;
-    UiStagedScan pending_staged_scan;
-    UiStagedScan active_scan;
-
-    void clear_pending_upload() {
-        if (browser) browser->pending_audio = {};
-        pending_states = nullptr;
-        pending_params.clear();
-        pending_key_spaces.clear();
-        pending_selections = nullptr;
-        pending_run.clear();
-        pending_cursor_step.reset();
-        pending_state_reads.clear();
-        pending_param_reads.clear();
-        pending_key_space_reads.clear();
-        pending_mutated_mask_spaces.clear();
-        pending_mask_captures.clear();
-        pending_staged_scan.clear();
-    }
-    std::int64_t upload_start = 0;
-    std::function<bool()> uploads_done;
-    std::optional<std::int64_t> shown_step;
-    std::uint64_t shown_revision = 0;
-    std::uint64_t pending_revision = 0;
-    bool holding_last_good_frame = false;
-    nlohmann::json scan_writes = nlohmann::json::object();
-    std::string program_id;
-    std::string piece_hash;
-    std::string source;
-    UiFrameLimits limits;
-    UiSceneProvider* scene_provider = nullptr;
-    bool has_piece = false;
-    bool refused = false;
-    UiDiagnostic refusal;
-    std::optional<UiForeignReviewInfo> foreign_review;
-    std::uint64_t frames = 0;
-
-    UiPieceFrame::Host frame_host() {
-        return {*context, input, image_pool, scene_provider, shown_scene_sources, program_id, vm.get(), limits};
-    }
-};
-
-double UiPanelHost::Impl::Browser::deadline() {
-    const double tick = frame_tick_ms();
-    // A missed refresh must not inflate the next slice, especially on return
-    // from a hidden tab. Start with the existing frame reference.
-    if (previous_tick >= 0 && tick > previous_tick)
-        cadence_ms = std::min(cadence_ms, tick - previous_tick);
-    previous_tick = tick;
-    return tick + cadence_ms;
-}
-
-void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
-    out.running = out.held_mark = !stopped;
-    out.stopped = stopped;
-    if (!stopped) out.elapsed_ms = caliper_ui::elapsed_ms() - started_ms;
-    out.widgets.push_back(panel_control.draw(min, max, look, stopped, out.elapsed_ms));
-}
-
-void UiPanelHost::Impl::discard_browser_work() {
-    if (!browser) return;
-    input.reset();
-    if (auto frame = std::move(browser->paused)) {
-        UiPieceContextScope parent;
-        UiPieceRenderOwner owner(parent.imgui, frame->render_frame_id());
-        caliper_host::UiCheckpoint::SceneScope scene;
-        frame->select(*context);
-        frame->draw_backend()->set_key_space_view(nullptr);
-        frame->draw_backend()->finish_key_mask_frame(false);
-        frame->unwind(nullptr);
-        frame->finish(parent.imgui);
-        parent.restore();
-        image_pool.end_frame(true, false);
-    }
-    vm.reset();
-    context.emplace();
-    last_good_frame.dismiss_overlays();
-    shown_input.reset();
-    shown_scene_sources.reset();
-    pending_frame.clear();
-    clear_pending_upload();
-    image_pool.discard_pending();
-    pending_input.reset();
-    pending_scene_sources.reset();
-    pending_output = {};
-    uploads_done = {};
-    scan_writes = nlohmann::json::object();
-    active_scan.clear();
-    holding_last_good_frame = false;
-    if (scene_provider) scene_provider->retire_piece();
-    browser->panel_control.invalidate();
-    browser->load = false;
-    browser->stopped = false;
-}
-
-void UiPanelHost::select_piece_context() const {
-    impl_->context->select();
-}
-
-UiPanelHost::UiPanelHost(Mode mode) : impl_(std::make_unique<Impl>()) {
-    if (mode == Mode::Live) {
-        impl_->live = make_live_worker(impl_->input);
-        if (impl_->live) return;
-        impl_->browser = std::make_unique<Impl::Browser>();
-    }
-    impl_->vm = std::make_unique<UiVm>();
-}
-UiPanelHost::~UiPanelHost() {
-    impl_->discard_browser_work();
-}
-
-void UiPanelHost::set_scene_provider(UiSceneProvider* provider) {
-    if (impl_->scene_provider != provider) {
-        if (impl_->live) {
-            const bool replace = impl_->scene_provider && impl_->has_piece && !impl_->live->stopped;
-            impl_->live->set_provider(provider);
-            if (replace) impl_->live->load(impl_->program_id, impl_->source, impl_->limits);
-        } else
-        {
-            impl_->pending_frame.clear();
-            impl_->clear_pending_upload();
-            impl_->image_pool.discard_pending();
-            impl_->pending_input.reset();
-            impl_->pending_scene_sources.reset();
-            impl_->pending_output = {};
-            impl_->uploads_done = {};
-        }
-    }
-    impl_->scene_provider = provider;
-}
-
-void UiPanelHost::set_piece(
-    std::string program_id,
-    std::string piece_hash,
-    std::string source,
-    const UiFrameLimits& lim) {
-    if (impl_->has_piece && !impl_->refused && !impl_->foreign_review.has_value() &&
-        impl_->program_id == program_id &&
-        impl_->piece_hash == piece_hash &&
-        impl_->source == source &&
-        limits_equal(impl_->limits, lim)) {
-        return;
-    }
-
-    if (impl_->browser) {
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-        impl_->browser->load = true;
-    }
-    impl_->program_id = std::move(program_id);
-    impl_->piece_hash = std::move(piece_hash);
-    impl_->source = std::move(source);
-    impl_->limits = lim;
-    impl_->has_piece = true;
-    impl_->refused = false;
-    impl_->refusal = UiDiagnostic{};
-    impl_->foreign_review.reset();
-    impl_->frames = 0;
-    impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->shown_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_input.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->image_pool.unpin_all();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes.clear();
-    if (impl_->live) {
-        impl_->live->load(impl_->program_id, impl_->source, impl_->limits);
-        return;
-    }
-    if (impl_->browser) return;
-    impl_->vm->load(impl_->source, impl_->limits, impl_->program_id);
-}
-
-void UiPanelHost::set_refused(std::string program_id, UiDiagnostic refusal) {
-    if (impl_->live) impl_->live->clear();
-    if (impl_->browser) {
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-    }
-    impl_->program_id = std::move(program_id);
-    impl_->has_piece = false;
-    impl_->refused = true;
-    impl_->foreign_review.reset();
-    impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->shown_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_input.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->image_pool.unpin_all();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes.clear();
-    impl_->refusal = std::move(refusal);
-    if (impl_->refusal.code.empty())
-        impl_->refusal.code = caliper_codes::kProgramUiError;
-}
-
-void UiPanelHost::set_foreign_review(UiForeignReviewInfo info) {
-    if (impl_->live) impl_->live->clear();
-    if (impl_->browser) {
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-    }
-    impl_->program_id = info.program_id;
-    impl_->has_piece = false;
-    impl_->refused = true;
-    impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->shown_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_input.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->image_pool.unpin_all();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes.clear();
-    impl_->refusal = UiDiagnostic{};
-    impl_->refusal.code = caliper_codes::kProgramNeedsReview;
-    impl_->refusal.message = info.piece_pin.empty()
-        ? std::string("Foreign UI piece requires review before execution.")
-        : ("Foreign piece " + info.piece_pin + " requires review before execution.");
-    impl_->foreign_review = std::move(info);
-}
-
-bool UiPanelHost::has_ready_live_frame() const {
-    return impl_->live && impl_->has_piece && !impl_->refused && !impl_->foreign_review.has_value() &&
-        impl_->live->ready_to_publish();
-}
-
-bool UiPanelHost::kick_live(
-    ImVec2 content_min,
-    ImVec2 content_max,
-    const UiFrameInput& input,
-    const UiLookColors& look) {
-    if (!impl_->live || !impl_->has_piece || impl_->refused || impl_->foreign_review.has_value())
-        return false;
-    return impl_->live->kick(content_min, content_max, input, look);
-}
-
-UiPanelDrawOutput UiPanelHost::draw(
-    ImVec2 content_min,
-    ImVec2 content_max,
-    const UiFrameInput& input,
-    const UiLookColors& look,
-    bool stock_plot_selection,
-    UiLiveFrameBudget* display_budget) {
-    (void)display_budget;
-    UiPanelDrawOutput out;
-    out.frames = impl_->frames;
-
-    auto* browser = impl_->browser.get();
-    const bool viewer = browser && input.viewer_only;
-    if (browser && (content_max.x <= content_min.x || content_max.y <= content_min.y)) {
-        // A hidden canvas has no display frame. Keep the private frame open,
-        // but retire its input and prevent a late popup from reopening.
-        impl_->input.release();
-        impl_->last_good_frame.dismiss_overlays();
-        impl_->pending_frame.dismiss_overlays();
-        browser->panel_control.invalidate();
-        return out;
-    }
-    if (impl_->foreign_review.has_value()) {
-        const bool clicked = draw_ui_foreign_review_card(
-            content_min, content_max, *impl_->foreign_review, look, &out.widgets, input.panel_id);
-        out.error = impl_->refusal;
-        out.error_card = true;
-        out.foreign_approved = clicked;
-        return out;
-    }
-
-    if (impl_->refused) {
-        draw_ui_error_card(content_min, content_max, impl_->refusal, look);
-        out.error = impl_->refusal;
-        out.error_card = true;
-        return out;
-    }
-
-    if (impl_->live) {
-        control_press();
-        out = impl_->live->draw(content_min, content_max, input, look, display_budget);
-        impl_->frames = out.frames;
-        control_press(input.panel_id);
-        return out;
-    }
-    if (browser && impl_->has_piece) {
-        control_press();
-        const double deadline = browser->deadline();
-        const double late_slice = input.browser_panels > 0 ? browser->cadence_ms / double(input.browser_panels) : 0;
-        impl_->vm->slice_until(deadline, late_slice);
-        if (!impl_->vm->suspended()) browser->started_ms = caliper_ui::elapsed_ms();
-        if (browser->load) {
-            browser->load = false;
-            impl_->vm->load(impl_->source, impl_->limits, impl_->program_id);
-        } else if (!impl_->vm->ready() && impl_->vm->suspended()) {
-            impl_->vm->resume_module();
-        }
-    }
-    const bool ready = impl_->vm->ready();
-    const bool waiting = browser && (browser->stopped || (!ready && impl_->vm->suspended()));
-    if (!ready && !waiting) {
-        UiDiagnostic diag = impl_->vm->diagnostic();
-        if (diag.ok()) {
-            diag.code = caliper_codes::kProgramUiError;
-            diag.message = "UI piece is not loaded.";
-        }
-        draw_ui_error_card(content_min, content_max, diag, look);
-        out.error = std::move(diag);
-        out.error_card = true;
-        out.memory_bytes = impl_->vm->current_memory_bytes();
-        return out;
-    }
-
-    const ImVec2 size(
-        std::max(1.0f, content_max.x - content_min.x),
-        std::max(1.0f, content_max.y - content_min.y));
-
-    const auto draw_t0 = caliper_ui::UiClock::now();
-    ImGui::SetCursorScreenPos(content_min);
-
-    UiPieceContextScope parent;
-    UiPieceRenderOwner render_owner(parent.imgui, browser && browser->paused ? browser->paused->render_frame_id() : -1);
-    impl_->image_pool.prepare(parent.imgui);
-    if (impl_->last_good_frame.valid() && !impl_->last_good_frame.belongs_to(parent.imgui)) {
-        impl_->last_good_frame.clear();
-        impl_->image_pool.unpin_all();
-        impl_->shown_input.reset();
-        impl_->shown_scene_sources.reset();
-        impl_->shown_step.reset();
-        impl_->holding_last_good_frame = false;
-    }
-    const ImGuiViewport& viewport = *ImGui::GetWindowViewport();
-    const ImRect surface_clip(viewport.Pos, ImVec2(viewport.Pos.x + viewport.Size.x,
-                                                  viewport.Pos.y + viewport.Size.y));
-    ImGui::PushID(impl_->program_id.c_str());
-    begin_piece_body(size, input.flush_padding, true);
-    ImGuiWindow* const host_child = ImGui::GetCurrentWindow();
-    ImDrawList* const host_dl = host_child->DrawList;
-    const ImRect body_clip = host_child->OuterRectClipped;
-    if (!browser || !browser->stopped)
-        impl_->input.observe(*parent.imgui, *host_child, content_min);
-
-    auto finish_child_scope = [&] {
-        ImGui::EndChild();
-        ImGui::PopStyleVar(2);
-        ImGui::PopID();
-    };
-    auto project_popup = [&](UiPieceReplay& frame, std::vector<UiPieceInput::HitRect>& popup_rects) {
-        if (!frame.belongs_to(parent.imgui))
-            return UiPiecePopup::None;
-        std::vector<UiPieceOverlay> overlays;
-        UiPiecePopup popup;
-        if (browser && (impl_->vm->suspended() || !impl_->context->imgui)) {
-            popup = frame.recorded_popup(content_min, surface_clip, overlays);
-        } else
-        {
-            auto& piece = *impl_->context->imgui;
-            popup = frame.project_popup(piece, content_min, surface_clip, overlays);
-            if (popup == UiPiecePopup::Clipped) {
-                UiPieceInput::close_popups(piece);
-                frame.dismiss_popups();
-            }
-        }
-        for (const auto& overlay : overlays)
-            popup_rects.push_back({overlay.rect.Min, overlay.rect.Max});
-        return popup;
-    };
-    auto present = [&](UiPieceReplay& frame, bool publish_input = false) {
-        std::vector<UiPieceInput::HitRect> popup_rects;
-        const auto popup = project_popup(frame, popup_rects);
-        if (!frame.replay(host_child, content_min, body_clip, surface_clip)) {
-            impl_->input.release();
-            return false;
-        }
-        impl_->input.accept_hits(popup_rects, popup);
-        if (publish_input)
-            impl_->input.finish(*parent.imgui, *impl_->context->imgui);
-        return true;
-    };
-
-    if (browser && !browser->stopped) {
-        std::vector<UiPieceInput::HitRect> hits;
-        const auto popup = project_popup(impl_->last_good_frame, hits);
-        impl_->input.update_popup_hits(hits, popup);
-        const auto before = impl_->input.dismissal();
-        const bool hidden = host_child->Hidden || body_clip.GetWidth() <= 0 || body_clip.GetHeight() <= 0;
-        impl_->input.collect_live(*parent.imgui, hidden || popup == UiPiecePopup::Clipped);
-        if (before != impl_->input.dismissal()) {
-            impl_->last_good_frame.dismiss_overlays();
-            impl_->pending_frame.dismiss_overlays();
-        }
-    }
-    auto present_browser_hold = [&] {
-        out.shown_step = impl_->shown_step;
-        if (impl_->last_good_frame.valid()) {
-            out.kept_last_good_frame = browser->stopped
-                ? impl_->last_good_frame.replay(host_child, content_min, body_clip, surface_clip)
-                : present(impl_->last_good_frame);
-        }
-        finish_child_scope();
-        if (!input.held_mark_in_chrome) {
-            browser->control(content_min, content_max, look, out);
-            control_press(input.panel_id);
-            return;
-        }
-        auto bounds = body_clip;
-        const auto& panel = *ImGui::GetCurrentWindow();
-        if (content_min.y - panel.Pos.y >= ImGui::GetFrameHeight()) {
-            ImRect strip(panel.Pos, ImVec2(panel.Pos.x + panel.Size.x, content_min.y));
-            strip.ClipWith(panel.OuterRectClipped);
-            if (strip.GetHeight() >= ImGui::GetFrameHeight()) bounds = strip;
-        }
-        if (!host_child->Hidden && bounds.GetWidth() > 0.0f && bounds.GetHeight() > 0.0f)
-            browser->control(bounds.Min, bounds.Max, look, out);
-        else {
-            browser->panel_control.invalidate();
-            out.running = out.held_mark = !browser->stopped;
-            out.stopped = browser->stopped;
-        }
-        control_press(input.panel_id);
-    };
-    if (waiting) {
-        present_browser_hold();
-        return out;
-    }
-    const bool resuming = browser && browser->paused;
-    // A suspended frame moves between ticks. Synchronous calls own their frame on the stack.
-    std::optional<UiPieceFrame> local;
-    auto work = resuming ? std::move(browser->paused) :
-                browser ? std::make_unique<UiPieceFrame>() : nullptr;
-    auto& frame = work ? *work : local.emplace();
-    const auto current_snapshot = make_dispatch_snapshot(input);
-    const auto source_step = ui_cursor_step(input);
-    if (!resuming)
-        frame.start_sources(input, source_step, impl_->scene_provider, impl_->shown_scene_sources);
-    auto check_sources = [&] {
-        caliper_load::Span span{"gate.decision", input.panel_id};
-        return frame.check_sources();
-    };
-    out.source_gate = check_sources();
-    out.shown_step = impl_->shown_step;
-    auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
-        mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
-    };
-    auto shown_cursor_step = [&] {
-        return impl_->shown_input ? ui_cursor_step(*impl_->shown_input) : std::nullopt;
-    };
-    auto hold_frame = [&](const caliper::LoadStage* scan = nullptr) {
-        out.kept_last_good_frame = !out.source_gate.unavailable &&
-            present(impl_->last_good_frame);
-        out.loading = !out.source_gate.unavailable;
-        out.empty_state = out.source_gate.unavailable;
-        if (out.source_gate.unavailable) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-            impl_->last_good_frame.clear();
-            impl_->shown_input.reset();
-            impl_->shown_scene_sources.reset();
-            impl_->shown_step.reset();
-            out.shown_step.reset();
-            impl_->input.release();
-        }
-        out.widgets.clear();
-        out.state_writes.clear();
-        out.pick_write.reset();
-        out.pick_writes.clear();
-        out.hover_pick.reset();
-        out.hover_writes.clear();
-        out.cursor_writes.clear();
-        out.audio_actions.clear();
-        out.commands.clear();
-        out.commands_queued = 0;
-        if (out.kept_last_good_frame) {
-            if (scan) {
-                out.held_mark = true;
-                out.held_stage = *scan;
-                host_dl->PushClipRect(body_clip.Min, body_clip.Max, false);
-                draw_ui_recompute_bar(content_min, content_max, *scan, look, host_dl);
-                if (!input.held_mark_in_chrome && impl_->shown_step)
-                    draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, host_dl);
-                host_dl->PopClipRect();
-            } else {
-                mark_other_step(out.source_gate, shown_cursor_step());
-            }
-        }
-        finish_child_scope();
-        if (scan || !out.kept_last_good_frame)
-            draw_ui_loading_state(content_min, content_max, out.source_gate, look, scan, out.kept_last_good_frame);
-        else
-            caliper_host::ViewLoading::observe(out.source_gate, true);
-    };
-    // A candidate owns its textures until the uploads complete. No script runs while it waits. A newer snapshot
-    // waits too: each complete snapshot is shown in its order, and the input that the candidate read takes effect.
-    const bool pending_run_changed = current_snapshot.run != impl_->pending_run;
-    if (impl_->pending_frame.valid() && (!impl_->pending_frame.belongs_to(parent.imgui) ||
-        out.source_gate.unavailable || pending_run_changed)) {
-        // A destination change or a run switch invalidates an outstanding upload.
-        impl_->pending_frame.clear();
-        impl_->clear_pending_upload();
-        impl_->image_pool.discard_pending();
-        impl_->pending_input.reset();
-        impl_->pending_scene_sources.reset();
-        impl_->pending_output = {};
-        impl_->uploads_done = {};
-        if (pending_run_changed) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-        }
-    }
-    const bool upload_pending = impl_->pending_frame.valid();
-    const bool source_wait = !out.source_gate.complete() &&
-        (out.source_gate.unavailable || !impl_->last_good_frame.valid() || !impl_->shown_input ||
-         (frame.has_external_input() && !impl_->shown_scene_sources));
-    if (!resuming && (upload_pending || source_wait)) {
-        // Route dismissal against the visible frame before replay or promotion.
-        if (impl_->context->imgui) {
-            std::vector<UiPieceInput::HitRect> popup_rects;
-            const auto popup = out.source_gate.unavailable || host_child->Hidden
-                ? UiPiecePopup::None : project_popup(impl_->last_good_frame, popup_rects);
-            impl_->input.update_popup_hits(popup_rects, popup);
-            impl_->input.dismiss_popups(*parent.imgui, *impl_->context->imgui);
-        }
-        else if (browser) {
-            impl_->input.release();
-        }
-        if (upload_pending && (!impl_->uploads_done || impl_->uploads_done()) &&
-            impl_->image_pool.uploads_ready() &&
-            impl_->pending_frame.uploads_ready()) {
-            if (caliper_load::file) caliper_load::record("gpu.upload_wait", impl_->program_id, impl_->upload_start, caliper_load::now());
-            impl_->image_pool.promote_pending();
-            impl_->last_good_frame = std::move(impl_->pending_frame);
-            impl_->pending_frame.clear();
-            impl_->shown_input = std::move(impl_->pending_input);
-            impl_->shown_scene_sources = std::move(impl_->pending_scene_sources);
-            const auto current_gate = out.source_gate;
-            out = std::move(impl_->pending_output);
-            // Keep display edits made while the frame waited. Compare against
-            // pre-overlay display states and keep staged scan writes separate.
-            const UiDispatchSnapshot pending_snapshot{
-                impl_->pending_states,
-                impl_->pending_params,
-                impl_->pending_key_spaces,
-                impl_->pending_selections,
-                impl_->pending_run,
-                impl_->pending_cursor_step,
-            };
-            const auto filter = filter_published_outputs(
-                pending_snapshot,
-                make_dispatch_snapshot(input),
-                impl_->pending_state_reads,
-                impl_->pending_param_reads,
-                impl_->pending_key_space_reads,
-                impl_->pending_staged_scan.active() ? &impl_->pending_staged_scan : nullptr,
-                out.state_writes,
-                out.pick_writes,
-                out.pick_write,
-                out.cursor_writes,
-                out.commands,
-                out.commands_queued,
-                impl_->pending_mutated_mask_spaces,
-                viewer && !out.hover_pick && out.hover_writes.empty() && out.audio_actions.empty());
-            if (browser && (filter.dropped_effects ||
-                            !audio_actions_match_clips(browser->pending_audio, input.audio, out.audio_actions))) {
-                out.audio_actions.clear();
-            }
-            const bool commit_masks = !filter.dropped_effects && !filter.dropped_picks && !filter.key_space_conflict;
-            if (commit_masks && impl_->scene_provider && !impl_->pending_mask_captures.empty()) {
-                impl_->scene_provider->set_key_spaces(&input.key_spaces);
-                for (const auto& [space, cap] : impl_->pending_mask_captures) {
-                    if (cap) impl_->scene_provider->apply_captured_key_mask(space, cap);
-                }
-                impl_->pending_mask_captures.clear();
-                impl_->scene_provider->set_key_spaces(nullptr);
-            }
-            if (!out.cursor_writes.empty()) impl_->context->slider_edits.publish();
-            impl_->clear_pending_upload();
-            impl_->shown_step = out.source_gate.step;
-            impl_->shown_revision = impl_->pending_revision;
-            out.shown_step = impl_->shown_step;
-            present(impl_->last_good_frame, true);
-            if (!impl_->last_good_frame.cacheable()) impl_->last_good_frame.clear();
-            // The cursor or its snapshot can move on while the frame waits.
-            mark_other_step(current_gate, shown_cursor_step());
-            finish_child_scope();
-            out.frames = ++impl_->frames;
-            out.published = browser != nullptr;
-            if (browser && impl_->scene_provider) {
-                if (!commit_masks) impl_->scene_provider->skip_key_mask_merge({""});
-                impl_->scene_provider->skip_key_mask_merge(filter.skipped_mask_spaces);
-            }
-            if (browser && filter.dropped_effects) {
-                out.hover_pick.reset();
-                out.hover_writes.clear();
-            }
-        } else {
-            hold_frame();
-        }
-        return out;
-    }
-    caliper_host::UiCheckpoint::SceneScope scene_scope;
-    if (resuming) {
-        frame.select(*impl_->context);
-    } else
-    {
-        frame.set_input(input, size, browser != nullptr);
-        const UiFrameInput* source_input = &input;
-        if (!out.source_gate.complete()) {
-            source_input = impl_->shown_input.get();
-            frame.use_shown_sources(out.source_gate, *source_input);
-            out.source_gate = check_sources();
-        }
-        if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(frame.script_input())) ||
-            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input)))) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-        }
-        frame.prepare_script(impl_->scan_writes, out.source_gate, *source_input);
-        impl_->context->create();
-        impl_->context->prepare(parent);
-        if (!impl_->context->fonts.prepare(*parent.imgui, *impl_->context->imgui)) {
-            impl_->input.release();
-            impl_->last_good_frame.clear();
-            impl_->shown_input.reset();
-            impl_->shown_scene_sources.reset();
-            finish_child_scope();
-            out.error.code = caliper_codes::kProgramUiError;
-            out.error.message = "The piece could not load the panel fonts.";
-            out.error_card = true;
-            draw_ui_error_card(content_min, content_max, out.error, look);
-            return out;
-        }
-        frame.begin(impl_->frame_host(), parent, viewport, body_clip, look, size, stock_plot_selection,
-                    ImRect(content_min, content_max), host_child->ID);
-    }
-    const auto* active_input = &frame.script_input();
-    auto unwind_attempt = [&](bool keep_popup_dismissal = false) {
-        frame.unwind(&impl_->image_pool, keep_popup_dismissal);
-    };
-    // A newly built caller input can change while the private frame is held.
-    const auto dispatch_snapshot = make_dispatch_snapshot(*active_input,
-        browser ? frame.initial_states() : input.states);
-    auto finish_piece_frame = [&](UiPieceReplay* replay = nullptr) {
-        const bool visible = frame.finish(parent.imgui, replay);
-        parent.restore();
-        impl_->input.finish(*parent.imgui, *impl_->context->imgui, false);
-        return visible;
-    };
-    auto run_attempt = [&](UiFrameResult& res_out) {
-        if (!frame.draw_backend())
-            frame.make_backend(impl_->frame_host());
-        ControlPress::Context context(parent.imgui);
-        res_out = impl_->vm->frame(*active_input, *frame.draw_backend());
-        if (impl_->vm->suspended()) return;
-        if (impl_->scene_provider) {
-            const auto total_bytes = res_out.memory_bytes +
-                impl_->scene_provider->source_texture_memory(active_input->panel_id) +
-                impl_->scene_provider->key_mask_memory();
-            auto& memory_usage = res_out.guard_usage[cmd::GuardUsage::kMemoryBytes];
-            memory_usage.used = std::max<std::uint64_t>(memory_usage.used, total_bytes);
-            memory_usage.limit = impl_->limits.max_memory_bytes;
-            memory_usage.ratio = memory_usage.limit ? double(memory_usage.used) / double(memory_usage.limit) : 0.0;
-            if (res_out.ok() && (total_bytes > impl_->limits.max_memory_bytes ||
-                impl_->scene_provider->source_texture_guard_exceeded())) {
-                res_out.error.code = caliper_codes::kProgramUiOverMemory;
-                res_out.error.message = "Source textures and GPU masks exceed the cache or UI memory guard.";
-            }
-        }
-        frame.record_usage(res_out);
-    };
-
-    UiFrameResult res;
-    out.retried_after_gc = impl_->holding_last_good_frame;
-    if (resuming) out.retried_after_gc = frame.was_retried();
-    run_attempt(res);
-    out.recovered_after_gc = out.retried_after_gc && res.ok();
-
-    if (!res.ok()) {
-        const bool is_guard = is_ui_runaway_guard_code(res.error.code);
-        unwind_attempt();
-
-        // With a cached frame, the single post-GC retry runs on the next frame.
-        const bool allow_same_frame_retry =
-            is_guard && !impl_->last_good_frame.valid() && !out.retried_after_gc;
-
-        if (allow_same_frame_retry && impl_->vm->collect_garbage_and_recover()) {
-            out.retried_after_gc = true;
-            run_attempt(res);
-            if (res.ok()) {
-                out.recovered_after_gc = true;
-            } else {
-                unwind_attempt();
-            }
-        }
-    }
-
-    double elapsed_ms = std::chrono::duration<double, std::milli>(UiClock::now() - draw_t0).count();
-    elapsed_ms += frame.active_time_ms();
-    if (browser && impl_->vm->suspended()) {
-        frame.suspend(elapsed_ms, out.retried_after_gc);
-        browser->paused = std::move(work);
-        parent.restore();
-        if (!resuming) frame.retain_raw_sources();
-        present_browser_hold();
-        return out;
-    }
-
-    // A slice of another run stays private. A slice of an earlier step is shown in its order, before the next one starts.
-    if (resuming && dispatch_snapshot.run != current_snapshot.run) {
-        impl_->scan_writes.clear();
-        impl_->active_scan.clear();
-        if (frame.draw_backend()) {
-            frame.draw_backend()->finish_key_mask_frame(false);
-            unwind_attempt(true);
-        }
-        finish_piece_frame();
-        impl_->image_pool.end_frame(true, false);
-        out.source_gate = caliper::source_gate(input.bound_sources, source_step);
-        hold_frame();
-        return out;
-    }
-
-    out.memory_bytes = res.memory_bytes;
-    out.peak_memory_bytes = std::max(res.peak_memory_bytes, impl_->vm->peak_memory_bytes());
-    out.widgets_drawn = res.widgets_drawn;
-    out.plot_points_drawn = res.plot_points_drawn;
-    out.canvas_primitives_drawn = res.canvas_primitives_drawn;
-    out.scene_views_drawn = res.scene_views_drawn;
-    out.frame_ms = elapsed_ms;
-    out.anim_settled = res.anim_settled;
-    out.slow_frame =
-        res.slow_frame ||
-        (impl_->limits.quality_frame_ms > 0.0 && elapsed_ms > impl_->limits.quality_frame_ms);
-    out.guard_usage = std::move(res.guard_usage);
-    out.missing_sources = std::move(res.missing_sources);
-    out.empty_sources = std::move(res.empty_sources);
-    out.nan_sources = std::move(res.nan_sources);
-
-    if (!res.ok()) {
-        const bool can_hold_last_good =
-            is_ui_runaway_guard_code(res.error.code) &&
-            impl_->last_good_frame.valid() &&
-            !impl_->holding_last_good_frame;
-        finish_piece_frame();
-        if (can_hold_last_good && present(impl_->last_good_frame)) {
-            finish_child_scope();
-            // Keep pooled textures pinned for the replayed frame and allow the
-            // next frame to retry after a full collection.
-            impl_->image_pool.end_frame(/*keep_existing_pins=*/true, /*pin_used=*/false);
-            impl_->holding_last_good_frame = true;
-            impl_->vm->collect_garbage_and_recover();
-            out.kept_last_good_frame = true;
-            out.error = std::move(res.error);
-            out.error_card = false;
-            return out;
-        }
-
-        finish_child_scope();
-        impl_->last_good_frame.clear();
-        impl_->input.release();
-        impl_->shown_input.reset();
-        impl_->shown_scene_sources.reset();
-        impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/false);
-        impl_->holding_last_good_frame = false;
-        out.error = std::move(res.error);
-        out.error_card = true;
-        draw_ui_error_card(content_min, content_max, out.error, look);
-        return out;
-    }
-
-    if (impl_->scene_provider) {
-        frame.add_sources(impl_->scene_provider->frame_sources());
-    }
-    out.source_gate = check_sources();
-    if (!out.source_gate.complete()) {
-        frame.draw_backend()->finish_key_mask_frame(false);
-        unwind_attempt(true);
-        finish_piece_frame();
-        impl_->image_pool.end_frame(true, false);
-        hold_frame();
-        return out;
-    }
-    // A source chosen by the script is discovered before any candidate pixels escape.
-    if (!out.missing_sources.empty()) {
-        out.source_gate.total += out.missing_sources.size();
-        out.source_gate.missing = out.missing_sources.front();
-        out.source_gate.unavailable = true;
-        out.source_gate.fault = true;
-        frame.draw_backend()->finish_key_mask_frame(false);
-        unwind_attempt(true);
-        finish_piece_frame();
-        impl_->image_pool.end_frame(true, false);
-        hold_frame();
-        return out;
-    }
-
-    if (res.scan) {
-        const bool stale = resuming && scan_stage_stale(dispatch_snapshot, current_snapshot,
-                impl_->active_scan.active() ? &impl_->active_scan : nullptr,
-                res.state_reads, res.param_reads, res.key_space_reads, res.state_writes);
-        if (stale) {
-            impl_->scan_writes.clear();
-            impl_->active_scan.clear();
-        } else {
-            impl_->active_scan.record_stage(dispatch_snapshot,
-                                            res.state_reads, res.param_reads,
-                                            res.key_space_reads, res.state_writes);
-            for (const auto& write : res.state_writes) impl_->scan_writes[write.id] = write.value;
-        }
-        frame.draw_backend()->finish_key_mask_frame(false);
-        unwind_attempt(true);
-        finish_piece_frame();
-        impl_->image_pool.end_frame(true, false);
-        hold_frame(stale ? nullptr : &*res.scan);
-        // Evaluations supply the next batch. Hold all other output until the scan is complete.
-        if (!stale) {
-            for (auto& command : res.commands)
-                if (command.name == "run.eval") out.commands.push_back(std::move(command));
-        }
-        out.commands_queued = out.commands.size();
-        return out;
-    }
-    out.plots3d = frame.draw_backend()->take_plots3d();
-    struct PendingMaskGuard {
-        UiSceneProvider* provider = nullptr;
-        bool active = false;
-        void finish(bool commit) {
-            if (std::exchange(active, false) && provider) provider->finish_key_mask_frame(commit);
-        }
-        ~PendingMaskGuard() { finish(false); }
-    } key_mask_guard{impl_->scene_provider, impl_->scene_provider && frame.draw_backend()->release_key_mask_frame()};
-    out.area_links = frame.draw_backend()->finalize_areas();
-    frame.draw_backend()->analyze_text_layout(out.clipped_text, out.overlapping_text);
-    const auto scene_snapshot = impl_->scene_provider
-        ? impl_->scene_provider->snapshot_sources(input.panel_id) : nullptr;
-    frame.check_retention(bool(scene_snapshot));
-    auto flush_scan_writes = [&]() {
-        for (const auto& [id, value] : impl_->scan_writes.items()) {
-            const std::string write_id = id;
-            auto current = std::find_if(out.state_writes.begin(), out.state_writes.end(),
-                                        [&](const auto& write) { return write.id == write_id; });
-            if (current == out.state_writes.end()) out.state_writes.push_back({write_id, value});
-        }
-        impl_->scan_writes.clear();
-        impl_->active_scan.clear();
-    };
-    // GPU queue order is the barrier for source textures and scene buffers.
-    // The destination acknowledges registered image uploads.
-    const bool new_source = out.source_gate.total > 0 &&
-        (!impl_->last_good_frame.valid() || impl_->shown_revision != active_input->source_revision ||
-         impl_->shown_step != out.source_gate.step);
-    auto done = new_source && impl_->scene_provider
-        ? impl_->scene_provider->end_panel_frame() : std::function<bool()>{};
-    const bool wait_for_sources = new_source &&
-        ((done && !done()) || !impl_->image_pool.uploads_ready());
-    UiPieceReplay candidate;
-    const bool cacheable = finish_piece_frame(&candidate);
-    out.widgets = frame.take_widgets();
-    const bool publish_input = !browser || frame.dismissal_id() == impl_->input.dismissal();
-    if (!publish_input) {
-        candidate.dismiss_overlays();
-        UiPieceInput::close_popups(*impl_->context->imgui);
-    }
-
-    if (!candidate.valid() || (new_source && !cacheable)) {
-        impl_->image_pool.end_frame(true, false);
-        out.partial_frame = true;
-        out.source_gate.unavailable = true;
-        out.source_gate.fault = true;
-        out.source_gate.missing = "View Frame Cache Unavailable";
-        hold_frame();
-        return out;
-    }
-
-    if (wait_for_sources) {
-        impl_->pending_frame = std::move(candidate);
-        impl_->image_pool.end_frame(true, true);
-        impl_->pending_revision = active_input->source_revision;
-        impl_->pending_input = frame.retain_input();
-        impl_->pending_scene_sources = scene_snapshot;
-        if (caliper_load::file) impl_->upload_start = caliper_load::now();
-        impl_->uploads_done = std::move(done);
-        out.state_writes = std::move(res.state_writes);
-        impl_->pending_states = dispatch_snapshot.states;
-        impl_->pending_params = dispatch_snapshot.params;
-        impl_->pending_key_spaces = dispatch_snapshot.key_spaces;
-        impl_->pending_selections = dispatch_snapshot.selections;
-        impl_->pending_run = dispatch_snapshot.run;
-        impl_->pending_cursor_step = dispatch_snapshot.cursor_step;
-        impl_->pending_state_reads = std::move(res.state_reads);
-        impl_->pending_param_reads = std::move(res.param_reads);
-        impl_->pending_key_space_reads = std::move(res.key_space_reads);
-        impl_->pending_mutated_mask_spaces = impl_->scene_provider
-            ? impl_->scene_provider->mutated_key_mask_spaces() : std::set<std::string>{};
-        impl_->pending_mask_captures.clear();
-        if (impl_->scene_provider) {
-            for (const auto& space : impl_->pending_mutated_mask_spaces) {
-                if (auto cap = impl_->scene_provider->capture_key_mask_selection(space))
-                    impl_->pending_mask_captures.emplace(space, std::move(cap));
-            }
-        }
-        key_mask_guard.finish(false);
-        impl_->pending_staged_scan = std::move(impl_->active_scan);
-        impl_->active_scan.clear();
-        impl_->scan_writes.clear();
-        out.pick_write = std::move(res.pick_write);
-        out.pick_writes = std::move(res.pick_writes);
-        out.hover_pick = std::move(res.hover_pick);
-        out.hover_writes = std::move(res.hover_writes);
-        out.cursor_writes = std::move(res.cursor_writes);
-        out.audio_actions = std::move(res.audio_actions);
-        if (browser && !out.audio_actions.empty()) browser->pending_audio = active_input->audio;
-        out.commands = std::move(res.commands);
-        out.commands_queued = res.commands_queued;
-        impl_->pending_output = out;
-        hold_frame();
-        return out;
-    }
-
-    bool commit_masks = true;
-    if (resuming) {
-        const auto filter = filter_published_outputs(
-            dispatch_snapshot, current_snapshot, res.state_reads, res.param_reads, res.key_space_reads,
-            impl_->active_scan.active() ? &impl_->active_scan : nullptr, res.state_writes, res.pick_writes,
-            res.pick_write, res.cursor_writes, res.commands, res.commands_queued,
-            impl_->scene_provider ? impl_->scene_provider->mutated_key_mask_spaces() : std::set<std::string>{},
-            viewer && !res.hover_pick && res.hover_writes.empty() && res.audio_actions.empty());
-        if (filter.dropped_effects ||
-            !audio_actions_match_clips(active_input->audio, input.audio, res.audio_actions)) {
-            res.audio_actions.clear();
-        }
-        commit_masks = !filter.dropped_effects && !filter.dropped_picks && !filter.key_space_conflict;
-        if (impl_->scene_provider) {
-            if (!commit_masks) impl_->scene_provider->skip_key_mask_merge({""});
-            impl_->scene_provider->skip_key_mask_merge(filter.skipped_mask_spaces);
-        }
-        if (filter.dropped_effects) {
-            res.hover_pick.reset();
-            res.hover_writes.clear();
-        }
-        impl_->scan_writes.clear();
-        impl_->active_scan.clear();
-    }
-    key_mask_guard.finish(commit_masks);
-    impl_->shown_step = out.source_gate.step;
-    impl_->shown_revision = active_input->source_revision;
-    impl_->shown_input = frame.retain_input();
-    impl_->shown_scene_sources = scene_snapshot;
-    out.shown_step = impl_->shown_step;
-    impl_->holding_last_good_frame = false;
-    present(candidate, publish_input);
-    if (cacheable)
-        impl_->last_good_frame = std::move(candidate);
-    else
-        impl_->last_good_frame.clear();
-
-    if (out.slow_frame) {
-        host_dl->PushClipRect(body_clip.Min, body_clip.Max, false);
-        draw_ui_slow_frame_mark(content_min, content_max, out.frame_ms, look, host_dl);
-        host_dl->PopClipRect();
-    }
-
-    const auto& waiting_gate = frame.waiting_on();
-    mark_other_step(waiting_gate ? *waiting_gate : out.source_gate, frame.snapshot_step());
-
-    finish_child_scope();
-    impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/cacheable);
-
-    ++impl_->frames;
-    out.frames = impl_->frames;
-    out.published = browser != nullptr;
-    out.state_writes = std::move(res.state_writes);
-    flush_scan_writes();
-    out.pick_write = std::move(res.pick_write);
-    out.pick_writes = std::move(res.pick_writes);
-    out.hover_pick = std::move(res.hover_pick);
-    out.hover_writes = std::move(res.hover_writes);
-    if (!res.cursor_writes.empty()) impl_->context->slider_edits.publish();
-    out.cursor_writes = std::move(res.cursor_writes);
-    out.audio_actions = std::move(res.audio_actions);
-    out.commands = std::move(res.commands);
-    out.commands_queued = res.commands_queued;
-    if (waiting_gate) {
-        out.source_gate = *waiting_gate;
-        out.loading = true;
-        out.kept_last_good_frame = true;
-        caliper_host::ViewLoading::observe(out.source_gate, true);
-    }
-    return out;
-}
-
-void UiLivePanel::cancel_actions(UiPanelHost& host) {
-    host.impl_->input.cancel_actions();
-    if (host.impl_->live) host.impl_->live->cancel_action();
-}
-
-const UiFrameInput* UiLivePanel::linked_frame(const UiPanelHost& host, int frame) {
-    const auto& panel = host.impl_->live;
-    return panel ? panel->displayed_frame(frame) : nullptr;
-}
-
-UiPanelDrawOutput UiLivePanel::draw_linked(UiPanelHost& host, ImVec2 min, ImVec2 max, const UiFrameInput& input,
-                                          const UiLookColors& look, Placement& placement,
-                                          UiLiveFrameBudget* display_budget) {
-    auto& impl = *host.impl_;
-    if (!impl.live || impl.refused || impl.foreign_review)
-        return host.draw(min, max, input, look, false, display_budget);
-    host.control_press();
-    placement.frame_count = &impl.frames;
-    auto out = impl.live->draw(min, max, input, look, display_budget, &placement);
-    impl.frames = out.frames;
-    host.control_press(input.panel_id);
-    return out;
-}
-
-void UiPanelHost::stop() {
-    if (impl_->live && impl_->has_piece) impl_->live->stop();
-}
-
-void UiPanelHost::restart() {
-    if (impl_->live && impl_->has_piece)
-        impl_->live->load(impl_->program_id, impl_->source, impl_->limits, true);
-}
-
-bool UiPanelHost::busy() const { return impl_->live && impl_->live->busy(); }
-bool UiPanelHost::frame_suspended() const { return impl_->browser && impl_->browser->paused; }
-
-bool UiPanelHost::stopped() const {
-    return impl_->browser ? impl_->browser->stopped : impl_->live && impl_->live->stopped;
-}
-
-std::optional<bool> UiPanelHost::compiled() const {
-    if (!impl_->has_piece || stopped()) return std::nullopt;
-    if (impl_->live) return impl_->live->compiled();
-    if (impl_->browser &&
-        (impl_->browser->load || (!impl_->vm->ready() && impl_->vm->suspended()))) return false;
-    if (impl_->vm->ready()) return true;
-    return std::nullopt;
-}
-
-bool UiPanelHost::control_press() { return control_press({}); }
-
-bool UiPanelHost::control_press(const std::string& panel_id) {
-    // The pointer targets the last display. A name targets the button that
-    // the panel just drew, including a Stop above a loading surface.
-    const auto pressed = [&](auto& control, bool visible) {
-        if (panel_id.empty()) return control.pressed();
-        return visible && ControlPress::take("ui:" + panel_id + (stopped() ? ":Restart" : ":Stop"));
-    };
-    if (!impl_->has_piece) return false;
-    if (auto* browser = impl_->browser.get()) {
-        if (!pressed(browser->panel_control, browser->panel_control.visible())) return false;
-        const bool restart = browser->stopped;
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-        browser->stopped = !restart;
-        browser->load = restart;
-    } else {
-        if (!impl_->live || !pressed(*impl_->live, impl_->live->control_visible())) return false;
-        if (stopped()) restart();
-        else stop();
-    }
-    return true;
-}
-
-void UiPanelHost::reset_frames() {
-    if (impl_->browser) {
-        impl_->discard_browser_work();
-        impl_->vm = std::make_unique<UiVm>();
-        impl_->browser->load = impl_->has_piece;
-        impl_->frames = 0;
-    }
-    if (impl_->live && impl_->has_piece) {
-        impl_->live->load(impl_->program_id, impl_->source, impl_->limits);
-        return;
-    }
-    impl_->input.reset();
-    impl_->last_good_frame.clear();
-    impl_->pending_frame.clear();
-    impl_->clear_pending_upload();
-    impl_->active_scan.clear();
-    impl_->image_pool.discard_pending();
-    impl_->shown_input.reset();
-    impl_->pending_input.reset();
-    impl_->shown_scene_sources.reset();
-    impl_->pending_scene_sources.reset();
-    impl_->pending_output = {};
-    impl_->uploads_done = {};
-    impl_->shown_step.reset();
-    impl_->holding_last_good_frame = false;
-    impl_->scan_writes = nlohmann::json::object();
-}
-
-const UiDiagnostic& UiPanelHost::diagnostic() const {
-    if (impl_->live && !impl_->refused) return impl_->live->diagnostic;
-    return impl_->refused ? impl_->refusal : impl_->vm->diagnostic();
-}
-
-std::uint64_t UiPanelHost::frames_drawn() const {
-    return impl_->frames;
-}
-
-std::size_t UiPanelHost::collect_garbage() {
-    return impl_->vm ? impl_->vm->collect_garbage() : current_memory_bytes();
-}
-
-std::size_t UiPanelHost::current_memory_bytes() const {
-    if (impl_->live) return impl_->live->current_memory_bytes;
-    return impl_->vm->current_memory_bytes();
-}
-
-std::size_t UiPanelHost::peak_memory_bytes() const {
-    if (impl_->live) return impl_->live->peak_memory_bytes;
-    return impl_->vm->peak_memory_bytes();
-}
-
-const UiPieceInput& UiPanelHost::piece_input() const {
-    return impl_->input;
 }
 
 }  // namespace caliper_ui

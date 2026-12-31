@@ -131,8 +131,6 @@ public:
                          const std::map<std::string, std::uint64_t>& series_ids);
     void retain_column(const std::string& session, const std::string& name, std::uint64_t id,
                        std::uint64_t start, const std::vector<float>& values, const std::vector<std::int64_t>& steps);
-    // Frame thread: restore the active run from its bounded raw history.
-    void restore();
     // The same for any core whose live views to read (null: detached), with
     // the session's label for the origin.
     void update(CaliperCore* core, const std::string& session, LivePublicationState state = {});

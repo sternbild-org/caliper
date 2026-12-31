@@ -8,6 +8,7 @@ the device. MPS and CUDA cases skip without the device."""
 from __future__ import annotations
 
 import os
+import threading
 
 import numpy as np
 import pytest
@@ -110,14 +111,24 @@ def test_no_view_call_waits_for_the_device(server, device, hold):
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @requires_cuda
 def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, monkeypatch):
     """Two calls of one view run on two streams, and the stream of the first call is held. The two
     snapshots share no event and no scratch memory. A script can release the tensor of a call after
-    the call. Torch gives its memory to no other tensor before the held stream has read it."""
+    the call. Torch gives its memory to no other tensor before the held stream has read it. The
+    sender publishes the snapshot of the second call during the hold. The snapshot of the first call
+    completes later and never reaches the viewer."""
     ring, staged, stage = server.ring, [], server.ring._stage
     monkeypatch.setattr(ring, "_stage", lambda *args: staged.append(stage(*args)) or staged[-1])
+    second_delivered, deliver = threading.Event(), server.producer.deliver
+
+    def record_delivery(p):
+        deliver(p)
+        if p in staged[1:]:
+            second_delivered.set()
+
+    monkeypatch.setattr(server.producer, "deliver", record_delivery)
     other = torch.cuda.default_stream()
 
     def tensor(value):
@@ -145,8 +156,8 @@ def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, mo
                 with torch.cuda.stream(other):
                     given.append(tensor(9))
                     taken.append(show(given[0]))
-                while all(taken) and not staged[1].ready():    # the other stream is not held
-                    pass
+                if all(taken):
+                    second_delivered.wait()                    # the other stream is not held
                 return taken, [p.ready() for p in staged], given[0].data_ptr()
 
             # A failed assertion prints its tensors, and that print waits for the device. Thus the
@@ -158,6 +169,8 @@ def test_a_cuda_snapshot_belongs_to_the_stream_of_its_call(server, cuda_hold, mo
             for p, value in ((held, 7), (free, 9)):
                 assert (p.stage.data == value).all() and p.stage.stats[:2].tolist() == [value, value]
             assert (arr(await c.expect(w.Snapshot)) == 9).all()
+            assert show(first)
+            assert (arr(await c.expect(w.Snapshot)) == 1).all()    # the late snapshot of 7 is not sent
     run(go())
 
 
@@ -388,11 +401,11 @@ def test_budgets_and_zoom(server, device):
         pytest.mark.skipif(not MPS, reason="no MPS device"),
     )),
     pytest.param("cuda:0", "cpu", marks=(
-        pytest.mark.gpu,
+        pytest.mark.gpu(device="cuda"),
         pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
     )),
     pytest.param("cuda:0", "cuda:0", marks=(
-        pytest.mark.gpu,
+        pytest.mark.gpu(device="cuda"),
         pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
     )),
 ])
@@ -414,7 +427,7 @@ def test_named_points_label_devices(named_points_server, point_device, label_dev
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_named_points_list_labels_with_cuda_default():
     from caliper._net_dataview import Call, DataViewEngine
@@ -436,7 +449,7 @@ def test_named_points_list_labels_with_cuda_default():
     torch.testing.assert_close(payload.aux, torch.tensor(labels, dtype=torch.float32, device="cpu"))
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("point_device", ["cpu", "cuda:0"])
 def test_named_points_subscriber_with_cuda_default(named_points_server, point_device):
@@ -461,7 +474,7 @@ def test_named_points_subscriber_with_cuda_default(named_points_server, point_de
     run(go())
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(device="cuda")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_named_numpy_points_reject_cuda_labels_with_cuda_default():
     from caliper._net_dataview import Call, DataViewEngine
@@ -484,10 +497,12 @@ def test_named_numpy_points_reject_cuda_labels_with_cuda_default():
 @pytest.mark.gpu
 @pytest.mark.parametrize(("point_device", "label_device"), [
     pytest.param("cpu", "mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="no MPS device"))),
-    pytest.param("cpu", "cuda:0", marks=pytest.mark.skipif(
-        not torch.cuda.is_available(), reason="requires CUDA")),
+    pytest.param("cpu", "cuda:0", marks=(
+        pytest.mark.gpu(device="cuda"),
+        pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA"),
+    )),
     pytest.param("cuda:0", "cuda:1", marks=(
-        pytest.mark.gpu(devices=2),
+        pytest.mark.gpu(device="cuda", devices=2),
         pytest.mark.skipif(torch.cuda.device_count() < 2, reason="requires two CUDA devices"),
     )),
 ])

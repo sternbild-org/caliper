@@ -478,7 +478,7 @@ void CaliperApp::on_drop(std::vector<std::string> paths) {
     if (paths.empty()) return;
     if (!caliper_host::BlueprintPage::built()) {
         landing_.log("drop", std::to_string(paths.size()) + (paths.size() == 1 ? " file" : " files"),
-                     "the builder is not in this build");
+                     caliper_host::kNoBuilder);
         return;
     }
     // One drop makes one new try of a refused workspace. The frames that wait for it make none.

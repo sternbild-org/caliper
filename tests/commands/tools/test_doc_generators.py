@@ -80,6 +80,11 @@ class TableCellTest(unittest.TestCase):
             check("event fields", registry_events.reference(events),
                   ["job", value, f"{plain} Values are {value}."], ["job", value, value])
 
+    def test_call_card_names_the_option_type_that_a_script_declares(self):
+        card = gen_piece.render_call_card("declare ui: {\n    draw: (opts: readonly<DrawOpts>?) -> (),\n}",
+                                          'constexpr std::string_view kUiColormapNames[] = {"gray"};')
+        self.assertIn("(opts: DrawOpts?) -> ()", card)
+
     def test_draw_pass_type_alternatives_share_one_cell(self):
         parsed, problems = gen_piece.load_and_check(HERE.parent)
         self.assertEqual(problems, [])

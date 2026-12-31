@@ -115,11 +115,6 @@ uint32_t arena_push(std::vector<uint8_t>& arena, std::string& error, const void*
 
 uint32_t DrawList::uniform(const void* data, uint32_t size) { return arena_push(arena_, error_, data, size); }
 
-void DrawList::reserve(size_t draws, size_t arena_bytes) {
-    records_.reserve(draws);
-    arena_.reserve(arena_bytes);
-}
-
 void DrawList::reset(const RenderTarget& target) {
     target_ = target;
     records_.clear();
@@ -566,7 +561,6 @@ Backend::~Backend() = default;
 
 const Caps& Backend::caps() const { return core_->caps; }
 const std::string& Backend::last_error() const { return core_->error; }
-bool Backend::refuse(std::string reason) { return core_->fail(std::move(reason)); }
 void Backend::complete(Serial s, double gpu_ms) { core_->sink->complete(s, gpu_ms); }
 void Backend::ended(Serial s, std::string why, bool device_lost) { core_->sink->ended(s, std::move(why), device_lost); }
 bool Backend::submit_failure(Serial s, std::string* why, bool* device_lost) const {
@@ -1193,17 +1187,25 @@ bool Backend::write_buffer(Buffer b, uint64_t offset, const void* data, uint64_t
 }
 
 bool Backend::write_texture(Texture t, const void* data, uint32_t row_pitch) {
+    const auto* s = core_->textures.get(t.id);
+    return write_texture(t, 0, 0, s ? s->info.width : 0, s ? s->info.height : 0, data, row_pitch);
+}
+
+bool Backend::write_texture(Texture t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
+                            uint32_t row_pitch) {
     Core& c = *core_;
     auto* s = c.textures.get(t.id);
     if (s == nullptr) return c.fail("write_texture: the texture is released or unknown");
     if (!(s->info.usage & kCopyDstTex)) return c.fail("write_texture: the texture lacks kCopyDstTex");
-    const uint64_t row = uint64_t(s->info.width) * format_bytes(s->info.format);
+    if (w == 0 || h == 0 || uint64_t(x) + w > s->info.width || uint64_t(y) + h > s->info.height)
+        return c.fail("write_texture: the region is empty or outside the texture");
+    const uint64_t row = uint64_t(w) * format_bytes(s->info.format);
     if (data == nullptr || row_pitch < row) return c.fail("write_texture: the row pitch is smaller than a row");
     std::string error;
-    if (!on_write_texture(handle_slot(t.id), data, row_pitch, s->last_use > c.through(), &error))
+    if (!on_write_texture(handle_slot(t.id), x, y, w, h, data, row_pitch, s->last_use > c.through(), &error))
         return c.fail("write_texture: " + error);
     c.stats.copies++;
-    c.stats.bytes_copied_from_host += row * s->info.height;
+    c.stats.bytes_copied_from_host += row * h;
     return true;
 }
 
@@ -1460,10 +1462,6 @@ const BindGroupInfo& Backend::bind_group_info(BindGroup g) const {
 const BufferInfo& Backend::buffer_info(Buffer b) const {
     auto* s = core_->buffers.any(b.id);
     return or_empty<BufferInfo>(s ? &s->info : nullptr);
-}
-const TextureInfo& Backend::texture_info(Texture t) const {
-    auto* s = core_->textures.any(t.id);
-    return or_empty<TextureInfo>(s ? &s->info : nullptr);
 }
 
 }  // namespace caliper_gfx

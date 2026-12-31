@@ -1,8 +1,8 @@
-// Shared helpers of the Playwright tests: a static server for web/, the
-// harness page, golden frames fetched at run time, PNG decoding and the
+// Shared helpers of the Playwright tests of Caliper JS and Caliper Web: a
+// static server, golden frames fetched at run time, PNG decoding and the
 // screenshot folder.
 
-import { test as base, expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -12,8 +12,12 @@ import zlib from 'node:zlib';
 
 export const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 export const WEB = path.join(REPO, 'web');
-/** Screenshots go to $CALIPER_SHOTS, or test-results/shots. */
-export const SHOTS = process.env.CALIPER_SHOTS ?? path.join(WEB, 'test-results', 'shots');
+/** The bundles of Caliper JS, as sdk/js/build.mjs writes them, and the one of the elements. */
+export const JS_DIST = path.join(REPO, 'build', 'js', 'dist');
+export const VIEW_FILE = 'caliper-view.js';
+/** Screenshots go to $CALIPER_SHOTS, or to test-results/shots of the package that runs. */
+const shots = (info: TestInfo) =>
+  process.env.CALIPER_SHOTS ?? path.join(path.dirname(info.project.testDir), 'test-results', 'shots');
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.png': 'image/png',
@@ -60,11 +64,14 @@ export async function installAudioContextCounter(page: Page) {
   };
 }
 
-/** Serves the files under root on 127.0.0.1; returns the origin and a close function. */
+/** A page with an empty #root. */
+export const BLANK_PAGE = fileURLToPath(new URL('./blank.html', import.meta.url));
+
+/** Serves the files under root on 127.0.0.1, and the blank page at /; returns the origin and a close function. */
 export async function serve(root: string, extra?: (url: string) => string | null): Promise<{ origin: string; close: () => void }> {
   const srv = http.createServer((req, res) => {
     const name = decodeURIComponent(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
-    const mapped = extra?.(name);
+    const mapped = extra?.(name) ?? (name === '/' ? BLANK_PAGE : null);
     const file = mapped ?? path.join(root, name);
     if (!file.startsWith(root) && !mapped) return void res.writeHead(403).end();
     // As a stream server must, so that a page on another loopback origin (a
@@ -79,31 +86,13 @@ export async function serve(root: string, extra?: (url: string) => string | null
   return { origin: `http://127.0.0.1:${port}`, close: () => srv.close() };
 }
 
-export const test = base.extend<{ harness: Page }, { server: string }>({
-  server: [async ({}, use) => {
-    const s = await serve(WEB, (name) => (name === '/caliper-views-loader.js' ? path.join(WEB, 'test', 'stub-loader.js') : null));
-    await use(s.origin);
-    s.close();
-  }, { scope: 'worker' }],
-  harness: async ({ page, server }, use) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      // Elements pointed at a server that is not a stream log failed sockets.
-      if (m.type() === 'error' && !/WebSocket connection|Failed to load resource/.test(m.text())) errors.push(m.text());
-    });
-    await page.goto(`${server}/test/harness.html`);
-    await page.waitForFunction(() => 'harness' in window && customElements.get('caliper-view'));
-    await use(page);
-    expect(errors, 'page errors').toEqual([]);
-  },
-});
-export { expect };
+export { expect, test };
 
-/** Saves a screenshot under SHOTS with the project's name. */
+/** The file of a screenshot in the shots folder, with the project's name. */
 export function shotPath(info: TestInfo, name: string): string {
-  fs.mkdirSync(SHOTS, { recursive: true });
-  return path.join(SHOTS, `${name}-${info.project.name}.png`);
+  const dir = shots(info);
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${name}-${info.project.name}.png`);
 }
 
 /**
@@ -122,14 +111,14 @@ export function appSideMissing(info: TestInfo, why: string): never {
 /**
  * Records the figures of a test of the app against the browser, the gated ones and those that are only reported
  * (shares, gaps, histograms): attached to the test as `parity-metrics`, written as
- * parity-metrics-<test>-<project>.json under SHOTS and under CALIPER_DRAW_PARITY_CAPTURES when it is set, and printed
+ * parity-metrics-<test>-<project>.json in the shots folder and under CALIPER_DRAW_PARITY_CAPTURES when it is set, and printed
  * as one line `metrics <project> <test> <json>` without the histograms, pixels and layout boxes, which only the file holds.
  */
 export async function recordParityMetrics(info: TestInfo, test: string, metrics: object): Promise<void> {
   const body = JSON.stringify(metrics);
   await info.attach('parity-metrics', { body, contentType: 'application/json' });
   const name = `parity-metrics-${test}-${info.project.name}.json`;
-  for (const dir of [SHOTS, process.env.CALIPER_DRAW_PARITY_CAPTURES ?? '']) {
+  for (const dir of [shots(info), process.env.CALIPER_DRAW_PARITY_CAPTURES ?? '']) {
     if (!dir) continue;
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, name), body);

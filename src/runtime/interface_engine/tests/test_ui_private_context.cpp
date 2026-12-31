@@ -4,6 +4,7 @@
 #include "../../../../tests/support/interface_engine/test_clock.h"
 #include "../../../../tests/support/interface_engine/test_tooltip_output.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_live.h"
@@ -1657,6 +1658,7 @@ return { draw = function(ctx: UiContext)
     if mark_before_combo then
         draw_mark(upload)
         ui.same_line()
+        ui.set_next_width(60)
     end
     local mode, changed = ui.combo("Mode", 1, {"One", "Two", "Three", "Four", "Five", "Six",
         "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen"})

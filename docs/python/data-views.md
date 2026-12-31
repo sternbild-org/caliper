@@ -23,7 +23,7 @@ The producer applies the index, reduces the data, and applies the budget before 
 
 The table lists common view calls and the views they produce. One call can produce more than one kind of view.
 
-<!-- by hand: The docstring of show() in sdk/python/caliper/__init__.py names the two view kinds. -->
+<!-- by hand: The docstring of show() in sdk/python/caliper/_stream_calls.py names the two view kinds. -->
 | Call | View Kind | Visual Representation | Typical Data |
 |---|---|---|---|
 | `caliper.show()` | Heatmap or Image | A heatmap shows a 2-D pseudocolor grid or tiled mosaic with a colorbar. An image shows an equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`). | Heatmaps show weight matrices, filter grids, attention maps and feature maps. Use the image view for input images, rendered frames and visual reconstructions. |

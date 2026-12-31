@@ -204,6 +204,34 @@ class Includes(SourceCases, unittest.TestCase):
             (source, "app/pages/instrument_page.h"),
         ]))
 
+    def test_include_directory_cannot_hide_a_folder(self):
+        self.write("tools/shaders/library/include/caliper/library.h", "")
+        self.write(self.source, '#include "caliper/library.h"\n#include <caliper/library.h>\n')
+        self.assertEqual(self.findings(), Counter({
+            (self.source, "tools/shaders/library/include/caliper/library.h"): 2}))
+
+    def test_bare_name_cannot_hide_a_module(self):
+        self.write("src/agent/mcp/tests/helper.h", "")
+        self.write("src/app/probe.cpp", '#include "helper.h"\n')
+        self.assertEqual(self.findings(), Counter([("src/app/probe.cpp", "agent/mcp/tests/helper.h")]))
+
+    def test_header_beside_the_file_is_the_one_included(self):
+        self.write("src/agent/mcp/tests/helper.h", "")
+        self.write("src/app/helper.h", "")
+        self.write("src/app/probe.cpp", '#include "helper.h"\n')
+        self.assertFalse(self.findings())
+
+    def test_name_with_two_files_meets_the_rule_of_each(self):
+        self.write("src/agent/mcp/tests/shared/helper.h", "")
+        self.write("src/runtime/loading/shared/helper.h", "")
+        self.write("src/app/probe.cpp", '#include "shared/helper.h"\n')
+        self.assertEqual(self.findings(), Counter([("src/app/probe.cpp", "agent/mcp/tests/shared/helper.h")]))
+
+    def test_bare_name_in_angle_brackets_is_a_system_header(self):
+        self.write("src/agent/mcp/platform/stdio.h", "")
+        self.write("src/app/probe.cpp", "#include <stdio.h>\n")
+        self.assertFalse(self.findings())
+
     def test_module_tests_inherit_layer_and_module_rules(self):
         source = "src/runtime/loading/tests/probe.cpp"
         self.write(source, '#include "runtime/interface_engine/ui_imgui.h"\n'
@@ -215,6 +243,18 @@ class Includes(SourceCases, unittest.TestCase):
             (source, "runtime/blueprint_runtime/blueprint_runtime.h"),
             (source, "app/pages/landing_screen.h"),
         ]))
+
+    def test_product_code_uses_no_tests_and_no_examples(self):
+        support, rule = "tests/support/probe.h", "examples/mnist/probe.hpp"
+        self.write(support, "")
+        self.write(rule, "")
+        product = "src/core/session/probe.cpp"
+        # A path from the root, a relative path and a path from an include folder of the target.
+        self.write(product, f'#include "{support}"\n#include "../../../{rule}"\n#include "support/probe.h"\n')
+        module_test = "sdk/cpp/tests/probe.cpp"
+        self.write(module_test, '#include "support/probe.h"\n#include "mnist/probe.hpp"\n')
+        self.write("examples/mnist/train.cpp", '#include "probe.hpp"\n')
+        self.assertEqual(self.findings(), Counter({(product, support): 2, (product, rule): 1, (module_test, rule): 1}))
 
 
 class PythonImports(SourceCases, unittest.TestCase):

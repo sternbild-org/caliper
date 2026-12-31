@@ -54,8 +54,10 @@
 // that would change it does not run at once: the policy asks, and the parked
 // invocation carries its review, {"diff", "warnings"}, the unified diff of
 // the canonical TOML before and after and the validator's warnings
-// (PendingApproval::review). A dry run, an edit that names a preview, one
-// that would fail validation and one that would change nothing run at once.
+// (PendingApproval::review). The diff of a piece.update goes on with the files
+// of the piece, and a piece command has the warnings of its checks. A dry run,
+// an edit that names a preview, one that would fail validation and one that
+// would leave the open blueprint as it is run at once.
 // When the person approves, the edit is made again on the open blueprint as it is
 // then, and it runs only when the change it makes is the change that was shown
 // (the same lines removed and added, wherever they now are); otherwise, or
@@ -138,6 +140,8 @@
 #include <vector>
 
 namespace caliper_builder {
+
+class JobControl;
 
 // Bounds on scripted gesture replay in blueprint.check (registry/limits.toml).
 inline constexpr std::size_t kBlueprintCheckGesturesMax = 64;
@@ -420,7 +424,8 @@ public:
         std::unique_ptr<Session> session;
     };
     // Opens the workspace folder, creating it and its layout when missing.
-    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {});
+    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {},
+                     JobControl* control = nullptr);
 
     ~Session();
     Session(const Session&) = delete;
@@ -445,9 +450,6 @@ public:
     // while a script needs a job result for its next command.
     CommandResult follow_job(CommandResult receipt);
     bool has_command_jobs() const;
-    // True while an undo or a redo runs as a job. The history does not move
-    // for another caller until the end of that job.
-    bool history_job_open() const;
     // Queue the Jobs tray request. Active jobs keep their records.
     void request_clear_finished_jobs();
 
@@ -600,8 +602,6 @@ public:
     // Removes a saved rule and writes the file. permissions.changed when there is no such rule. After a failed save
     // the rule stays removed in this session, and the answer is the error of the save.
     Error revoke_agent_rule(const AgentRule& rule);
-    // The chat's agent id (set_chat_agent()), or "".
-    std::string chat_agent() const;
     // The errors of the permissions file, one sentence each in the reader's
     // order, for the first 4096 (permissions.h): set at open and at each
     // reload, and cleared by a successful save. While there are any, the file
@@ -629,13 +629,8 @@ public:
     // notice. modes_held and added_held say which lines the file still
     // holds. Empty when there is nothing to show.
     AgentPermissionsChange permission_change() const;
-    // Changes each time permission_change() may give another value, so that
-    // the app reads the change again only then.
-    std::uint64_t permission_change_serial() const;
     // The person has seen the changes: the notice empties.
     void dismiss_permission_change();
-    // The rules that the file holds for commands that can start code.
-    PermissionCodeRules permission_code_rules() const;
 
     // The open blueprint, or nothing.
     std::optional<OpenBlueprint> open_blueprint() const;

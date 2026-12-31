@@ -18,6 +18,7 @@ from pathlib import Path
 
 from code_lookup import build_folder, checkout
 
+# A direct script call needs the checkout root to import the layout and reference checks.
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.boundaries import check_layout as layout
@@ -53,6 +54,7 @@ def module_path(file, layers):
                 return Path("src", layer)
             folder = Path(*file.parts[:4])
             return folder if folder in layout.ADAPTERS else Path(*file.parts[:3])
+        # Packages and examples have separate builds. Web and tools each share a suite across folders.
         case ("sdk" | "examples", name, *_):
             return Path(file.parts[0], name)
         case ("web" | "tools", *_):
@@ -82,6 +84,7 @@ def select(modules, path):
     folder = containing_folder(modules, path)
     if folder:
         return modules[folder]
+    # A short name can select a module only when its basename is unique.
     matches = [module for folder, module in modules.items() if folder.name == str(path)]
     if not matches:
         raise ValueError(f"No module for {path}")
@@ -104,6 +107,7 @@ def add_pages(root, modules):
                 token = word.strip(".,()")
                 if not token.startswith(docs.REPO_PREFIXES) or docs.check_repo_path(root, token):
                     continue
+                # Line numbers and anchors identify locations inside the same file.
                 folder = containing_folder(modules, Path(re.split(r"[:#]", token, maxsplit=1)[0]))
                 if folder:
                     modules[folder].pages.add(relative)
@@ -132,6 +136,7 @@ def registered_commands(folder):
     file = folder / "CTestTestfile.cmake"
     if file.is_file():
         text = file.read_text(encoding="utf-8")
+        # CMake quotes some names with brackets and puts child registrations in separate files.
         for bracketed, plain, arguments in re.findall(
                 r"^add_test\((?:\[=*\[(.*?)\]=*\]|(\S+)) (.*)\)$", text, re.MULTILINE):
             commands[bracketed or plain] = shlex.split(arguments)
@@ -160,12 +165,14 @@ def add_ctest(root, build, inventory, modules, owners, files):
             file = Path(graph["files"][frame["file"]])
             if file.is_relative_to(root):
                 folder = containing_folder(modules, file.relative_to(root))
+                # Shared layer lists call many modules. Only the CLI is itself a layer-root module.
                 if folder and (folder.parts[0] != "src" or len(folder.parts) > 2 or folder.name == "cli"):
                     folders.add(folder)
             node = frame.get("parent")
         # Central registrations use test binaries or pass a script to an interpreter.
         command = test.get("command", [])
         if command:
+            # CMake target names omit the executable suffix. An interpreter precedes its script and data.
             folders.update(owners.get(Path(command[0]).name.removesuffix(".exe"), ()))
             for argument in command:
                 driver = Path(argument)
@@ -179,6 +186,7 @@ def add_ctest(root, build, inventory, modules, owners, files):
         for adapter in layout.ADAPTERS:
             if adapter in modules and name == f"caliper_device_{adapter.name}":
                 folders.add(adapter)
+        # CTest treats -R as a regular expression. Select exactly one name even if it contains dots.
         run = shlex.join(["ctest", "--test-dir", os.path.relpath(build, root), "-R", f"^{re.escape(name)}$"])
         for folder in folders:
             modules[folder].tests[name] = run
@@ -188,6 +196,7 @@ def source_tests(files, modules):
     for file, module in files.items():
         name = file.as_posix()
         if module.path in WORKSPACES and file.match("*.spec.ts"):
+            # npm runs the browser script in the selected workspace. The spec path starts there.
             spec = file.relative_to(module.path).as_posix()
             module.tests[name] = shlex.join(["npm", "run", "test:browser", "-w", module.path.as_posix(), "--", spec])
         elif module.path in WORKSPACES and file.match("*.node.ts"):
@@ -198,9 +207,12 @@ def source_tests(files, modules):
             if file.is_relative_to("tests/install") or file == Path("src/core/loaders/tests/test_loader_host.py"):
                 continue
             if file == Path("tests/commands/tools/test_generate.py"):
+                # The Shaders job builds this release executable before it runs the generator tests.
                 run = f"python3 {name} --driver tools/shaders/naga-driver/target/release/caliper-naga-driver"
             else:
+                # Use the checkout package and the concise single-file pytest command from Testing.
                 run = "PYTHONPATH=sdk/python " + shlex.join(["python3", "-m", "pytest", "-q", name])
+            # Tool tests live in the cross-module command tree but also exercise tools directly.
             if file.is_relative_to("tests/commands/tools") and Path("tools") in modules:
                 modules[Path("tools")].tests[name] = run
             module.tests[name] = run
@@ -211,6 +223,7 @@ def module_map(root):
     modules = {}
     files = {}
     for file in members(root):
+        # Shader sources belong to modules even when the native build omits them.
         if file.suffix not in layout.SOURCES | {".wgsl", ".comp"}:
             continue
         folder = module_path(file, layers)
@@ -225,12 +238,14 @@ def module_map(root):
     owners = compile_targets(root, files, json.loads(database.read_text(encoding="utf-8")))
     for adapter in layout.ADAPTERS:
         if adapter in modules and adapter.parent in modules:
+            # The device module includes the targets of its registered adapters.
             modules[adapter.parent].targets.update(modules[adapter].targets)
     if (build / "CTestTestfile.cmake").is_file():
         # An IDE may supply CTest without putting it on the shell search path.
         cache = build / "CMakeCache.txt"
         lines = cache.read_text(encoding="utf-8").splitlines() if cache.exists() else []
         ctest = next((line.split("=", 1)[1] for line in lines if line.startswith("CMAKE_CTEST_COMMAND:")), "ctest")
+        # The JSON inventory supplies registration backtraces without running the tests.
         inventory = json.loads(subprocess.check_output([ctest, "--show-only=json-v1"], cwd=build))
         add_registered_commands(build, inventory["tests"])
         add_ctest(root, build, inventory, modules, owners, files)
@@ -271,7 +286,8 @@ def main():
     else:
         rows = [modules[path].report(configured) for path in sorted(modules)]
     if args.json:
-        print(json.dumps(rows[0] if args.command == "show" else rows, indent=2))
+        # Scripts receive one module for show and a list for all.
+        print(json.dumps(rows[0] if args.command == "show" else rows))
     else:
         for row in rows:
             display(row)
