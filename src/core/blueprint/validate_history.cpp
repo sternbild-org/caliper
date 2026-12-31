@@ -93,7 +93,7 @@ void validate_history(const AdditionsCheck& c) {
             if (t.op != TransformOp::window) continue;
             const std::string tp = index_path(path + ".transform", j);
             if (j != 0) {
-                c.sink.error(caliper_codes::kBlueprintBadTransform, "A window is the first step of a source.", tp);
+                c.sink.error(caliper_codes::kBlueprintBadTransform, kWindowFirst, tp);
                 continue;
             }
             if (!src.from) {

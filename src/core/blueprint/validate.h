@@ -26,6 +26,11 @@
 
 namespace caliper_builder::blueprint {
 
+// The message for a path column that the input does not have.
+std::string path_column_error(std::int64_t column, std::int64_t count);
+
+inline constexpr char kWindowFirst[] = "A window is the first step of a source.";
+
 struct ResolvedColumn {
     std::string name;
     std::string type;  // a DuckDB type name, such as "BIGINT" or "VARCHAR"
