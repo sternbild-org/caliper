@@ -656,12 +656,12 @@ bool load_fonts(const FontPaths& paths) {
             missing += (missing.empty() ? "" : ", ") + std::string(k_mono_file);
         std::string where = paths.assets_dir;
         if (where.empty()) where = g_searched.empty() ? "(no directory)" : g_searched;
-        std::cerr << "[fonts] " << missing << " not found in " << where
+        std::cerr << kFontLogPrefix << missing << " not found in " << where
                   << "; using ImGui's built-in font (set " << caliper_env::kFontsDir << ")"
                   << std::endl;
     }
     if (!g_fonts.display && !paths.display_font.empty()) {
-        std::cerr << "[fonts] Caliper Display not found at "
+        std::cerr << kFontLogPrefix << "Caliper Display not found at "
                   << paths.display_font
                   << "; the wordmark uses the UI face" << std::endl;
     }
