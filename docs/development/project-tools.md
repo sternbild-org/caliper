@@ -98,7 +98,7 @@ Each row counts the line feeds in the files that Git tracks directly in that fol
 | 69. `tools/boundaries/python` Package boundaries | 66 | Import Linter | Keep | The import graph needs the package boundaries of Caliper Py. |
 | 70. `tools/boundaries/web` JavaScript imports and reports | 3,655 | ESLint | Keep | The import rules need the boundary between Caliper JS and Caliper Web. |
 | 71. `tools/docs/example_checks` Example checks | 509 | JSON Schema and doctest | Keep | The examples also include command recipes and partial declarations. |
-| 72. `tools/docs/readers` Table sources | 2,864 | MkDocs | Keep | A page in the repository needs the same facts as the site. |
+| 72. `tools/docs/readers` Table sources | 2,864 | MkDocs | Keep | The readers use C and C++ declarations for signatures, field defaults, service tables, file-scope constants and binary layouts that the registry and schemas omit. C declarations distinguish the IDs of base kinds from those of extensions. The Module Map takes the purpose of each component from its source file. |
 | 73. `tools/package/package_platform` Package host | 6 | Python platform | Keep | The platform name alone does not specify which host can build the disk image. |
 | 74. `tools/sanitizer-suppressions/evidence` Fault reproductions | 367 | ThreadSanitizer | Keep | A report cannot reproduce the driver calls that cause it. |
 | 75. `tools/shaders/naga-driver` Shader translator dependencies | 321 | Cargo | Keep | Cargo resolves the libraries but does not specify how to assign Metal resources. |
