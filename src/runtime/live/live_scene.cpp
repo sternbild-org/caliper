@@ -336,10 +336,12 @@ bool SceneView::complete_scene() const {
     if (!picture_) return false;
     if (!mixed()) return true;
 #if defined(CALIPER_SCENE_PIECES)
-    if (!shapes_ || !shapes_->errors().empty() || !shapes_->counts().pieces) return false;
-    for (const auto& slot : draws_)
-        if (slot->shape && (!slot->runtime || slot->runtime->status().state != caliper_draw::DrawState::running))
-            return false;
+    // A rejected batch or a stopped program contributes a note, even if no batch can draw.
+    for (const auto& slot : draws_) {
+        if (!slot->shape) continue;
+        const auto state = slot->runtime->status().state;
+        if (state == caliper_draw::DrawState::waiting || state == caliper_draw::DrawState::compiled) return false;
+    }
 #endif
     return drawn_revision_ == tree_.revision() && drawn_pose_ == tree_.pose_revision();
 }

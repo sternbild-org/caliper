@@ -14,6 +14,7 @@
 #include "runtime/blueprint_runtime/asked_values.h"
 #include "runtime/blueprint_runtime/blueprint_entities.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
+#include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/component_kit.h"
@@ -44,6 +45,8 @@
 #include <compute/programs/pieces.h>
 
 #include "runtime/draw/draw_runtime.h"
+#include "runtime/draw/scene_pieces.h"
+#include "runtime/loading/view_loading.h"
 #include "compute/gfx/recording_backend.h"
 #include "../../../../tests/support/gfx/example_draw.h"
 #include "../../../../tests/support/interface_engine/test_clock.h"
@@ -4692,6 +4695,93 @@ TEST_CASE("mixed scene: missing input shows loading or keeps the complete pictur
         REQUIRE_MESSAGE(view->read_pixels(&current, &why), why);
         CHECK(current != before);
     }
+}
+
+TEST_CASE("mixed scene: an invalid entity leaves both sources visible" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c);
+    panel.update_source();
+    panel.page = std::make_shared<caliper_builder::PageBlueprint>(*panel.page);
+    auto& entities = panel.page->resolved.panels.front().entities;
+    auto broken = entities.front();
+    broken.path = "broken";
+    entities.push_back(broken);
+    panel.runtime->set_blueprint(panel.page->resolved);
+    panel.publish();
+    panel.draw();
+    REQUIRE(panel.runtime->panel_phase("world") == caliper_host::BlueprintPanelPhase::loading);
+
+    auto data = std::make_shared<PanelData>(*panel.data.front());
+    EntityData invalid;
+    invalid.path = broken.path;
+    invalid.slots = {f32("positions", "marks", {3}, {0, 0, 0})};   // Positions need a row dimension.
+    data->entities.push_back(std::move(invalid));
+    panel.data.front() = data;
+    panel.publish();
+    auto* view = panel.ready();
+    const auto* scene = panel.runtime->entity_scene("world");
+    REQUIRE(scene);
+    const auto& draws = caliper_host::blueprint_scene_content(*scene).draws;
+    REQUIRE(draws.size() == entities.size());
+    CHECK(draws.back().error.code == "entity.shape");
+    CHECK(panel.runtime->panel_phase("world") == caliper_host::BlueprintPanelPhase::settled);
+    CHECK(view->tree().valid(panel.entity(*view, true, "stream")));
+    CHECK(view->tree().valid(panel.entity(*view, false, "blueprint/marks")));
+    CHECK_FALSE(view->tree().valid(panel.entity(*view, false, "blueprint/broken")));
+}
+
+TEST_CASE("mixed scene: a refused live batch leaves a note and the panel entities" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c);
+    panel.update_source();
+    const caliper_draw::PieceBatch unknown_piece{};
+    panel.source->set_piece_batch(panel.path, caliper_scene::Primitive::Points, &unknown_piece);
+    auto* view = panel.ready();
+    CHECK(panel.runtime->panel_phase("world") == caliper_host::BlueprintPanelPhase::settled);
+    REQUIRE_FALSE(view->notes().empty());
+    CHECK(view->notes().back().find("stream: scene.piece_input") != std::string::npos);
+    const auto own = panel.entity(*view, false, "blueprint/marks");
+    CHECK(panel.pick(*view, own).entity == own);
+}
+
+TEST_CASE("mixed scene: a refused draw program finishes with an error") {
+    auto caps = caliper_gfx::RecordingBackend::default_caps();
+    caps.backend = "webgpu";
+    caps.bits &= ~caliper_gfx::kCapVertexStorage;
+    caps.limits.max_storage_buffers_in_vertex_stage = 0;   // The points piece needs vertex storage.
+    caliper_gfx::RecordingBackend backend(caps);
+    caliper_live_views::SceneView source(backend, nullptr), view(backend, nullptr);
+    std::string why;
+    REQUIRE_MESSAGE(source.init(&why), why);
+    REQUIRE_MESSAGE(view.init(&why), why);
+    const float point[] = {0, 0, 0};
+    caliper_net::wire::SceneUpdate update;
+    update.path = "stream";
+    update.part = CALIPER_NET_PART_POINTS;
+    update.arrays.push_back(
+        caliper_net::wire::Section::make("positions", CALIPER_NET_DTYPE_F32, {1, 3}, point, sizeof point));
+    REQUIRE_MESSAGE(source.apply(update, &why), why);
+    REQUIRE(view.use_source(source));
+    REQUIRE_MESSAGE(view.render(64, 64, 1.0f, 0, &why), why);
+    const auto programs = view.shape_runtimes();
+    REQUIRE(programs.size() == 1);
+    REQUIRE(programs.front()->status().state == caliper_draw::DrawState::refused);
+    REQUIRE_FALSE(view.notes().empty());
+    CHECK(view.complete_scene());
+}
+
+TEST_CASE("mixed scene: a panel without a live core reports unavailable" * doctest::test_suite("gpu")) {
+    BlueprintOffscreen* c = canvas();
+    REQUIRE(c);
+    MixedScenePanel panel(c);
+    panel.live.close();
+    caliper_host::ViewLoading loading(true);
+    panel.draw();
+    CHECK(loading.has_status());
+    CHECK_FALSE(loading.gate());
+    CHECK(panel.runtime->panel_phase("world") == caliper_host::BlueprintPanelPhase::settled);
 }
 
 TEST_CASE("mixed scene: a live replacement drops the earlier pick before it is consumed" * doctest::test_suite("gpu")) {

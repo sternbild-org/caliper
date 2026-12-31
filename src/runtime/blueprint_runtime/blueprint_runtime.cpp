@@ -3,6 +3,7 @@
 // out and keeps its panels' data.
 #include "runtime/ui/control_press.h"
 #include "core/events_gen.h"
+#include "core/source_gate.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
@@ -2002,7 +2003,7 @@ struct EntityPanel {
     std::string notice;                           // why no view could start
     caliper_scene::StartingCamera start;          // the panel's view_camera, applied when it changes
     bool start_set = false;
-    bool waiting = false;
+    caliper::SourceState input = caliper::SourceState::ready;
 };
 
 // The gesture and pick state of each scene panel, and the scenes of panels with entities, by id.
@@ -2410,8 +2411,9 @@ std::optional<std::string> live_binding(const blueprint::Panel& panel) {
 }
 
 bool needs_entities(const EntityScene& scene) {
+    // Before the first resolution there are no draws. Only missing data can still arrive for this frame.
     return scene.draws.empty() || std::any_of(scene.draws.begin(), scene.draws.end(), [](const EntityDraw& draw) {
-        return draw.visible && bool(draw.error);
+        return draw.visible && draw.error.code == caliper_codes::kEntityNoData;
     });
 }
 
@@ -2419,6 +2421,16 @@ caliper_live_views::SceneView* live_input(CaliperCore* core, const std::string& 
     auto* live = core ? caliper_live_views::scene_view(core, name.c_str()) : nullptr;
     if (!live || !live->tree().batch_count()) return nullptr;
     return live;
+}
+
+bool draw_scene_wait(const ImRect& content, const std::string& missing, caliper::SourceState state) {
+    caliper::BoundSource source;
+    source.source = missing;
+    source.slot = blueprint::kSceneSlot;
+    source.state = state;
+    const auto gate = caliper::source_gate({source});
+    caliper_ui::draw_ui_loading_state(content.Min, content.Max, gate, caliper_ui::sternbild_ui_look());
+    return true;
 }
 
 }  // namespace
@@ -2444,18 +2456,26 @@ caliper_live_views::SceneView* BlueprintRuntime::entity_view(const std::string& 
     const auto* panel = blueprint_ ? blueprint_->find_panel(panel_id) : nullptr;
     const auto name = panel && !panel->entities.empty() ? live_binding(*panel) : std::nullopt;
     caliper_live_views::SceneView* live = nullptr;
-    ep.waiting = false;
+    ep.input = caliper::SourceState::ready;
     if (name) {
+        CaliperCore* core = core_ ? core_() : nullptr;
+        if (!core) {
+            // No script can publish the next sample until it attaches.
+            ep.input = caliper::SourceState::unavailable;
+            return nullptr;
+        }
         const auto entry = entries_.find(panel_id);
         if (entry != entries_.end() && entry->second.shown && !entry->second.shown->data()) {
-            ep.waiting = true;
+            ep.input = caliper::SourceState::pending;
             return nullptr;
         }
         // A held entity frame keeps its matching live version, even after another sample arrives.
         const bool held = entry != entries_.end() && entry->second.view.held_sources;
-        if (!held) live = live_input(core_ ? core_() : nullptr, *name);
-        ep.waiting = !live || needs_entities(blueprint_scene_content(ep.scene));
-        if (ep.waiting) return ep.view && ep.view->complete_scene() ? ep.view.get() : nullptr;
+        if (!held) live = live_input(core, *name);
+        if (!live || needs_entities(blueprint_scene_content(ep.scene))) {
+            ep.input = caliper::SourceState::pending;
+            return ep.view && ep.view->complete_scene() ? ep.view.get() : nullptr;
+        }
     }
     if (!ep.view && ep.notice.empty()) {
         std::string why;
@@ -3510,14 +3530,8 @@ void BlueprintRuntime::bind_scene(Entry& e) {
     o.draw_feed = ui_states_->active_program_host().host.feed(panel);
     e.view.scene = [this, panel, scene, o](const ImRect& content) {
         CaliperCore* core = core_ ? core_() : nullptr;
-        if (!core || scene.empty()) {
-            caliper::SourceGate gate;
-            gate.total = 1;
-            gate.missing = scene.empty() ? panel : scene;
-            gate.unavailable = true;
-            caliper_ui::draw_ui_loading_state(content.Min, content.Max, gate, caliper_ui::sternbild_ui_look());
-            return true;
-        }
+        if (!core || scene.empty())
+            return draw_scene_wait(content, scene.empty() ? panel : scene, caliper::SourceState::unavailable);
         ProgramHost& ph = ui_states_->active_program_host();
         give_program_cursor(ph, history_, displayed_frame());
         sync_program_pick(ph, panel, values_, displayed_frame());
@@ -3549,20 +3563,15 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
     o.labels = e.panel.options.scene.labels.value_or(true);
     o.scale_bar = e.panel.options.scene.scale_bar.value_or(false);
     o.draw_feed = ui_states_->active_program_host().host.feed(panel);
-    e.view.scene = [this, panel, o](const ImRect& content) {
+    e.view.scene = [this, panel, scene = e.view.data.scene, o](const ImRect& content) {
         ProgramHost& ph = ui_states_->active_program_host();
         give_program_cursor(ph, history_, displayed_frame());
         sync_program_pick(ph, panel, values_, displayed_frame());
         caliper_live_views::SceneView* view = entity_view(panel);
         EntityPanel& ep = scenes_->entity(panel);
-        auto loading = [&] {
-            caliper::SourceGate gate;
-            gate.total = 1;
-            gate.missing = panel;
-            caliper_ui::draw_ui_loading_state(content.Min, content.Max, gate, caliper_ui::sternbild_ui_look());
-            return true;
-        };
-        if (!view) return ep.waiting && loading();
+        if (!view)
+            return ep.input != caliper::SourceState::ready &&
+                   draw_scene_wait(content, ep.input == caliper::SourceState::unavailable ? scene : panel, ep.input);
         view->set_all_linked(ui_states_->key_spaces.linked_int_keys());
         if (auto* masks = ui_states_->scene_host.ensure_key_masks()) {
             std::map<std::pair<std::string, int>, caliper_live_views::SceneView::PickBinding> bindings;
@@ -3632,7 +3641,8 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
         const float scale = ImGui::GetIO().DisplayFramebufferScale.x > 0 ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
         const auto r = caliper_live_views::draw_scene_view_in_rect(*view, scale, id.c_str(), content.Min,
                                                                    content.GetSize(), so, scenes_->by_panel[panel], sink);
-        if (view->mixed() && !view->complete_scene()) return loading();
+        if (view->mixed() && r == caliper_live_views::SceneRectResult::missing)
+            return draw_scene_wait(content, panel, caliper::SourceState::pending);
         // An entity that draws nothing says why, over the picture: its path and its code.
         for (const EntityDraw& d : blueprint_scene_content(ep.scene).draws)
             if (d.error && d.error.code != caliper_codes::kEntityNoData) {
