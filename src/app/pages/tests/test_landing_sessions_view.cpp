@@ -26,9 +26,9 @@ TEST_CASE("Sessions keeps the query in the field and the request but omits it fr
     const std::string query = data.path.filename().string();
     const std::string link = address + "?session=" + query;
     int requests = 0;
-    ctx.attach_url = [&](const std::string& request) {
+    ctx.attach_url = [&](const auto& request) {
         // Compare booleans so a failed assertion cannot print the input.
-        CHECK((request == link));
+        CHECK((request.link == link));
         ++requests;
         screen.set_attaching(request);
     };
