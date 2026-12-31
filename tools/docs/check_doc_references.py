@@ -30,6 +30,10 @@ import re
 import sys
 import tomllib
 
+if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.docs.readers import interfaces  # noqa: E402
+
 HOOK_REL = "docs-theme/hooks/c_reference.py"
 COMMAND_TABLE_REL = "src/core/commands/command_table.json"
 CODES_REGISTRY_REL = "registry/codes.toml"
@@ -404,14 +408,9 @@ def load_python_symbols(root: pathlib.Path) -> tuple[dict[str, set[str]], set[st
     service_ids: set[str] = set()
     svc_dir = root / "sdk/instrument/include/caliper/services"
     if svc_dir.is_dir():
-        for h in svc_dir.glob("*.h"):
-            for m in re.finditer(r'"(caliper\.([a-z0-9_]+)\.[a-z0-9_.]+)"', h.read_text(encoding="utf-8")):
-                service_ids.add(m.group(1))
-                service_ids.add("caliper." + m.group(2))
-    if pkg.is_dir():
-        for py in pkg.rglob("*.py"):
-            for m in re.finditer(r'["\'](caliper\.[a-z][a-z0-9_.]*)["\']', py.read_text(encoding="utf-8")):
-                service_ids.add(m.group(1))
+        for identifier, _ in interfaces.services(root, catalog=True).rows:
+            service_ids.add(identifier)
+            service_ids.add(identifier.rsplit(".", 1)[0])
     modules["caliper"] = top
     return modules, service_ids
 
