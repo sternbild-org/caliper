@@ -51,7 +51,7 @@ else()
     target_sources(caliper_stores PRIVATE src/core/stores/platform/query_files_win.cpp)
 endif()
 
-# The sensor provider writes to FeedStore. Linux only queries the device.
+# The sensor provider writes to FeedStore.
 add_library(caliper_platform STATIC src/core/platform/device_query.cpp)
 target_link_libraries(caliper_platform PRIVATE caliper_device)
 if(APPLE)
@@ -79,8 +79,12 @@ else()
         target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
         target_compile_definitions(caliper_platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
         target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
-    else()
-        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_linux.cpp)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_platform PRIVATE
+            src/core/platform/feed_provider_linux.cpp
+            src/core/platform/feed_hwmon_linux.cpp
+            src/core/platform/feed_nvml_linux.cpp)
+        target_link_libraries(caliper_platform PRIVATE caliper_stores ${CMAKE_DL_LIBS})
     endif()
 endif()
 target_include_directories(caliper_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -112,7 +116,6 @@ if(BUILD_TESTS)
     endif()
     if(APPLE OR WIN32)
         # Each provider guarantees a different set of live sensor channels.
-        set_property(TARGET caliper_platform PROPERTY CALIPER_HAS_FEED_PROVIDER ON)
         if(APPLE)
             set(_feed_os mac)
         else()
@@ -123,17 +126,23 @@ if(BUILD_TESTS)
         configure_file(${_feed_header} feed_channels.h COPYONLY)
         target_include_directories(caliper_platform_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_provider.cpp)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(caliper_platform_tests PRIVATE
+            src/core/platform/tests/test_feed_linux.cpp
+            src/core/platform/tests/test_feed_provider_linux.cpp
+            src/core/platform/tests/test_feed_hwmon_linux.cpp
+            src/core/platform/tests/test_feed_read_linux.cpp)
+    endif()
 
-        # Only these platforms start a sampler. CTest must see the process
-        # exit after static destruction, with no deadline or graphics device.
+    if(APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_property(TARGET caliper_platform PROPERTY CALIPER_HAS_FEED_PROVIDER ON)
+        # CTest must see the process exit after static destruction.
         add_executable(caliper_feed_exit_tests src/core/platform/tests/test_feed_exit.cpp)
         target_link_libraries(caliper_feed_exit_tests PRIVATE caliper_platform caliper_stores caliper_test_run_marker)
         add_test(NAME caliper_feed_exit_tests COMMAND caliper_feed_exit_tests)
         set_tests_properties(caliper_feed_exit_tests PROPERTIES LABELS module TIMEOUT 0
             ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_feed_exit_tests")
         caliper_headless_test(caliper_feed_exit_tests KEEP_MAC)
-    else()
-        target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_feed_linux.cpp)
     endif()
     caliper_module_tests(stores KEEP_MAC SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp

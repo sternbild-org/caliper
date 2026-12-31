@@ -19,7 +19,7 @@ The caller holds its own cursor. Thus the service needs no callbacks across Inst
 
 ## Semantics
 
-A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.util"`, a display name, units and a nominal rate hint. A **sample** is `{ seq, t_ns, value, reserved0 }`. All channels share the same epoch, so a reader can align series on one timeline. With no provider (Linux) or no channels, `caps()` returns `0` and every read yields nothing. The service never returns fake data. Enumerate the channels dynamically and never assume a fixed set, because other machines vend fewer channels or none.
+A **channel** is one named f32 time series. It has an `id` such as `"sys.cpu.util"`, a display name, units and a nominal rate hint. A **sample** is `{ seq, t_ns, value, reserved0 }`. All channels share the same epoch, so a reader can align series on one timeline. With no provider or no channels, `caps()` returns `0` and every read yields nothing. The service never returns fake data. Enumerate the channels dynamically and never assume a fixed set, because other machines vend fewer channels or none.
 
 ### Honest-Loss Contract
 
@@ -33,7 +33,17 @@ Instrument job threads and embedder UI threads can read the same surface at the 
 
 ## Providers
 
-The macOS (Apple Silicon) provider and the Windows provider each register their channels at host start. Linux has no provider, so `caps()` is `0` and every read yields nothing. Every provider is **privilege-honest**: it reads each signal without elevated rights. A channel that needs root, entitlements or a kernel driver does not exist. Each channel is sampled at a nominal 10 Hz.
+At host start, each platform provider registers the channels that it can read without extra privileges. The nominal rate is 10 Hz.
+
+On Linux, the provider reads the aggregate CPU counters from `/proc/stat`. The `sys.cpu.util` percentage excludes idle time, I/O waits and time that the hypervisor takes from the guest. A sample needs two counter values. If a counter decreases or the total does not change, that interval has no CPU sample.
+
+The `sys.mem.used` channel reports the percentage of host memory in use. The provider subtracts `MemAvailable` from `MemTotal` in `/proc/meminfo` and divides the result by `MemTotal`. Caliper App stops the sampler before it releases the store. A restart with the same store keeps the channel history.
+
+On Linux, `sys.fan.rpm` reports fan speed in revolutions per minute. The provider selects the first readable `fanN_input` in path order under `/sys/class/hwmon`. It keeps this input until the next start. If the input fails or its optional `fanN_fault` flag does not read zero, the channel gets no sample. A stopped fan can report zero.
+
+The Linux provider loads the NVIDIA Management Library from the installed driver at run time. It matches the display device by CUDA UUID. If the current device differs from the display selection, the provider omits the GPU channels. Without a current context, it requires a single visible CUDA device.
+
+Each GPU counter has its own probe. The `sys.gpu.util` channel reports utilization in percent. The `sys.gpu.temp` channel reports GPU temperature in degrees Celsius, and `sys.gpu.power` reports power in watts. A missing library or unsupported counter gives no sample. A successful read of zero remains a sample.
 
 macOS channels:
 
