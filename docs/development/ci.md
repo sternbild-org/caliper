@@ -410,7 +410,9 @@ For the local check of external links, run `python tools/site/check_site.py --ex
 
 Branch protection requires the check `docs`. Thus it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
 
-The `check` job uses the dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
+The `check` job uses the Python packages in `[project.optional-dependencies].docs` in `pyproject.toml`.
+It installs the packages in `tools/docs/package-lock.json` before the [example check](code-conventions.md#bound-examples).
+Thus the Mermaid parser works offline.
 
 - `sternbild-docs check-headings`: Rejects headings that break declarative Title Case rules.
 - `python tools/docs/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
