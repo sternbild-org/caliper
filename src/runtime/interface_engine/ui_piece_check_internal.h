@@ -14,7 +14,8 @@ namespace caliper_ui {
 
 UiPieceAnalysis analyze_ui_piece_ast(Luau::AstStatBlock* root);
 
-// Finds each key that a type of `definitions` does not declare. `module` is the result of the type check of `root`.
+// Finds undeclared keys, values without keys and text in place of a table from `definitions`.
+// `module` is the result of the type check of `root`.
 std::vector<UiLintFinding> find_invalid_options(Luau::AstStatBlock* root, const Luau::Module& module,
                                                 const Luau::TypeArena& definitions);
 

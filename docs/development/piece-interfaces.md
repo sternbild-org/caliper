@@ -692,11 +692,13 @@ When a UI piece completes a frame, the page applies its `state.set` and `cursor.
 
 ### Option and Record Types
 
-The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). Before any panel frame executes, `piece.check` rejects a field with the wrong type, a key that the type does not declare, and a value without a key. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
+The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). Before a panel draws its first frame, `piece.check` rejects a field with the wrong type. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
 
 A call takes its option table or a `TensorData` table in the call, from a variable with the declared type, or from a variable with no declared type. Declare the type of the variable if the script sets a field with fixed text values after it makes the table. Declare `{ GestureMark }` or `{ TableHeaderSwatch }` for a variable that holds a list of these records.
 
-`piece.check`, `piece.update` and `piece.save` refuse an unknown key with `piece.ui_lint_invalid_options` at the place of the key. The rule reads a table in the call, a table with a declared type, and a local table that has no declared type. It also reads the fields that the script sets later in this local table. A saved piece with an unknown key still draws, and `blueprint.validate` and `blueprint.check` return the code as a warning.
+`piece.check`, `piece.update` and `piece.save` refuse an unknown key, a value without a key or text in place of an option table. They report `piece.ui_lint_invalid_options` at the line and column of the error. A saved piece with one of these errors still loads. The commands `blueprint.validate` and `blueprint.check` return the code as a warning.
+
+The rule reads a table in the call, a table with a declared type, and a local table that has no declared type. It also reads the fields that the script sets later in this local table. A source name remains valid where the call accepts a string.
 
 The rule does not read a table of type `any`, or a table with no declared type that comes from a function, a loop or a field. For these tables, some calls refuse an unknown key when they draw, and the other calls ignore it.
 
