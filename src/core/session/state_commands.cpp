@@ -15,6 +15,7 @@
 #include <core/session/interactive_commands.h>
 
 #include <core/blueprint/state.h>
+#include <core/session/values.h>
 
 #include <set>
 

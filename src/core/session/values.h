@@ -32,11 +32,8 @@
 
 namespace caliper_builder {
 
-inline std::string control_binding_error(const std::string& id, const std::string& binding, bool parameter) {
-    return "The control " + id + " binds " + binding +
-           (parameter ? "; run.set_param sets a parameter."
-                      : "; control.set sets a control bound to value or to a state.");
-}
+// The refusal message for the binding of a control. `parameter` selects the advice for run.set_param.
+std::string control_binding_error(const std::string& id, const std::string& binding, bool parameter);
 
 struct CursorState;  // history.h
 

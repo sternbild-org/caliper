@@ -188,6 +188,12 @@ json reference_value(const blueprint::Reference& ref, const CursorState& cursor,
 
 }  // namespace
 
+std::string control_binding_error(const std::string& id, const std::string& binding, bool parameter) {
+    return "The control " + id + " binds " + binding +
+           (parameter ? "; run.set_param sets a parameter."
+                      : "; control.set sets a control bound to value or to a state.");
+}
+
 json frame_value(const PageFrame& frame, const blueprint::Reference& ref) { return frame_value(frame, ref, frame.states); }
 
 json frame_value(const PageFrame& frame, const blueprint::Reference& ref, const std::map<std::string, json>& states) {
