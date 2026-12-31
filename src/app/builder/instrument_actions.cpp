@@ -276,7 +276,7 @@ bool InstrumentActions::apply(AppSession& app) {
         case Action::save_copy: {
             const auto open = editor_document(app);
             if (!open || open->id != source_ || app.documents_opened() != save_documents_) {
-                error_ = "The open instrument changed.";
+                error_ = caliper_builder::session_detail::kOpenInstrumentChanged;
                 return false;
             }
             copy_document_ = open->document_id;
@@ -287,7 +287,7 @@ bool InstrumentActions::apply(AppSession& app) {
             // under the ID. The open document becomes the saved instrument.
             const auto open = editor_document(app);
             if (!open || open->id || app.documents_opened() != save_documents_) {
-                error_ = "The open instrument changed.";
+                error_ = caliper_builder::session_detail::kOpenInstrumentChanged;
                 return false;
             }
             return run("instrument.save", {{"id", target}, {"document_id", open->document_id}});

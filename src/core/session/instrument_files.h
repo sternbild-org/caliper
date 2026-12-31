@@ -15,6 +15,7 @@
 namespace caliper_builder::session_detail {
 
 inline constexpr char kDestinationInUse[] = "The destination ID is already in use.";
+inline constexpr char kOpenInstrumentChanged[] = "The open instrument changed.";
 
 inline constexpr std::size_t kMaxInstrumentFolders = 4096;
 constexpr std::size_t kMaxManifestBytes = 64 * 1024;
