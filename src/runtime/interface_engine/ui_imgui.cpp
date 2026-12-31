@@ -77,6 +77,43 @@ bool window_in_piece(const ImGuiWindow* window, const ImGuiWindow* body, bool in
 
 }  // namespace
 
+bool UiSliderEdits::PageState::accepts(double shown, double requested) const {
+    // A piece can write other states or replace its own write. Match the
+    // input it read and the final write to that same state.
+    std::set<std::string_view> seen;
+    for (auto it = writes.rbegin(); it != writes.rend(); ++it) {
+        if (!reads.count(it->id) || !seen.insert(it->id).second || it->value != requested) continue;
+        const auto before = input.find(it->id);
+        if (before != input.end() && *before == shown) return true;
+    }
+    return false;
+}
+
+void UiSliderEdits::present(UiSliderDrag& drag, const std::vector<UiCursorWrite>& cursors, const PageState& state) {
+    if (!cursors.empty()) publish();
+    if (!live) return;
+    const auto& request = live->request;
+    if (request.sequence && !request.changed) {
+        for (auto& track : live->tracks) {
+            if (track.id != request.id) continue;
+            if (!cursors.empty() && cursors.back().step) {
+                // A step slider can return an adjusted step. A slider in
+                // other units (such as a history index) keeps its own value.
+                const double step = static_cast<double>(*cursors.back().step);
+                const bool steps = track.shown == live->step && track.lo <= step && step <= track.hi;
+                track.value = steps ? step : request.value;
+                edits[track.id] = {track.value, true};
+            } else if (state.accepts(track.shown, request.value)) {
+                // Only this picture needs the edit. The next draw gets its
+                // value from the script, even if the page refused the write.
+                track.value = request.value;
+            }
+        }
+    }
+    drag.publish(std::move(*live));
+    live.reset();
+}
+
 UiWidgetRecords::Writer::Writer(std::vector<UiWidgetRect>& output) : output_(output) {}
 
 void UiWidgetRecords::Writer::append(UiWidgetRect record) {

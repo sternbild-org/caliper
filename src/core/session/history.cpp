@@ -36,6 +36,7 @@
 #include <mutex>
 #include <set>
 #include <tuple>
+#include <type_traits>
 
 namespace caliper_builder {
 
@@ -490,7 +491,11 @@ struct StepHistory::Impl {
         const T* get() const { return value_.get(); }
         const T* operator->() const { return get(); }
         T& edit() {
-            if (value_.use_count() > 1) value_ = std::make_shared<T>(*value_);
+            if (value_.use_count() > 1) {
+                auto next = std::make_shared<T>(*value_);
+                if constexpr (std::is_same_v<T, Ring>) next->values.inherit_marks(value_->values);
+                value_ = std::move(next);
+            }
             return *value_;
         }
 

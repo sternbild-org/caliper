@@ -280,7 +280,7 @@ The image excludes the loading cover of the page and the focus frame of a panel.
 - In the app window, the PNG has the framebuffer resolution. Metal and Linux Vulkan support window capture, including hidden windows ([`--hidden`](../reference/cli.md#hidden-window)). Capture answers 501 with the reason if the renderer lacks window capture support.
 - In windowless mode, the PNG has the size set by `caliper shot --size` (1600 by 1000 by default).
 
-The result of `capture.frame` includes `unsettled`. This list gives the IDs of panels that await data or show their last complete result. The list and the image refer to the same frame. The command does not wait for these panels. The PNG endpoint returns only the image.
+The result of `capture.frame` includes `unsettled`. This list gives the IDs of panels that await data or show an earlier result. It includes visible UI panels that await their first picture or show a picture from earlier inputs. The list and the image refer to the same frame. The command does not wait for these panels. The PNG endpoint returns only the image.
 
 The PNG endpoint returns 504 if no frame draws the capture within 5 seconds. Once a frame draws it, the server waits for the pixels.
 
@@ -452,6 +452,8 @@ During a temporary loss of the connection, the page dims the last view and shows
 `panel.data` remains available to API clients and viewer tokens. It reads one resolved panel or layout control and can read a saved instrument without opening it.
 
 `panel.data` returns programs for a scene panel and control state when given a layout control id. `panel.data` bounds its payload sizes. A line above 8,192 points reduces to a min/max envelope of 2,048 buckets. Grids and images sample to at most 2,048 per side and 100,000 points. Histograms return bin counts, tables return at most 1,000 rows with text cells cut at 256 characters, and text panels return one value.
+
+For an open instrument, `panel.data` withholds all slots and entities while a required source is pending. A pending on-demand source does not prevent the reply from including other data.
 
 Each series line carries `name`, matching the app label. Columns use column names, while window or live sources use source names with `[row]` for matrix rows. Series data includes `x_name`.
 
