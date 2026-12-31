@@ -42,6 +42,7 @@ ERR_BAD_RANGE = INTERVENE_BAD_RANGE
 ERR_NOT_SUPPORTED = INTERVENE_NOT_SUPPORTED
 IV_PENDING, IV_ACTIVE, IV_ENDED = "pending", "active", "ended"
 
+_DEFAULT_CONTROLS_HEIGHT = 160  # CSS pixels for the notebook panel.
 _ITEM_KINDS = ("heatmap", "image", "points", "series")
 _INT_EXACT = 1 << 53
 _LIFECYCLE_HEADROOM = 1280
