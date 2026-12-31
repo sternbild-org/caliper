@@ -4,9 +4,20 @@ inputs:
   disk-image:
     description: Include the disk image and its installation checks. Release needs the full distribution.
     default: 'true'
+outputs:
+  folder:
+    description: Name of the distribution folder under the temporary directory of each runner.
+    value: ${{ steps.stage.outputs.folder }}
 runs:
   using: composite
   steps:
+    # The release job downloads the files on a different runner. Only the folder name travels.
+    - id: stage
+      shell: bash
+      run: |
+        folder=dist
+        echo "folder=$folder" >> "$GITHUB_OUTPUT"
+        echo "PACKAGE_DIR=$RUNNER_TEMP/$folder" >> "$GITHUB_ENV"
     # The distribution includes LibTorch, WebAssembly and the Python wheel.
     - uses: ./.github/actions/native-sources
       with:
@@ -41,7 +52,7 @@ runs:
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
       run: >-
         python3 tools/package/package_macos.py
-        --out-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/pkg-build"
+        --out-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/pkg-build"
         ${{ inputs.disk-image == 'false' && '--without-disk-image' || '' }}
     # A failed package never reaches the release upload. Keep only the evidence.
     - name: Upload disk image evidence
@@ -50,7 +61,7 @@ runs:
       with:
         # The CI guide names this artifact. The packager writes disk-image.log in the output directory.
         name: macos-package-image
-        path: ${{ runner.temp }}/dist/disk-image.log
+        path: ${{ env.PACKAGE_DIR }}/disk-image.log
     # Both jobs use the same compiler key. Only the required job supplies the archive.
     - if: inputs.disk-image == 'false'
       uses: ./.github/actions/save-compiler-cache
@@ -60,7 +71,7 @@ runs:
       shell: bash
       run: >-
         python3 tests/install/acceptance_packaged_install.py
-        --dist-dir "$RUNNER_TEMP/dist" --work-dir "$RUNNER_TEMP/accept"
+        --dist-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/accept"
         --mnist-data-dir "$HOME/.cache/caliper/mnist"
         ${{ inputs.disk-image == 'false' && '--without-disk-image' || '' }}
     - uses: ./.github/actions/native-sources
