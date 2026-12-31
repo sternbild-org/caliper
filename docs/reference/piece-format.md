@@ -149,6 +149,17 @@ The value types in `src/compute/programs/piece.h` define fixed string enumeratio
 
 | Enumeration | Allowed Values |
 |---|---|
+| `InputKind` | `tensor`, `buffer` |
+| `ParamType` | `f32`, `i32`, `u32` |
+| `PieceFrom` | `library`, `workspace`, `inline` |
+| `ResourceKind` | `buffer`, `texture` |
+| `PassKind` | `compute`, `render` |
+| `DrawTopology` | `triangle_list`, `triangle_strip`, `line_list`, `line_strip`, `point_list` |
+| `DrawBlend` | `opaque`, `alpha`, `additive` |
+| `DrawDepth` | `none`, `test`, `write` |
+| `CameraMode` | `orbit`, `pan_zoom`, `none` |
+| `BufferReset` | `install`, `cursor`, `resource` |
+| `TextAlign` | `placed`, `left`, `right`, `center` |
 
 ## Quantitative Limits
 
