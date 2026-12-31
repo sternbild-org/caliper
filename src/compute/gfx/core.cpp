@@ -1277,7 +1277,8 @@ bool Backend::write_buffer(Buffer b, uint64_t offset, const void* data, uint64_t
     if (size == 0) return true;
     std::string error;
     if (!on_prepare_buffer_write(s->last_use, &error)) return c.fail("write_buffer: " + error);
-    on_write_buffer(handle_slot(b.id), offset, data, size, s->last_use > c.through());
+    if (!on_write_buffer(handle_slot(b.id), offset, data, size, s->last_use > c.through(), &error))
+        return c.fail("write_buffer: " + error);
     c.stats.copies++;
     c.stats.bytes_copied_from_host += size;
     return true;
