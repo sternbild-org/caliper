@@ -20,6 +20,9 @@ namespace caliper_builder { class JobControl; }
 
 namespace caliper_host {
 
+// The Jobs tray removes this prefix to show the failure reason.
+inline constexpr char kJobFailurePrefix[] = "failed: ";
+
 // The host and the worker share the interrupt for the lifetime of one submission.
 // A host without a job system can run the same work directly.
 struct HostJob {
