@@ -33,6 +33,8 @@
 
 namespace caliper_ui {
 
+inline constexpr char kDrawContextError[] = "UI piece host API may only be called inside draw(ctx)";
+
 struct MemoryBudget {
     std::size_t current_bytes = 0;
     std::size_t peak_bytes = 0;
