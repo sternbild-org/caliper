@@ -277,7 +277,7 @@ def attach(model, optimizer, handle=None) -> None:
     if conflict is not None:
         if handle is not None:
             handle.remove()
-        raise ValueError(f"publication {conflict!r} conflicts with a model tensor")
+        raise ValueError(_publish._MODEL_NAME_CONFLICT.format(name=conflict))
 
 
 def detach(model=None) -> None:
