@@ -25,7 +25,9 @@ agent = [
 ]
 site = ["playwright==1.66.1"]
 docs = [
-    "jsonschema",
+    # openapi-spec-validator 0.9.0 checks OpenAPI 3.1 and requires jsonschema 4.26 or later.
+    "jsonschema==4.26.0",
+    "openapi-spec-validator==0.9.0",
     "mkdocs==1.6.1",
     "mkdocs-material==9.8.3",
     "mkdocs-awesome-nav==3.3.0",
