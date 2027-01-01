@@ -135,6 +135,11 @@ if(APPLE AND TARGET caliper_producer_shared)
     add_executable(caliper_cpp_producer_tests
         test_cpp_producer.cpp
         test_metal_buf.mm
+        # ProgramManager is private to the sender. Test its declarations before wire or device access.
+        ../src/program_runtime.cpp
+        ../src/platform/producer_mac.cpp
+        ../src/scene_packer.cpp
+        ../src/tensor_ops.cpp
     )
     set_source_files_properties(test_metal_buf.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     add_dependencies(caliper_cpp_producer_tests caliper_producer_shared)
@@ -147,6 +152,7 @@ if(APPLE AND TARGET caliper_producer_shared)
     )
     target_include_directories(caliper_cpp_producer_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/sdk/c/include
     )

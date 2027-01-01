@@ -458,7 +458,7 @@ The codecs check `output` first. Its `kind` is `geometry`, `pixels` or `tensor`.
 
 Geometry requires `part` (`points` or `lines`), `max_count` (1 to 1,000,000) and `arrays`. The array names are unique and include `positions`. Other permitted names are `colors`, `values` and `radii`. The `entity` path is optional. A pixel output requires `width` and `height` (1 to 2,048) and permits `format` (`rgba8unorm`).
 
-Next, the codecs check optional `inputs`, `limits` and `workgroups`. Up to 8 inputs have the form `{var, source}`, with 1 to 255 bytes in `source`. The limits are `time_ms` (above 0 through 50), `memory_mb` (1 to 512) and `every` (1 to 10,000). The three integers in `workgroups` range from 1 to 65,535.
+Next, the codecs check optional `inputs`, `limits` and `workgroups`. Up to 8 inputs have the form `{var, source}`, with 1 to 255 bytes in `source`. The native decoder accepts `time_ms` from 0.01 through 50. The Python and JavaScript decoders accept positive values through 50. The sandbox requires at least 0.01 ms per pass. The other limits are `memory_mb` (1 to 512) and `every` (1 to 10,000). The three integers in `workgroups` range from 1 to 65,535.
 
 The last checks cover optional `entry`, `params` and `builtin`. The declaration uses the same parameter format as the `params` operation. The name in `builtin` has 1 to 32 bytes. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
 
