@@ -52,6 +52,8 @@ The element views have no WebGPU path. Thus they draw a heatmap, an image, or a 
 
 ### Stream Reconnection
 
+When the server confirms a different session, Caliper JS subscribes again to each requested stream. A [stream ID](../reference/data-messages.md#views) belongs to one session. Thus a new session can reuse the same name and ID.
+
 If the WebSocket connection drops or fails to open, `<caliper-view>` retries indefinitely with exponential backoff from 0.5 seconds to a 30-second cap. Reconnection stops only when the server sends a final close code, when the session states its end in `BYE`, or when the client closes. After a `BYE` with the reason `shutdown` or `replaced`, the element connects again. While reconnection runs, the status dot changes to `reconnecting`, and the header shows `Reconnecting` beside a `Retry` button. A drawn view keeps its last canvas visible while an empty view shows `Reconnecting to stream…`. Click `Retry` or call `retry()` to cancel the current backoff timer and open a fresh connection at once.
 
 ### Properties and Methods

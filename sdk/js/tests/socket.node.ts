@@ -4,7 +4,7 @@ import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient } from '../client/soc
 import type { ConnectionState } from '../client/stream.js';
 import { sendControl } from '../controls/run.js';
 import { decode, encode, MessageError } from '../protocol/codec.js';
-import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, LIMITS, LIMITS_31, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../protocol/messages.js';
+import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, KIND_IDS, LIMITS, LIMITS_31, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../protocol/messages.js';
 
 // Exercise the public client through encoded peer frames without a network.
 class PeerSocket {
@@ -55,12 +55,11 @@ const reads: InterpretationRequest[] = [
   { version: 1, method: 'trace.read', params: { node_offset: 0, node_limit: 8 } },
 ];
 const read = { op: 'interpret', interpretation: reads[3] } as const;
-function connected(t: TestContext, {
-  serverCaps = caps, sessionCaps = caps, hub = true, control = true, controls = true, ready = true,
-}: { serverCaps?: readonly string[]; sessionCaps?: readonly string[]; hub?: boolean; control?: boolean; controls?: boolean; ready?: boolean } = {}) {
+/** A client whose socket the test drives, after the open of the socket. */
+function opened(t: TestContext, src = 'ws://localhost/v3/stream') {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
   Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: PeerSocket });
-  const client = new SocketClient('ws://localhost/v3/stream');
+  const client = new SocketClient(src);
   t.after(() => {
     client.close();
     if (original) Object.defineProperty(globalThis, 'WebSocket', original);
@@ -69,6 +68,13 @@ function connected(t: TestContext, {
   client.connect();
   const peer = PeerSocket.current;
   peer.onopen?.();
+  return { client, peer };
+}
+
+function connected(t: TestContext, {
+  serverCaps = caps, sessionCaps = caps, hub = true, control = true, controls = true, ready = true,
+}: { serverCaps?: readonly string[]; sessionCaps?: readonly string[]; hub?: boolean; control?: boolean; controls?: boolean; ready?: boolean } = {}) {
+  const { client, peer } = opened(t);
   const session = { id: 'fixture', script: 'fixture.py', pid: 1, start_unix_ms: 1, state: 'live' as const, views: 0, capabilities: [...sessionCaps] };
   peer.receive({ type: 'welcome', role: hub ? 'hub' : 'producer', capabilities: [...serverCaps], control, minor: 2, session });
   if (hub) peer.receive({ type: 'sessions', sessions: [session] });
@@ -105,6 +111,21 @@ test('Socket Interpretation Handshake and Payloads', (t) => {
       assert.deepEqual(sent.interpretation, interpretation);
     }
   }
+});
+
+test('Socket Subscribes Again When the Session Changes', (t) => {
+  const { client, peer } = opened(t);
+  const views = (session: string): Message => ({ type: 'views', session, views: [{ id: 1, name: 'loss', kind: KIND_IDS.series, sources: [] }] });
+  const subscribed = () => peer.sent.filter((m) => m.type === 'subscribe').length;
+  peer.receive({ type: 'welcome', role: 'hub', capabilities: [], minor: 2, session: null });
+  peer.receive(views('old'));
+  client.subscribe('loss');
+  assert.equal(subscribed(), 1);
+  peer.receive(views('old'));
+  assert.equal(subscribed(), 1);
+  // A view id belongs to its session. The same id in another session is another view.
+  peer.receive(views('new'));
+  assert.equal(subscribed(), 2);
 });
 
 test('Socket Control Setting of a Session Behind a Hub', (t) => {
