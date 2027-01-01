@@ -1581,15 +1581,21 @@ return { draw = draw }
   const { unit } = (await pageState(page)).page;
   const at = sliderPlace(slider, unit, retainedSteps.length);
   // The page reads a press and the next move in two script frames, and a frame that started before them can end after them.
-  const moveTo = async (step: number, title: string) => {
+  const pointerFrame = async (step: number, act: () => Promise<void>) => {
     const before = await observer.evaluate(({ frames }) => frames.length);
-    await page.mouse.move(at(step), slider.y);
-    moves++;
-    letGo();
+    await act();
     const seen = await page.waitForFunction(({ observed: { frames }, before, x }) =>
       frames.slice(before).find(({ drawn }) => Math.abs(drawn[5] - x) < 2),
     { observed: observer, before, x: (at(step) - slider.x) / unit }, { timeout: 0 });
-    expect((await seen.jsonValue() as { drawn: number[] }).drawn[4], `${title}: handle after the move to step ${step}`).toBe(step);
+    return await seen.jsonValue() as { drawn: number[] };
+  };
+  const moveTo = async (step: number, title: string) => {
+    const { drawn } = await pointerFrame(step, async () => {
+      await page.mouse.move(at(step), slider.y);
+      moves++;
+      letGo();
+    });
+    expect(drawn[4], `${title}: handle after the move to step ${step}`).toBe(step);
   };
 
   const release = async (step: number) => {
@@ -1656,11 +1662,11 @@ return { draw = draw }
     await moveTo(20, 'spaced steps');
     await release(19);
     // The nearest kept step is the shown one, thus no new frame comes. The slider still returns to it.
-    await page.mouse.move(at(19), slider.y);
-    await page.mouse.down();
     // The pointer was at 20 before this press. A frame from that time must not count as the next move.
-    await page.waitForFunction(({ observed: { frames }, x }) => Math.abs(frames.at(-1)!.drawn[5] - x) < 2,
-      { observed: observer, x: (at(19) - slider.x) / unit }, { timeout: 0 });
+    await pointerFrame(19, async () => {
+      await page.mouse.move(at(19), slider.y);
+      await page.mouse.down();
+    });
     waitMoves = Infinity;
     await moveTo(20, 'spaced steps, shown step');
     await release(19);
