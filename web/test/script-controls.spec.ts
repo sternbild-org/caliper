@@ -1,7 +1,7 @@
 // Stop and Restart belong to the display. A suspended script cannot draw its own controls.
 import { expect, test, type Page } from '@playwright/test';
 import { shotPath } from '../../tests/support/browser/util.js';
-import { TOKENS } from '../../sdk/js/colors/palette.gen.js';
+import { TOKENS } from '@caliper/view/colors';
 import { clickScriptWidget, scriptMenu } from '../../tests/support/browser/script-controls.js';
 import {
   blueprintPanel, f32, mockApp, openBlueprint, pageState, panelData, snapshot, tensorSlot,

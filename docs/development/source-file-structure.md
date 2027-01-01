@@ -308,7 +308,7 @@ A tool checks a rule where a tool can decide it. A person judges the rest in the
 | Each source file belongs to a target | The target check of [CI](ci.md#unused-code) |
 | Python layers | Import Linter |
 | Import order in new Python files | Ruff (I) |
-| TypeScript boundaries | ESLint `import/no-restricted-paths` |
+| TypeScript boundaries | ESLint `import/no-restricted-paths` and `caliper/entry-points` |
 | Luau strict mode and piece rules | The strict check of a piece |
 | WGSL validity | The naga driver and the WGSL library |
 | Unused code | Vulture and knip |
