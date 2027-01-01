@@ -1658,6 +1658,9 @@ return { draw = draw }
     // The nearest kept step is the shown one, thus no new frame comes. The slider still returns to it.
     await page.mouse.move(at(19), slider.y);
     await page.mouse.down();
+    // The pointer was at 20 before this press. A frame from that time must not count as the next move.
+    await page.waitForFunction(({ observed: { frames }, x }) => Math.abs(frames.at(-1)!.drawn[5] - x) < 2,
+      { observed: observer, x: (at(19) - slider.x) / unit }, { timeout: 0 });
     waitMoves = Infinity;
     await moveTo(20, 'spaced steps, shown step');
     await release(19);
