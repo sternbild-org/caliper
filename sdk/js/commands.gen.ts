@@ -471,6 +471,10 @@ export interface BlueprintCheckResultChecksItem {
 }
 
 export interface BlueprintCheckResult {
+  can_evaluate?: boolean;
+  width?: number;
+  height?: number;
+  fixture?: "live";
   ok: boolean;
   staged: boolean;
   revealed: boolean;
