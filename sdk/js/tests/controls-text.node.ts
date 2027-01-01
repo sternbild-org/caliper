@@ -173,7 +173,7 @@ test('Text Drafts End with the Session or Source', () => {
 });
 
 
-test('pause Stop waits for its reply and clears its result on the next state', async () => {
+test('Resume cancels a waiting pause, waits for its reply and clears its result on the next state', async () => {
   const { RunBar, runText } = await import('../controls/run.js');
   const { TextControlsSource } = await import('./controls-text.fixture.js');
   const source = new TextControlsSource();
@@ -183,17 +183,17 @@ test('pause Stop waits for its reply and clears its result on the next state', a
   const badge = root.children[0] as ElementStub & { textContent: string };
   const toggle = root.children[1] as ElementStub & { textContent: string };
   assert.equal(runText(source.controls!.run), 'Waiting for data before pause.');
-  assert.equal(toggle.textContent, 'Stop');
-  const stopped = bar.resume();
-  assert.equal(badge.textContent, 'Stop requested.');
+  assert.equal(toggle.textContent, 'Resume');
+  const resumed = bar.resume();
+  assert.equal(badge.textContent, 'Resume requested.');
   assert.equal(toggle.disabled, true);
   assert.equal(source.calls[0].request.op, 'resume');
   assert.equal(await bar.resume(), null);
   assert.equal(await bar.step(), null);
   assert.equal(source.calls.length, 1);
   source.respond(0, 'ok');
-  await stopped;
-  assert.equal(badge.textContent, 'Stopped.');
+  await resumed;
+  assert.equal(badge.textContent, 'Resumed.');
   source.controls!.run = { state: 'pausing', step: 3 };
   bar.update();
   assert.equal(badge.textContent, 'Waiting for data before pause.');

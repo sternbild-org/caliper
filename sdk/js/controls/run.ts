@@ -85,7 +85,7 @@ export class RunBar {
       this.stopRequest = request;
       this.stopClient = client;
       this.stopSession = `${client?.session?.id ?? ''}/${client?.session?.start_unix_ms ?? 0}`;
-      this.stopStatus = 'Stop requested.';
+      this.stopStatus = 'Resume requested.';
       this.update();
     }
     let reply: ControlReplyMsg | null = null;
@@ -96,7 +96,7 @@ export class RunBar {
       if (request && request === this.stopRequest) {
         this.stopRequest = null;
         this.stopRun = client?.controls?.run ?? null;
-        this.stopStatus = reply?.status === 'ok' ? 'Stopped.' : reply?.error?.message ?? 'Stop is unavailable.';
+        this.stopStatus = reply?.status === 'ok' ? 'Resumed.' : reply?.error?.message ?? 'Resume is unavailable.';
         this.update();
       }
     }
@@ -131,7 +131,7 @@ export class RunBar {
     }
     this.el.hidden = false;
     const paused = run.state === 'paused' || run.state === 'pausing';
-    this.toggleBtn.textContent = run.state === 'pausing' ? 'Stop' : paused ? 'Resume' : 'Pause';
+    this.toggleBtn.textContent = paused ? 'Resume' : 'Pause';
     const why = !access.allowed ? access.reason : run.state === 'none' ? 'The script has no checkpoint' :
       run.state === 'finished' ? 'Start a new run.' : '';
     for (const b of [this.toggleBtn, this.stepBtn]) {

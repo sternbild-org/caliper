@@ -374,6 +374,7 @@ NAMES_RETIRED_SKIP_REL: frozenset[str] = frozenset(
     {
         # tools/package/build_web.py copies these bundles from web/, which the scan reads, and checks that they match.
         "sdk/python/caliper/_web",
+        # Check the Docs Replay Script in .github/workflows/web.yml compares this file with the build.
         "web/docs-embed/caliper-replay.js",
         # generate.py in that folder writes these refusals from the texts of the Python codec, which the scan reads, and
         # sdk/python/tests/test_wire.py checks that they match.

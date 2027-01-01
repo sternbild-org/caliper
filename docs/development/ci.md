@@ -427,6 +427,8 @@ The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Pl
 The module check requires a draw, a snapshot update and a pixel comparison for each texture and labeled points view. The browser jobs use the pinned Emscripten compiler. The optional handoff to Build lasts one day because only the concurrent native build needs it.
 
 The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
+It compares the committed `web/docs-embed/caliper-replay.js` with the output of `npm run build`.
+A difference fails the job because Deploy Pages publishes the committed script.
 
 These checks also cover independent mounts and access from another origin. The Playwright tests run in three steps on a hosted macOS runner without a GPU.
 
