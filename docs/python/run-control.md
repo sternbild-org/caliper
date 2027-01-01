@@ -81,7 +81,7 @@ Watched models expose live intervention points through `caliper._ablate.points(m
 
 Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` suspends interventions for the full scope. `caliper._ablate.rows(model, indices)` limits interventions to specified batch rows.
 
-If the last controller disconnects, Caliper Py can also end pending and active interventions. [Intervention Commands](../agents/run-control-and-events.md#intervention-commands) explains the interval and the separate connection of a managed run.
+If the last controller disconnects, Caliper Py can also end pending and active interventions. The interval starts when a checkpoint first detects the loss. If a check finds a controller again, the next loss starts a full interval. [Intervention Commands](../agents/run-control-and-events.md#intervention-commands) explains the interval and the separate connection of a managed run.
 
 ## Permission Rules
 
