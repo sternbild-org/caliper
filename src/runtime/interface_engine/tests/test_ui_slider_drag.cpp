@@ -413,6 +413,7 @@ TEST_CASE("ui_piece: a slider restores its accepted handle when the script refus
 
 TEST_CASE("ui_piece: Stop clears a slider request while its script waits") {
     SliderPage page;
+    page.input.script_menu = false;   // Without a panel menu, the host draws Stop on the body.
     page.prepare();
     page.hold();
     page.pointer = page.at(8);
