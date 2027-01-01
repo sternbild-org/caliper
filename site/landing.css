@@ -39,8 +39,6 @@ body { background: transparent; }
 .hero-subtitle { margin: 24px 0 0; font: 400 min(19px, 100cqi / 33.2)/1.55 "DM Sans", var(--text); font-variation-settings: "opsz" 19; color: var(--parchment); }
 .hero-line { display: block; white-space: nowrap; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 36px; }
-/* The platform names span 30.8em. Keep them on one line until the phone layout. */
-.hero-meta { margin: 18px 0 0; font: 400 min(14px, 100cqi / 32)/1.45 var(--text); letter-spacing: .02em; color: var(--secondary); }
 
 /* Buttons, square like the header Download. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 18px; font: 13px/1 var(--text); letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; transition: background-color .15s, border-color .15s; }
@@ -163,7 +161,6 @@ body { background: transparent; }
 @media (max-width: 460px) {
   /* The Sternbild bar occupies more rows at this width. */
   .hero { min-height: calc(100svh - 190px); padding: 32px 0 6svh; }
-  .hero-meta { margin-top: 14px; font-size: 12.5px; text-wrap: balance; }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none; }
