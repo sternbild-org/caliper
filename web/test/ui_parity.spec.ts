@@ -861,12 +861,22 @@ end`;
       await page.mouse.click(x, y);
     }
 
-    test('Fixed Budget Clock During a Browser Draw', async ({ page }) => {
-      // Advance the browser clock past the budget on each read. The UI clock must stay fixed.
+    async function useSliceClock(page: Page) {
+      // The scheduler caps a slice at the frame budget. Cross it on the next read until
+      // the observer releases the slice, then keep the same time within each frame.
       await page.addInitScript((budget) => {
         let tick = 0;
-        performance.now = () => tick += budget + 1;
+        let advance = budget + 1;
+        performance.now = () => {
+          tick = Math.max(tick, Number(document.timeline.currentTime)) + advance;
+          return tick;
+        };
+        (window as any).__finishSlice = () => { advance = 0; };
       }, frameMs);
+    }
+
+    test('Fixed Budget Clock During a Browser Draw', async ({ page }) => {
+      await useSliceClock(page);
       const fixture = uiFixture(instrument, panel, 'Budget Clock', `--!strict
 return { draw = function(_ctx: UiContext): ()
     state.set("drawn", true)
@@ -885,12 +895,14 @@ return { draw = function(_ctx: UiContext): ()
 end }
 `;
       // Observe from page load because the module can finish before a runner-side poll.
+      await useSliceClock(page);
       await page.addInitScript((id) => {
         const w = window as any;
         const observe = () => {
           const stats: UiStats | undefined = w.caliperBlueprint?.debugState().page.uiPieces?.[id];
           if (stats?.state === 'held' && stats.heldMark && stats.frames === 0) {
             w.__heldBeforeFirstDraw = true;
+            w.__finishSlice();
           } else if (!stats?.frames) {
             requestAnimationFrame(observe);
           }
@@ -901,7 +913,7 @@ end }
       const fixture = uiFixture(instrument, panel, 'Sliced Luau', source, { slice_total: -1 });
       const { mock, consoleLines, pageErrors } = await openPiece(page, fixture);
       const complete = await waitUiStats(page, panel, {
-        minFrames: 1, expectState: 'ready', expectErrorCard: false, expectStates: { slice_total: finiteTotal },
+        expectState: 'ready', expectErrorCard: false, expectStates: { slice_total: finiteTotal },
       }, consoleLines);
       expect(await page.evaluate(() => (window as any).__heldBeforeFirstDraw), 'Held before the first result').toBe(true);
       expect(complete.widgets.some((w) => w.label === `Result ${finiteTotal}`)).toBe(true);
@@ -943,6 +955,7 @@ end }
         edit: boolean;
         first: UiStats | null;
       };
+      await useSliceClock(page);
       await page.addInitScript(({ id, label }) => {
         const w = window as any;
         const observed: DrawObservation = { held: false, premature: null, edit: false, first: null };
@@ -953,11 +966,13 @@ end }
           const facts = app?.page;
           const stats: UiStats | undefined = facts?.uiPieces?.[id];
           if (stats?.partialFrame) observed.premature = stats;
-          if (stats?.state === 'held' && stats.heldMark) {
+          // Module load can also report Held. Only a draw has the input bound.
+          if (stats?.state === 'held' && stats.heldMark && stats.sourcesBound === 1) {
             observed.held = true;
             // The reply with the edit waits for this Held state.
             received ??= app.snapshots;
             observed.edit ||= app.snapshots > received!;
+            if (observed.edit) w.__finishSlice();
             if (stats.frames !== 0 || stats.shownStep !== null || facts.states.bound_draw_probe_x !== -1 ||
                 facts.states.bound_draw_value !== -1 || facts.states.bound_draw_total !== -1 ||
                 stats.widgets.some((widget) => widget.label === label)) {
