@@ -19,6 +19,7 @@ from net_cases import (
 from net_cases import mode as mode
 from net_cases import server as server
 from net_cases import viewer_closed as viewer_closed
+from run_thread import RunThread
 
 import caliper
 from caliper import _net
@@ -414,7 +415,7 @@ def test_close_waits_for_event_handler_in_progress_and_skips_queued_work(server,
         server.close()
         finished_before_close.append(finished.is_set())
 
-    closer = threading.Thread(target=run_close)
+    closer = RunThread(run_close, in_complete.set)
     try:
         closer.start()
         in_complete.wait()

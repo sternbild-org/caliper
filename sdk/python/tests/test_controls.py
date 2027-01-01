@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 from _platform import posix_processes
+from run_thread import RunThread
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -545,7 +546,12 @@ def test_concurrent_publish_cannot_announce_pause_before_ordered_publish(ctl, ti
     ctl._send = PublishLock()
     ctl.step()
     assert ctl.pause()
-    trainer = threading.Thread(target=ctl.step)
+
+    def wake():
+        waiting.set()
+        announced.set()
+
+    trainer = RunThread(ctl.step, wake)
     try:
         with ctl._send:
             trainer.start()
@@ -747,7 +753,7 @@ def test_ctrl_c_ends_a_paused_checkpoint(ctl, fast):
         if not done.is_set():
             _thread.interrupt_main()
 
-    interrupter = threading.Thread(target=interrupt, daemon=True)
+    interrupter = RunThread(interrupt, ctl._release)
     interrupter.start()
     try:
         with pytest.raises(KeyboardInterrupt):
@@ -773,8 +779,7 @@ def test_pause_releases_an_unfinished_framework_fence(ctl, release):
         return False
 
     result = []
-    worker = threading.Thread(target=lambda: result.append(ctl.wait_paused_fence(SimpleNamespace(query=pending))),
-                              daemon=True)
+    worker = RunThread(lambda: result.append(ctl.wait_paused_fence(SimpleNamespace(query=pending))), reached.set)
     worker.start()
     reached.wait()
     if release == "resume":
@@ -818,16 +823,21 @@ def test_controller_absence_keeps_a_pause_until_resume_or_route_loss(ctl):
     t = Observed()
     r = ctl.attach(t)
     caliper.step()
+    done = threading.Event()
+
+    def wake():
+        for event in t.paused, t.absent, done:
+            event.set()
+
     for release in ("resume", "detach"):
         control(r, "pause")
-        t.paused.clear()
-        done = threading.Event()
-        worker = threading.Thread(target=lambda: (caliper.step(), done.set()))
+        for event in t.paused, t.absent, done:
+            event.clear()
+        worker = RunThread(lambda: (caliper.step(), done.set()), wake)
         worker.start()
         try:
             t.paused.wait()
             t.n = 0
-            t.absent.clear()
             with ctl.lock:
                 ctl.cond.notify_all()
             t.absent.wait()
@@ -1375,32 +1385,40 @@ def test_details_worker_close_waits_and_skips_queued_jobs(ctl, timers, routes):
         return {"label": list(ids)}
 
     space = caliper.items("eval", details=details)
-    space.select([0])
-    inside.wait()
-    space.select([1])
-
     finished_before_close = []
 
     def run_close():
         worker.close()
         finished_before_close.append(finished.is_set())
 
-    closer = threading.Thread(target=run_close)
-    try:
-        closer.start()
+    def wake():
         with worker._cond:
-            worker._cond.wait_for(lambda: worker._closed)
-        assert closer.is_alive()
-    finally:
-        release.set()
-        closer.join()
-    assert finished_before_close == [True]
-    assert seen == [[0]]
-    assert worker._thread is not None and not worker._thread.is_alive()
+            worker._cond.notify_all()
 
-    space.select([2])
-    assert seen == [[0]]
-    assert not worker._thread.is_alive()
+    closer = RunThread(run_close, wake)
+    try:
+        try:
+            space.select([0])
+            inside.wait()
+            space.select([1])
+            closer.start()
+            with worker._cond:
+                worker._cond.wait_for(lambda: closer.error is not None or worker._closed)
+            assert closer.is_alive()
+        finally:
+            release.set()
+            closer.join()
+        assert finished_before_close == [True]
+        assert seen == [[0]]
+        assert worker._thread is not None and not worker._thread.is_alive()
+
+        space.select([2])
+        assert seen == [[0]]
+        assert not worker._thread.is_alive()
+    finally:
+        # The closer can fail before it closes the worker. Cleanup must not hide a failure of the close checks.
+        if not worker._closed:
+            worker.close()
 
     from caliper._controls_selection import _DetailsWorker
     fresh = _DetailsWorker()
