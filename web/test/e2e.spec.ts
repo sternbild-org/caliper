@@ -84,9 +84,10 @@ test('the viewer page shows a lost connection, and its Retry button connects aga
     sockets.push(ws);
     ws.connectToServer();
   });
-  // The clock of the page stands still, and thus only the button can open a second socket.
-  await page.clock.install({ time: 0 });
-  await page.clock.pauseAt(1);
+  // Fix the date first. A clock that runs between these calls can pass the pause target.
+  // With timers paused before navigation, only the button can open a second socket.
+  await page.clock.setFixedTime(0);
+  await page.clock.pauseAt(0);
   await page.goto(producer.url);
   const text = page.locator('#state .text'), retry = page.locator('#retry');
   await expect(text).toHaveText('connected');

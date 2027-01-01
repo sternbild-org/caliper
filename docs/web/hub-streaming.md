@@ -57,6 +57,9 @@ Open a viewer link (`http://127.0.0.1:7340/?token=<token>`) in a browser. Withou
 
 If a script states its end, the hub retains that session in state `ended` for 24 hours (up to 32 ended sessions). A script that goes away without a stated end gets the state `lost` and the same retention. Browser viewers keep their last drawn views. New tabs still inspect retained series curves (up to `1,048,576` values per series) and the latest watched data views. See [Network Streams](../python/stream-links.md#hub-setup) for memory budgets, eviction order, and backpressure rules.
 
+If the viewer loses its connection to the hub, the page shows `reconnecting`.
+Select **Retry** to cancel the automatic reconnect timer and open a new connection immediately.
+
 ## Remote Hub Tunnels
 
 To watch a remote Linux machine with CUDA or NVIDIA GB10, start `caliper serve` on that remote machine. Connect training scripts on that machine with `caliper.connect()`, or serve one script directly with `caliper.serve()`. Because both bind only to `127.0.0.1`, forward the hub port to your local machine with SSH:
