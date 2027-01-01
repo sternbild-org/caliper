@@ -90,3 +90,6 @@ http://127.0.0.1:7341/v0/blueprint?token=<viewer token>&instrument=<id>
 ```
 
 The page uses the app blueprint runtime compiled to WebAssembly to draw the instrument on one WebGPU canvas. It reads the page through `page.snapshot`. The viewer token permits only the [commands that read the page](../reference/mcp-commands.md#command-callers). On this link, local picks and other local changes do not change the app session. **Open in browser** in the page bar opens a link with a single-use launch code. The page exchanges that code for a [browser session](../agents/http-api.md#browser-session). That page has a tab for each instrument of the project, and its controls act on the app session.
+
+On a page with audio, Play holds the current step. If a newer live step arrives, the same clip continues to play.
+Pause holds the playhead at its current position. Select a different step to stop playback and reset the playhead.
