@@ -9,6 +9,7 @@ import {
   VIEWS_FILES, WASM, type Json, type MockApp, type Rect,
 } from './blueprint-mock.js';
 import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snapshot.js';
+import { frameMs } from '../../tests/support/browser/slice.js';
 import { appSideMissing, decodePng, REPO } from '../../tests/support/browser/util.js';
 
 interface UiStats {
@@ -189,9 +190,6 @@ function fixturePanel(id: string, piece: PieceFixture): Json {
   }
   return panelData(id, 'ui', slots, { generation: piece.generation ?? 1, sources: [...sources.values()] });
 }
-
-// The fixture uses the quality budget in src/runtime/interface_engine/ui_limits.h.
-const frameMs = 16;
 
 function uiApp(...fixtures: InstrumentFixture[]): MockApp {
   const app: MockApp = { snapshots: {}, requests: [] };
