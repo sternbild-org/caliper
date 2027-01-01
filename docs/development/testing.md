@@ -625,6 +625,8 @@ The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bri
 
 The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_workspace_tests` target checks file operations, staging cleanup and the workspace lock. In the `protocol` layer, `caliper_machine_budget_tests` checks the budget rules of `base` and `caliper_system_tests` checks the RAM probe of `platform` on a POSIX host. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
+The feed test in `caliper_stores_tests` checks that a concurrent reader receives each sample once in sequence order. The writer signals each completed push. The reader checks the push count before each read. Thus, a push during a read causes another read.
+
 The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The interface engine checks compiler diagnostics.
 
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub scenes and memory pressure in the hub. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
@@ -736,6 +738,10 @@ The interaction rows compare hover, click, rectangle and lasso results between C
 They require a real pick and selection events, then compare the selected pictures.
 
 ### WebAssembly Views
+
+The `openBlueprint` helper sets `globalThis.__caliperTestUiClock` before the page loads the module. The module reads this name unchanged in the release build. The fixed clock prevents a slow frame mark during a test draw. Input, animation and the scheduler still use the browser clock.
+
+The finite slice tests in `web/test/ui_parity.spec.ts` control the browser clock separately. They advance it past the slice budget until the page reports Held. For a draw with an input, the test also waits for the bound source and the new snapshot. The clock then stays fixed within each frame until the piece publishes the result.
 
 Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
@@ -912,6 +918,8 @@ The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYT
 The ctest entry `caliper_hosted_runs_acceptance` (`tests/acceptance/hosted_runs/driver.py`) is the hosted runs acceptance test. It starts the hidden app with no script and `caliper-mcp` as a child. The driver copies `sdk/python/caliper/examples/mnist.py` and `tests/acceptance/hosted_runs/infer.py` into a throwaway workspace and sends `tests/acceptance/hosted_runs/transcript.jsonl` through Caliper MCP tools. The model runner of the app starts and stops the scripts as managed runs. The test also verifies that `run_fork` refuses with `run.fork_unavailable`.
 
 The test waits for events and published state. It uses the `hosted_runs` and `acceptance` labels. The training and inference scripts use the same device selector.
+
+The inference script runs until the driver sends `run_stop`. Each forward pass gives the managed run a checkpoint. The driver waits for the step to increase before it requests a stop. Then it checks that the process exits and leaves no child processes.
 
 ## GPU Programs Acceptance
 

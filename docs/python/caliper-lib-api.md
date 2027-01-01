@@ -44,6 +44,8 @@ View names in a session are 1 to 63 bytes, and a session holds at most 64 views.
 | `CALIPER_PY_LIVE_APPLY` | `0`: in-process heatmaps and images use the Caliper C++ view part v1.2 view path (`view_tensor` with `WAIT_GPU` on the frame thread) instead of typed live views |
 <!-- END checked registry variables sdk/python/caliper/_inproc.py sdk/python/caliper/_route_registry.py sdk/python/caliper/live.py sdk/python/src/_native.mm -->
 
+For `python -m caliper.agent probe`, set `CALIPER_PROBE_HEARTBEAT=1` to send progress reports to standard error. Standard output retains the JSON result. The first token of each stream starts a new interval. Later tokens can trigger more reports as each interval ends.
+
 ## Threading
 
 Any thread may call the view calls (`show`, `points`, `series`, `histogram` and the hooks of `watch`), `flush`, `remove` and `stats`. A module lock serializes them. `window()` and `offscreen()` must be called from the main thread. `run()`, `frame()` and `spin()` must also be called from the main thread while a real window is open. They raise `RuntimeError` otherwise.
