@@ -137,12 +137,8 @@ if(BUILD_TESTS)
     if(APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_property(TARGET caliper_platform PROPERTY CALIPER_HAS_FEED_PROVIDER ON)
         # CTest must see the process exit after static destruction.
-        add_executable(caliper_feed_exit_tests src/core/platform/tests/test_feed_exit.cpp)
-        target_link_libraries(caliper_feed_exit_tests PRIVATE caliper_platform caliper_stores caliper_test_run_marker)
-        add_test(NAME caliper_feed_exit_tests COMMAND caliper_feed_exit_tests)
-        set_tests_properties(caliper_feed_exit_tests PROPERTIES LABELS module TIMEOUT 0
-            ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_feed_exit_tests")
-        caliper_headless_test(caliper_feed_exit_tests KEEP_MAC)
+        caliper_module_tests(feed_exit KEEP_MAC SOURCES src/core/platform/tests/test_feed_exit.cpp
+            LIBS caliper_platform caliper_stores caliper_test_run_marker)
     endif()
     caliper_module_tests(stores KEEP_MAC SOURCES src/core/stores/tests/test_metrics_store.cpp
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
