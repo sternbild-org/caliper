@@ -190,6 +190,9 @@ function fixturePanel(id: string, piece: PieceFixture): Json {
   return panelData(id, 'ui', slots, { generation: piece.generation ?? 1, sources: [...sources.values()] });
 }
 
+// The fixture uses the quality budget in src/runtime/interface_engine/ui_limits.h.
+const frameMs = 16;
+
 function uiApp(...fixtures: InstrumentFixture[]): MockApp {
   const app: MockApp = { snapshots: {}, requests: [] };
   for (const fixture of fixtures) {
@@ -205,7 +208,7 @@ function uiApp(...fixtures: InstrumentFixture[]): MockApp {
         blueprint.state = stateDeclarations(fixture.states);
         for (const [panel, piece] of Object.entries(fixture.panels)) {
           bindUiFixtureSlots(blueprint, panel, [...fixtureSources(piece).keys()]);
-          attachUiPiece(blueprint, panel, piece.source, { frameMs: 16 });
+          attachUiPiece(blueprint, panel, piece.source, { frameMs });
         }
         answer.result.blueprint = { text: JSON.stringify(blueprint), pieces: [] };
       }
@@ -857,6 +860,21 @@ end`;
       const { x, y } = await widgetCenter(page, stats, 'button', label);
       await page.mouse.click(x, y);
     }
+
+    test('Fixed Budget Clock During a Browser Draw', async ({ page }) => {
+      // Advance the browser clock past the budget on each read. The UI clock must stay fixed.
+      await page.addInitScript((budget) => {
+        let tick = 0;
+        performance.now = () => tick += budget + 1;
+      }, frameMs);
+      const fixture = uiFixture(instrument, panel, 'Budget Clock', `--!strict
+return { draw = function(_ctx: UiContext): ()
+    state.set("drawn", true)
+end }`, { drawn: false });
+      const { consoleLines } = await openPiece(page, fixture);
+      const draw = await waitUiStats(page, panel, { expectState: 'ready', expectStates: { drawn: true } }, consoleLines);
+      expect(draw.slowFrame).toBe(false);
+    });
 
     test('Finite Module Completion Across Browser Frames', async ({ page }) => {
       const source = `--!strict
