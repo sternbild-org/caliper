@@ -578,7 +578,7 @@ TEST_CASE("Replies keep the cursor, steps and values when the receiver replaces 
 
         run.attached = false;
         live->sample = {};
-        live->sample.error = Error(caliper_codes::kResolveUnavailable, "No live session is attached.");
+        live->sample.error = Error(caliper_codes::kResolveUnavailable, "No run is attached.");
         const auto detached = s->publish_frame()->page;
         REQUIRE(detached);
         CHECK(detached->cursor.live);
