@@ -16,6 +16,10 @@
     "-R '^builder_agent_secret_service$'": [
       "builder_agent_secret_service"
     ],
+    "-R '^caliper_(background_tests|cli_app_no_display)$'": [
+      "caliper_background_tests",
+      "caliper_cli_app_no_display"
+    ],
     "-R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'": [
       "caliper_cli_api_elsewhere",
       "caliper_cli_bad_option",

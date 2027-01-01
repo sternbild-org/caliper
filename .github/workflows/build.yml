@@ -1075,7 +1075,7 @@ jobs:
         id: build
         env: *offline
         run: >-
-          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
+          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests caliper_background_tests
           caliper_platform_tests caliper_machine_budget_tests caliper_renderer_tests caliper_system_tests
           caliper_gfx_cuda_tests caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
@@ -1110,6 +1110,8 @@ jobs:
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml" -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
+          # The start of the app with no display address.
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/display.xml" -R '^caliper_(background_tests|cli_app_no_display)$'
           # The kernels of the program set run on the processor, under the sanitizers of the system compiler.
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/wgsl.xml" -V -L '^wgsl$'
           python3 tools/ci/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
