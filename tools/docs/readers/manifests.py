@@ -26,7 +26,10 @@ def field_type(value, field: str) -> str:
 
 def read(name: str, root: Path) -> Table:
     if name == "mnist exemplars":
-        paths = sorted((root / "examples/mnist/instruments").glob("*/*.caliper.toml"))
+        folder = root / "examples/mnist/instruments"
+        paths = sorted(folder.glob("*/*.caliper.toml"))
+        if not paths:
+            raise ValueError(f"{folder}: missing MNIST instrument manifests")
         rows = [(tomllib.loads(path.read_text(encoding="utf-8"))["instrument"]["name"],) for path in paths]
         return Table(("Exemplar",), rows, [path.relative_to(root) for path in paths])
 
