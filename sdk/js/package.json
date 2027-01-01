@@ -24,6 +24,12 @@
     }
   },
   "files": ["dist/*.js", "dist/**/*.d.ts", "dist/wasm/"],
+  "appEntryPoints": {
+    "caliper-view": "index.ts",
+    "caliper-widget": "widget.ts",
+    "caliper-controls-widget": "controls-widget.ts",
+    "caliper-replay": "docs-embed.ts"
+  },
   "scripts": {
     "prepack": "python3 ../../tools/package/wasm_views.py",
     "build": "node build.mjs",
