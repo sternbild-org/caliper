@@ -45,7 +45,6 @@
 #include <memory>
 #include <string>
 #include <stdexcept>
-#include <future>
 #include <thread>
 #include <vector>
 
@@ -164,7 +163,6 @@ int poll_until(CaliperCore* core, int want) {
         const int n = caliper_core_live_poll(core);
         if (n >= want) return n;
         caliper_core_frame(core);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
 
@@ -1054,11 +1052,9 @@ TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the s
     } else {
         MESSAGE("the frame that drew slot " << a_slot << " had already retired: released in the same poll");
     }
-    for (int i = 0; i < 200 && seg_info(seg).viewer_prev_slot != CALIPER_LIVE_SLOT_NONE; ++i) {
-        caliper_core_frame(core);
-        caliper_core_live_poll(core);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    // The next poll after the GPU read completes must release the previous slot.
+    while (!caliper_core_live_view_read_done(core, "pts")) caliper_core_frame(core);
+    caliper_core_live_poll(core);
     CHECK(seg_info(seg).viewer_prev_slot == CALIPER_LIVE_SLOT_NONE);   // read_done released it
     CHECK(seg_info(seg).viewer_reading_slot == (uint32_t)b);           // the current one stays
     CHECK(caliper_core_live_view_read_done(core, "pts") == 1);
@@ -1206,7 +1202,6 @@ struct AppHost {
             total += a.poll();
             frame(a);
             if (total >= want) return total;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
     // Polls and draws until the script answers the attach. False after a refusal.
@@ -1380,22 +1375,9 @@ TEST_CASE("live/app: the session list shows a caliper.serve() stream from its st
     // thread) in open().
     const std::string fifo = g_root.dir + "/streams/9006.json";
     REQUIRE(mkfifo(fifo.c_str(), 0600) == 0);
-    {
-        auto done = std::make_shared<std::promise<void>>();
-        std::future<void> listed = done->get_future();
-        std::thread([done] {
-            caliper_live::SessionList l;
-            l.refresh(true);
-            done->set_value();
-        }).detach();
-        const bool returned = listed.wait_for(std::chrono::seconds(3)) == std::future_status::ready;
-        CHECK_MESSAGE(returned, "listing the streams blocked on a FIFO");
-        if (!returned) {   // let a blocked open() go: a writer at the other end
-            const int w = open(fifo.c_str(), O_WRONLY | O_NONBLOCK);
-            if (w >= 0) close(w);
-            listed.wait_for(std::chrono::seconds(3));
-        }
-    }
+    REQUIRE(list.refresh(true));
+    CHECK(list.error().empty());
+    CHECK(list.find(session) >= 0);
     unlink(fifo.c_str());
 
     for (const std::string& f : {mine, open_mode, other_host, remote, wrong_port}) unlink(f.c_str());

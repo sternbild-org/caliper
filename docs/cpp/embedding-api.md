@@ -243,7 +243,13 @@ caliper_core_frame(core);
 caliper_core_live_detach(core);                 /* release claims, end the connection */
 ```
 
+The session list reads stream records only from regular files. A named pipe in the stream folder does not require a writer for the list to refresh.
+
 An attach to a local session returns before the script answers, and `status.pending` is 1 until a poll takes the answer. If another viewer has the session, that poll returns -1, and `caliper_core_last_error` gives the reason. When the script goes, `status.client_alive` becomes 0 and the views keep their last pixels. The field `status.client_lost` is 1 when the script went without a close.
+
+A local point cloud can hold two slots while the GPU reads the previous snapshot. When `caliper_core_live_view_read_done` returns 1, the next poll releases the previous slot. The viewer keeps the current slot.
+
+A network message can arrive between frames. The host must continue to poll the core to apply new data. Use the `updates` count in `CaliperLiveViewStatus` to identify a change to a view. A completed frame alone does not confirm the change.
 
 A host whose window can be hidden must keep its frame timer running. macOS slows the frames of a hidden window, and a slow viewer writes its heartbeat late. A stale heartbeat stops the script snapshots while the user stays attached. For this reason, Caliper Viewer holds an `NSProcessInfo` activity with `NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical`, and Caliper App holds the same activity while a session attaches.
 
