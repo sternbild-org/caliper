@@ -112,6 +112,8 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 | Series and histogram values | 1 at apply (network adds received values) | Values |
 | Vulkan buffer rung | 1 inside VRAM, or 0 for a shared buffer in place | Tensor bytes for the copy |
 
+The graphics layer records the GPU time for each Metal submission in a completion handler. A queue wait can end before this handler runs. `Backend::submit_gpu_ms` reports when the result for a serial is ready. Equal start and end timestamps give a valid sample that adds zero to the sum.
+
 When `CALIPER_METAL_STATS` is set, the Metal renderer records frame intervals, GPU durations (`GPUStartTime` to `GPUEndTime`), and update counts per path. GPU durations cover texture updates, view draws (`HostRenderer::note_draw_gpu_ms`), and frame passes. Without that variable, the renderer adds no completion handlers and records zero samples. At shutdown it prints one nearest-rank percentile summary beside its copy count, in the same format as `CALIPER_VULKAN_STATS`:
 
 <!-- output: Metal renderer at shutdown. -->
