@@ -11,6 +11,7 @@
 #include "runtime/interface_engine/ui_render_owner.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
+#include "runtime/ui/frame_textures.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <imgui_internal.h>
@@ -1067,7 +1068,7 @@ TEST_CASE("ui_piece: separate 16-bit lists replay beyond the legacy retained bod
     ImGui::End();
     ImGui::Render();
     caliper_ui::UiPieceReplay frame;
-    const bool captured = frame.capture(body, origin, destination_context);
+    const bool captured = frame.capture(body, origin, destination_context, {});
     ImGui::SetCurrentContext(destination_context);
     REQUIRE(captured);
     CHECK_FALSE(frame.cacheable());
@@ -1120,7 +1121,7 @@ TEST_CASE("ui_piece: separate 16-bit lists replay beyond the legacy retained bod
         }));
         const auto tooltip = std::find_if(lists.begin(), lists.end(), caliper_test::tooltip_paints);
         const int tooltip_vertices = tooltip == lists.end() ? 0 : (*tooltip)->VtxBuffer.Size;
-        const bool captured = frame.capture(body, body->Pos, destination_context);
+        const bool captured = frame.capture(body, body->Pos, destination_context, {});
         ImGui::SetCurrentContext(destination_context);
         REQUIRE(captured);
         return tooltip_vertices;
@@ -2888,6 +2889,66 @@ end }
             CHECK(draws >= 6);
         });
     }
+}
+
+TEST_CASE("ui_piece: the display thread releases the scene textures of a closed live piece") {
+    using namespace caliper_ui;
+    PanelSurface surface;
+    struct Scene final : UiSceneProvider {
+        UiPanelHost* host = nullptr;
+        bool fail = false, close = false;
+        std::future<std::thread::id> released;
+        BeginResult begin_viewport(std::string_view, std::string_view, ImVec2, ImVec2,
+                                   const UiSceneOpts&, const UiCanvasInput&, const UiLookColors&) override {
+            return {true, {}};
+        }
+        void stage_points(std::string_view, const UiScenePoints&) override {}
+        void stage_lines(std::string_view, const UiSceneLines&) override {}
+        std::pair<float, float> world_to_pixels(double, double, double) const override { return {}; }
+        std::tuple<double, double, double> pixels_to_world(float, float, double) const override { return {}; }
+        UiSceneInput finish_viewport(ImDrawList*) override {
+            // The frame is the only owner, as when the scene closes before its piece.
+            auto thread = std::make_shared<std::promise<std::thread::id>>();
+            released = thread->get_future();
+            frame_textures()[1] = std::shared_ptr<const void>(thread.get(), [thread](const void*) {
+                thread->set_value(std::this_thread::get_id());
+            });
+            if (close) host->stop();
+            if (fail) throw std::runtime_error("The scene failed.");
+            return {};
+        }
+        void abort_viewport() override {}
+    } scene;
+    auto host = std::make_unique<UiPanelHost>(UiPanelHost::Mode::Live);
+    scene.host = host.get();
+    host->set_scene_provider(&scene);
+    host->set_piece("plot", "plot", R"luau(
+return { draw = function(_ctx: UiContext)
+    if scene.begin("scene", 120, 60) then scene.finish() end
+end }
+)luau");
+    UiFrameInput input;
+    const auto draw = [&] {
+        surface.begin({3, 3}, false);
+        ++input.frame;
+        auto output = host->draw({12, 12}, {300, 250}, input, {});
+        surface.end();
+        return output;
+    };
+    SUBCASE("after a complete draw") {
+        draw_live_until(draw, [&](const auto& output) { return output.published && !host->busy(); });
+    }
+    SUBCASE("after a failed request") {
+        scene.fail = true;
+        draw_live_until(draw, [](const auto& output) { return !output.error.ok(); });
+    }
+    SUBCASE("during a request") {
+        scene.close = true;
+        draw_live_until(draw, [&](const auto&) { return scene.released.valid(); });
+    }
+    host.reset();
+    REQUIRE(scene.released.valid());
+    CHECK(scene.released.get() == std::this_thread::get_id());
 }
 
 TEST_CASE("ui_piece: native Stop retains output and Restart starts a new VM") {

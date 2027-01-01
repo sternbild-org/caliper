@@ -1,6 +1,8 @@
 // Captures the draw data of a UI piece for replay in another context.
 #pragma once
 
+#include "runtime/ui/frame_textures.h"
+
 #include <imgui_internal.h>
 
 #include <memory>
@@ -57,8 +59,10 @@ public:
     // The token expires at the next private frame or context shutdown.
     static std::weak_ptr<const void> track_color_updates(ImDrawList* list);
 
-    // Capture after Render() with the private context current.
-    bool capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiContext* destination);
+    // Capture after Render() with the private context current. The frame keeps the scene
+    // textures that its commands use.
+    bool capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiContext* destination,
+                 const FrameTextures& scene_textures);
     bool valid() const { return bool(data_); }
     bool belongs_to(const ImGuiContext* destination) const;
     bool cacheable() const;

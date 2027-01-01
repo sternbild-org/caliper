@@ -51,6 +51,10 @@ std::exception_ptr UiPieceService::poll(Renderer& renderer) {
         } catch (...) {
             failure = std::current_exception();
         }
+        if (auto* textures = find_frame_textures(*loan->contexts.imgui)) {
+            renderer.scene_textures.merge(*textures);
+            textures->clear();
+        }
         // Release the borrowed key spaces even if binding or drawing failed.
         if (renderer.scene) {
             try {

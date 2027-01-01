@@ -72,13 +72,6 @@ bool popup_measuring(const ImGuiPopupData& popup) {
     return !popup.Window || popup.Window->HiddenFramesCannotSkipItems > 0;
 }
 
-const FrameTextures* find_frame_textures(const ImGuiContext& context) {
-    for (const ImGuiContextHook& hook : context.Hooks)
-        if (hook.Callback == release_frame_textures)
-            return static_cast<const FrameTextures*>(hook.UserData);
-    return nullptr;
-}
-
 bool capture_operation(const ImGuiPlatformIO& platform, Command& command) {
     if (!command.draw.UserCallback)
         return true;
@@ -548,7 +541,8 @@ std::weak_ptr<const void> UiPieceReplay::track_color_updates(ImDrawList* list) {
     return source.frame;
 }
 
-bool UiPieceReplay::capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiContext* destination) {
+bool UiPieceReplay::capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiContext* destination,
+                            const FrameTextures& scene_textures) {
     clear();
     const ImDrawData* draw_data = ImGui::GetDrawData();
     if (!body || !draw_data || !draw_data->Valid || !destination)
@@ -635,7 +629,6 @@ bool UiPieceReplay::capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiConte
         source.generations.clear();
         source.destination = owner;
     }
-    const FrameTextures* private_leases = find_frame_textures(*context);
     const FrameTextures* destination_leases = find_frame_textures(*destination);
     std::unordered_map<ImTextureData*, ImTextureData*> shadows;
     for (CapturedList& list : captured->lists) {
@@ -650,7 +643,7 @@ bool UiPieceReplay::capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiConte
                 }
                 ref = it->second->GetTexRef();
             } else if (!ref._TexData && ref._TexID != ImTextureID_Invalid) {
-                for (const FrameTextures* leases : {private_leases, destination_leases}) {
+                for (const FrameTextures* leases : {&scene_textures, destination_leases}) {
                     if (!leases)
                         continue;
                     const auto lease = leases->find(ref._TexID);

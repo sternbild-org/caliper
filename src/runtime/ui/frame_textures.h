@@ -21,11 +21,16 @@ inline void release_frame_textures(ImGuiContext*, ImGuiContextHook* hook) {
     else textures->clear();
 }
 
+inline FrameTextures* find_frame_textures(const ImGuiContext& context) {
+    for (const auto& hook : context.Hooks)
+        if (hook.Callback == release_frame_textures)
+            return static_cast<FrameTextures*>(hook.UserData);
+    return nullptr;
+}
+
 inline FrameTextures& frame_textures() {
     ImGuiContext* context = ImGui::GetCurrentContext();
-    for (const auto& hook : context->Hooks)
-        if (hook.Callback == release_frame_textures)
-            return *static_cast<FrameTextures*>(hook.UserData);
+    if (auto* textures = find_frame_textures(*context)) return *textures;
 
     auto* textures = new FrameTextures;
     ImGuiContextHook hook;
