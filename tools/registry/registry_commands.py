@@ -385,14 +385,25 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def render_piece_lists(data: dict[str, Any]) -> str:
-    """Use the command fragments for the three pass lists in the blueprint schema."""
+    """Use the command fragments for inputs and pass lists in the blueprint schema."""
     fragments = fragment_schemas(data)
     derive = fragments["piece_derive"]["properties"]["passes"]["items"]["properties"]
     draw = fragments["piece_draw_pass"]["properties"]
-    lists = {"piece_derive_writes": derive["writes"], "piece_draw_writes": draw["writes"],
-             "piece_draw_reads": draw["reads"]}
+    piece_input = fragments["piece_input"]
+    for prop in piece_input["properties"].values():
+        prop.pop("description", None)
+    # The type table reads the choices from the first group of the pattern.
+    # Keep the repeat check as a second pattern. Both constraints apply to the input.
+    dtype = piece_input["properties"]["dtype"]
+    parts = re.fullmatch(r"(\^\(\?!.+\))(\([\w|]+\).+\$)", dtype["pattern"])
+    if not parts:
+        _fail("piece_input.dtype", "expected a repeat check followed by the type choices")
+    dtype["pattern"] = "^" + parts[2]
+    dtype["allOf"] = [{"pattern": parts[1]}]
+    fields = {"piece_input": piece_input, "piece_derive_writes": derive["writes"],
+              "piece_draw_writes": draw["writes"], "piece_draw_reads": draw["reads"]}
     lines = []
-    for name, spec in lists.items():
+    for name, spec in fields.items():
         schema = {key: value for key, value in spec.items() if key != "description"}
         lines.append(f'    "{name}": {json.dumps(schema)},')
     return "\n".join(lines) + "\n"

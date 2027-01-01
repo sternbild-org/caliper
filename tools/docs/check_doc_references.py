@@ -8,9 +8,9 @@ CONTRIBUTING.md, and README.md outside fenced code blocks and fails when a page 
      C API reference anchors);
   2. a stale repository path in inline code, including tools/ paths in commands;
   3. an inline-code command or refusal code `<group>.<name>` in a command-table
-     group that does not exist in command_table.json or the codebase;
+     group with no command or code declaration;
   4. an inline-code `caliper <subcommand>` CLI invocation whose subcommand is
-     not parsed by src/cli/cli.h;
+     absent from registry/cli.toml and the session command groups;
   5. an inline-code `caliper.<symbol>` or `caliper.<subpackage>.<symbol>`
      Python symbol (including `caliper.live`, `caliper.interp`,
      `caliper.examples`, and `caliper.agent`) that does not exist.
@@ -30,11 +30,17 @@ import re
 import sys
 import tomllib
 
+if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.boundaries.native_source import strip_comments  # noqa: E402
+from tools.docs.generate_piece_reference import SCHEMA_REL  # noqa: E402
+from tools.docs.readers import interfaces  # noqa: E402
+
 HOOK_REL = "docs-theme/hooks/c_reference.py"
 COMMAND_TABLE_REL = "src/core/commands/command_table.json"
 CODES_REGISTRY_REL = "registry/codes.toml"
 EXAMPLES_REGISTRY_REL = "registry/examples.toml"
-HOST_CLI_REL = "src/cli/cli.h"
+CLI_REGISTRY_REL = "registry/cli.toml"
 
 FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 ATX_RE = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
@@ -297,35 +303,36 @@ def virtual_docs_anchors(root: pathlib.Path) -> dict[str, set[str]]:
     return anchors
 
 
-def command_names(root: pathlib.Path) -> set[str]:
+def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str]]:
     path = root / COMMAND_TABLE_REL
-    if not path.is_file():
-        return set()
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {row["name"] for row in data.get("commands") or []}
-
-
-def load_known_commands_and_codes(root: pathlib.Path, commands: set[str]) -> tuple[set[str], set[str]]:
-    groups = {name.split(".", 1)[0] for name in commands}
+    rows = json.loads(path.read_text(encoding="utf-8"))["commands"] if path.is_file() else []
+    commands = {row["name"] for row in rows}
     known = set(DOCUMENTED_DOTTED_FIELDS) | commands
-    dotted_str_re = re.compile(r'"([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)"|\'([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)\'')
-    for folder in ("src", "sdk/c/include", "sdk/instrument", "sdk/python", "tools/bench", "sdk/js", "web/src"):
-        base = root / folder
-        if not base.is_dir():
-            continue
-        for fpath in base.rglob("*"):
-            if not fpath.is_file() or fpath.suffix.lstrip(".") not in {"h", "hpp", "cpp", "mm", "py", "ts", "json"}:
-                continue
-            if "__pycache__" in fpath.parts or "node_modules" in fpath.parts:
-                continue
-            try:
-                txt = fpath.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
-            for m in dotted_str_re.finditer(txt):
-                tok = m.group(1) or m.group(2)
-                if tok.split(".", 1)[0] in groups:
-                    known.add(tok)
+
+    # A tool schema path and a blueprint field can look like commands.
+    for row in rows:
+        patch = row.get("args", {}).get("properties", {}).get("patch", {})
+        known.update("patch." + name for name in patch.get("properties", {}))
+    schema = root / SCHEMA_REL
+    if schema.is_file():
+        definitions = json.loads(schema.read_text(encoding="utf-8"))["$defs"]
+        known.update("provenance." + key for key in definitions["provenance"]["properties"])
+
+    publication = root / "sdk/python/caliper/_publish.py"
+    if publication.is_file():
+        for node in ast.parse(publication.read_text(encoding="utf-8")).body:
+            if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                    and node.targets[0].id == "INTERPRETATION_TENSORS" and isinstance(node.value, ast.Call)):
+                known.update(ast.literal_eval(node.value.args[0]))
+
+    # The pen accepts a local command before it submits stroke.input.
+    pen = root / "src/runtime/blueprint_runtime/page_pen.h"
+    if pen.is_file():
+        header = strip_comments(pen.read_text(encoding="utf-8"))
+        command = re.search(r'class PagePen\s*\{\s*public:\s*static constexpr const char\* kCommand = "([^"]+)";', header)
+        if command:
+            known.add(command[1])
+
     codes_path = root / CODES_REGISTRY_REL
     if codes_path.is_file():
         try:
@@ -335,15 +342,16 @@ def load_known_commands_and_codes(root: pathlib.Path, commands: set[str]) -> tup
         entries = codes_data.get("entries")
         if isinstance(entries, dict):
             known.update(key for key in entries if isinstance(key, str))
-    return groups, known
+        known.update(codes_data.get("false_positives", {}))
+    return commands, known
 
 
 def load_cli_subcommands(root: pathlib.Path) -> set[str]:
-    cli_path = root / HOST_CLI_REL
-    if not cli_path.is_file():
-        return set()
-    txt = cli_path.read_text(encoding="utf-8")
-    return set(re.findall(r'\barg\s*==\s*"([a-z][a-z0-9_-]*)"', txt))
+    with (root / CLI_REGISTRY_REL).open("rb") as source:
+        entries = tomllib.load(source)["entries"]
+    # The default invocation has no verb. Session groups use the command table.
+    return {verb for entry in entries.values() for verb in (entry["verb"], *entry.get("aliases", ()))
+            if re.fullmatch(r"[a-z][a-z0-9_-]*", verb)}
 
 
 def ast_exports(py_file: pathlib.Path) -> set[str]:
@@ -404,14 +412,9 @@ def load_python_symbols(root: pathlib.Path) -> tuple[dict[str, set[str]], set[st
     service_ids: set[str] = set()
     svc_dir = root / "sdk/instrument/include/caliper/services"
     if svc_dir.is_dir():
-        for h in svc_dir.glob("*.h"):
-            for m in re.finditer(r'"(caliper\.([a-z0-9_]+)\.[a-z0-9_.]+)"', h.read_text(encoding="utf-8")):
-                service_ids.add(m.group(1))
-                service_ids.add("caliper." + m.group(2))
-    if pkg.is_dir():
-        for py in pkg.rglob("*.py"):
-            for m in re.finditer(r'["\'](caliper\.[a-z][a-z0-9_.]*)["\']', py.read_text(encoding="utf-8")):
-                service_ids.add(m.group(1))
+        for identifier, _ in interfaces.services(root, catalog=True).rows:
+            service_ids.add(identifier)
+            service_ids.add(identifier.rsplit(".", 1)[0])
     modules["caliper"] = top
     return modules, service_ids
 
@@ -445,9 +448,12 @@ def check(root: pathlib.Path) -> list[str]:
     anchor_cache: dict[pathlib.Path, set[str] | None] = {}
     virt_pages = virtual_docs_pages(root)
     virt_anchors = virtual_docs_anchors(root)
-    commands = command_names(root)
-    cmd_groups, known_cmds = load_known_commands_and_codes(root, commands)
-    cli_subcmds = load_cli_subcommands(root)
+    commands, known_cmds = load_known_commands_and_codes(root)
+    cmd_groups = {name.split(".", 1)[0] for name in commands}
+    try:
+        cli_subcmds = load_cli_subcommands(root)
+    except (OSError, ValueError, KeyError) as error:
+        return [f"{CLI_REGISTRY_REL}: {error}"]
     py_modules, service_ids = load_python_symbols(root)
 
     md_files: list[pathlib.Path] = []
@@ -523,7 +529,7 @@ def check(root: pathlib.Path) -> list[str]:
 
                 # 3. CLI subcommand `caliper <subcmd>`.
                 m_cli = cli_re.match(code)
-                if m_cli and cli_subcmds:
+                if m_cli:
                     sub = m_cli.group(1)
                     if sub in cmd_groups:
                         if len(words) < 3 or words[2].startswith(("-", "<")) or f"{sub}.{words[2]}" in commands:
@@ -531,7 +537,8 @@ def check(root: pathlib.Path) -> list[str]:
                         sub += " " + words[2]
                     if sub not in cli_subcmds:
                         problems.append(
-                            "%s:%d: unknown CLI subcommand `caliper %s`" % (rel_file, line_no, sub)
+                            f"{rel_file}:{line_no}: unknown CLI subcommand `caliper {sub}`. "
+                            f"{CLI_REGISTRY_REL} declares {sorted(cli_subcmds)}"
                         )
                     continue
 

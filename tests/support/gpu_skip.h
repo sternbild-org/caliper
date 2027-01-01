@@ -24,6 +24,7 @@
 // CALIPER_TEST_FORCE_NO_GPU=1 (test-only) makes the device environments
 // report no device, so the skip path itself can be exercised on a machine that
 // has one. Plain C++17, no ObjC: two of the including TUs compile as ObjC++.
+#include "platform/gpu_context.h"
 #include "protocol/env_gen.h"
 
 #include <doctest/doctest.h>
@@ -35,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
 #include <string_view>
 
 namespace caliper_test {
@@ -124,9 +126,13 @@ inline int finish(int res) {
 #define CALIPER_NOTE_NO_GPU(why)                                               \
     do {                                                                       \
         ::caliper_test::skipped_no_gpu()++;                                    \
+        std::ostringstream gpu_reason;                                         \
+        gpu_reason << why;                                                     \
+        auto gpu_text = gpu_reason.str();                                      \
+        gpu_text += ::caliper_test::gpu_context_details(gpu_text);             \
         if (::caliper_test::require_gpu())                                     \
-            FAIL(::caliper_env::kRequireGpu << "=1 but " << why);              \
-        MESSAGE(why << " — skipping");                                         \
+            FAIL(::caliper_env::kRequireGpu << "=1 but " << gpu_text);         \
+        MESSAGE(gpu_text << " — skipping");                                    \
     } while (0)
 
 #define CALIPER_SKIP_NO_GPU(why)                                               \

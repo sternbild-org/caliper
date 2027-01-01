@@ -61,8 +61,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
         t (torch.Tensor): The tensor, in one of the layouts above.
         name (str): View id. The same name updates the view in place. Non-empty, with no `##`.
         cmap (str | int): `"viridis"`, `"magma"` or `"rdbu"` (case-insensitive), or 0, 1 or 2.
-        vmin (float | None): Fixed lower end of the colormap range. `None` takes that end from a GPU
-            `aminmax` of the snapshot. Each end is independent, and both must be finite.
+        vmin (float | None): Fixed lower end of the colormap range. `None` takes that end from the
+            finite values of the data. Each end is independent, and both must be finite.
         vmax (float | None): Fixed upper end of the colormap range, as for `vmin`.
         rate (float | None): Snapshots per second for this view ([Rate Limit][rate-limit]).
         dims (Sequence[str] | None): One name for each dimension of `t`, or for an image all but

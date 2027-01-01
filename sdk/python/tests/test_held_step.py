@@ -11,6 +11,7 @@ import threading
 import types
 
 import pytest
+from run_thread import RunThread
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("websockets")
@@ -70,23 +71,20 @@ def _numbered(script):
 
 
 class _Script:
-    """The loop on a thread. The finish holds it as ``ManagedRun.finish`` does, until the test ends."""
+    """The loop on a thread. The finish holds it as ``ManagedRun.finish`` does, until the test ends. An error of the
+    loop ends the waits of the viewer, and the case raises it."""
 
     def __init__(self, ctl, loop, finish=False):
         self.ctl, self.loop, self.finish = ctl, loop, finish
         self.handle = None                    # the watch of the loop
-        self.reached = threading.Event()      # the loop is at the step that waits for the viewer
+        self.reached = threading.Event()      # the loop is at the place that the viewer waits for
         self.finished = types.SimpleNamespace(stopping=False)
-        self.error = None
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread = RunThread(self._run, self.reached.set)
 
     def _run(self):
-        try:
-            self.loop(self)
-            if self.finish:
-                self.ctl._wait(finished_run=self.finished)
-        except BaseException as e:            # noqa: BLE001
-            self.error = e
+        self.loop(self)
+        if self.finish:
+            self.ctl._wait(finished_run=self.finished)
 
     def __enter__(self):
         self.thread.start()
@@ -100,7 +98,7 @@ class _Script:
         with self.ctl.lock:
             self.ctl.cond.notify_all()
         self.thread.join()
-        assert self.error is None, self.error
+        assert self.thread.error is None, self.thread.error
 
 
 def _newest(viewer, held):
@@ -190,21 +188,21 @@ def test_a_held_run_shows_the_view_of_its_step_at_any_rate(server, ctl):
 def test_a_pause_in_the_hold_of_a_paced_run_has_the_step_of_the_data(server, ctl, monkeypatch):
     """The pace holds the checkpoint before the update. A pause ends that hold, and the run then has the
     step of the loss that the script sent before it."""
-    inside = threading.Event()
+    script = _Script(ctl, lambda script: _watch(script, pace=1e9))
     hold = ctl.hold
 
     def entered(*args, **kwargs):
-        inside.set()
+        script.reached.set()
         hold(*args, **kwargs)
 
     monkeypatch.setattr(ctl, "hold", entered)
 
     async def go():
         async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
-            with _Script(ctl, lambda script: _watch(script, pace=1e9)):
+            with script:
                 await v.expect(w.Views, lambda m: "loss" in {x["name"] for x in m.views})
                 await v.send(w.Subscribe(1, "loss", 1))
-                await asyncio.to_thread(inside.wait)     # a pause before the hold would hold the checkpoint
+                await asyncio.to_thread(script.reached.wait)     # a pause before the hold would hold the checkpoint
                 for step, op in ((0, {"op": "pause"}), (1, {"op": "step", "count": 1})):
                     assert (await v.control(**op)).status == "ok"
                     held = await v.state(lambda m, s=step: m.run["state"] == "paused" and m.run["step"] >= s)
@@ -232,8 +230,9 @@ def test_a_held_demo_run_has_the_probe_of_its_step(server, ctl, monkeypatch):
     name = "robust.natural"
 
     async def go():
-        async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
-            training = asyncio.create_task(asyncio.to_thread(mnist.main, [
+        # An error of the training ends the waits of the viewer.
+        async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v, asyncio.TaskGroup() as tasks:
+            training = tasks.create_task(asyncio.to_thread(mnist.main, [
                 "--mode", "app", "--device", "cpu", "--seed", "1", "--steps", str(STEPS),
                 "--probe-every", "100", "--wait", "inf",
             ]))

@@ -51,7 +51,15 @@ If WebGPU fails to start after the loader returns a handle, the element releases
 
 The element views have no WebGPU path. Thus they draw a heatmap, an image, or a point cloud at Canvas 2D speed even in a browser with WebGPU. They do not draw scenes (see `kind`).
 
+### Hub Session Choice
+
+Caliper JS and the WebAssembly views keep the current session while the hub lists it. When they need a session, they request the ID in `session=<id>` if the hub lists that ID. The requested session can be a run that ended.
+
+Without a match, the viewer chooses the newest of two or more live runs. If the start times are equal, it chooses the first one on the list. With one live run, the viewer sends no request. The [hub attaches a new viewer by default](../reference/wire-protocol.md#session-choice). This default stops after the viewer requests a session.
+
 ### Stream Reconnection
+
+When the server confirms a different session, Caliper JS subscribes again to each requested stream. A [stream ID](../reference/data-messages.md#views) belongs to one session. Thus a new session can reuse the same name and ID.
 
 If the WebSocket connection drops or fails to open, `<caliper-view>` retries indefinitely with exponential backoff from 0.5 seconds to a 30-second cap. Reconnection stops only when the server sends a final close code, when the session states its end in `BYE`, or when the client closes. After a `BYE` with the reason `shutdown` or `replaced`, the element connects again. While reconnection runs, the status dot changes to `reconnecting`, and the header shows `Reconnecting` beside a `Retry` button. A drawn view keeps its last canvas visible while an empty view shows `Reconnecting to stream…`. Click `Retry` or call `retry()` to cancel the current backoff timer and open a fresh connection at once.
 

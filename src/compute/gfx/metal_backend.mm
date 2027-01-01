@@ -440,7 +440,7 @@ public:
     // after that submit on the same queue completes when the driver ends the work, and its
     // handler releases them. The GPU cannot be stopped; the destroying thread only stops waiting.
     ~MetalBackend() override {
-        compiler.reset();
+        scenes.reset();
         if (!reap_) {
             if (!inflight_.empty()) [inflight_.back().cb waitUntilCompleted];
             return;
@@ -663,51 +663,62 @@ protected:
         return true;
     }
 
-    void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool in_use) override {
-        id<MTLBuffer> dst = buffers_[slot];
-        if (!in_use && !queued_write_pending(buffer_writes_, slot)) {
-            std::memcpy(static_cast<uint8_t*>(dst.contents) + offset, data, (size_t)size);
-            return;
+    bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                         bool in_use, std::string* error) override {
+        // The caller can keep its pool open across uploads. The command buffer retains the blit resources.
+        @autoreleasepool {
+            id<MTLBuffer> dst = buffers_[slot];
+            if (!in_use && !queued_write_pending(buffer_writes_, slot)) {
+                auto* bytes = static_cast<uint8_t*>(metal_buffer_contents((__bridge void*)dst));
+                std::memcpy(bytes + offset, data, (size_t)size);
+                return true;
+            }
+            id<MTLBuffer> staging = [device_ newBufferWithBytes:data length:(NSUInteger)size
+                                                        options:MTLResourceStorageModeShared];
+            if (staging == nil) { *error = "no staging buffer"; return false; }
+            id<MTLCommandBuffer> cb = [queue_ commandBuffer];
+            id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+            [blit copyFromBuffer:staging sourceOffset:0 toBuffer:dst destinationOffset:(NSUInteger)offset
+                            size:(NSUInteger)size];
+            [blit endEncoding];
+            [cb commit];
+            grow(buffer_writes_, slot);
+            buffer_writes_[slot] = cb;
+            return true;
         }
-        id<MTLBuffer> staging = [device_ newBufferWithBytes:data length:(NSUInteger)size
-                                                    options:MTLResourceStorageModeShared];
-        id<MTLCommandBuffer> cb = [queue_ commandBuffer];
-        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-        [blit copyFromBuffer:staging sourceOffset:0 toBuffer:dst destinationOffset:(NSUInteger)offset
-                        size:(NSUInteger)size];
-        [blit endEncoding];
-        [cb commit];
-        grow(buffer_writes_, slot);
-        buffer_writes_[slot] = cb;
     }
 
     bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
-                          uint32_t row_pitch, bool in_use, std::string*) override {
-        const MTex& t = textures_[slot];
-        if (t.shared && !in_use && !queued_write_pending(texture_writes_, slot)) {
-            [t.texture replaceRegion:MTLRegionMake2D(x, y, w, h) mipmapLevel:0 withBytes:data bytesPerRow:row_pitch];
+                          uint32_t row_pitch, bool in_use, std::string* error) override {
+        @autoreleasepool {
+            const MTex& t = textures_[slot];
+            if (t.shared && !in_use && !queued_write_pending(texture_writes_, slot)) {
+                [t.texture replaceRegion:MTLRegionMake2D(x, y, w, h) mipmapLevel:0 withBytes:data bytesPerRow:row_pitch];
+                return true;
+            }
+            // The caller gives (h - 1) row pitches and one row: no more is read from its memory.
+            const size_t tight = size_t(row_pitch) * (h - 1) + size_t(w) * format_bytes(t.format);
+            id<MTLBuffer> staging = [device_ newBufferWithLength:(NSUInteger)row_pitch * h
+                                                         options:MTLResourceStorageModeShared];
+            if (staging == nil) { *error = "no staging buffer"; return false; }
+            std::memcpy(metal_buffer_contents((__bridge void*)staging), data, tight);
+            id<MTLCommandBuffer> cb = [queue_ commandBuffer];
+            id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+            [blit copyFromBuffer:staging sourceOffset:0 sourceBytesPerRow:row_pitch
+                sourceBytesPerImage:(NSUInteger)row_pitch * h sourceSize:MTLSizeMake(w, h, 1) toTexture:t.texture
+                   destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(x, y, 0)];
+            [blit endEncoding];
+            [cb commit];
+            grow(texture_writes_, slot);
+            texture_writes_[slot] = cb;
             return true;
         }
-        // The caller gives (h - 1) row pitches and one row: no more is read from its memory.
-        const size_t tight = size_t(row_pitch) * (h - 1) + size_t(w) * format_bytes(t.format);
-        id<MTLBuffer> staging = [device_ newBufferWithLength:(NSUInteger)row_pitch * h
-                                                     options:MTLResourceStorageModeShared];
-        std::memcpy(staging.contents, data, tight);
-        id<MTLCommandBuffer> cb = [queue_ commandBuffer];
-        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-        [blit copyFromBuffer:staging sourceOffset:0 sourceBytesPerRow:row_pitch
-            sourceBytesPerImage:(NSUInteger)row_pitch * h sourceSize:MTLSizeMake(w, h, 1) toTexture:t.texture
-               destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(x, y, 0)];
-        [blit endEncoding];
-        [cb commit];
-        grow(texture_writes_, slot);
-        texture_writes_[slot] = cb;
-        return true;
     }
 
     void* on_mapped(uint32_t slot) override {
         id<MTLBuffer> b = buffers_[slot];
-        return b.storageMode == MTLStorageModePrivate ? nullptr : b.contents;   // private storage has no CPU view
+        if (b.storageMode == MTLStorageModePrivate) return nullptr;   // private storage has no CPU view
+        return metal_buffer_contents((__bridge void*)b);
     }
 
     bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) override {

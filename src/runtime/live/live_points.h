@@ -67,6 +67,7 @@ public:
     const std::string& error_detail() const { return error_detail_; }   // the layer's or runtime's words
     // A payload that the CPU cannot read is on its way back from the GPU: render() again later.
     bool pending() const;
+    bool compiling() const;
 
     // The points to draw, and, with a selection, the selected points drawn over the dimmed rest.
     // A change of dims changes the camera model. False with *why when the scene store refused it.
@@ -138,6 +139,7 @@ private:
     std::string error_detail_;
     void set_pieces(const PointsArrays& all, const PointsArrays* selected, const PointsLook& look);
     void add_rows(const PointsArrays& a, bool selection, bool dimmed, const PointsLook& look);
+    bool prepare_pieces(std::string* why);
     bool render_pieces(float pixel_scale, uint32_t clear_rgba, caliper_gfx::Serial* serial, std::string* why);
 };
 

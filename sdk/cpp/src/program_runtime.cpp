@@ -314,12 +314,13 @@ bool valid_sha256_pin(const std::string& h) {
 }
 
 bool valid_piece_dtype_expr(const std::string& expr) {
-    if (expr.empty()) return false;
+    std::set<std::string> seen;
     size_t start = 0;
     while (start <= expr.size()) {
         size_t bar = expr.find('|', start);
         const std::string tok = bar == std::string::npos ? expr.substr(start) : expr.substr(start, bar - start);
         if (tok != "f32" && tok != "i32" && tok != "u32" && tok != "u8" && tok != "u16") return false;
+        if (!seen.insert(tok).second) return false;
         if (bar == std::string::npos) break;
         start = bar + 1;
     }
@@ -541,8 +542,7 @@ bool parse_and_validate_piece(const wire::Program& msg, ProgramRecord& p, Json* 
             p.every_min = static_cast<uint32_t>(u);
         }
         if (const Json* tm = drv->find("time_ms"); tm && !tm->is_null()) {
-            if (!tm->is_number() || tm->is_bool() || !std::isfinite(tm->as_double()) || tm->as_double() <= 0.0 ||
-                tm->as_double() > static_cast<double>(CALIPER_NET_PROGRAM_TIME_MS_MAX)) {
+            if (!wire::program_time_ms_ok(*tm)) {
                 return fail(caliper_codes::kProgramOverLimits, "derive.time_ms out of range.");
             }
             p.time_ms = tm->as_double();
@@ -667,8 +667,7 @@ bool parse_and_validate_one_pass(const wire::Program& msg, ProgramRecord& p, Jso
             p.every_min = static_cast<uint32_t>(u);
         }
         if (const Json* tm = lim->find("time_ms"); tm && !tm->is_null()) {
-            if (!tm->is_number() || tm->is_bool() || !std::isfinite(tm->as_double()) || tm->as_double() <= 0.0 ||
-                tm->as_double() > static_cast<double>(CALIPER_NET_PROGRAM_TIME_MS_MAX)) {
+            if (!wire::program_time_ms_ok(*tm)) {
                 return fail(caliper_codes::kProgramOverLimits, "limits.time_ms out of range.");
             }
             p.time_ms = tm->as_double();

@@ -1088,7 +1088,7 @@ void SessionImpl::handle_subscribe(ConnId conn, const wire::Subscribe& msg) {
         }
 
         ViewRecord& vr = vit->second;
-        const double max_rate = msg.max_rate.value_or(CALIPER_NET_DEFAULT_RATE_HZ);
+        const double max_rate = subscription_rate(msg);
 
         if (vr.is_scene && vr.scene) {
             resolve_scene_request(msg.data_view, &reply);

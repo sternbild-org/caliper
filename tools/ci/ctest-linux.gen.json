@@ -4,11 +4,12 @@
       "caliper_wgsl_host",
       "caliper_wgsl_tests"
     ],
-    "-R '^(caliper_(cli|platform|feed_exit|machine_budget|renderer|system|gfx_cuda)_tests|builder_subprocess)$'": [
+    "-R '^(caliper_(cli|platform|feed_exit|machine_budget|renderer|system|gfx_cuda|gpu_skip)_tests|builder_subprocess)$'": [
       "builder_subprocess",
       "caliper_cli_tests",
       "caliper_feed_exit_tests",
       "caliper_gfx_cuda_tests",
+      "caliper_gpu_skip_tests",
       "caliper_machine_budget_tests",
       "caliper_platform_tests",
       "caliper_renderer_tests",

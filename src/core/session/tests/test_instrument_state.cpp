@@ -527,3 +527,45 @@ TEST_CASE("instrument state: the window keeps its sources and evaluations when a
         CHECK(p.steps(*h, "eval_result") == 4);
     }
 }
+
+TEST_CASE("A suspended check reveals only the draft that it drew") {
+    struct PendingHost final : CheckHost {
+        std::shared_ptr<CommandOutput::Read> read = std::make_shared<CommandOutput::Read>();
+
+        CommandOutput check_blueprint(const blueprint::Blueprint& bp, const std::vector<PanelData>& panels,
+                                      int width, int height, const BlueprintCheckOptions& options) override {
+            auto answer = CheckHost::check_blueprint(bp, panels, width, height, options);
+            read->resume = [answer = std::move(answer)] { return answer; };
+            CommandOutput out;
+            out.read = read;
+            return out;
+        }
+    };
+    auto session = open_session(fresh_dir("instrument-state-pending-check"));
+    auto host = std::make_shared<PendingHost>();
+    session->set_host(host);
+    ok(*session, "blueprint.new");
+    ok(*session, "blueprint.set_text", {{"text", kDash}, {"staged", true}});
+    auto& queue = session->queue();
+    queue.bind_to_current_thread([](auto) { return true; });
+    CommandInvocation check;
+    check.name = "blueprint.check";
+    auto result = queue.submit(check);
+    REQUIRE(queue.drain() == 1);
+    REQUIRE(host->read->resume != nullptr);
+    REQUIRE(queue.drain() == 0);
+
+    bool changed = false;
+    SUBCASE("The same draft") {}
+    SUBCASE("An edit while the check waits") {
+        ok(*session, "blueprint.set_text", {{"text", kOther}, {"staged", true}});
+        changed = true;
+    }
+    host->read->ready->store(true);
+    REQUIRE(queue.drain() == 1);
+    const auto answer = result.get();
+    REQUIRE(answer.ok);
+    CHECK(answer.result()["ok"] == true);
+    CHECK(answer.result()["revealed"] == !changed);
+    CHECK(answer.result()["staged"] == changed);
+}

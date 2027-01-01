@@ -76,6 +76,18 @@ Before a piece draws, the runtime opens a clipped, scrollable Dear ImGui child r
 
 Each live UI piece draws in a private context. Widget calls return results to the script in the same draw. The display replays complete frames, with the textures and visible overlays that belong to each frame. While the next frame is incomplete, the panel keeps the last complete frame. When data of a newer step arrives during a draw, the panel shows the complete result of that draw first, and then it draws the newer step. This order is the same during a scrub and during a live run, thus a slow panel can show an earlier step than the scene beside it. A change of the run discards the result. The runtime publishes linked state, hover, selection, and cursor updates when it accepts the complete result. A companion panel can read those updates on its next eligible draw.
 
+The first scene of an app run waits for all built-in shape programs, even those the scene does not use. This set includes the path and surface pieces for blueprint entities. The scene also waits for the key mask and the selection colormap. Each later change of the tree updates the shapes, labels, picks and highlights in the same frame. The blueprint programs can still wait for a new revision.
+
+A scene in a live piece can wait for a program while the piece still accepts input. The viewport shows **Compiling shaders** until the first revision has a result for each program. During a later compile, the last complete set of blueprint programs follows the camera, step and viewport size. A pick uses the programs that drew the scene.
+
+Before the first picture, an interactive scene shows **Rendering first frame** until each bound resource supplies a version or the runtime refuses it. The view then shows all ready shapes and programs together. A program without a valid version draws nothing. It can draw as soon as a valid version arrives. A resize does not restart this wait. A headless shot does not wait for the first resource versions.
+
+Each program keeps its parameter order and input bindings until the new revision is ready. State references and steps still use those bindings. If a source piece does not resolve, the program still reads the step at the cursor from history. When history drops a removed source, the program keeps its last version.
+
+The `draw.state` field of `program.status` shows `waiting` while the requested program compiles. Until the first draw report, the command uses the limits of the requested piece. The viewport changes the blueprint programs together when each has a result. A refusal counts as a result. The other programs draw, and the program status includes the source line when the compiler identifies it.
+
+Each refused revision sends one `refused` event, even when the previous revision also failed.
+
 ### Panel Controls
 
 When a script runs across display frames, the panel shows **Held**, the elapsed time for the current load or draw, and **Stop**. Elapsed time includes the time between browser slices. Select **Stop** to cancel the current load or draw. The panel discards unfinished results, keeps the last complete body, and shows **Stopped** with **Restart**. Select **Restart** to run the same source in a fresh Luau VM. The new VM starts with fresh script state.
@@ -695,11 +707,17 @@ When a UI piece completes a frame, the page applies its `state.set` and `cursor.
 
 ### Option and Record Types
 
-The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). Before any panel frame executes, `piece.check` rejects a field with the wrong type, a key that the type does not declare, and a value without a key. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
+The embedded `.d.luau` declarations define exact field names and types for every option table, data snapshot, and pointer input record (`src/runtime/interface_engine/ui_defs.d.luau`). Before a panel draws its first frame, `piece.check` rejects a field with the wrong type. In `CanvasInput`, `ImageInput`, and `SceneInput`, `down`, `clicked`, `double_clicked`, and `released` are `boolean` values for the left mouse button. The `buttons_down`, `buttons_clicked`, `buttons_double_clicked`, and `buttons_released` fields contain read-only `MouseButtons` tables for the `left`, `right`, and `middle` buttons.
 
 A call takes its option table or a `TensorData` table in the call, from a variable with the declared type, or from a variable with no declared type. Declare the type of the variable if the script sets a field with fixed text values after it makes the table. Declare `{ GestureMark }` or `{ TableHeaderSwatch }` for a variable that holds a list of these records.
 
-`piece.check`, `piece.update` and `piece.save` refuse an unknown key with `piece.ui_lint_invalid_options` at the place of the key. The rule reads a table in the call, a table with a declared type, and a local table that has no declared type. It also reads the fields that the script sets later in this local table. A saved piece with an unknown key still draws, and `blueprint.validate` and `blueprint.check` return the code as a warning.
+`piece.check`, `piece.update` and `piece.save` refuse an unknown key, a value without a key or text in place of an option table. They report `piece.ui_lint_invalid_options` at the line and column of the error.
+
+An overload of `plot.line`, `plot.bars` or `plot.shaded` can accept a style table as an empty list. For `plot.scatter` with a source, one option type can omit a field that the other type declares. If Luau accepts such a call, the check compares each value with the types that the field accepts. A wrong type gives the same code at the value.
+
+A saved piece with one of these errors still loads. The commands `blueprint.validate` and `blueprint.check` return the code as a warning.
+
+The rule reads a table in the call, a table with a declared type, and a local table that has no declared type. It also reads the fields that the script sets later in this local table. A source name remains valid where the call accepts a string.
 
 The rule does not read a table of type `any`, or a table with no declared type that comes from a function, a loop or a field. For these tables, some calls refuse an unknown key when they draw, and the other calls ignore it.
 

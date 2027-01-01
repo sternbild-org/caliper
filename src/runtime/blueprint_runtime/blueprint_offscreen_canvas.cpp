@@ -3,6 +3,7 @@
 
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/embed/core_lifecycle.h"
+#include "runtime/draw/scene_compiler.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/ui_scene_host.h"
 #include "runtime/renderer/host_renderer.h"
@@ -201,6 +202,8 @@ bool BlueprintOffscreen::render_step(float dt, const std::function<void(ImGuiIO&
     draw(ImRect(ImVec2(0, 0), io.DisplaySize));
     ImGui::End();
     renderer_->canvas_render();
+    // A preparation draw is never a sample or a capture.
+    if (caliper_draw::SceneCheck::pending()) return false;
     if (rgba) {
         rgba->assign((size_t)w_ * (size_t)h_ * 4, 0);
         if (!renderer_->canvas_read_pixels(rgba->data(), w_ * 4)) {

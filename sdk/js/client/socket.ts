@@ -318,6 +318,8 @@ export class SocketClient implements StreamClient {
     this.controls = null;
     this.selections.clear();
     this.audioSnapshots.clear();
+    // The server ends the old subscriptions. Another session can reuse the same view names and ids.
+    for (const s of this.subs.values()) s.sent = false;
     this.failControlReplies();
     if (had) emit(this.listeners, 'onControls', null);
   }
@@ -346,7 +348,6 @@ export class SocketClient implements StreamClient {
     this.capabilities = [];
     this.controlFlag = false;
     this.dropSessionState();
-    for (const s of this.subs.values()) s.sent = false;
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.address());

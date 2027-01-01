@@ -458,7 +458,7 @@ public:
     }
 
     ~VulkanBackend() override {
-        compiler.reset();
+        scenes.reset();
         const auto& d = *objects_->device;
         const VkResult result = d.vk.vkDeviceWaitIdle(d.device);
         if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) {
@@ -602,8 +602,10 @@ protected:
         if (!completed(last)) on_wait(last);
         return healthy(error);
     }
-    void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool) override {
+    bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                         bool, std::string*) override {
         std::memcpy(static_cast<uint8_t*>(objects_->buffers[slot].mapped) + offset, data, size_t(size));
+        return true;
     }
 
     bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
@@ -790,7 +792,7 @@ private:
 
     void record_failure(VkResult result, const char* operation) {
         if (failure_ == VK_ERROR_DEVICE_LOST) return;
-        if (result == VK_ERROR_DEVICE_LOST && compiler) compiler->device_lost();
+        if (result == VK_ERROR_DEVICE_LOST && scenes && scenes->compiler) scenes->compiler->device_lost();
         failure_ = result;
         failure_message_ = result_message(operation, result);
         if (result == VK_ERROR_DEVICE_LOST)

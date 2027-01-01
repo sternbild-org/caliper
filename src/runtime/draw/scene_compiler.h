@@ -5,6 +5,8 @@
 #include "compute/programs/pieces.h"
 
 #include <array>
+#include <atomic>
+#include <set>
 #include <functional>
 #include <memory>
 #include <string>
@@ -45,10 +47,36 @@ public:
 
 private:
     friend class SceneCompiler;
+    friend class SceneCheck;
     struct State;
     std::shared_ptr<State> state_;
 };
 using SceneTicket = std::shared_ptr<SceneCompile>;
+
+// An exact read owns all programs it encounters, including across canvas and view replacement.
+// Only its frame owner enters the scope. A worker signals the next turn through a weak event.
+class SceneCheck {
+public:
+    class Scope {
+    public:
+        explicit Scope(SceneCheck& check);
+        ~Scope();
+        Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
+    private:
+        SceneCheck* previous_;
+    };
+
+    explicit SceneCheck(std::shared_ptr<std::atomic_bool> ready) : ready_(std::move(ready)) {}
+    static void prepare(const SceneTicket&, bool interactive);
+    static bool pending();
+
+private:
+    static thread_local SceneCheck* current_;
+    std::shared_ptr<std::atomic_bool> ready_;
+    std::set<SceneTicket> pins_;
+    bool waiting_ = false;
+};
 
 class SceneCompiler final : public caliper_gfx::CompileService {
 public:
@@ -58,6 +86,9 @@ public:
     SceneTicket request(std::string key, Build build);
     // The generated shader table and all its referenced storage have static lifetime.
     SceneTicket generated(const caliper_gfx::ProgramDesc& program);
+    // All views of a device share the initial requests, including refusals.
+    bool prepare_scene(const std::function<std::vector<SceneTicket>()>& shapes,
+                       const caliper_gfx::ProgramDesc* programs, bool interactive);
     void device_lost() override;
     void join();
 
@@ -66,7 +97,17 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Generated compute programs share the same ticket until their owner releases the handles.
+struct SceneCompute {
+    SceneTicket ticket;
+    std::string error;
+    bool prepare(caliper_gfx::Backend&, const caliper_gfx::ProgramDesc&,
+                 caliper_gfx::Program&, caliper_gfx::Pipeline&);
+};
+
 // The backend owns the service. A view drops its ticket to withdraw from a shared compile.
 SceneCompiler* scene_compiler(caliper_gfx::Backend& backend);
+// Draws on the recording backend use its own commands unless it has a compiler.
+SceneCompiler* draw_compiler(caliper_gfx::Backend& backend);
 
 }  // namespace caliper_draw

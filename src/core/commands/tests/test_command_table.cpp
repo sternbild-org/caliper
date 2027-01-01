@@ -178,6 +178,49 @@ TEST_CASE("the flags follow the design page") {
         if (d.destructive) CHECK(d.mutates);
 }
 
+TEST_CASE("handlers receive whole decimals as integers only at integer arguments") {
+    auto check = [](const char* name, const json& expected) {
+        CAPTURE(name);
+        // Submit each integer in decimal form. Keep number fields such as fill as decimals.
+        json fields = expected.flatten();
+        for (auto& field : fields)
+            if (field.is_number_integer()) field = field.get<double>();
+        cb::CommandInvocation inv;
+        inv.name = name;
+        inv.args = fields.unflatten();
+        cb::CommandRegistry registry;
+        json seen;
+        REQUIRE(registry.add(*cb::find_command_descriptor(name), [&](const cb::CommandContext& ctx) {
+            seen = ctx.invocation.args;
+            return cb::CommandOutput::ok(json::object());
+        }).ok());
+        const auto reply = registry.invoke(inv);
+        INFO(reply.error.message);
+        // JSON equality alone treats 1.0 and 1 as equal.
+        CHECK(seen.dump() == expected.dump());
+    };
+    check("run.logs", {{"run", "train-1"}, {"lines", 1}});
+    check("run.pause", {{"op", "step"}, {"count", 1}});
+    check("events.wait", {{"job", 1}, {"cursor", 2}, {"limit", 3}});
+    check("page.snapshot", {{"cursor_step", 1}});
+    check("chat.get", {{"since", 1}});
+    check("chat.answer", {{"item", 1}, {"option", "first"}});
+    check("blueprint.check", {{"gestures", {{{"op", "wait"}, {"frames", 2}}}}, {"sizes", {{640, 480}}}});
+    check("piece.copy", {{"name", "points"}, {"version", 1}});
+    check("piece.remove", {{"name", "points"}, {"version", 1}});
+    check("intervene.set", {{"point", "blocks.0.attn#3"}, {"from_step", 1}, {"until_step", 2},
+                            {"positions", {0, 1}}, {"feature", 2}, {"source_position", 3}});
+    const auto& commands = cb::command_table();
+    const auto trace = std::find_if(commands.begin(), commands.end(), [](const auto& command) {
+        return command.name.rfind("trace.", 0) == 0 && command.args.at("properties").contains("max_edges");
+    });
+    REQUIRE(trace != commands.end());
+    check(trace->name.c_str(), {{"batch_size", 1}, {"max_edges", 2}, {"max_nodes", 3}, {"max_targets", 4},
+                                {"max_n_logits", 5}, {"update_interval", 6}, {"request_id", 7}});
+    check("run.eval", {{"tag", 1}, {"shape", {1, 1, 1, 2}}, {"values", {1.0, 0.5}},
+                       {"expand", {{"occlude", {{"size", 1}, {"stride", 1}, {"fill", 0.0}}}}}});
+}
+
 TEST_CASE("a registry of the table refuses unbound commands but checks their arguments first") {
     cb::CommandRegistry registry;
     REQUIRE(registry.add_all(cb::command_table()).ok());
@@ -484,4 +527,26 @@ TEST_CASE("run.eval schema states that input values and fill use the model input
         CHECK(desc->find("mnist") == std::string::npos);
     }
     CHECK(cb::command_table_json_text().find(kInputSpaceSentence) != std::string::npos);
+}
+
+TEST_CASE("piece commands accept each tensor type only once per input") {
+    for (const char* name : {"piece.check", "piece.update", "program.create"}) {
+        CAPTURE(name);
+        const auto& schema = cb::find_command_descriptor(name)->args;
+        const char* field = std::strcmp(name, "program.create") == 0 ? "inline" : "piece";
+        json args = {{field, {{"name", "rows"}, {"inputs", {{{"name", "w"}, {"kind", "tensor"}}}}}}};
+        if (schema.at("properties").contains("id")) args["id"] = "rows";
+        auto check = [&](const char* dtype) {
+            args[field]["inputs"][0]["dtype"] = dtype;
+            return cb::validate_command_value(schema, args);
+        };
+        CHECK(check("f32|i32").ok());
+        CHECK(check("u8|u16|i32|u32|f32").ok());
+        for (const char* dtype : {"f32|f32", "u8|i32|u8", "u32|u16|f32|u16"}) {
+            CAPTURE(dtype);
+            const auto result = check(dtype);
+            CHECK(result.code == "command.invalid_args");
+            CHECK(result.where == std::string("args.") + field + ".inputs[0].dtype");
+        }
+    }
 }

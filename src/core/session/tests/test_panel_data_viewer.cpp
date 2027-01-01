@@ -1391,3 +1391,17 @@ TEST_CASE("panel.data: the state of the run gives the text of a source without d
     json complete = panel_data_result(bp, pd, 1, {}, true, "paused");
     CHECK(complete["source_gate"]["detail"] == "1 of 1 sources are ready.");
 }
+
+TEST_CASE("whole decimal indices and items select the same item of a UI panel as integers") {
+    auto s = open_session(fresh_dir("ui-whole-pick"));
+    ok(*s, "blueprint.new");
+    ok(*s, "blueprint.set_text", {{"text", read_text(fixture_path("piece-interface.blueprint.toml"))}});
+    for (const auto* key : {"index", "item"}) {
+        const auto pick = [&](json value) {
+            return ok(*s, "selection.set", {{"panel", "inspector"}, {key, value}}).at("fields");
+        };
+        const json expected = pick(1);
+        REQUIRE(expected.at("index") == 1);
+        CHECK(pick(1.0) == expected);
+    }
+}

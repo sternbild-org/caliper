@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import type { CaliperReplay } from '../docs-embed.js';
 import { decode, encode } from '../protocol/codec.js';
 import {
   KIND_IDS, PROTOCOL_MINOR_3_2, SNAP_AUTO_VMAX, SNAP_AUTO_VMIN,
@@ -469,47 +470,39 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
     expect(Buffer.compare(shotFirst, shotLast)).not.toBe(0);
     expect(differingPixels(shotFirst, shotLast)).toBeGreaterThan(0);
 
-    // Play advances one recorded step on every display frame. A frame counter that starts in the
-    // same task as Play runs before the playback callback on each frame, so the counts match.
-    const startIndex = await page.evaluate(() => {
-      const w = window as unknown as { frameCount: number; frameId: number };
-      w.frameCount = 0;
-      const count = () => {
-        w.frameCount++;
-        w.frameId = requestAnimationFrame(count);
-      };
-      w.frameId = requestAnimationFrame(count);
-      const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
-      (el.shadowRoot!.querySelector('.play') as HTMLButtonElement).click();
-      return el.debugState().stepIndex;
-    });
-    // Play from the last step starts again at the first step.
-    expect(startIndex).toBe(0);
-    // Check the first advance and the next one that playback schedules itself.
-    await page.waitForFunction(() => (window as unknown as { frameCount: number }).frameCount >= 2, null);
-    const played = await page.evaluate(() => {
-      const w = window as unknown as { frameCount: number; frameId: number };
-      const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
-      const s = el.debugState();
-      cancelAnimationFrame(w.frameId);
-      (el.shadowRoot!.querySelector('.play') as HTMLButtonElement).click();
-      return { frames: w.frameCount, stepIndex: Number(s.stepIndex), playing: s.playing, paused: !el.debugState().playing };
-    });
-    expect(played.playing).toBe(true);
-    expect(played.stepIndex).toBe(played.frames);
+    // The driver can resume after the last step. Act on the next step in the page,
+    // before another playback callback can run. The source test drives each callback.
+    const playUntilStep = (control: 'pause' | 'reset') => page.evaluate(async (control) => {
+      const el = document.querySelector<CaliperReplay>('caliper-replay')!;
+      const source = el.source!;
+      const play = el.shadowRoot!.querySelector<HTMLButtonElement>('.play')!;
+      play.click();
+      const start = source.stepIndex;
+      await new Promise<void>((resolve) => {
+        const unsubscribe = source.onTimeline(() => {
+          if (source.stepIndex === start) return;
+          unsubscribe();
+          resolve();
+        });
+      });
+      const advanced = el.debugState();
+      const button = control === 'pause' ? play : el.shadowRoot!.querySelector<HTMLButtonElement>('.reset')!;
+      button.click();
+      return { start, advanced, paused: !source.playing };
+    }, control);
+
+    // Play from the last step starts again at the first step. Pause holds the next step.
+    const played = await playUntilStep('pause');
+    expect(played.start).toBe(0);
+    expect(played.advanced.playing).toBe(true);
+    expect(played.advanced.stepIndex).toBe(1);
     expect(played.paused).toBe(true);
 
-    // Reset during playback pauses, returns to the first step, and clears the views back to their
-    // first-step state: the series hold one value again, and every view reports what it did on load.
-    await page.evaluate(() => (document.querySelector('caliper-replay')!.shadowRoot!.querySelector('.play') as HTMLButtonElement).click());
-    await page.waitForFunction((target) => {
-      const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
-      return Number(el.debugState().stepIndex) > target;
-    }, played.stepIndex);
-    const beforeReset = await page.evaluate(() => (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState());
+    // Resume from the paused step and reset during playback.
+    const { start, advanced: beforeReset } = await playUntilStep('reset');
+    expect(start).toBe(played.advanced.stepIndex);
     expect(beforeReset.playing).toBe(true);
-    expect(Number(beforeReset.stepIndex)).toBeGreaterThan(played.stepIndex);
-    await page.evaluate(() => (document.querySelector('caliper-replay')!.shadowRoot!.querySelector('.reset') as HTMLButtonElement).click());
+    expect(beforeReset.stepIndex).toBe(start + 1);
     const updatesBeforeReset = (beforeReset.views as ViewState[]).map((v) => Number(v.wasmStats.updates));
     const framesBeforeReset = (beforeReset.views as ViewState[]).map((v) => Number(v.wasmStats.frames));
     const resetState = await waitReplayStepDrawn(page, updatesBeforeReset, framesBeforeReset);

@@ -1973,6 +1973,7 @@ status = "active"
 class = "input_safety"
 value = 0.01
 copies = [
+    { file = "src/protocol/net/wire_programs.cpp", pattern = '^constexpr double kProgramTimeMsMin = (?P<value>[0-9.]+);$' },
     { file = "src/compute/programs/sandbox.cpp", pattern = '\*l\.time_ms >= (?P<value>[0-9.]+) &&' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^TIME_MS_MIN, TIME_MS_MAX = (?P<value>[0-9.]+),' },
     { file = "registry/commands.toml", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },

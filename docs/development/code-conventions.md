@@ -269,6 +269,8 @@ In Python and TypeScript, use module declarations for literal assignments, signa
 
 Never take a fact from a comment, a docstring or the body of a function, method or getter. This rule includes return values, local constants and help text. It also applies to temporary checks. The [Module Map](module-map.md) reader alone uses the top comment or the module docstring as the only source of the purpose and the contract of a component.
 
+The manifest reader takes the MNIST exemplar names from the instrument manifests in `examples/mnist/instruments/`. If the folder contains no manifests, the reader reports an error.
+
 Use a generated block when the source supplies all cells. Use a checked block when you must add prose. Put each marker on a separate line with the table between the two markers.
 
 <!-- fragment: Supply a reader name, a block name and the table between each pair of markers. -->

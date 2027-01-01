@@ -5,6 +5,7 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
 #include "runtime/interface_engine/ui_render_owner.h"
+#include "runtime/ui/frame_textures.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -27,6 +28,9 @@ public:
         UiImageTexturePool& images;
         ImGuiContext& display;
         std::map<ImTextureData*, ImTextureData*>& bindings;
+        // Receives the scene textures of the private frame. The worker ends its context
+        // on its own thread, and only the display thread can release a texture.
+        FrameTextures& scene_textures;
     };
     using Request = std::function<void(Renderer&)>;
 

@@ -202,7 +202,7 @@ The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (
 
 The required `linux` job also runs the [Caliper Py selection](testing.md#merge-run). The `test-python` action uses the Torch version from Build and a separate cache for each runner OS and architecture. The job builds `_live`, `_netio` and `_producer` with this interpreter because `sender` uses a separate checkout. The tests use the local `caliper` executable for the hub.
 
-The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
+The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU. There `caliper_gpu_skip_tests` checks the record of a refused GPU context. The local Linux gate checks CUDA and Vulkan.
 
 ## Sanitizer Workflow
 

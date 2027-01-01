@@ -2003,6 +2003,8 @@ struct ProgramHost {
 std::vector<caliper_builder::ProgramStatus> drawn_items(const caliper_draw::DrawHost& host) {
     std::vector<caliper_builder::ProgramStatus> out;
     for (const auto& [id, s] : host.status()) {
+        // A release from review has no draw report yet. The pin supplies the limits.
+        if (s.state == caliper_draw::DrawState::waiting) continue;
         caliper_builder::ProgramStatus st;
         st.id = id;
         st.kind = "piece";
@@ -2883,6 +2885,7 @@ struct BlueprintRuntime::UiPanelStates {
     std::shared_ptr<const caliper_builder::EvaluationFrame> evaluations;
     stroke::History::Submit submit_evaluation;
     bool checked_stroke = false;
+    stroke::UnsupportedPin unsupported_pin;
     std::string stroke_attachment;
     std::shared_ptr<const caliper_builder::StrokeInputs> stroke_inputs;
 #endif
@@ -3031,6 +3034,7 @@ struct BlueprintRuntime::UiPanelStates {
         }
         stroke.reset();
         checked_stroke = false;
+        unsupported_pin = {};
 #endif
         // Revoke renderer loans before any source, evaluator or view goes away.
         hosts.clear();
@@ -4593,7 +4597,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         ui_states_->stroke_attachment != run_attachment()))
         ui_states_->retire_live();
     if (ui_states_->live && (history_ || ui_states_->evaluations) && !blueprint_preview_ && previews_.empty() && !ui_states_->checked_stroke) {
-        if (auto group = stroke::Bindings::from(shown)) {
+        if (auto group = stroke::Bindings::from(shown, &ui_states_->unsupported_pin)) {
             // An individual preview can leave an ordinary draw in flight. It
             // must not supply the first inputs or pixels of a new group.
             for (const auto& [id, program] : group->programs) {
@@ -5046,7 +5050,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     has_programs = true;
                     const auto ds = draw_statuses.find(p.id);
                     if (ds == draw_statuses.end()) continue;
-                    if (ds->second.frames > 0) scene_drawn = true;
+                    if (ds->second.frames > 0 || ds->second.state == caliper_draw::DrawState::stopped ||
+                        ds->second.resource_step >= 0) scene_drawn = true;
                     if (ds->second.state == caliper_draw::DrawState::compiled ||
                         ds->second.state == caliper_draw::DrawState::running)
                         scene_compiled = true;
@@ -5065,7 +5070,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 PanelProgress p = panel_progress_from_json(run_prog, run_elapsed, !empty_or_placeholder);
                 if (p.active) e.view.progress = std::move(p);
             }
-            if (!e.view.progress && waiting_first_frame) {
+            // The scene draws its own wait until the first revision has all its results.
+            const auto* view = has_programs ? scene_view_of(lp.id) : nullptr;
+            if (view && view->compiling()) e.view.progress.reset();
+            else if (!e.view.progress && waiting_first_frame) {
                 PanelProgress p;
                 p.active = true;
                 if (!refused_msg.empty()) {
@@ -5343,6 +5351,11 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             // frame while newer data is pending, or else a complete frame or an explicit state.
             const ViewLoading::Reports reported = ViewLoading::reports();
             e.view.command_notice = {};
+#if CALIPER_WITH_BUILDER
+            // The pin belongs to the displayed program. A preview can use a different version.
+            if (!blueprint_preview_ && !preview && ui_states_->unsupported_pin.panel == lp.id)
+                e.view.command_notice = {PanelStateKind::error, "Unsupported pin", ui_states_->unsupported_pin.pin};
+#endif
             if (const auto refusal = ui_states_->command_refusal(lp.id, displayed_frame())) {
                 const auto& [command, error] = *refusal;
                 e.view.command_notice = {PanelStateKind::error, refused_label(command), refused_reason(error)};

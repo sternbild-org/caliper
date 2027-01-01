@@ -407,9 +407,11 @@ bool WebGpuBackend::on_create_buffer(uint32_t slot, const BufferDesc& d, std::st
     return true;
 }
 
-void WebGpuBackend::on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool) {
+bool WebGpuBackend::on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                                    bool, std::string*) {
     Buf* b = at(buffers_, slot);
     if (b && b->buffer) wgpuQueueWriteBuffer(queue_, b->buffer, offset, data, size_t(size));
+    return true;
 }
 
 void* WebGpuBackend::on_mapped(uint32_t) { return nullptr; }

@@ -597,6 +597,10 @@ struct Session::Impl {
     CommandOutput blueprint_get(const CommandContext& ctx);
     CommandOutput blueprint_validate(const CommandContext& ctx);
     CommandOutput blueprint_check(const CommandContext& ctx);
+    CommandOutput finish_blueprint_check(CommandOutput host_out, const blueprint::Blueprint& s,
+                                         nlohmann::json lint, bool schema_valid, bool checking_open,
+                                         bool reveal, std::uint64_t checked_doc_id,
+                                         const std::string& checked_toml, CommandOrigin origin);
     BlueprintEdit edit_blueprint(const blueprint::Blueprint& s, const std::string& name, nlohmann::json& args);
     Error use_own_program_ids(nlohmann::json& args) const;
     CommandOutput blueprint_edit(const CommandContext& ctx);

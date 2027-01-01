@@ -10,6 +10,35 @@
 
 namespace {
 
+// The session keeps its subscriptions private. C++ does not check access for a name in an explicit instantiation,
+// thus the rate case reads them and the library needs no member for the test.
+template <class Key, auto Member>
+struct PrivateMember {
+    friend auto private_member(Key) { return Member; }
+};
+struct RunState {
+    friend auto private_member(RunState);
+};
+struct StateLock {
+    friend auto private_member(StateLock);
+};
+struct Subscriptions {
+    friend auto private_member(Subscriptions);
+};
+template struct PrivateMember<RunState, &Run::impl_>;
+using State = std::remove_reference_t<decltype(*(std::declval<Run&>().*private_member(RunState{})))>;
+template struct PrivateMember<StateLock, &State::mu_>;
+template struct PrivateMember<Subscriptions, &State::subs_>;
+
+// The maximum rate that the session holds for the subscription with this number.
+std::optional<double> stored_rate(Run& run, uint32_t sub) {
+    State& state = *(run.*private_member(RunState{}));
+    std::lock_guard<std::mutex> lock(state.*private_member(StateLock{}));
+    for (const auto& [key, held] : state.*private_member(Subscriptions{}))
+        if (key.second == sub) return held.max_rate;
+    return std::nullopt;
+}
+
 // The thread of the script in a case. At the end of the case, also after a failed check, the viewers and the run close
 // before the join, because the run can hold the thread at a step.
 struct ScriptThread {
@@ -372,6 +401,46 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     sess.close();
 }
 
+TEST_CASE("Scene and data subscriptions use the same maximum rate") {
+    // The subscribe rule in data-view-messages.md keeps lower rates and caps higher rates at the declared maximum.
+    Run session;
+    caliper::ServeOptions options;
+    options.port = 0;
+    options.script = "rate_test";
+    session.serve(options);
+    session.scene("scene", true);
+    const std::vector<float> weights = {1.0f, 2.0f};
+    session.show(caliper::TensorView::from_vector(weights, {1, 2}), "weights");
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(session.stream_url()));
+
+    constexpr double limit = CALIPER_NET_LIMIT_RATE_HZ;
+    const std::pair<std::optional<double>, double> rates[] = {
+        {std::nullopt, CALIPER_NET_DEFAULT_RATE_HZ}, {limit / 2, limit / 2}, {limit, limit}, {limit * 2, limit}};
+    uint32_t sub = 0;
+    for (const auto& [asked, expected] : rates) {
+        for (const char* view : {"scene", "weights"}) {
+            wire::Subscribe message;
+            message.sub = ++sub;
+            message.view = view;
+            message.request_id = sub;
+            message.max_rate = asked;
+            REQUIRE(viewer.send(message));
+            wire::ViewReply reply;
+            REQUIRE(viewer.wait_for<wire::ViewReply>(
+                &reply, [&](const wire::ViewReply& r) { return r.request_id == sub; }));
+            REQUIRE(reply.error.is_null());
+            CAPTURE(view);
+            CAPTURE(expected);
+            const std::optional<double> held = stored_rate(session, sub);
+            REQUIRE(held.has_value());
+            CHECK(*held == expected);
+        }
+    }
+    viewer.close();
+    session.close();
+}
+
 TEST_CASE("a newer class table replaces the one that waits for a subscriber") {
     WatchedScene watched;
     watched.fill();
@@ -429,16 +498,14 @@ TEST_CASE("the newest update of an entity part waits until the subscription can 
     watched.point("dust", 1);
     watched.point("dust", 2);
     watched.point("dust", 3);
-    // The time between two pings is longer than the interval of the subscription. Thus the second ping ends a wait for
-    // an update that does not come.
-    double newest = 0.0;
-    for (int pings = 0; newest != 3.0 && pings < 2;) {
-        caliper_test::ReceivedFrame frame;
-        REQUIRE(watched.viewer.wait_for_any(&frame));
-        if (std::holds_alternative<wire::Ping>(frame.msg)) ++pings;
-        if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) newest = u->params.find("radius")->as_double();
-    }
-    CHECK(newest == 3.0);
+    // Each point advances the scene sequence, even when the sender replaces a queued update.
+    wire::SceneUpdate newest;
+    REQUIRE(watched.viewer.wait_for<wire::SceneUpdate>(&newest, [](const auto& update) { return update.seq == 3; }));
+    CHECK(newest.path == "dust");
+    CHECK(newest.part == CALIPER_NET_PART_POINTS);
+    const Json* radius = newest.params.find("radius");
+    REQUIRE(radius);
+    CHECK(radius->as_double() == 3.0);
 }
 
 TEST_CASE("each of two subscriptions of a connection receives a batch of a scene as a whole") {

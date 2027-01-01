@@ -25,6 +25,7 @@ from net_cases import mode as mode
 from net_cases import server as server
 from net_cases import viewer_closed as viewer_closed
 from net_helpers import RawViewer
+from run_thread import RunThread
 
 import caliper
 from caliper import _net
@@ -255,12 +256,15 @@ def test_last_close_has_one_record_for_each_end(mode, end, monkeypatch, request)
             viewer.send(w.Ping(7))
             viewer.expect(lambda m: isinstance(m, w.Pong), "PONG")       # the server has no output left
         if end == "completed":
-            closing = threading.Thread(target=server.close)
+            # A failed close cannot send the frame that ends the viewer's read.
+            closing = RunThread(server.close, lambda: viewer.s.shutdown(socket.SHUT_RD))
             closing.start()
-            while viewer.next() is not None:
-                pass
-            viewer.send_close(1001, "answer")
-            closing.join()
+            try:
+                while viewer.next() is not None:
+                    pass
+                viewer.send_close(1001, "answer")
+            finally:
+                closing.join()
         elif end == "peer":
             viewer.send_close(1001, "the page closed")       # and keep the TCP connection
         elif end == "lost":
@@ -309,15 +313,18 @@ def test_no_call_reaches_the_ring_after_a_close_starts(server, monkeypatch):
         return handed_over(busy)
 
     monkeypatch.setattr(server, "_handed_over", hold)
-    closer = threading.Thread(target=server.close)
+    # A failed close can exit before the pump calls hold.
+    closer = RunThread(server.close, held.set)
     closer.start()
-    held.wait()                              # the pump saw the close and has not ended it
-    routed = caliper._ROUTES.series_tap(), server._route in caliper._ROUTES.current()
-    caliper.series(x.mean(), name="loss")
-    caliper.series(1.0, name="late")
-    accepted = server.ring.series["loss"].accepted, "late" in server.ring.series
-    trained.set()
-    closer.join()
+    try:
+        held.wait()
+        routed = caliper._ROUTES.series_tap(), server._route in caliper._ROUTES.current()
+        caliper.series(x.mean(), name="loss")
+        caliper.series(1.0, name="late")
+        accepted = server.ring.series["loss"].accepted, "late" in server.ring.series
+    finally:
+        trained.set()
+        closer.join()
     assert routed == (None, False)
     assert accepted == (before, False)
     assert server.closed

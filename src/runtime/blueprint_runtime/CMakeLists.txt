@@ -99,6 +99,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_blueprint_offscreen_canvas.cpp
         tests/test_offscreen_panel_renderer.cpp
         tests/test_panel_render.cpp
+        tests/test_scene_publication.cpp
         tests/test_blueprint_shot.cpp
         tests/test_blueprint_pixels.cpp
         tests/test_blueprint_entities.cpp

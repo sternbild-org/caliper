@@ -143,7 +143,7 @@ For any CPU tensor, the bridge stages pixels through host memory. The native bri
 
 A local Python session uses shared snapshot slots when the CUDA device supports pageable memory access and uses host page tables. The Linux wheel supplies the POSIX client. Caliper reserves space for each view and touches its data pages before PyTorch imports the slots. A DLPack `kDLCUDA` tensor uses the address of its slot in the mapping on the source tensor's CUDA device.
 
-The producer uses `copy_` and `aminmax` to write the snapshot and its range on the calling thread's CUDA stream. The publisher polls a `torch.cuda.Event` on that stream and publishes the slot after completion. A CPU reader in another process can then read the shared bytes. An unsupported CUDA device skips the local snapshot. An active network route still takes its own snapshot.
+The producer writes the snapshot and its range with PyTorch operations on the calling thread's CUDA stream. The publisher polls a `torch.cuda.Event` on that stream and publishes the slot after completion. A CPU reader in another process can then read the shared bytes. An unsupported CUDA device skips the local snapshot. An active network route still takes its own snapshot.
 
 A [GPU program](../agents/gpu-programs.md#linux-cuda-inputs) of a Linux script reads each CUDA input at its own address, with no copy and no special allocation. Its outputs are in host memory that the script registers with CUDA.
 

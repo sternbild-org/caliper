@@ -34,6 +34,7 @@
 // dimmed. Without a sink a selection stays in the view.
 #include "runtime/live/live_views_draw.h"
 #include "runtime/embed/embed_core.h"
+#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/live/live_images.h"
 #include "runtime/live/live_plots.h"
 #include "runtime/live/live_panel_chrome.h"
@@ -231,6 +232,11 @@ void draw_points(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     }
     if (!v.panel.render(core, v, sc, clear)) ImGui::TextUnformatted("points draw refused by the graphics layer (see log)");
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (sc->compiling() && !sc->imgui_texture()) {
+        caliper_ui::draw_scene_wait(dl, p0, {p0.x + avail.x, p0.y + avail.y}, {}, true);
+        ImGui::End();
+        return;
+    }
     // 3-D: the box's back layer under the points, its front layer over them.
     float bx[6];
     const bool boxed = v.buffers.dimensions() == 3 &&

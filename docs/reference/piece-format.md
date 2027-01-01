@@ -44,7 +44,7 @@ Keys of each `[[inputs]]` entry for derive tensors and draw buffer inputs.
 |---|---|---|---|
 | `name` | `string` | Yes | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `kind` | `string` | Yes | enum: `tensor`, `buffer` |
-| `dtype` | `string` | No | pattern `^(f32|i32|u32|u8|u16)(\|(f32|i32|u32|u8|u16)){0,4}$` |
+| `dtype` | `string` | No | pattern `^(f32|i32|u32|u8|u16)(\|(f32|i32|u32|u8|u16)){0,4}$`; pattern `^(?!(?:\w+\|){0,3}(\w+)\|(?:\w+\|){0,3}\1\b)` |
 | `rank_min` | `integer` | No | range `0` to `8` |
 | `rank_max` | `integer` | No | range `0` to `8` |
 | `element` | `string` | No | enum: `f32`, `i32`, `u32`, `vec2&lt;f32&gt;`, `vec4&lt;f32&gt;`, `vec2&lt;u32&gt;`, `vec4&lt;u32&gt;`, `u8`, `u16` |
@@ -280,7 +280,7 @@ The settle check uses the component budget for a library panel or control.
 | `piece.ui_lint_raw_color` | `kPieceUiLintRawColor` | UI static check | A UI piece uses a constant color instead of a theme token. |
 | `piece.ui_lint_raw_spacing` | `kPieceUiLintRawSpacing` | UI static check | A UI piece uses a pixel constant instead of a spacing token. |
 | `piece.ui_lint_manual_drag` | `kPieceUiLintManualDrag` | UI static check | A UI piece keeps handle or region capture state instead of a host gesture. |
-| `piece.ui_lint_invalid_options` | `kPieceUiLintInvalidOptions` | UI static check | table in ui.luau with a key that its declared type does not have, or with a value without a key |
+| `piece.ui_lint_invalid_options` | `kPieceUiLintInvalidOptions` | UI static check | undeclared key, value without a key, text in place of a table or wrong field type in a plot style in ui.luau |
 | `piece.ui_lint_baked_data` | `kPieceUiLintBakedData` | UI static check | table literal embeds more than 128 numeric constants instead of reading live tensors or calling run.eval |
 | `piece.ui_lint_text_clipped` | `kPieceUiLintTextClipped` | UI offscreen layout check | rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance |
 | `piece.ui_lint_text_overlap` | `kPieceUiLintTextOverlap` | UI offscreen layout check | two distinct rendered text items in a UI panel collide with overlapping bounding boxes |

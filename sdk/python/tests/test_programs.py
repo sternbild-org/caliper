@@ -736,24 +736,27 @@ def stop(name):
 def close(first=port.close):
     if order:
         ready.wait()
-    signalled.set()
     stop(stop_close)
+    signalled.set()
     if not stop_wait:
         closing.set()
     first()
 
-def wake(first=server._wake_end, hold=threading.Event().wait):
+def wake(first=server._wake_end):
     first()
     if order == "signal first" and not ready.is_set():
         ready.set()
-        hold()                                      # the signal of the close ends it
+        signalled.wait()
 
 def ended(wait=server._ended.wait):
-    if stop_wait and signalled.is_set() and not closing.is_set():
-        closing.set()
-        stop(stop_wait)
     if order == "wait first":
         ready.set()
+    if stop_wait and not closing.is_set():
+        # A signal can reach a worker or arrive before the main thread blocks.
+        # In either case the event wakes the main thread to handle the signal.
+        signalled.wait()
+        closing.set()
+        stop(stop_wait)
     wait()
 
 class Last:
@@ -1547,6 +1550,46 @@ def test_activation_hooks_stay_while_another_program_needs_them(monkeypatch):
         assert not net.fc._forward_hooks and not P._ACT_HOOKS
     finally:
         P._PROGS.clear()
+        P.detach()
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_paused_refusal_releases_unused_activation(monkeypatch, shared):
+    net = Net()
+    net.register_buffer("extra", torch.ones(1))
+    controls = SimpleNamespace(wait_paused_fence=lambda fence: True, can_run_paused=lambda: True)
+    monkeypatch.setattr(P, "_prepare", lambda *args: None)
+    seen = []
+
+    def activation():
+        return len(net.fc._forward_hooks), "fc" in P._ACT_HOOKS, "fc" in P._ACTS
+
+    def observe(item):
+        if item["state"] == "refused":
+            seen.append((item["error"]["code"], activation()))
+
+    def install(name, second):
+        decl = {"inputs": [{"var": "a", "source": "live:fc.act"}, {"var": "b", "source": second}],
+                "output": {"kind": "pixels", "width": 1, "height": 1}}
+        assert P.install(name, decl, "")["state"] == "waiting"
+
+    P.attach(net, None)
+    P.listeners.append(observe)
+    try:
+        install("first", "live:extra")
+        if shared:
+            install("second", "live:fc.weight.grad")
+        net(torch.ones(1, net.fc.in_features))
+        assert activation() == (1, True, True)
+        del net.extra
+        P.PausedPrograms(1).service(controls)
+        expected = (1, True, True) if shared else (0, False, False)
+        assert seen == [(P.PROGRAM_UNKNOWN_INPUT, expected)]
+        if shared:
+            P.remove("second")
+            assert activation() == (0, False, False)
+    finally:
+        P.listeners.remove(observe)
         P.detach()
 
 

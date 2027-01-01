@@ -7,6 +7,8 @@ from decimal import Decimal
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from tools.boundaries.check_test_design import CPP_STRING
+from tools.boundaries.native_source import strip_comments
 from tools.docs.generate_piece_reference import SCHEMA_REL
 from tools.docs.readers import Table
 from tools.registry import registry as program
@@ -150,7 +152,9 @@ def read(name: str, root: Path) -> Table:
     kind, _, family = name.partition(" ")
     if name == "resources":
         source = "src/agent/mcp/resources.h"
-        header = (root / source).read_text(encoding="utf-8")
+        header = strip_comments((root / source).read_text(encoding="utf-8"))
+        # Resource values use ordinary strings. A raw string can contain a whole declaration.
+        header = CPP_STRING.sub(lambda m: " " if m[0].startswith('R"') else m[0], header)
         declarations = re.findall(
             r'^constexpr const char\* \w+Uri(?:Prefix)? = "([^"]+)";', header, re.M)
         table = Table(("URI or Prefix",), [(uri,) for uri in declarations], [source], {"URI or Prefix"})

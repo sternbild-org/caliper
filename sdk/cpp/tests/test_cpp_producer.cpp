@@ -7,6 +7,7 @@
 #include <caliper/caliper.hpp>
 
 #include "caliper/live_net.h"
+#include "program_runtime.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/base/sha256.h"
@@ -230,6 +231,52 @@ std::string stderr_of(const std::function<void()>& call) {
 
 }  // namespace
 
+TEST_CASE("program and derive declarations require at least the minimum time_ms before compilation") {
+    // An unpublished input keeps valid declarations in the waiting state before any device access.
+    wire::Program program;
+    Json* limits = nullptr;
+    SUBCASE("one pass") {
+        program = make_confusion_program(1);
+        limits = &program.declaration.set("limits", Json::object());
+    }
+    SUBCASE("derive half") {
+        program.op = CALIPER_NET_PROGRAM_SET;
+        program.id = "probe";
+        program.piece = Json::object();
+        program.bind.set("w", "live:weights");
+        program.derive = "@compute @workgroup_size(1) fn run() {}";
+        program.manifest.set("inputs", Json::array()).push(Json::object()).set("name", "w");
+        limits = &program.manifest.set("derive", Json::object());
+        limits->set("passes", Json::array()).push(Json::object()).set("entry", "run");
+    }
+
+    Json reply;
+    caliper::detail::ProgramManager manager;
+    caliper::detail::ProgramCallbacks callbacks;
+    callbacks.peer_may_control = [](caliper_net::ConnId) { return true; };
+    callbacks.send_peer = [&](caliper_net::ConnId, const wire::Message& message) {
+        const auto& state = std::get<wire::ProgramState>(message);
+        REQUIRE(state.programs.size() == 1);
+        reply = state.programs.at(0);
+    };
+    manager.set_callbacks(std::move(callbacks));
+
+    // Half the minimum in registry/limits.toml distinguishes the bound from a positivity check.
+    constexpr double minimum = 0.01;
+    limits->set("time_ms", minimum);
+    manager.on_program(1, program);
+    REQUIRE(reply.has("state"));
+    REQUIRE(reply.find("state")->as_string() == "waiting");
+
+    limits->set("time_ms", minimum / 2);
+    manager.on_program(1, program);
+    REQUIRE(reply.has("state"));
+    REQUIRE(reply.find("state")->as_string() == "refused");
+    REQUIRE(reply.has("error"));
+    REQUIRE(reply.find("error")->has("code"));
+    CHECK(reply.find("error")->find("code")->as_string() == "program.over_limits");
+}
+
 TEST_CASE("lazy GPU producer loads on PROGRAM, executes WGSL confusion kernel over MTLBuffer, and supports rebind") {
     if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
 
@@ -442,6 +489,38 @@ TEST_CASE("the geometry of a program takes the space of its scene and the colors
     CHECK(update.names == std::vector<std::string>{"positions", "colors"});
     // The range of the values, then of x and y, and no z.
     CHECK(update.params.find("stats")->dump() == "[0.0,0.0,1.0,4.0,2.0,8.0,0.0,0.0]");
+}
+
+TEST_CASE("piece inputs accept distinct tensor types and refuse a repeated type") {
+    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+    ProgramRun run;
+    wire::Program piece;
+    piece.op = CALIPER_NET_PROGRAM_SET;
+    piece.id = "typed";
+    piece.piece = Json::object();
+    piece.piece.set("name", "typed");
+    piece.piece.set("version", int64_t(1));
+    piece.piece.set("hash", "sha256:" + std::string(64, '0'));
+    piece.bind = Json::object();
+    piece.bind.set("w", "live:weights");
+    piece.draw = "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
+    auto install = [&](uint32_t request, const char* dtype) {
+        piece.request_id = request;
+        const std::string manifest = std::string(R"({"inputs":[{"name":"w","kind":"tensor","dtype":")") +
+                                     dtype + R"("}]})";
+        std::string error;
+        REQUIRE(Json::parse(manifest.data(), manifest.size(), &piece.manifest, &error));
+        REQUIRE(run.viewer.send(piece));
+        wire::ProgramState state;
+        REQUIRE(run.viewer.wait_for<wire::ProgramState>(
+            &state, [&](const wire::ProgramState& s) { return s.request_id.value_or(0) == request; }));
+        REQUIRE(state.programs.size() == 1);
+        return state.programs.at(0);
+    };
+    CHECK(install(1, "f32|i32").find("state")->as_string() == "compiled");
+    const auto repeated = install(2, "f32|f32");
+    REQUIRE(repeated.find("state")->as_string() == "refused");
+    CHECK(repeated.find("error")->find("code")->as_string() == "piece.bad_manifest");
 }
 
 CALIPER_GPU_TEST_MAIN()

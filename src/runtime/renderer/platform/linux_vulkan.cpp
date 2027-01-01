@@ -108,7 +108,9 @@ public:
         if (forced_start_failure()) return false;
         if (!window) return start_failed("No GLFW window.");
         if (!glfwVulkanSupported()) return start_failed("GLFW finds no Vulkan support.");
-        return start(window, 0, 0);
+        if (!start(window, 0, 0)) return false;
+        gfx()->scenes->interactive = true;
+        return true;
     }
 
     bool canvas_init(void*, CanvasMode mode, int w, int h) override {
@@ -120,6 +122,7 @@ public:
 
     void shutdown() override {
         if (!r_) return;
+        if (auto* backend = gfx()) backend->scenes->compiler.reset();
         const auto& d = r_->d;
         const auto result = d.vk.vkDeviceWaitIdle(d.device);
         Dispatch dispatch(r_->display.get());

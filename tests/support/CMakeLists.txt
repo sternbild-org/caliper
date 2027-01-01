@@ -1,6 +1,11 @@
 # The test listener reports stacks without a dependency on the runtime or app.
 add_library(caliper_test_support STATIC test_temp.cpp test_thread_stacks.cpp)
 target_link_libraries(caliper_test_support PUBLIC doctest::doctest PRIVATE caliper_system ${CMAKE_DL_LIBS})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_test_support PRIVATE platform/gpu_context_linux.cpp)
+else()
+    target_sources(caliper_test_support PRIVATE platform/gpu_context_other.cpp)
+endif()
 if(APPLE)
     target_sources(caliper_test_support PRIVATE platform/stacks_mac.cpp platform/reference_mac.cpp)
 else()

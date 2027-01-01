@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <regex>
+#include <type_traits>
 #include <utility>
 
 namespace caliper_builder {
@@ -189,7 +190,9 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
     return {};
 }
 
-Error validate_node(const json& s, const json& v, const std::string& where, std::size_t depth) {
+template <class Value>
+Error validate_node(const json& s, Value& v, const std::string& where, std::size_t depth,
+                    std::vector<Value*>* integers = nullptr) {
     if (depth > CommandSchemaLimits::max_schema_depth)
         return Error(caliper_codes::kCommandBadSchema, "The schema nests deeper than 32 levels.", where);
     if (s.is_boolean()) {
@@ -197,6 +200,13 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
         return bad_value(where + " is not allowed.", where);
     }
     if (!s.is_object()) return {};
+    // A failed alternative can match some fields before it fails on another.
+    const auto check_form = [&](const json& form) {
+        const auto start = integers ? integers->size() : 0;
+        auto error = validate_node(form, v, where, depth + 1, integers);
+        if (error && integers) integers->resize(start);
+        return error;
+    };
     if (s.contains("anyOf")) {
         // Keep the diagnostic for the argument's type, including the nested field path.
         const auto& forms = s["anyOf"];
@@ -204,7 +214,7 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
         json types = json::array();
         bool matched = false;
         for (const auto& form : forms) {
-            auto error = validate_node(form, v, where, depth + 1);
+            auto error = check_form(form);
             if (!error) {
                 matched = true;
                 break;
@@ -223,7 +233,7 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
     if (s.contains("oneOf")) {
         bool matched = false;
         for (const auto& form : s["oneOf"]) {
-            if (validate_node(form, v, where, depth + 1)) continue;
+            if (check_form(form)) continue;
             if (matched) return bad_value(where + " matches more than one alternative.", where);
             matched = true;
         }
@@ -238,6 +248,15 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
             for (const auto& one : t) match = match || (one.is_string() && has_type(v, one.get<std::string>()));
         }
         if (!match) return bad_value(where + " must be " + type_words(t) + ".", where);
+        if (integers && v.is_number_float() &&
+            (t == "integer" || (t.is_array() && std::find(t.begin(), t.end(), "integer") != t.end() &&
+                                std::find(t.begin(), t.end(), "number") == t.end()))) {
+            // JSON stores negative integers as int64 and nonnegative integers as uint64.
+            // The largest uint64 rounds to 2^64 as a double. Use an exclusive upper bound.
+            const double d = v.template get<double>();
+            if (d < -0x1p63 || d >= 0x1p64) return bad_value(where + " must be an integer.", where);
+            integers->push_back(&v);
+        }
     }
     if (s.contains("enum") && s["enum"].is_array()) {
         const json& e = s["enum"];
@@ -262,11 +281,11 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
         for (const auto& item : v.items()) {  // sorted by name
             const std::string at = where + "." + item.key();
             if (props && props->contains(item.key())) {
-                if (Error err = validate_node((*props)[item.key()], item.value(), at, depth + 1)) return err;
+                if (Error err = validate_node((*props)[item.key()], item.value(), at, depth + 1, integers)) return err;
             } else if (extra) {
                 if (extra->is_boolean() && !extra->get<bool>())
                     return bad_value(where + " has no property named " + short_dump(json(item.key())) + ".", at);
-                if (Error err = validate_node(*extra, item.value(), at, depth + 1)) return err;
+                if (Error err = validate_node(*extra, item.value(), at, depth + 1, integers)) return err;
             }
         }
     }
@@ -280,11 +299,11 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
                              where);
         if (s.contains("items"))
             for (std::size_t i = 0; i < v.size(); ++i)
-                if (Error err = validate_node(s["items"], v[i], where + "[" + std::to_string(i) + "]", depth + 1))
+                if (Error err = validate_node(s["items"], v[i], where + "[" + std::to_string(i) + "]", depth + 1, integers))
                     return err;
     }
     if (v.is_string()) {
-        const std::string& text = v.get_ref<const std::string&>();
+        const std::string& text = v.template get_ref<const std::string&>();
         const auto length = static_cast<double>(command_code_points(text));
         if (s.contains("minLength") && length < s["minLength"].get<double>())
             return bad_value(where + " must be at least " + number_text(s["minLength"].get<double>()) +
@@ -311,7 +330,7 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
         }
     }
     if (v.is_number()) {
-        const double d = v.get<double>();
+        const double d = v.template get<double>();
         if (s.contains("minimum") && d < s["minimum"].get<double>())
             return bad_value(where + " must be at least " + number_text(s["minimum"].get<double>()) + ".", where);
         if (s.contains("maximum") && d > s["maximum"].get<double>())
@@ -457,14 +476,33 @@ Error measure_command_value(const json& value, std::string_view root) {
     return {};
 }
 
-Error validate_command_value(const json& schema, const json& value, std::string_view root) {
+template <class Value>
+static Error validate_value(const json& schema, Value& value, std::string_view root) {
     if (Error err = measure_command_value(value, root)) return err;
     try {
-        return validate_node(schema, value, std::string(root), 0);
+        std::vector<Value*> integers;
+        if (Error err = validate_node(schema, value, std::string(root), 0, root == "args" ? &integers : nullptr))
+            return err;
+        if constexpr (!std::is_const_v<Value>) {
+            for (json* field : integers) {
+                const double d = field->get<double>();
+                if (d < 0) *field = static_cast<json::number_integer_t>(d);
+                else *field = static_cast<json::number_unsigned_t>(d);
+            }
+        }
+        return {};
     } catch (const std::exception& e) {
         // Only a schema that check_command_schema() would refuse gets here.
         return bad_schema(std::string("The schema could not be applied: ") + e.what(), std::string(root));
     }
+}
+
+Error validate_command_value(const json& schema, const json& value, std::string_view root) {
+    return validate_value(schema, value, root);
+}
+
+Error validate_command_value(const json& schema, json& value, std::string_view root) {
+    return validate_value(schema, value, root);
 }
 
 std::size_t drop_null_optional_args(const json& schema, json* value) {

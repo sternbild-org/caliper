@@ -98,6 +98,8 @@ public:
     void check_sequence() const;
     // A local job wait reads the drain's records and can pump its replies.
     bool can_follow_job() const;
+    // Only an asynchronous read on a frame drain can leave a reply pending.
+    bool can_suspend_read() const { return current_read_ != nullptr; }
     // A blocking client can wait for a reply only if a separate thread owns the drain.
     bool has_independent_drain() const;
     // The caller can subscribe when it submits, before a fast job can finish.
@@ -150,6 +152,9 @@ private:
         std::vector<CommandInvocation> edits;
         std::string approval;
         std::promise<CommandResult> promise;
+        bool synchronous = false;
+        std::shared_ptr<std::atomic_bool> ready;
+        std::function<std::optional<CommandResult>()> resume;
         bool follow = false;
         bool barrier = false;
         bool window_edit = false; // The person changes the workspace in the window. A later change stays behind it.
@@ -174,6 +179,7 @@ private:
     std::thread headless_;
     bool draining_ = false;
     std::function<bool(CommandOrigin)> frame_ready_;
+    Item* current_read_ = nullptr;  // Borrowed on the drain thread during dispatch.
     std::deque<Item> items_;
     // Each condition has its own variable, thus a wakeup cannot go to a thread that waits for the other.
     std::condition_variable work_changed_;   // An item waits, or the queue is shut down.
