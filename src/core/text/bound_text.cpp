@@ -1,5 +1,4 @@
-// The format language of bound texts (core/text/bound_text.h,
-// design/instrument-interface.md, Bound Text).
+// The format language of bound texts (docs/builder/bound-text.md).
 //
 // The language is small on purpose: literal text, doubled braces, and fields
 // that name a key of the fields table with an optional number format. It has
