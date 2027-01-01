@@ -25,6 +25,14 @@ def field_type(value, field: str) -> str:
 
 
 def read(name: str, root: Path) -> Table:
+    if name == "mnist exemplars":
+        folder = root / "examples/mnist/instruments"
+        paths = sorted(folder.glob("*/*.caliper.toml"))
+        if not paths:
+            raise ValueError(f"{folder}: missing MNIST instrument manifests")
+        rows = [(tomllib.loads(path.read_text(encoding="utf-8"))["instrument"]["name"],) for path in paths]
+        return Table(("Exemplar",), rows, [path.relative_to(root) for path in paths])
+
     # A manifest can omit its kind. Use the default in InstrumentManifest.
     header = (root / HEADER).read_text(encoding="utf-8")
     default = re.search(r"\bInstrumentKind\s+kind\s*=\s*InstrumentKind::(\w+)\s*;", strip_comments(header))

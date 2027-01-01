@@ -189,7 +189,6 @@ bool BlueprintOffscreen::render_step(float dt, const std::function<void(ImGuiIO&
     io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     io.DeltaTime = std::clamp(std::isfinite(dt) ? dt : (1.0f / 60.0f), 0.001f, 1.0f);
     if (input) input(io);
-    textures_->collect();
     renderer_->canvas_new_frame();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);

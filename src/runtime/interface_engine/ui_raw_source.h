@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+struct ImTextureData;
+
 namespace caliper_ui {
 
 struct UiFrameInput;
@@ -47,7 +49,8 @@ struct UiRawSource {
     std::vector<std::uint32_t> field_offsets;
     std::vector<UiRawDType> field_dtypes;
     const nlohmann::json* table_rows = nullptr;
-    void* external_texture = nullptr;
+    // The lease of a texture that shows the source. A frame that draws it holds the lease too.
+    std::shared_ptr<ImTextureData> external_texture;
     // A retained frame can outlive the provider. Both keep the source storage alive.
     std::shared_ptr<const void> owner;
 };

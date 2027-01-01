@@ -69,6 +69,7 @@
 #include "runtime/embed/embed_core.h"      // the attached stream and its round-trip time
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
 #include "protocol/base/process_alive_posix.h"
+#include "protocol/base/write_file.h"
 #include "protocol/env_gen.h"
 #include "protocol/net/json.h"
 #include "protocol/net/ws.h"
@@ -302,11 +303,10 @@ static std::map<std::string, uint64_t> g_dumped;
 
 static bool write_atomic(const std::string& path, const void* data, size_t n) {
     const std::string tmp = path + ".tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(data, 1, n, f) == n;
-    std::fclose(f);
-    return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
+    if (!caliper::write_complete_file(tmp, {static_cast<const char*>(data), n})) return false;
+    if (std::rename(tmp.c_str(), path.c_str()) == 0) return true;
+    std::remove(tmp.c_str());
+    return false;
 }
 
 // The file of a view in the dump folder. The name of a view is free text, thus the file has its encoded form.

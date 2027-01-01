@@ -81,7 +81,8 @@ Error write_change(const fs::path& root, const InstrumentChange& change, bool re
     return change_instrument_files(root, from ? &*from : nullptr, to ? &*to : nullptr, history, published);
 }
 
-void apply_change(Session::Impl& owner, InstrumentChange& change, bool reverse, Error& e) {
+void apply_change(Session::Impl& owner, InstrumentChange& change, bool reverse, Error& e,
+                  const std::shared_ptr<Document>& pending = {}) {
     const auto& from = reverse ? change.after : change.before;
     const auto& to = reverse ? change.before : change.after;
     const auto* old_files = from ? &*from : nullptr;
@@ -93,9 +94,9 @@ void apply_change(Session::Impl& owner, InstrumentChange& change, bool reverse, 
         return;
     }
     // The state follows the open document first. A state of an instrument that is not open follows the files.
-    if (owner.doc) {
-        owner.edit_document();
-        auto& doc = owner.doc;
+    if (pending || owner.doc) {
+        if (!pending) owner.edit_document();
+        const auto& doc = pending ? pending : owner.doc;
         const std::string key = owner.working_key(*doc), shown = owner.displayed_key(*doc);
         update_home(doc->instrument_id, doc->path, doc->id, change.detached_doc, old_files, new_files);
         owner.move_instrument_state(key, owner.working_key(*doc));
@@ -140,10 +141,10 @@ void Session::Impl::bind_instrument_undo() {
             if (error && !published) return {error, {}};
             return {error, ReplayedFiles{std::move(change), error, saved_history_depths(root.u8string(), scope)}};
         },
-        [this](json& kept, bool undo, std::any& data) -> Error {
+        [this](json& kept, bool undo, std::any& data, std::shared_ptr<Document>& pending) -> Error {
             auto& replayed = std::any_cast<ReplayedFiles&>(data);
             std::lock_guard<std::mutex> lock(doc_mutex);
-            apply_change(*this, replayed.change, undo, replayed.error);
+            apply_change(*this, replayed.change, undo, replayed.error, pending);
             saved_instruments_changed(std::move(replayed.depths));
             if (replayed.error) return replayed.error;
             kept["detached_doc"] = replayed.change.detached_doc;

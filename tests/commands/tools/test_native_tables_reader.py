@@ -50,12 +50,6 @@ const std::vector<AgentPreset> presets = {
         table = native_tables.read("target kinds", ROOT)
         self.assertCountEqual([kind for kind, in table.rows], expected)
 
-    def test_mnist_instruments_match_the_demo_guide(self):
-        source = native_tables.source(ROOT, "src/runtime/loading/workspace_loading.cpp")
-        guide = native_tables.initializer(source, r"constexpr DemoGuide\s+mnist_guides\[\]")
-        table = native_tables.read("mnist exemplars", ROOT)
-        self.assertEqual([(title,) for _, (title, _, _) in guide], table.rows)
-
     def test_landing_sections_follow_the_control_ids(self):
         source = native_tables.source(ROOT, "src/app/pages/landing_screen.cpp")
         ids = native_tables.initializer(source, r"constexpr const char\s*\*\s*kSectionIds\[\d*\]")

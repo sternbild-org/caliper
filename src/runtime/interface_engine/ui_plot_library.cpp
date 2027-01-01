@@ -535,8 +535,9 @@ int plot_scatter_impl(lua_State* state, bool three_d) {
                 if (!lua_isnil(state, -1)) {
                     if (lua_type(state, -1) == LUA_TNUMBER) {
                         const double d = lua_tonumber(state, -1);
-                        if (std::isfinite(d) && d >= 1.0)
-                            dst.index_1based = static_cast<int>(d);
+                        // Native markers can address every column of the source that fits UiColumnRef.
+                        dst.index_1based = check_column_index(state, d, key,
+                            three_d ? "plot.scatter3d" : "plot.scatter", std::numeric_limits<int>::max());
                     } else if (lua_type(state, -1) == LUA_TSTRING) {
                         std::size_t clen = 0;
                         const char* cs = lua_tolstring(state, -1, &clen);

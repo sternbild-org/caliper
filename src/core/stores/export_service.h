@@ -13,8 +13,8 @@ namespace caliper_host {
 
 // Encode tightly-packed top-down RGBA8 to a PNG, ATOMICALLY: write a sibling
 // temp file then rename onto `path`. Returns false (leaving `path` untouched,
-// creating nothing at `path`) if the encode or rename fails — the filesystem
-// half of refusal purity. Deterministic (stb PNG's fixed filter/zlib).
+// creating nothing at `path`) if the encode, write or rename fails — the
+// filesystem half of refusal purity. Deterministic (stb PNG's fixed filter/zlib).
 bool export_write_png_atomic(const std::string& path,
                              const uint8_t* rgba, uint32_t w, uint32_t h,
                              std::string* why = nullptr);

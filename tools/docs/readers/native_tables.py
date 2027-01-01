@@ -7,7 +7,6 @@ with ValueError. No native code runs and calls share no mutable state.
 import json
 import re
 import shlex
-import tomllib
 from pathlib import Path
 
 from tools.boundaries.native_source import STRING_LITERAL, strip_comments
@@ -109,13 +108,6 @@ def read(name: str, root: Path) -> Table:
         return Table(("Agent", "Launch Command"), rows, [path], code={"Launch Command"})
     if name == "bundle bounds":
         return bundle_bounds(root)
-    if name == "mnist exemplars":
-        folder = root / "examples/mnist/instruments"
-        manifests = sorted(folder.glob("*/*.caliper.toml"))
-        if not manifests:
-            raise ValueError(f"{folder}: missing MNIST instrument manifests")
-        rows = [(tomllib.loads(path.read_text(encoding="utf-8"))["instrument"]["name"],) for path in manifests]
-        return Table(("Exemplar",), rows, [path.relative_to(root) for path in manifests])
     if name == "resource uris":
         path = "src/agent/mcp/resources.h"
         declarations = re.findall(

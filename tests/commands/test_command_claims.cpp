@@ -4,6 +4,7 @@
 // returns while a leg is still held proves that the drain did not wait for
 // the worker.
 #include "core/session/tests/helpers.h"
+#include "protocol/caliper_codes.gen.h"
 #include <core/session/frame_snapshot.h>
 #include <core/session/shown_panel.h>
 #include "../support/builder/panel.h"
@@ -209,6 +210,139 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
         REQUIRE(bench.end(redo).ok);
         CHECK(bench.session->store().sources().size() == 1);
         CHECK(bench.history().at("undo").size() == 1);
+    }
+}
+
+TEST_CASE("a failed loader run ends the whole redo in the same worker call") {
+    Bench bench("claims-redo-run");
+    const auto second = bench.session->workspace() + "/second.csv";
+    session_test::write_text(second, "x\n2\n");
+    const auto import = [&](const char* file) {
+        const auto job = bench.job("data.import", {{"paths", {file}}}, "pair");
+        bench.run_leg();
+        REQUIRE(bench.end(job).ok);
+    };
+    import("points.csv");
+    REQUIRE(bench.submit("blueprint.new", json::object(), "pair").ok);
+    import("second.csv");
+    const auto undo = bench.job("history.undo");
+    while (!bench.legs.empty()) bench.run_leg();
+    REQUIRE(bench.end(undo).ok);
+    const auto before = bench.history();
+    REQUIRE(session_test::fs::remove(second));
+
+    const auto redo = bench.job("history.redo");
+    bench.run_leg();
+    // The first run succeeded, but the second can still fail.
+    CHECK(bench.session->store().list().empty());
+    CHECK(bench.session->store().sources().empty());
+    CHECK(bench.session->open_blueprint());
+    CHECK(bench.history() == before);
+    bench.run_leg();
+    CHECK(bench.legs.empty());
+    while (!bench.legs.empty()) bench.run_leg();
+    CHECK(bench.end(redo).error.code == caliper_codes::kLoaderNoMatch);
+    CHECK_FALSE(bench.session->open_blueprint());
+    CHECK(bench.history() == before);
+}
+
+TEST_CASE("a mixed redo publishes the imported rows and the open blueprint in one history step") {
+    Bench bench("claims-redo-mixed");
+    auto& session = *bench.session;
+    const auto second = session.workspace() + "/second.csv";
+    session_test::write_text(second, "x\n2\n");
+    const auto import = [&](const json& paths) {
+        const auto job = bench.job("data.import", {{"paths", paths}}, "pair");
+        bench.run_leg();
+        REQUIRE(bench.end(job).ok);
+    };
+    bool panel = false;
+    SUBCASE("the panel reads the first of two imports") {
+        import({"points.csv"});
+        REQUIRE(bench.submit("blueprint.new", json::object(), "pair").ok);
+        REQUIRE(bench.submit("source.add", {{"id", "points"}, {"catalog", "table:points"}}, "pair").ok);
+        REQUIRE(bench.submit("panel.create", caliper_test::panel_args("p", "table", {{"rows", "points"}}), "pair").ok);
+        import({"second.csv"});
+        panel = true;
+    }
+    SUBCASE("a document record ends the step") {
+        import({"points.csv", "second.csv"});
+        REQUIRE(bench.submit("blueprint.new", json::object(), "pair").ok);
+    }
+
+    const auto check_rows = [&] {
+        REQUIRE(session.store().list().size() == 2);
+        CHECK(session.store().sample("table:points").value.at("rows") == json::array({json::array({1})}));
+        CHECK(session.store().sample("table:second").value.at("rows") == json::array({json::array({2})}));
+    };
+    check_rows();
+    const auto document = session.open_blueprint();
+    REQUIRE(document);
+    const auto original = bench.history();
+    REQUIRE(original.at("undo").size() == 1);
+    const auto undo = bench.job("history.undo");
+    while (!bench.legs.empty()) bench.run_leg();
+    REQUIRE(bench.end(undo).ok);
+    REQUIRE_FALSE(session.open_blueprint());
+    REQUIRE(session.store().list().empty());
+    const auto undone = bench.history();
+
+    if (panel) {
+        // A later failure must discard the private edits and reverse blueprint.new.
+        REQUIRE(session_test::fs::remove(second));
+        const auto failed = bench.job("history.redo");
+        bench.run_leg();
+        bench.run_leg();
+        REQUIRE(bench.end(failed).error.code == caliper_codes::kLoaderNoMatch);
+        CHECK_FALSE(session.open_blueprint());
+        CHECK(session.store().list().empty());
+        CHECK(bench.history() == undone);
+        session_test::write_text(second, "x\n2\n");
+    }
+
+    const auto redo = bench.job("history.redo");
+    bench.run_leg();
+    CHECK(session.store().list().empty());
+    CHECK(bench.history() == undone);
+    if (panel) {
+        const auto open = session.open_blueprint();
+        REQUIRE(open);
+        const auto validation = session_test::ok(session, "blueprint.validate");
+        const auto data = session.resolve("p");
+        CHECK(validation.at("valid") == true);
+        for (const auto& warning : validation.at("warnings"))
+            CHECK(warning.at("code") != caliper_codes::kBlueprintUnresolvedSource);
+        CHECK(open->blueprint.sources.empty());
+        CHECK(open->blueprint.panels.empty());
+        CHECK(data.error.code == caliper_codes::kPanelNotFound);
+        const auto frame = session.publish_frame();
+        REQUIRE(frame->page);
+        CHECK(frame->page->shown.empty());
+    }
+
+    // The second import or the separate finish publishes the store.
+    bench.run_leg();
+    REQUIRE(bench.end(redo).ok);
+    CHECK(bench.legs.empty());
+    check_rows();
+    REQUIRE(session.open_blueprint());
+    CHECK(session.open_blueprint()->document_id == document->document_id);
+    CHECK(session.open_blueprint()->text == document->text);
+    CHECK(bench.history() == original);
+    if (panel) {
+        const auto data = session.resolve("p");
+        REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+        REQUIRE(data.slots.size() == 1);
+        CHECK(data.slots.front().values == json::array({json::array({1})}));
+        const auto frame = session.publish_frame();
+        REQUIRE(frame->page);
+        REQUIRE(frame->page->shown.size() == 1);
+        bench.run_leg();
+        const auto shown = session.publish_frame()->page->shown.front();
+        REQUIRE(shown->phase() == ShownPanel::Phase::settled);
+        REQUIRE(shown->data());
+        REQUIRE(shown->data()->slots.size() == 1);
+        CHECK(shown->data()->slots.front().values == data.slots.front().values);
     }
 }
 

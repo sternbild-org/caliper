@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <thread>
 
@@ -257,6 +258,9 @@ struct AcpClient::State {
     std::unique_ptr<JsonRpcPeer> peer;
     std::thread stderr_thread;
     std::atomic<bool> shutting_down{false};
+    std::mutex stop_mutex;                    // one thread at a time stops the process
+    std::atomic<bool> loss_reported{false};   // a protocol_fault already names the lost pipe
+    std::optional<ExitStatus> lost_exit;      // the end of a process whose connection ended; the reader's
 
     mutable std::mutex mutex;
     std::condition_variable cv;
@@ -350,7 +354,8 @@ struct AcpClient::State {
     void on_permission(const json& id, const json& params);
     void on_cancel_request(const json& params);
     void on_prompt_done(std::uint64_t seq, RpcResult r);
-    void on_closed(const Error& reason);
+    void on_disconnect(const Error& reason);
+    void on_closed();
     void check_watchdogs();
     void stop_agent();
 };
@@ -582,28 +587,32 @@ void AcpClient::State::on_prompt_done(std::uint64_t seq, RpcResult r) {
     }
 }
 
-void AcpClient::State::on_closed(const Error& reason) {
-    (void)reason;
-    if (shutting_down) {
-        std::lock_guard<std::mutex> lock(mutex);
-        agent_gone = true;
-        permissions.clear();
-        return;
-    }
-    AcpEvent ev;
-    ev.kind = AcpEventKind::agent_exited;
+// The connection ended, thus the process ends too: by itself within a second, or stopped here.
+// The open calls fail after this, and they can say that the agent stopped.
+void AcpClient::State::on_disconnect(const Error& reason) {
+    if (!process || shutting_down) return;
     ExitStatus st;
-    if (process && process->wait_for(1000, &st)) {
-        ev.has_exit_status = true;
-        ev.exit_status = st;
-        ev.error = {caliper_codes::kAcpAgentExited, "The agent exited with " + st.describe() + "."};
-    } else {
-        ev.error = {caliper_codes::kAcpAgentExited, "The agent closed its output but is still running."};
+    const bool ended = process->wait_for(1000, &st);
+    std::lock_guard<std::mutex> stopping(stop_mutex);
+    if (!ended) {
+        if (shutting_down) return;   // stop_agent() ends it
+        if (!loss_reported) fault(reason.code, reason.message);
+        st = process->terminate(options.kill_grace_ms);
     }
+    lost_exit = st;
+}
+
+void AcpClient::State::on_closed() {
     std::lock_guard<std::mutex> lock(mutex);
     agent_gone = true;
     permissions.clear();
+    if (!lost_exit) return;   // stop_agent() ends the process
+    AcpEvent ev;
+    ev.kind = AcpEventKind::agent_exited;
     ev.session_id = session_id;
+    ev.has_exit_status = true;
+    ev.exit_status = *lost_exit;
+    ev.error = {caliper_codes::kAcpAgentExited, "The agent exited with " + lost_exit->describe() + "."};
     push_locked(std::move(ev));
 }
 
@@ -631,7 +640,10 @@ void AcpClient::State::check_watchdogs() {
 
 void AcpClient::State::stop_agent() {
     if (!process) return;
-    shutting_down = true;
+    {
+        std::lock_guard<std::mutex> stopping(stop_mutex);
+        shutting_down = true;
+    }
     if (peer) {
         peer->flush(200);
         peer->close();
@@ -694,8 +706,12 @@ Error AcpClient::start(AgentInfo* info) {
             sp->fault(caliper_codes::kAcpDeclinedMethod, "The agent called " + method + ", which this client declined.", method);
         });
     }
-    s.peer->on_fault([sp](const Error& f) { sp->fault(f.code, f.message, f.where); });
-    s.peer->on_close([sp](const Error& reason) { sp->on_closed(reason); });
+    s.peer->on_fault([sp](const Error& f) {
+        if (f.code == caliper_codes::kRpcClosed) sp->loss_reported = true;
+        sp->fault(f.code, f.message, f.where);
+    });
+    s.peer->on_disconnect([sp](const Error& reason) { sp->on_disconnect(reason); });
+    s.peer->on_close([sp](const Error&) { sp->on_closed(); });
     s.peer->start();
     s.stderr_thread = std::thread([sp] { sp->stderr_loop(); });
 

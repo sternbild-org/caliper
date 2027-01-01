@@ -616,7 +616,10 @@ fn slow(in: CaliperFullscreen) -> @location(0) vec4<f32> {
     CHECK(s.state == cd::DrawState::running);
     CHECK(s.error.ok());
     CHECK(s.warning.code == cp::kProgramDrawOverTime);
-    CHECK(s.warning.where == "draw.passes[1]");
+    // The warning names the pass with the longest measured time. Other work on the GPU can extend either pass.
+    // test_draw_completion.cpp checks that choice with given times.
+    REQUIRE((s.pass == 0 || s.pass == 1));
+    CHECK(s.warning.where == "draw.passes[" + std::to_string(s.pass) + "]");
     CHECK(feed.states["slow_field"].back() == cd::DrawState::running);
     const std::uint64_t encoded_before = s.frames;
     rig.frame();

@@ -2,21 +2,64 @@
 
 #include "app/api/command_gateway.h"
 #include "app/shell/demo_workspace.h"
+#include <core/jobs/job_system.h>
 #include <core/session/runner_commands.h>
 #include <core/blueprint/blueprint.h>
 #include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
 namespace caliper_host {
 
+class AppSession;
 class SavePrompt;
 
+struct PreparedDemo {
+    BuiltInDemo demo;
+    caliper_builder::blueprint::Blueprint capture;
+    std::string workspace, error;
+    std::vector<std::pair<std::string, std::string>> notes;
+    std::string instrument, stream;
+    bool mnist_script = false;
+    bool cancelled = false;
+};
+
+// The frame owns the request. The worker owns its result until the job ends.
+// Starts of the same demo share one job. The last request selects the destination.
+class DemoPreparation {
+public:
+    JobSystem::Submission start(JobSystem& jobs, const BuiltInDemo& demo, const std::string& root,
+                                const std::string& instrument = {}, const std::string& stream = {},
+                                bool mnist_script = false);
+    bool opening() const { return result_ != nullptr; }
+    // The result of the ended job before take(). Null while the job runs.
+    const PreparedDemo* finished(const JobSystem& jobs) const;
+    // The person kept the open workspace. The result then ends as one of a cancelled job.
+    void refuse() { if (result_) result_->cancelled = true; }
+    std::optional<PreparedDemo> take(const JobSystem& jobs);
+    void discard(JobSystem& jobs);
+
+private:
+    std::uint64_t job_ = 0;
+    std::string demo_id_;
+    std::string instrument_, stream_;
+    bool mnist_script_ = false;
+    std::shared_ptr<PreparedDemo> result_;
+};
+
 // The frame thread borrows the navigation fields until the person answers
-// the save prompt. Cancel leaves the current document unchanged.
+// the save prompt. Cancel leaves the current document unchanged and runs `dropped`.
 void request_demo_workspace(SavePrompt& prompt, const std::string& current, const BuiltInDemo& demo,
-                            std::function<void()> launch);
+                            std::function<void()> launch, std::function<void()> dropped = nullptr);
+
+// The old session stays open while the demo files are prepared. Call this before the close. True while the close must
+// wait: a question is open, or the document has a change that the person did not answer for, and this call asks.
+// False for a result that ends the preparation without a close.
+bool demo_needs_answer(SavePrompt& prompt, AppSession& app, const std::string& current, const PreparedDemo& result,
+                       std::function<void()> dropped);
 
 struct DemoNavigation {
     std::string& pending_document;

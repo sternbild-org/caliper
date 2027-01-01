@@ -59,6 +59,8 @@ Caliper writes an ownership marker in each staging folder it creates. When a ses
 
 ## Workspace Session Folder
 
+If a file prevents the workspace from opening, the Event Log and the command script result include the path that the loader reports.
+
 The builder writes the open document, undo and redo stacks, and stacked previews to `session/state.json` under the workspace. The document includes its ID, path, saved text, and working text. The files in `session/blobs/` hold large texts. Each filename is the SHA-256 digest of its contents. Steps that use the same text share one file.
 
 One session owns the workspace checkpoint. A second session receives `session.state_owned`. Commands return as soon as their edits apply. One background writer saves the blobs, then replaces the manifest with an atomic rename. If more edits arrive during a write, the next checkpoint includes them all. The writer removes unused blobs after it commits the manifest.
@@ -68,6 +70,12 @@ A normal quit, workspace close, or `SIGTERM` drains pending changes before exit.
 If a write fails, the Event Log reports `session.state_write` and the history stays in memory. The next change, an identical edit, or a close retries the write.
 
 A loader file can reach disk before its checkpoint. The loader checks for `history.conflict` before undo changes the file. If the file differs, the command returns `history.undo_failed` and keeps the file.
+
+Redo restores the loader recipes in a step and repeats the recorded runs. Redo never starts a Python script. If a run fails, the reply and the journal report the loader error. Caliper keeps the recipes, outputs and history position from before that step. The same step stays available for redo.
+
+For a new loader, a failed run leaves no recipe or outputs. For an update, undo restores the earlier recipe but keeps the outputs of the last run. If the run fails during redo, Caliper keeps that recipe and those outputs, even if the step includes other loader changes.
+
+After the database commits the rows, Caliper publishes the files and the new catalog. Blueprint edits that use these sources appear with the new catalog. If a file operation fails, Caliper continues with the other files because the rows already refer to them. Caliper clears the history because it cannot reverse the partial change. The reply identifies the first file that failed. The reply and journal report `history.inconsistent`.
 
 If the state is corrupt, uses an unsupported version, or refers to a missing blob, the builder moves it to `session/state.json.bad`. It adds a numeric suffix if that name exists. The workspace opens with empty history, and Activity reports the cause. If one undo record is invalid, the builder keeps the steps above it and drops dependent steps in that stack.
 

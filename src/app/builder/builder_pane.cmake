@@ -157,7 +157,9 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${_pane_dir}/tests/test_blueprint_tab_save.cpp
             ${_pane_dir}/tests/test_blueprint_ui_driver.cpp
             ${_pane_dir}/tests/test_blueprint_unread_tabs.cpp
+            ${_pane_dir}/tests/test_demo_navigation.cpp
             ${_pane_dir}/tests/test_instrument_actions.cpp
+            ${_pane_dir}/tests/test_instrument_guide_cover.cpp
             ${_pane_dir}/tests/test_panel_evaluation.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/tests/test_page_capture.cpp
             ${CMAKE_SOURCE_DIR}/tests/support/builder/page_session.cpp
@@ -171,10 +173,12 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${_pane_dir}/instrument_actions.cpp
             ${_pane_dir}/save_prompt.cpp
             ${_pane_dir}/save_prompt_view.cpp
+            ${_pane_dir}/demo_navigation.cpp
             ${_pane_dir}/tests/test_save_prompt.cpp
             ${_pane_dir}/tests/test_save_prompt_view.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
-        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session
+            caliper_runs_panel)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)

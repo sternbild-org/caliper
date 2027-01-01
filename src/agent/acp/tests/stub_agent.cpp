@@ -29,7 +29,10 @@
 // the request had one.
 //
 // Options: --version-reply <n> answers initialize with protocol version n;
-// --auth-required makes session/new fail with -32000.
+// --auth-required makes session/new fail with -32000. --close-output closes
+// the output at the first prompt, and --close-input closes the input there; the
+// stub then runs on. --gate <pipe> names the pipe that ends it with code 7 when
+// one byte comes, and --ignore-stop makes it ignore SIGTERM.
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -62,6 +65,8 @@ std::atomic<int> g_next_id{1000};
 std::map<int, std::promise<json>> g_waiting;
 int g_version_reply = 1;
 bool g_auth_required = false;
+std::FILE* g_lost_stream = nullptr;   // closed at the first prompt
+std::string g_gate;
 
 void write_raw(const std::string& line) {
     std::lock_guard<std::mutex> lock(g_out_mutex);
@@ -283,11 +288,28 @@ void run_turn(json id, std::string text) {
 
 }  // namespace
 
+// Closes one stream and runs on, until the gate opens or until it is stopped.
+[[noreturn]] void lose_stream() {
+    if (g_lost_stream == stdout) chunk("Closing.");
+    std::fclose(g_lost_stream);
+    if (g_lost_stream == stdin) chunk("Closed.");
+    if (g_gate.empty()) std::promise<void>().get_future().wait();
+    std::FILE* gate = std::fopen(g_gate.c_str(), "r");
+    if (!gate) std::_Exit(8);
+    std::setvbuf(gate, nullptr, _IONBF, 0);   // the test keeps the pipe open, thus only one byte comes
+    std::fgetc(gate);
+    std::_Exit(7);
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--version-reply" && i + 1 < argc) g_version_reply = std::atoi(argv[++i]);
         else if (a == "--auth-required") g_auth_required = true;
+        else if (a == "--close-output") g_lost_stream = stdout;
+        else if (a == "--close-input") g_lost_stream = stdin;
+        else if (a == "--gate" && i + 1 < argc) g_gate = argv[++i];
+        else if (a == "--ignore-stop") ignore_soft_stop();
     }
     std::thread turn;
     std::string line;
@@ -332,6 +354,7 @@ int main(int argc, char** argv) {
                 respond(id, answer);
             } else if (method == "session/prompt") {
                 if (turn.joinable()) turn.join();
+                if (g_lost_stream) lose_stream();
                 g_cancelled = false;
                 std::string text;
                 const json prompt = params.value("prompt", json::array());
