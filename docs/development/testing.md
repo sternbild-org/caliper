@@ -901,6 +901,8 @@ The ctest entry `caliper_hosted_runs_acceptance` (`tests/acceptance/hosted_runs/
 
 The test waits for events and published state. It uses the `hosted_runs` and `acceptance` labels. The training and inference scripts use the same device selector.
 
+The inference script runs until the driver sends `run_stop`. Each forward pass gives the managed run a checkpoint. The driver waits for the step to increase before it requests a stop. Then it checks that the process exits and leaves no child processes.
+
 ## GPU Programs Acceptance
 
 The ctest entry `caliper_gpu_programs_acceptance` (`tests/acceptance/gpu_programs/driver.py`) is the GPU programs acceptance test. It starts the hidden app with no script and `caliper-mcp` as a child, and it runs `sdk/python/caliper/examples/mnist.py` as a managed run. The WGSL sources of the programs are the files `grid.wgsl`, `heat.wgsl`, `writer.wgsl` and `slow.wgsl` in `tests/acceptance/gpu_programs/`. The piece `grid_material` that the agent writes is the manifest `material_piece.json` with the files `material_derive.wgsl` and `material_draw.wgsl`. The file `tests/acceptance/gpu_programs/transcript.jsonl` sends the steps through Caliper MCP tools.
