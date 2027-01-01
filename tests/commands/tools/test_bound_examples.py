@@ -152,3 +152,21 @@ class BoundExamples(unittest.TestCase):
                 (9, "{}", "output"), (13, "{}", "fragment"),
             ])
             self.assertIn("docs/sample.md:1: json", self.check(data.replace("{}", "bad"), 1))
+
+    def test_mermaid_syntax_error_names_the_opening_fence(self):
+        self.modules.return_value = [SimpleNamespace(name="tools.docs.example_checks.mermaid")]
+        diagram = "~~~mermaid\nflowchart LR\n    A --> B\n~~~\n"
+        report = self.check(diagram + FRAGMENT + diagram)
+        self.assertRegex(report, r"mermaid: .*checked: 1, .*fragment: 1")
+        broken = diagram.replace("B", "B[")
+        report = self.check(diagram + FRAGMENT + broken, 1)
+        self.assertIn("docs/sample.md:6: mermaid fragment", report)
+
+    def test_mermaid_parses_the_selected_lines_of_an_include(self):
+        self.modules.return_value = [SimpleNamespace(name="tools.docs.example_checks.mermaid")]
+        source = '"""\n# --8<-- [start:chart]\nflowchart LR\nA --> B\n# --8<-- [end:chart]\n"""\n'
+        page = '~~~mermaid\n--8<-- "tests/test_sample.py:chart"\n~~~\n'
+        path = self.write("tests/test_sample.py", source)
+        self.assertIn("mermaid: included: 1", self.check(page))
+        path.write_text(source.replace("B", "B["))
+        self.assertIn("docs/sample.md:1: mermaid included", self.check(page, 1))

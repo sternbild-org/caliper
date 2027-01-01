@@ -142,6 +142,8 @@ Add a row when a new pin file has no match below. The Docs check compares the fi
 | `tools/boundaries/python/requirements.txt` | Python | Manual | Update the separate environment for import checks. |
 | `tools/boundaries/web/package-lock.json` | Lock file | npm | Run `npm install` beside `package.json` in the same folder. |
 | `tools/boundaries/web/package.json` | npm | npm | Use `npm install --save-dev` in this folder. |
+| `tools/docs/package-lock.json` | Lock file | npm | Run `npm install` in `tools/docs` after a change to the diagram dependencies. |
+| `tools/docs/package.json` | npm | npm | Update Mermaid and jsdom here. Then run the example check. |
 | `tools/shaders/naga-driver/Cargo.lock` | Lock file | Cargo | Run `cargo update` beside `Cargo.toml` in the same folder. |
 | `tools/shaders/naga-driver/Cargo.toml` | Rust | Cargo | Match Naga to the WGSL library. Regenerate the shaders. |
 | `web/package.json` | npm | npm | Use `npm install --workspace web` and commit the root lock file. |

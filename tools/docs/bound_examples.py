@@ -184,9 +184,12 @@ def scan(root, pages, checks, *, base=False):
                             raise ValueError(f"{source} is missing or has no test owner")
                         # Resolve each selection while the opening fence still has a page and line.
                         try:
-                            snippets.run(fence.body.splitlines())
+                            lines = snippets.run(fence.body.splitlines())
                         except SnippetMissingError as error:
                             raise ValueError(f"{source}: {error}") from error
+                        if fence.language == "mermaid":
+                            # The site parses the selected lines, even for a partial include.
+                            checks[fence.language](replace(fence, body="\n".join(lines)), root)
                         if workflows is None:
                             workflows = dict(workflow_sources(root))
                         for name, paths in workflows.items():
@@ -196,7 +199,7 @@ def scan(root, pages, checks, *, base=False):
                     # A data validator can parse the body but cannot check commands.
                     raise ValueError("this language has no recipe validator")
                 elif fence.language in checks and (
-                    fence.state in {"no marker", "recipe"} or fence.language in {"json", "toml"}
+                    fence.state in {"no marker", "recipe"} or fence.language in {"json", "mermaid", "toml"}
                 ):
                     try:
                         checked = checks[fence.language](fence, root)
@@ -218,18 +221,19 @@ def check(root, base):
     def page(name):
         return name.startswith("docs/") and name.endswith(".md")
 
-    checks = validators()
-    current = list(scan(root, git_base.tree_texts(root, page), checks))
+    commit = git_base.resolve(root, base, "--check")
+    with validators() as checks:
+        current = list(scan(root, git_base.tree_texts(root, page), checks))
+        before = scan(root, git_base.base_texts(root, commit, page), checks, base=True)
+        # Count across the tree. A move must not fail the check.
+        previous = Counter((f.page, f.language, f.body) for f in before if f.state == "no marker")
+
     counts = Counter((f.language, f.state) for f in current)
     for language in sorted({f.language for f in current}):
         print(language + ": " + ", ".join(f"{s}: {counts[language, s]}" for s in STATES))
 
     print(f"recipes with unchecked Caliper CLI calls: {sum(f.unchecked_cli for f in current)}")
 
-    commit = git_base.resolve(root, base, "--check")
-    before = scan(root, git_base.base_texts(root, commit, page), checks, base=True)
-    # Count across the tree. A move must not fail the check.
-    previous = Counter((f.page, f.language, f.body) for f in before if f.state == "no marker")
     unmarked = [f for f in current if f.state == "no marker"]
     print(f"no marker: {previous.total()} at {commit}, {len(unmarked)} in docs/")
     if len(unmarked) > previous.total():
