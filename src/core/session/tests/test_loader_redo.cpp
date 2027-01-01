@@ -219,3 +219,69 @@ TEST_CASE("loader redo preserves a derived tensor on failure and publishes the l
     CHECK(f.s->store().load_tensor("tensor:totals").error.code == caliper_codes::kCatalogNotFound);
     CHECK(tensor_files().empty());
 }
+
+TEST_CASE("a failed loader update preserves the exact text of a broken recipe") {
+    Fixture f("update-broken");
+    const std::string file = f.ws + "/loaders/scores.loader.toml";
+    const std::string text = "# Keep my draft\r\n[loader]\r\nid = \"scores";
+    write_text(file, text);
+    f.reopen();
+    const auto before = f.s->store().get("scores");
+    REQUIRE(before.error);
+    REQUIRE(before.record.recipe == text);
+    const auto history = ok(*f.s, "history.list");
+
+    const auto update = [&](const char* input) {
+        return invoke(*f.s, "loader.update", {{"id", "scores"}, {"text", table_recipe("scores", input)}, {"run", true}});
+    };
+    const auto failed = update("missing.csv");
+    CHECK_FALSE(failed.ok);
+    CHECK(failed.error.code == caliper_codes::kLoaderNoMatch);
+    CHECK(read_text(file) == text);
+    CHECK_FALSE(fs::exists(file + ".tmp"));
+    caliper_test::check_loader_row(f.s->store().get("scores").record, before.record);
+    CHECK(ok(*f.s, "loader.describe", {{"id", "scores"}}).at("text") == text);
+    CHECK(ok(*f.s, "history.list") == history);
+
+    // A successful repair has no undo record because the old text cannot run.
+    REQUIRE(update("metrics.csv").ok);
+    CHECK(ok(*f.s, "history.list") == history);
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:scores"}}).at("total_rows") == 4);
+}
+
+TEST_CASE("a failed loader update keeps the original recipe and materialized rows") {
+    Fixture f("update-table");
+    const auto file = f.ws + "/loaders/scores.loader.toml";
+    ok(*f.s, "loader.create", {{"text", table_recipe("scores", "metrics.csv")}, {"run", true}});
+    const auto text = "# My table\n" + read_text(file);
+    write_text(file, text);
+    f.reopen();
+    const auto description = ok(*f.s, "loader.describe", {{"id", "scores"}});
+    REQUIRE(description.at("text") == text);
+    const auto sample = ok(*f.s, "catalog.sample", {{"id", "table:scores"}});
+    REQUIRE(sample.at("total_rows") == 4);
+
+    // The first output replaces the old table before the second query fails.
+    write_text(f.ws + "/data/new.csv", "value\n42\n");
+    const auto replacement = table_recipe("scores", "new.csv") +
+        "[[output]]\nname = \"other\"\nsql = \"SELECT missing FROM input\"\n";
+    CHECK(err(*f.s, "loader.update", {{"id", "scores"}, {"text", replacement}, {"run", true}}) ==
+          caliper_codes::kLoaderSql);
+    CHECK(read_text(file) == text);
+    CHECK(f.s->store().get("scores").record.recipe == text);
+    CHECK(ok(*f.s, "loader.describe", {{"id", "scores"}}) == description);
+    CHECK(ok(*f.s, "catalog.sample", {{"id", "table:scores"}}) == sample);
+    CHECK(f.s->store().sources().size() == 1);
+}
+
+TEST_CASE("a failed first run leaves no saved loader or history step") {
+    Fixture f("create-failure");
+    const auto history = ok(*f.s, "history.list");
+    CHECK(err(*f.s, "loader.create", {{"text", table_recipe("scores", "missing.csv")}, {"run", true}}) ==
+          caliper_codes::kLoaderNoMatch);
+    CHECK(f.s->store().list().empty());
+    CHECK(f.s->store().sources().empty());
+    CHECK(fs::is_empty(f.ws + "/loaders"));
+    CHECK(ok(*f.s, "loader.list").at("loaders").empty());
+    CHECK(ok(*f.s, "history.list") == history);
+}

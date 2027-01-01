@@ -85,6 +85,7 @@ struct Session::Impl::LoaderWork {
     }
 
     RunResult run_loader(const std::string& id, bool allow, double* elapsed_ms = nullptr);
+    RunResult save_loader(const Loader& loader, bool run);
     Error check_loader_input(const Loader& l, CommandOrigin origin);
     CommandOutput loader_start(const CommandInvocation& inv);
     CommandOutput loader_create(const CommandInvocation& inv);
@@ -98,7 +99,7 @@ struct Session::Impl::LoaderWork {
     Error replay_delete(const json& fields, bool undo);
     Error commit(bool undo) {
         if (!control->commit()) return Error(caliper_codes::kCommandCancelled, "The job was cancelled.");
-        return undo ? Error{} : store->begin_replay();
+        return undo ? Error{} : store->begin_step();
     }
     Error replay_save(const Loader& loader, bool run) {
         if (Error e = store->save(loader)) return e;
@@ -405,6 +406,28 @@ CommandOutput Session::Impl::loader_describe(const CommandContext& ctx) {
     return CommandOutput::ok(std::move(out));
 }
 
+// Keep the original recipe in place until the run succeeds. Parsing and
+// saving it again would lose hand edits, or the entire text if it is invalid.
+RunResult Session::Impl::LoaderWork::save_loader(const Loader& loader, bool run) {
+    RunResult result;
+    if (run && (result.error = store->begin_step())) return result;
+    result.error = loader_save_error(store->save(loader));
+    if (!run) return result;
+
+    if (!result.error) result = run_loader(loader.id, allow_python);
+    auto step = store->finish_step(!result.error);
+    if (!step.committed) elapsed.erase(loader.id);
+    if (step.error) {
+        if (result.error) {
+            step.error.message += " Rollback of loader " + loader.id + " failed after " +
+                                  result.error.code + " (" + result.error.message + ").";
+            if (step.error.where.empty()) step.error.where = loader.id;
+        }
+        result.error = std::move(step.error);
+    }
+    return result;
+}
+
 CommandOutput Session::Impl::loader_create(const CommandContext& ctx) {
     return loader_job(ctx, &LoaderWork::loader_create, bool_arg(ctx.invocation.args, "run", false) && python_approved(ctx.invocation));
 }
@@ -421,21 +444,11 @@ CommandOutput Session::Impl::LoaderWork::loader_create(const CommandInvocation& 
                     "A loader " + l.id + " exists already; loader.update changes it.", "args.text");
     if (!control->commit()) return {};  // Grant and save can both write files.
     if (Error e = check_loader_input(l, inv.origin)) return CommandOutput::fail(e);
-    if (Error e = store->save(l)) return CommandOutput::fail(loader_save_error(e));
-    MadeLoader m{l.id, store->get(l.id).record.recipe, false};
-    json outputs = json::array();
-    if (bool_arg(a, cmd::LoaderCreateArgs::kRun, false)) {
-        RunResult r = run_loader(l.id, allow_python);
-        if (r.error) {
-            // A loader that fails its first run is not kept, so a failed
-            // command changes nothing.
-            store->remove(l.id);
-            return CommandOutput::fail(r.error);
-        }
-        m.ran = true;
-        outputs = run_outputs(r);
-    }
-    return CommandOutput::ok({{"id", l.id}, {"outputs", std::move(outputs)}}, made_loaders_undo({m}));
+    const bool run = bool_arg(a, cmd::LoaderCreateArgs::kRun, false);
+    const auto saved = save_loader(l, run);
+    if (saved.error) return CommandOutput::fail(saved.error);
+    MadeLoader m{l.id, store->get(l.id).record.recipe, run};
+    return CommandOutput::ok({{"id", l.id}, {"outputs", run_outputs(saved)}}, made_loaders_undo({m}));
 }
 
 CommandOutput Session::Impl::loader_update(const CommandContext& ctx) {
@@ -458,24 +471,13 @@ CommandOutput Session::Impl::LoaderWork::loader_update(const CommandInvocation& 
                     "The recipe's [loader] id is " + parsed.loader.id + ", not " + id + ".", "args.text");
     if (!control->commit()) return {};  // A grant can precede the recipe write.
     if (Error e = check_loader_input(parsed.loader, inv.origin)) return CommandOutput::fail(e);
-    const std::string previous = before.record.recipe;
-    if (Error e = store->save(parsed.loader)) return CommandOutput::fail(loader_save_error(e));
-    const std::string now = store->get(id).record.recipe;
     const bool run = bool_arg(a, cmd::LoaderUpdateArgs::kRun, false);
-    json outputs = json::array();
-    if (run) {
-        RunResult r = run_loader(id, allow_python);
-        if (r.error) {
-            LoaderParse old = parse_loader(previous);
-            if (!old.error) store->save(old.loader);
-            return CommandOutput::fail(r.error);
-        }
-        outputs = run_outputs(r);
-    }
-    json result{{"id", id}, {"outputs", std::move(outputs)}};
-    LoaderParse old = parse_loader(previous);
-    if (old.error) return CommandOutput::ok(std::move(result));  // a broken recipe cannot be saved back
-    return CommandOutput::ok(std::move(result), {kLoaderUpdate, {{"id", id}, {"before", previous},
+    const auto saved = save_loader(parsed.loader, run);
+    if (saved.error) return CommandOutput::fail(saved.error);
+    json result{{"id", id}, {"outputs", run_outputs(saved)}};
+    if (before.error) return CommandOutput::ok(std::move(result));  // Undo cannot save an invalid recipe.
+    const auto now = store->get(id).record.recipe;
+    return CommandOutput::ok(std::move(result), {kLoaderUpdate, {{"id", id}, {"before", before.record.recipe},
                                                                  {"after", now}, {"run", run}}});
 }
 
@@ -601,7 +603,7 @@ void Session::Impl::bind_loader_undo() {
         return {};
     };
     const FinishRedo finish = [](StoreWriter* writer, bool publish, const std::vector<std::any>& runs) -> UndoWorked {
-        auto result = writer->finish_replay(publish);
+        auto result = writer->finish_step(publish);
         if (!result.committed) return {std::move(result.error), {}};
         LoaderWork::Update update(*writer);
         for (const auto& run : runs)
