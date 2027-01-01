@@ -196,6 +196,9 @@ bool scene_piece_arrays(const wire::SceneUpdate& u, uint32_t dims, std::vector<w
         int64_t color_rows = n;
         if (m == "strips") {
             if (!lengths) return *why = "line strips need source lengths", false;
+            if (lengths->shape[0] > CALIPER_NET_MAX_BATCH_ITEMS)
+                return *why = "the resource source_strip_lengths has " + std::to_string(lengths->shape[0]) +
+                              " rows, more than the maximum of " + std::to_string(CALIPER_NET_MAX_BATCH_ITEMS), false;
             uint64_t total = 0;
             for (int64_t i = 0; i < lengths->shape[0]; ++i) {
                 int32_t v; std::memcpy(&v, lengths->data + i * 4, 4);
