@@ -1610,6 +1610,7 @@ TEST_CASE("ui_piece: queued action batches report pending input symmetrically wi
 
     UiPanelHost p0{UiPanelHost::Mode::Live};
     UiPanelHost p1{UiPanelHost::Mode::Live};
+    wait_for_widgets(wait_clock, {&p0, &p1});
     p0.set_scene_provider(&p0_scene);
     p0.set_piece("queued_batch_p0", "queued_batch_p0", R"luau(
 local clicks = 0
@@ -1707,7 +1708,8 @@ end }
                 return false;
             };
             auto out0 = p0.draw(rect0.Min, rect0.Max, in0, {});
-            wait_clock.clock.on_await = nullptr;
+            // Only the sibling can finish without another scene request.
+            wait_for_widgets(wait_clock, {&p1});
             auto out1 = p1.draw(rect1.Min, rect1.Max, in1, {});
             surface.end();
             REQUIRE_MESSAGE(out0.error.ok(), out0.error.message);
@@ -1721,6 +1723,7 @@ end }
         REQUIRE(p0.has_ready_live_frame());
         REQUIRE_FALSE(p1.busy());
         REQUIRE_FALSE(p1.has_ready_live_frame());
+        wait_for_widgets(wait_clock, {&p0, &p1});
     };
 
     // Part A: Queued text character arriving on a delayed-publish frame stays in p0.state.batches
