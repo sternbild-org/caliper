@@ -7,7 +7,7 @@
 // selection, which the views draw, is in linked.spec.ts.
 
 import { expect, test } from '@playwright/test';
-import { MSG } from '../protocol/messages.js';
+import { MSG, type ControlsMsg } from '../protocol/messages.js';
 import { open, panel, panelState, param, second, state, STREAMS } from './pages.js';
 import { HAVE_PYTHON, startProducer, type Producer } from '../../../tests/support/browser/producer.js';
 import { drawn, JS_DIST, serve, shotPath, snapshotsPass } from '../../../tests/support/browser/util.js';
@@ -101,7 +101,7 @@ test.describe('run controls and the controls panel', () => {
   });
 
   test('parameters show as a slider, a field, a toggle and a menu; a change shows pending, then applied, on every page', async ({ page, browser }, info) => {
-    prod = await startProducer(['--controls', '--step-ms', '3000']);
+    prod = await startProducer(['--controls']);
     await open(page, prod, STREAMS);
     const other = await second(browser, prod, ['embedding']);
     try {
@@ -111,21 +111,33 @@ test.describe('run controls and the controls panel', () => {
       await expect(p.locator('input[type="range"][data-param="batch"]')).toBeVisible();
       await expect(p.locator('button[data-param="augment"]')).toHaveText('on');
       await expect(p.locator('select[data-param="optimizer"]')).toHaveValue('adam');
-      // Running, a change waits for the script's next checkpoint (a step takes
-      // 3 s here): both pages show it pending. Set right after a step.
-      const steps = (await state(page, 'loss')).info;
-      await expect.poll(async () => (await state(page, 'loss')).info).not.toBe(steps);
+      await expect.poll(async () => (await panelState(page)).controls?.run.state).toBe('running');
+      // The next checkpoint can apply the edit before the driver reads either page.
+      // Each panel reports the change just after it updates its fields.
+      const pages = [page, other.page];
+      const edits = await Promise.all(pages.map((view) => panel(view).evaluateHandle((element) => {
+        const seen: { pending?: unknown; field?: string; note?: string | null } = {};
+        const capture = (event: Event) => {
+          const lr = (event as CustomEvent<ControlsMsg>).detail.params.find((p) => p.name === 'lr');
+          if (lr?.pending === undefined) return;
+          element.removeEventListener('caliper-controls-change', capture);
+          seen.pending = lr.pending;
+          seen.field = element.shadowRoot!.querySelector<HTMLInputElement>('input[type="number"][data-param="lr"]')!.value;
+          seen.note = element.shadowRoot!.querySelector('.note')!.textContent;
+        };
+        element.addEventListener('caliper-controls-change', capture);
+        return seen;
+      })));
       await p.locator('input[type="number"][data-param="lr"]').fill('0.02');
       await p.locator('input[type="number"][data-param="lr"]').press('Enter');
-      await expect.poll(async () => (await param(page, 'lr'))?.pending).toBe(0.02);
-      await expect.poll(async () => (await param(other.page, 'lr'))?.pending).toBe(0.02);
-      await expect(other.page.locator('caliper-controls input[type="number"][data-param="lr"]')).toHaveValue('0.02');
-      await expect(other.page.locator('caliper-controls .note').first()).toHaveText('at the next step');
-      await page.screenshot({ path: shotPath(info, 'controls-pending') });
-      // The next checkpoint applies it.
-      await expect.poll(async () => (await param(other.page, 'lr'))?.value).toBe(0.02);
-      expect((await param(other.page, 'lr'))?.pending).toBeUndefined();
-      await expect(other.page.locator('caliper-controls .note').first()).toHaveText('');
+      for (const [index, view] of pages.entries()) {
+        await expect.poll(async () => (await param(view, 'lr'))?.value).toBe(0.02);
+        const pending = await edits[index].jsonValue();
+        await edits[index].dispose();
+        expect(pending).toEqual({ pending: 0.02, field: '0.02', note: 'at the next step' });
+        expect((await param(view, 'lr'))?.pending).toBeUndefined();
+        await expect(panel(view).locator('.note').first()).toHaveText('');
+      }
       // Paused, a change applies in the checkpoint the run waits in. The other
       // controls, from the other page; a value out of range is clamped.
       await p.locator('.run-toggle').click();
