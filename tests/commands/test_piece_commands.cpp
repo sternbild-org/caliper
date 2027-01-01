@@ -1408,3 +1408,42 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         CHECK(lint_warning_codes_from_json(validated["warnings"]) == expected);
     }
 }
+
+TEST_CASE("whole decimal piece versions select the same sample and pin as integer versions") {
+    for (const json& version : {json(1), json(1.0)}) {
+        CAPTURE(version);
+        std::string ws;
+        auto s = piece_session("piece_base_" + version.dump(), &ws);
+        json rows = rows_piece();
+        rows["sample"] = {{{"input", "w"}, {"shape", {2, 2}}, {"data", "AACAPwAAAEAAAEBAAACAQA=="}}};
+        const auto first = ok(*s, "piece.update", {{"piece", rows}});
+        ok(*s, "program.create", {{"id", "rows"}, {"piece", {{"name", "rows"}, {"from", "workspace"}}},
+                                  {"bind", {{"w", "live:w"}}}});
+        ok(*s, "piece.update", {{"piece", rows_piece()}});
+        const auto shown = ok(*s, "piece.show", {{"name", "rows"}, {"from", "workspace"}, {"version", version}});
+        CHECK(shown["piece"]["hash"] == first["hash"]);
+        rows["sample"][0].erase("data");
+        const auto updated = ok(*s, "piece.update", {{"base_version", version}, {"piece", rows}});
+        REQUIRE(updated["version"] == 3);
+        CHECK(read_text(ws + "/pieces/rows/3/sample/w.bin") == read_text(ws + "/pieces/rows/1/sample/w.bin"));
+        const auto pin = s->open_blueprint()->blueprint.find_program("rows")->piece;
+        CHECK(pin->version == 3);
+        CHECK(pin->hash == updated["hash"]);
+    }
+}
+
+TEST_CASE("piece.save extracts the requested whole decimal version and keeps the newer inline piece") {
+    auto s = piece_session("piece_save_decimal");
+    for (int version : {1, 2}) {
+        json piece = uv_field("field");
+        piece["version"] = version;
+        ok(*s, "program.create", {{"id", "field" + std::to_string(version)}, {"inline", piece}, {"panel", "world"}});
+    }
+    const auto plan = ok(*s, "piece.save", {{"name", "field"}, {"version", 1}, {"dry_run", true}});
+    const auto saved = ok(*s, "piece.save", {{"name", "field"}, {"version", 1.0}});
+    CHECK(saved["version"] == plan["version"]);
+    CHECK(saved["programs"] == json::array({"field1"}));
+    const auto pieces = s->open_blueprint()->blueprint.pieces;
+    REQUIRE(pieces.size() == 1);
+    CHECK(pieces.front().version == 2);
+}

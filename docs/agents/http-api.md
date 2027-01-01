@@ -327,6 +327,11 @@ Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body ho
 | `X-Caliper-Parameter-Drag` | Browser session only. The value `1` identifies a drag before release. |
 | `X-Caliper-Control-Attachment` | Browser session only. The percent-encoded ID of the attachment that the control showed. |
 
+For an `integer` argument, the command handler receives the same integer for `1` and `1.0`. This rule also applies inside objects and lists.
+The JSON parser reads decimals as double-precision numbers. Above 2⁵³, it can round a decimal to a different integer.
+For example, `9007199254740993.0` becomes `9007199254740992`. Use `9007199254740993` to keep the exact value.
+Caliper refuses a whole decimal outside the range of the signed and unsigned 64-bit integer types.
+
 A browser control sends the same context as a control in Caliper App. A command for an earlier attachment fails with `run.not_attached`. The journal records the release of a control and skips the intermediate values. The server refuses these three headers with status 400 for any other token.
 
 Each command with the shared MCP token makes its own undo step. On a private MCP connection, an explicit group takes precedence over the turn ID.

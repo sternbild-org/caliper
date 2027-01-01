@@ -172,3 +172,15 @@ TEST_CASE("forward cursor steps stop at the last kept step for the largest signe
     REQUIRE(f.history.step_cursor(count).step == 20);
     CHECK(f.history.step_cursor(count).step == 20);
 }
+
+TEST_CASE("whole decimal steps and counts move the cursor to the same kept steps as integers") {
+    auto s = open_session(fresh_dir("cursor-whole-steps"));
+    ok(*s, "blueprint.new");
+    ok(*s, "blueprint.set_text", {{"text", kBlueprint}});
+    for (int step : {1, 2, 3}) s->history().append("live:act", step, one(float(step)));
+    for (const json& step : {json(2), json(2.0)}) {
+        ok(*s, "cursor.set", {{"live", true}});
+        CHECK(ok(*s, "cursor.set", {{"step", step}})["cursor"]["step"] == 2);
+        CHECK(ok(*s, "cursor.step", {{"count", step.is_number_float() ? json(-1.0) : json(-1)}})["cursor"]["step"] == 1);
+    }
+}
