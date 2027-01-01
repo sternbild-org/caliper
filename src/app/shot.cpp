@@ -526,7 +526,7 @@ int run_shot(const CommandLine& cl) {
         // The session's capture: this frame, read back as the image is, opaque.
         if (capture_wanted) {
             capture_wanted.reset();
-            s.session->capture_drawn(on_blueprint);
+            s.session->capture_drawn(on_blueprint, blueprint_page.changed_ui_inputs());
             std::vector<uint8_t> px((size_t)W * (size_t)H * 4);
             if (s.renderer->canvas_read_pixels(px.data(), W * 4)) {
                 for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;

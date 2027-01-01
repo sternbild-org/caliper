@@ -2670,7 +2670,7 @@ Returns the current instrument page as a PNG image. The MCP tool is `capture_fra
 
 **Summary**
 
-Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.
+Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that await data, await their first picture or show an earlier result in this frame. The command does not wait for updates.
 
 **Parameters**
 
@@ -2685,7 +2685,7 @@ The reply supplies the result directly.
 | `$.png_base64` | Required | string | The PNG image, base64-encoded. |
 | `$.width` | Required | integer | The image width in pixels. |
 | `$.height` | Required | integer | The image height in pixels. |
-| `$.unsettled` | Required | list of string | IDs of panels that need data or show an earlier result. |
+| `$.unsettled` | Required | list of string | The list names panels that need data or show an earlier result. It includes visible UI panels that await their first picture or show a picture from earlier inputs. |
 
 ## Blueprint Control Commands
 

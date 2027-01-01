@@ -503,7 +503,7 @@ inline constexpr const char* k46_args[] = {
     R"json({"additionalProperties":false,"properties":{},"required":[],"type":"object"})json",
 };
 inline constexpr const char* k46_result[] = {
-    R"json({"additionalProperties":false,"properties":{"height":{"description":"The image height in pixels.","type":"integer"},"png_base64":{"description":"The PNG image, base64-encoded.","type":"string"},"unsettled":{"description":"IDs of panels that need data or show an earlier result.","items":{"type":"string"},"type":"array"},"width":{"description":"The image width in pixels.","type":"integer"}},"required":["png_base64","width","height","unsettled"],"type":"object"})json",
+    R"json({"additionalProperties":false,"properties":{"height":{"description":"The image height in pixels.","type":"integer"},"png_base64":{"description":"The PNG image, base64-encoded.","type":"string"},"unsettled":{"description":"The list names panels that need data or show an earlier result. It includes visible UI panels that await their first picture or show a picture from earlier inputs.","items":{"type":"string"},"type":"array"},"width":{"description":"The image width in pixels.","type":"integer"}},"required":["png_base64","width","height","unsettled"],"type":"object"})json",
 };
 inline constexpr const char* k46_examples[] = {
     R"json([{}])json",
@@ -1424,7 +1424,7 @@ inline constexpr CommandRow kCommandRows[] = {
      false, false, false, true, false, false, CommandEffect::read, JobUse::never, ResourceClaims{}},
     {"capture.frame",
      "Returns the current instrument page as a PNG image.",
-     "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.",
+     "Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that await data, await their first picture or show an earlier result in this frame. The command does not wait for updates.",
      {k46_args, 1}, {k46_result, 1}, {}, {k46_examples, 1},
      false, false, true, true, false, true, CommandEffect::read, JobUse::never, ResourceClaims{}},
     {"control.create",

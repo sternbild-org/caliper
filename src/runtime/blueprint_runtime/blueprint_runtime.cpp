@@ -4428,6 +4428,8 @@ std::map<std::string, double> slow_program_panels(const blueprint::Blueprint& bp
 }
 
 void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
+    // A hidden panel can keep its last output across draws.
+    for (auto& [_, output] : ui_states_->outputs) output.input_changed = false;
     slow_panels_.clear();
     if (script_statuses_ && blueprint_) slow_panels_ = slow_program_panels(*blueprint_, script_statuses_());
     // A refusal belongs to the run it happened in.
@@ -5805,11 +5807,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             pending |= place.pending();
             auto& out = ui_states_->outputs.at(id);
             const auto& program = pen->bindings.programs.at(id);
-            caliper_ui::UiFrameInput now;
-            if (place.publishing()) {
-                now = make_panel_ui_frame_input(id, *shown.find_program(program), ui_states_->cache.at(id).resolved,
-                    ui_states_->last_draw_links.panel_content_rects.at(id), false, entries_.at(id).view.data.ui, !lp.tab);
-            }
+            // A linked placement can install the previous picture without a new publication.
+            auto now = make_panel_ui_frame_input(id, *shown.find_program(program), ui_states_->cache.at(id).resolved,
+                ui_states_->last_draw_links.panel_content_rects.at(id), false, entries_.at(id).view.data.ui, !lp.tab);
             place.commit(out, now);
             note_panel(id, out.published ? PanelAnswer::answered :
                            out.kept_last_good_frame ? PanelAnswer::held : PanelAnswer::waiting);

@@ -19,6 +19,7 @@ end }
     input.panel_id = "main";
     input.source_revision = 1;
     UiPanelDrawOutput out;
+    bool group_ready = false;
     do {
         ++input.frame;
         surface.frame([&] {
@@ -26,9 +27,15 @@ end }
             ImGui::Begin("Page");
             UiLivePanel::Placement placement;
             out = UiLivePanel::draw_linked(host, {80, 100}, {590, 440}, input, {}, placement);
-            placement.stage(input.source_revision);
+            // The group holds the first picture until every panel is ready.
+            placement.stage(group_ready ? input.source_revision : placement.current);
             CHECK(host.frames_drawn() == 0);
             placement.commit(out, input);
+            if (!group_ready && placement.ready(input.source_revision)) {
+                CHECK(out.loading);
+                CHECK(out.input_changed);
+                group_ready = true;
+            }
             ImGui::End();
         });
         REQUIRE_MESSAGE(out.error.ok(), out.error.message);

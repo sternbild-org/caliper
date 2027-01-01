@@ -434,7 +434,11 @@ A window moves its cursor before the data of the new step arrives. Caliper App a
 
 In Caliper Web, one snapshot request is in flight at most. After each reply, the page requests the newest cursor, and each complete reply replaces the shown data in the order of the requests. The panel states the step of the shown data until the reply for the newest cursor arrives.
 
-While the data of the new step is on its way, `ui.slider` and `ui.slider_int` keep the value that the person gave them, if the script moved the cursor in the same frame. The slider draws this value and returns it, although the script passes the value of the shown step. The slider ends this when the data for its cursor arrives or when another control moves the cursor. Then it shows the value that the script passes. This value can be different, because a run does not keep each step.
+In a live piece, the handle of `ui.slider` or `ui.slider_int` follows the pointer on each display frame. The track, number, label and plot stay in the last complete picture. The next draw takes the latest request once, even after release. An older reply cannot move a newer handle. If the script refuses the request, the handle returns to its value in the complete picture.
+
+If the script writes the requested value to the page state that it read for the slider, the handle stays at that value. The number still shows the state that the script read. When the next draw ends, both the handle and the number show the value that the script supplies, even if the previous value returns.
+
+If the script sets the cursor, the handle can show the new step before its data arrives. If the script adjusts the step, the handle follows the adjustment. The slider returns the pending value to the script, but the number still shows the value from the complete picture. When the data arrives or another control moves the cursor, the slider uses the value that the script supplies. This value can differ because a run does not keep each step.
 
 No other control has this rule. Each control keeps its press. A combo or a line of `plot.drag_line_x` shows the shown step after the release and follows with the reply. A range adds each movement of the pointer to the value that the script passes, thus it moves from the shown step. A scrub bar that a script draws on a canvas reads the pointer in each frame and keeps its press too. If the script draws the handle at `cursor.get().step`, the handle follows with the reply. To keep the handle under the pointer, draw it at the position of the pointer during the drag.
 

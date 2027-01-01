@@ -44,7 +44,7 @@ struct Fixture {
         values.reset(blueprint);
         history.configure(blueprint);
     }
-    CommandResult run(const std::string& name, json args) {
+    CommandResult run(const std::string& name, json args, const CursorEncoder& encode = cursor_json) {
         CommandInvocation inv;
         inv.name = name;
         inv.args = std::move(args);
@@ -54,7 +54,7 @@ struct Fixture {
         CommandContext ctx{inv, d};
         InstrumentHistory reader(history, {});
         InteractiveContext ic{blueprint, true, values, reader, &events, nullptr, nullptr, {}};
-        CommandOutput out = cursor_command(ctx, ic);
+        CommandOutput out = cursor_command(ctx, ic, encode);
         if (out.error) return CommandResult::failure({}, std::move(out.error));
         return CommandResult::success({}, std::move(out.result));
     }
@@ -83,6 +83,30 @@ TEST_CASE("cursor.get gives the cursor and each source's kept steps") {
     REQUIRE(r.result()["sources"].size() == 1);
     CHECK(r.result()["sources"][0] == json{{"id", "act"}, {"first", 5}, {"last", 7}, {"steps", 3},
                                          {"requested", 64}, {"bytes", 12}, {"note", nullptr}});
+}
+
+TEST_CASE("cursor.get keeps the source range when the receiver evicts the cursor step during encoding") {
+    Fixture f;
+    f.blueprint.sources.front().history = 1;
+    f.history.configure(f.blueprint);
+    f.history.append_view("live:act", 10, one(10));
+    const auto reply = f.run("cursor.get", json::object(), [&](const CursorState& cursor) {
+        // The cursor read precedes the write. Only the retained view still has step 10.
+        f.history.append_view("live:act", 20, one(20));
+        return cursor_json(cursor);
+    });
+    REQUIRE(reply.ok);
+    CHECK(reply.result()["cursor"]["latest"] == 10);
+    REQUIRE(reply.result()["sources"].size() == 1);
+    CHECK(reply.result()["sources"][0]["first"] == 10);
+    CHECK(reply.result()["sources"][0]["last"] == 10);
+
+    const auto next = f.run("cursor.get", json::object());
+    REQUIRE(next.ok);
+    CHECK(next.result()["cursor"]["latest"] == 20);
+    REQUIRE(next.result()["sources"].size() == 1);
+    CHECK(next.result()["sources"][0]["first"] == 20);
+    CHECK(next.result()["sources"][0]["last"] == 20);
 }
 
 TEST_CASE("cursor.set and cursor.step move the cursor and add one cursor event each") {

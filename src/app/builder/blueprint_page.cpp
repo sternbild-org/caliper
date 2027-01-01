@@ -335,6 +335,7 @@ struct BlueprintPage::Impl {
     // last frame drew them: "panel:<id>", "remove:<id>" (the × on a panel's
     // strip) and "menu:remove" (Remove panel in a panel's menu).
     std::map<std::string, ImRect> items;
+    std::vector<std::string> changed_inputs;
     bool layout_settled = false;
     std::string remove_request;   // the × clicked this frame, removed after drawing
     std::string menu_request;     // a panel right-clicked this frame
@@ -1143,7 +1144,6 @@ struct BlueprintPage::Impl {
                 if (shared && load.run_failed()) loading_run.show_instead(*shared);
                 run_status = load.run_status(state, attached, from_readout ? LoadingRun::failure() : page->load_reason);
             }
-            const bool page_cover = !building() && runtime->page_covered();
             InstrumentWindow window;
             window.readout = readout;
             window.guide = guide;
@@ -1278,36 +1278,35 @@ struct BlueprintPage::Impl {
                     (void)runtime->take_foreign_piece_approvals();
                 }
             }
-            // A project cover hides the body. Its foreground Stop or Restart
-            // control still owns the same rectangle as on an open page.
             // Graph skips runtime.draw(). Its retained layout belongs to the old canvas.
-            const bool canvas_drawn = !building() || !builder->graph_mode();
-            if (canvas_drawn && (runtime->page_covered() || page_cover)) {
-                for (const auto& panel : runtime->layout().panels) {
-                    const auto output = runtime->ui_panel_output(panel.id);
-                    if (!output || (!output->running && !output->stopped) || output->widgets.empty()) continue;
-                    const auto& control = output->widgets.back();
-                    const auto& r = control.rect;
-                    items["ui:" + panel.id + ":" + control.label] =
-                        ImRect(ImVec2(r[0], r[1]), ImVec2(r[0] + r[2], r[1] + r[3]));
-                }
-            }
+            if (!building() || !builder->graph_mode()) remember_canvas_items(draw);
             if (draw != InstrumentDraw::instrument) {
                 ImGui::End();
                 return;
             }
             restore_loading = false;
-            if (canvas_drawn) remember_canvas_items();
             panel_menu();
             take_remove();
         }
         ImGui::End();
     }
 
-    void remember_canvas_items() {
+    void remember_canvas_items(InstrumentDraw draw) {
         for (const auto& lp : runtime->layout().panels) {
+            // A capture includes the canvas even when the page cover hides it.
+            const auto uo = runtime->ui_panel_output(lp.id);
+            if (uo && uo->input_changed) changed_inputs.push_back(lp.id);
+            if (draw != InstrumentDraw::instrument) {
+                // Only the foreground Stop or Restart control takes input through the cover.
+                if (!uo || (!uo->running && !uo->stopped) || uo->widgets.empty()) continue;
+                const auto& control = uo->widgets.back();
+                const auto& r = control.rect;
+                items["ui:" + lp.id + ":" + control.label] =
+                    ImRect(ImVec2(r[0], r[1]), ImVec2(r[0] + r[2], r[1] + r[3]));
+                continue;
+            }
             items["panel:" + lp.id] = ImRect(ImVec2(lp.rect.x, lp.rect.y), ImVec2(lp.rect.right(), lp.rect.bottom()));
-            if (const auto uo = runtime->ui_panel_output(lp.id)) {
+            if (uo) {
                 for (const auto& w : uo->widgets) {
                     if (!w.label.empty()) {
                         const ImRect wr(ImVec2(w.rect[0], w.rect[1]),
@@ -1330,6 +1329,7 @@ struct BlueprintPage::Impl {
                 }
             }
         }
+        if (draw != InstrumentDraw::instrument) return;
         const auto& bp_shown = runtime->blueprint();
         for (const auto& [panel_id, rect] : runtime->foreign_approve_rects()) {
             items["foreign_approve:" + panel_id] = rect;
@@ -1574,6 +1574,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     // The hidden driver must not see an old popup, bar or skipped pane.
     im.layout_settled = false;
     im.items.clear();
+    im.changed_inputs.clear();
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
@@ -1784,6 +1785,8 @@ std::optional<cb::PageInk> BlueprintPage::page_ink() const {
 }
 
 bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
+
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const { return impl_->changed_inputs; }
 
 std::string BlueprintPage::source_frame_json() const {
     nlohmann::json out = nlohmann::json::object();
@@ -2073,6 +2076,10 @@ std::string BlueprintPage::scene_panel_at(float, float) const { return {}; }
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return nullptr; }
 std::optional<caliper_builder::PageInk> BlueprintPage::page_ink() const { return std::nullopt; }
 std::string BlueprintPage::source_frame_json() const { return "{}"; }
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const {
+    static const std::vector<std::string> empty;
+    return empty;
+}
 bool BlueprintPage::item_rect(const std::string&, float*) const { return false; }
 bool BlueprintPage::layout_settled(const SavePrompt*) const { return false; }
 bool BlueprintPage::panel_rect(const std::string&, float*) const { return false; }
