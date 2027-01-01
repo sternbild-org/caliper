@@ -1032,7 +1032,8 @@ std::string page_state() {
                 if (prepared->text.bound && panel.options.bound_text) {
                     std::map<std::string, json> extra;
                     if (panel.bind.count("value")) extra["value"] = prepared->text.value_json;
-                    item["text"] = caliper_host::blueprint_bound_text_string(*panel.options.bound_text, instruments, extra);
+                    item["text"] = caliper_host::blueprint_bound_text_string(
+                        *panel.options.bound_text, {instruments, &prepared->text_columns}, extra);
                 }
             }
             if (const auto rect = links.panel_rects.find(panel.id); rect != links.panel_rects.end())

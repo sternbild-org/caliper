@@ -13,11 +13,11 @@
 //   source down the chain are applied in order with the loaders library's
 //   tensor_ops. The size of every intermediate result is computed before it is
 //   made and refused with resolve.too_large past `max_tensor_bytes`.
-// - A tabular root (a `table:` catalog source, or a `sql` source) is read once
-//   per call through the store's bounded read-only query: a table selects the
-//   columns the panel needs, or all of them for a whole-source binding; a
-//   `sql` source runs as written. The rows are cut at `max_rows`, and at
-//   `max_cells` cells in all; `truncated` says so.
+// - A `table:` root reads the columns of the slots or all columns for a
+//   whole-source binding. Bound text reads its columns and the optional
+//   step column separately to preserve the slots' row count. A `sql` source
+//   runs once as written. Each read stops at `max_rows` or `max_cells`.
+//   A truncated read cannot supply the last row for bound text.
 // - A column binding gives one column; a whole tabular binding gives a table
 //   (for table.rows, the columns of options.columns, in that order); a tensor
 //   binding gives the tensor.
@@ -136,6 +136,11 @@ struct EntityData {
     }
 };
 
+// The number in the last visible row of each source.column binding, or null.
+using TextColumns = std::map<std::string, nlohmann::json>;
+
+bool text_column_binding(const blueprint::Blueprint& blueprint, const std::string& binding);
+
 struct PanelData {
     std::vector<caliper::BoundSource> sources;
     Error error;
@@ -145,9 +150,10 @@ struct PanelData {
     std::vector<EntityData> entities;  // scene panels: one per entity, in blueprint order
     // The generations of the served roots the panel binds, mixed in binding
     // order, with the cursor and the versions of the references it reads;
-    // 0 when it reads neither. Equal to panel_generation() for as long as
+    // 0 without those inputs. Equal to panel_generation() for as long as
     // none of those sources and references changes.
     std::uint64_t generation = 0;
+    TextColumns text_columns;  // shared by the panel's bound text and annotations
 };
 
 // ---- Sources that the app serves ------------------------------------------
@@ -351,14 +357,14 @@ TensorResult resolve_source_tensor(const blueprint::Blueprint* blueprint, std::s
 
 // The generation that resolve_panel() would give panel `panel_id` now, from
 // the sources' generation() alone: a few map lookups and one cheap call per
-// served root, with no data read. 0 when the panel binds no served source or
+// served root, with no data read. 0 when the panel has no variable input or
 // does not exist. The blueprint runtime calls it once per frame for a panel it
 // shows, and resolves the panel again only when it differs from the
 // generation of the data it drew.
 //
 // `chain`, when given, is the one resolve_panel() takes: while the cursor is
 // held, a panel that reads kept steps (a source that keeps steps, or a
-// window) mixes in the cursor's step, so that a move of the cursor changes
+// window) or a bound text column mixes in the cursor's step. A move changes
 // the generation. Without it the cursor is taken as live.
 //
 // With a value store in `chain`, the versions of every reference that the

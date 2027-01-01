@@ -52,6 +52,19 @@ struct Fixture {
     }
 };
 
+blueprint::Blueprint annotated_series(const std::string& column) {
+    blueprint::Blueprint bp;
+    bp.sources = {{"m", "table:metrics"}, {"run", "metric:1/loss"}};
+    blueprint::Panel series{"curve", blueprint::Primitive::series};
+    series.bind["y"].bindings = {"m.loss"};
+    auto& label = series.annotations.emplace_back();
+    label.id = "label";
+    label.at = {0, 10.5};
+    label.text = blueprint::BoundText{"Value {v}", {{"v", column}}};
+    bp.panels.push_back(std::move(series));
+    return bp;
+}
+
 }  // namespace
 
 TEST_CASE("a tensor binding resolves to the tensor after every transform down the chain") {
@@ -300,6 +313,49 @@ bind = "act"
 )";
 
 }  // namespace
+
+TEST_CASE("a missing annotation source leaves the series and its source state intact") {
+    Fixture f("missing-annotation-source");
+    const auto bp = annotated_series("run.value");
+    DataSources sources;
+    SUBCASE("the source is unavailable") { REQUIRE_FALSE(sources.get(CatalogKind::metric)); }
+    SUBCASE("the source waits for its first value") {
+        auto run = std::make_shared<LiveRun>();
+        run->attached = true;
+        REQUIRE(sources.set(CatalogKind::metric, run));
+    }
+    const auto data = resolve_panel(bp, "curve", f.s->store(), {}, &sources);
+    REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+    CHECK(data.text_columns.at("run.value").is_null());
+    REQUIRE(data.slots.size() == 1);
+    CHECK(data.slots.front().values.back() == 1.5);
+    REQUIRE(data.sources.size() == 1);
+    CHECK(data.sources.front().source == "m");
+    CHECK(caliper::source_gate(data.sources).complete());
+    CHECK(data.generation == panel_generation(bp, "curve", sources));
+}
+
+TEST_CASE("an annotation cannot take the last value from a partial table") {
+    Fixture f("partial-annotation");
+    ResolveLimits limits;
+    limits.max_rows = 9;  // The tenth row of metrics is outside the read.
+    const auto data = resolve_panel(annotated_series("m.loss"), "curve", f.s->store(), limits);
+    REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+    CHECK(data.text_columns.at("m.loss").is_null());
+}
+
+TEST_CASE("an annotation and its series each read only their own table columns") {
+    Fixture f("annotation-projection");
+    ResolveLimits limits;
+    limits.max_cells = 10;  // Each projection needs one column of all ten rows.
+    const auto data = resolve_panel(annotated_series("m.step"), "curve", f.s->store(), limits);
+    REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+    CHECK(data.text_columns.at("m.step") == 9);
+    REQUIRE(data.slots.size() == 1);
+    CHECK_FALSE(data.slots.front().truncated);
+    CHECK(data.slots.front().values.size() == 10);
+    CHECK(data.slots.front().values.back() == 1.5);
+}
 
 TEST_CASE("each panel shows the newest kept value at or before a held cursor") {
     const std::string ws = fresh_dir("resolve-cursor");
@@ -1147,6 +1203,58 @@ bind = { value = "chosen" }
     REQUIRE(second.error.ok());
     CHECK(values_of(second.slots[0].tensor) == std::vector<double>{11});          // the slice changed
     CHECK(second.slots[0].generation == first.slots[0].generation);              // the slot generation did not
+}
+
+TEST_CASE("text column generations include transform references in text and scene panels") {
+    StoreOpen opened = LoaderStore::open(fresh_dir("resolve-text-column-generation"));
+    REQUIRE(opened.error.ok());
+    const auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+[[state]]
+id = "pick"
+type = "integer"
+default = 0
+min = 0
+max = 1
+[[source]]
+id = "chosen"
+catalog = "live:act"
+transform = [{ op = "slice", axis = 0, index = { state = "pick" } }]
+)" + panel_text("readout", "text", "") + R"(
+options = { format = "Value {v}", fields = { v = "chosen.value" } }
+)" + panel_text("world", "scene", R"(scene = "live:model")") + R"(
+[[panel.annotation]]
+id = "label"
+kind = "label"
+at = [0.0, 0.0, 0.0]
+text = "Value {v}"
+fields = { v = "chosen.value" }
+)");
+    REQUIRE(parsed.ok());
+    const auto& bp = parsed.blueprint;
+    auto live = std::make_shared<LiveFake>();
+    live->put(row(10));
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
+
+    for (const char* panel : {"readout", "world"}) {
+        INFO(panel);
+        ValueStore values;
+        values.reset(bp);
+        const ChainContext ctx{&values, nullptr, 0, true};
+        const auto generation = [&] {
+            const auto data = resolve_panel(bp, panel, *opened.store, {}, &sources, &ctx);
+            REQUIRE_MESSAGE(data.error.ok(), data.error.message);
+            REQUIRE(data.text_columns.count("chosen.value") == 1);
+            CHECK(data.generation == panel_generation(bp, panel, sources, &ctx));
+            return data.generation;
+        };
+        const auto first = generation();
+        const auto again = generation();
+        CHECK(again == first);
+        REQUIRE(values.set_state("pick", 1, "test", CommandOrigin::ui, nullptr).ok());
+        const auto changed = generation();
+        CHECK(changed != first);
+    }
 }
 
 // A keyed scores request replies in eval.reply.<key>; every place that knows an evaluation source by its

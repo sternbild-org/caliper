@@ -1,7 +1,7 @@
 // Checks blueprint control state and local values in the browser.
 import { test, expect } from '@playwright/test';
 import {
-  PAGE_CANVAS, clickCanvas, columnSlot, mockApp, openBlueprint, pageState, panelData, settled, snapshot,
+  PAGE_CANVAS, blueprintPanel, clickCanvas, columnSlot, mockApp, openBlueprint, pageState, panelData, settled, snapshot,
   type Json, type MockApp,
 } from './blueprint-mock.js';
 
@@ -97,4 +97,24 @@ test('a series reads table:signal and bound text reflects local state', async ({
   await expect.poll(async () => (await pageState(page)).page.frameVersion).toBe('f2');
   expect(await summary()).toBe('Latest 0.745  |  Gain 2.75  |  Boosts 4');
   expect(app.requests.filter((r) => !r.name.startsWith('GET ')).every((r) => r.name === 'page.snapshot')).toBe(true);
+});
+
+test('the state report shows a bound table column', async ({ page }) => {
+  const blueprint = {
+    caliper_blueprint: 4,
+    instrument: { title: 'Metric Score' },
+    source: [{ id: 'metrics', catalog: 'table:metrics' }],
+    panel: [blueprintPanel('summary', 'text', 'Score', {
+      options: { format: 'Score {score:d}', fields: { score: 'metrics.score' } },
+    })],
+    layout: 'summary',
+  };
+  const panels = [panelData('summary', 'text', [], { text_columns: { 'metrics.score': 42 } })];
+  await mockApp(page, {
+    snapshots: { score: snapshot('score', blueprint, { frame: { panels } }) },
+    requests: [],
+  });
+  await openBlueprint(page, 'score');
+  const s = await settled(page, 1);
+  expect(s.page.panels.summary.text).toBe('Score 42');
 });

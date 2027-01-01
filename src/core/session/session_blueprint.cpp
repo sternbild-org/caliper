@@ -109,6 +109,8 @@ json resolve_bound_text_fields(const blueprint::Blueprint& s, const blueprint::B
             fields[field_name] = std::move(v);
         } else {
             const std::string& source = std::get<std::string>(field_spec);
+            // The panel generation covers columns. Read their cells only after the version check.
+            if (text_column_binding(s, source)) continue;
             json v = nullptr;
             if (in.history) {
                 const CursorState cursor = in.cursor();
@@ -1214,8 +1216,8 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         (run_text ? run_text->title : std::string()) + "\n" + failure);
     const std::string version = panel_data_version(s, id, revision, generation);
     if (str_arg(args, "known") == version) return CommandOutput::ok(panel_data_unchanged(s, id, version));
-    json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, attached_run.attached,
-                               awaited.state, failure);
+    const auto data = resolve_panel(s, id, *store, options.resolve, &sources, &chain);
+    json r = panel_data_result(s, data, revision, {}, attached_run.attached, awaited.state, failure);
     r["version"] = version;
     if (is_ui) {
         if (r["data"].is_object()) {
@@ -1231,8 +1233,11 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
             r["data"]["programs"] = std::move(programs);
             r["data"]["cursor_info"] = std::move(cursor_info);
         }
-    } else if (is_bound_text) {
-        if (r["data"].is_object()) r["data"]["fields"] = std::move(text_fields);
+    } else if (is_bound_text && r["data"].is_object()) {
+        for (const auto& [name, field] : panel->options.bound_text->fields)
+            if (const auto* binding = std::get_if<std::string>(&field))
+                if (auto it = data.text_columns.find(*binding); it != data.text_columns.end()) text_fields[name] = it->second;
+        r["data"]["fields"] = std::move(text_fields);
     }
     return CommandOutput::ok(std::move(r));
 }
