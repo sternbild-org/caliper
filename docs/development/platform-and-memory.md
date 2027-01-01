@@ -90,6 +90,7 @@ An in-tree `glslang` compiles `colormap.comp` to SPIR-V through `caliper_compile
 
 The Vulkan backend prints one-time lines tagged `[vulkan] device path:` to stderr so every run reports its active path.
 
+<!-- by hand: The log lines come from calls in the interop paths. No declaration maps them to diagnoses. -->
 | Log Line | Meaning |
 |---|---|
 | `sync mode: pipelined (shared timeline semaphores)` | Interop paired and timeline semaphores active |
@@ -215,6 +216,7 @@ ctest --preset release --output-on-failure
 ctest --preset release -L gfx --output-on-failure
 ```
 
+<!-- by hand: The rows summarize test coverage and hardware requirements that the test names do not declare. -->
 | Test Rows | Coverage | Requirement |
 |---|---|---|
 | `gfx/Vulkan` | CPU-staged matrix on Vulkan, byte-exact to CPU reference | Any Vulkan driver |
@@ -319,6 +321,7 @@ After a polled `torch.mps.Event` signals snapshot completion, the client populat
 
 Slot retention duration depends on how each view kind consumes payload memory.
 
+<!-- by hand: The read and release rules depend on the renderer paths. No declaration lists the slot lifetime for each kind. -->
 | Kind | Payload Read | Slot Release |
 |---|---|---|
 | Heatmap, image | Once per apply into the view texture, and by the hover while the view shows it | When the view adopts a later snapshot and the device update of the apply that read the slot has finished |
@@ -349,6 +352,7 @@ If the drain also fails, it keeps the claim, the mappings and the connection unt
 
 Client calls run from one thread at a time per client and serialize under the Python GIL. `caliper_live_client_attached` and session list functions are thread-safe. Viewer calls (`caliper_core_live_*`) run on the frame thread only.
 
+<!-- by hand: This selection groups the components of one data path across several modules. -->
 | Component | Identifier | Source |
 |---|---|---|
 | Snapshot Ring | `SnapshotRing` | `sdk/python/caliper/_ring.py` |
@@ -368,6 +372,7 @@ This section summarizes measured host, Python, and GPU costs alongside the expli
 
 With no viewer attached, 100,000 calls per benchmark row (`tools/bench/bench_call_cost.py` on Apple Silicon with MPS tensors) measure sub-microsecond cost for view calls. Scene calls cost a few microseconds because they validate host metadata only. `caliper.histogram` bins with `index_add_` rather than `torch.histc`, because `torch.histc` on MPS triggers a 15 to 53 ms queue drain.
 
+<!-- by hand: The costs are benchmark results. No declaration supplies these measurements. -->
 | Call or Path | Median Cost | Tail or Notes |
 |---|---|---|
 | `caliper.step()` (empty queue) | 22 ns | Counts the step only |
@@ -398,11 +403,13 @@ Measured on an RTX 500 Ada laptop GPU (driver 596.47, Release build):
 
 DuckDB defaults to all hardware threads and 80 percent of physical RAM per database instance. Because Caliper App opens three stores (`metrics`, `artifacts`, and `data`) beside UI rendering, jobs, and ML workloads, `src/core/stores/duckdb_sizing.h` computes bounded defaults. `src/core/stores/duckdb_config.h` applies those RAM and core-based limits to `DBConfig`.
 
+<!-- BEGIN generated native_tables store limits -->
 | Store | RAM Share | Memory Range (Decimal MB/GB) | Thread Share | Thread Range |
 |---|---|---|---|---|
 | `metrics` | 2% of RAM | 512 MB to 4 GB | `cores / 4` | 1 to 4 |
 | `artifacts` | 1% of RAM | 256 MB to 2 GB | `cores / 16` | 1 to 2 |
 | `data` | 25% of RAM | 2 GB to 32 GB | `cores / 2` | 2 to 16 |
+<!-- END generated native_tables store limits -->
 
 If physical RAM cannot be read, the memory floor applies. Global overrides `CALIPER_DUCKDB_THREADS` (integer 1 to 1024) and `CALIPER_DUCKDB_MEMORY_LIMIT` (DuckDB size string such as `4GB`) apply to all three stores. Per-store variables (`CALIPER_DUCKDB_METRICS_*`, `CALIPER_DUCKDB_DATA_*`, and `CALIPER_DUCKDB_ARTIFACTS_*` with `_THREADS` or `_MEMORY_LIMIT`) win over the global variables. An invalid thread value logs one line to stderr and falls back to the computed default.
 

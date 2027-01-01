@@ -18,6 +18,18 @@ class InterfacesReader(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+    def test_descriptor_signature_comes_from_the_export(self):
+        self.source("sdk/instrument/include/caliper/abi.h", '#define CALIPER_DESCRIPTOR_SYMBOL "describe"\n')
+        self.source(interfaces.SUGAR, 'extern "C" CALIPER_EXPORT const Descriptor* \\\n describe(void) { return nullptr; }')
+        self.assertEqual(interfaces.read("descriptor", self.root).rows, [("describe", "const Descriptor* (void)")])
+
+    def test_data_view_arguments_need_one_default_across_calls(self):
+        self.source("sdk/python/caliper/_stream_calls.py", "".join(
+            f"def {call}(*, dims=None, data_view=None): pass\n" for call in ("show", "points", "histogram")))
+        self.source("sdk/python/caliper/_data_view_calls.py", "def offer(dims=(), *, data_view=None): pass\n")
+        with self.assertRaisesRegex(ValueError, "default for dims"):
+            interfaces.read("data view arguments", self.root)
+
     def test_events_follow_the_named_enum_without_field_comments(self):
         self.source("sdk/c/include/caliper/embed.h", """
 typedef enum Other { CALIPER_EVENT_OLD } Other;

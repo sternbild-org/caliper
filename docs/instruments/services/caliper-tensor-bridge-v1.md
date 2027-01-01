@@ -46,6 +46,7 @@ does every upload. The frame thread owns the textures and releases them after th
 The instrument code is identical on every backend. The place where staging happens differs, and the device-path string that
 the renderer reports says which path ran.
 
+<!-- by hand: These paths depend on device capabilities and runtime fallbacks. No declaration lists their order. -->
 | Backend | Path | Staging |
 |---|---|---|
 | Metal (macOS default) | A device compute pass (f32 with a colormap, u8 with 1 to 3 channels) or a blit (u8 with 4 channels) reads the MPS `MTLBuffer` in place | None |

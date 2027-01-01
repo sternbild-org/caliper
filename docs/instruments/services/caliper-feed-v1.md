@@ -45,22 +45,29 @@ The Linux provider loads the NVIDIA Management Library from the installed driver
 
 Each GPU counter has its own probe. The `sys.gpu.util` channel reports utilization in percent. The `sys.gpu.temp` channel reports GPU temperature in degrees Celsius, and `sys.gpu.power` reports power in watts. A missing library or unsupported counter gives no sample. A successful read of zero remains a sample.
 
-macOS channels:
+The table lists the Linux and macOS sources for each channel. A dash means that the provider has no source for that channel.
 
-| Channel id | Name | Units | Source |
-|---|---|---|---|
-| `sys.cpu.util` | CPU Utilization | `%` | `host_processor_info` deltas |
-| `sys.mem.used` | Memory Used | `%` | `host_statistics64`. This is used memory, not kernel pressure. |
-| `sys.thermal.state` | Thermal State | none | `NSProcessInfo` code 0 to 3 for nominal, fair, serious, critical. The contract carries a bare float and the reader labels it. |
-| `sys.gpu.util` | GPU Utilization | `%` | IOAccelerator performance statistics |
-| `sys.fan.rpm` | Fan Speed | `rpm` | userland AppleSMC |
-| `sys.temp.battery` | Battery Temperature | `degC` | userland AppleSMC |
-| `sys.power.battery` | Battery Power | `W` | IOPMPowerSource |
+<!-- BEGIN checked native_tables system channels -->
+| Channel ID | Name | Units | Linux Source | macOS Source |
+|---|---|---|---|---|
+| `sys.cpu.util` | CPU Utilization | `%` | Differences in `/proc/stat` | Differences in `host_processor_info` |
+| `sys.mem.used` | Memory Used | `%` | `/proc/meminfo` | `host_statistics64` |
+| `sys.thermal.state` | Thermal State | none | — | `NSProcessInfo` |
+| `sys.gpu.util` | GPU Utilization | `%` | NVIDIA Management Library | IOAccelerator performance statistics |
+| `sys.gpu.temp` | GPU Temperature | `degC` | NVIDIA Management Library | — |
+| `sys.gpu.power` | GPU Power | `W` | NVIDIA Management Library | — |
+| `sys.fan.rpm` | Fan Speed | `rpm` | `/sys/class/hwmon` | AppleSMC in user space |
+| `sys.temp.battery` | Battery Temperature | `degC` | — | AppleSMC in user space |
+| `sys.power.battery` | Battery Power | `W` | — | IOPMPowerSource |
+<!-- END checked native_tables system channels -->
 
-The thermal channel always registers. Every other channel registers only when its source reads successfully on the machine.
+On macOS, the memory channel reports used memory. It does not measure kernel pressure.
+The macOS provider always registers the thermal channel. The reader labels the numeric values 0 through 3 as nominal, fair, serious and critical, respectively.
+The other channels require a successful probe on the device.
 
 Windows channels:
 
+<!-- by hand: The provider builds its channel list inside the registration function in feed_provider_win.cpp. -->
 | Channel id | Name | Units | Source |
 |---|---|---|---|
 | `sys.cpu.util` | CPU Utilization | `%` | `GetSystemTimes` deltas |

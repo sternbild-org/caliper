@@ -15,6 +15,7 @@ The first call can open a session. Later calls check which routes can accept a s
 
 Each view has a rate limit for each route. The `rate` argument of the call sets it.
 
+<!-- by hand: The rate logic selects a policy for each route. DEFAULT_RATE_HZ declares only the session and window default. -->
 | `rate` | Meaning |
 |---|---|
 | `None` (default) | The default of the route: 60 snapshots per second (`DEFAULT_RATE_HZ`) for the session and the window, and every call for `offscreen()`. `window(rate=...)` changes the window default |

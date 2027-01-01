@@ -18,9 +18,11 @@ The contract uses C types only. It has no STL, exceptions, or third-party types.
 
 Every epoch-4 instrument exports exactly one symbol. The `CALIPER_INSTRUMENT` macro in `caliper.hpp` generates it, or you can write it by hand in C. The `CALIPER_DESCRIPTOR_SYMBOL` macro holds the name of the symbol. The header declares the symbol only in a comment, thus the generated tables do not list it.
 
+<!-- BEGIN checked interfaces descriptor -->
 | Call | Signature | Description |
 |---|---|---|
 | `caliper_instrument_descriptor` | `const CaliperInstrumentDescriptor* (void)` | Return the descriptor of the instrument. |
+<!-- END checked interfaces descriptor -->
 
 The other calls are the entry points of the instrument and the `get_service` call of Caliper App.
 
