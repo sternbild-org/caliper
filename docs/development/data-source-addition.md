@@ -49,7 +49,9 @@ A new provider for an existing `CatalogKind` edits three to five files under `sr
 
 To add a live streaming transport in Caliper App, subclass `caliper_live::Source` in `src/compute/live/live_source.h`. Implementations provide metadata (`label()`, `script()`, `producer_alive()`) and view updates (`sync()`). They also implement wait-free snapshot ownership (`take()`, `release_prev()`, `unclaim()`, `drew()`, `heartbeat()`) and follow the two-claim invariant (`current` and `previous`). Interactive transports override `send_event()`, `request_data_view()`, `controls()`, `control_access()`, `send_control()`, `take_control_replies()`, and `supports_interpretation()`.
 
-To add an OS telemetry channel, register it on `FeedStore` inside `src/core/platform/feed_provider_mac.mm` (macOS Mach, IOKit, and AppleSMC) or `src/core/platform/feed_provider_win.cpp` (Windows Win32 and runtime-loaded `nvml.dll`). Both providers sample at 10 Hz (`kPeriodMs = 100`) into 4,096-sample rings (`kRingCapacity = 4096`) on the system steady clock. Providers enforce privilege honesty: probe each sensor at startup and never register or fabricate values for unreadable sensors. The sampler gives each read to `publish()` or `read_failed()`, and both report the result to the `on_read` callback of `feed_provider_start()`. A test waits for that result and not for a time.
+To add a system sensor, select its provider in `src/core/platform/`. The providers are `feed_provider_mac.mm`, `feed_provider_linux.cpp` and `feed_provider_win.cpp`. Use the common channel descriptions in `system_feed.h` for the Mac and Linux providers.
+
+Probe each sensor at startup. Register each available channel in `FeedStore`. The [feed service](../instruments/services/caliper-feed-v1.md) defines the sample rate and the channel history. Report the sample sequence number to the read callback. If a read fails, report zero without a sample. A test can wait for that result.
 
 ## Named Tensor Publication
 
