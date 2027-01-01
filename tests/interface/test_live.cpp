@@ -1053,11 +1053,12 @@ TEST_CASE("live/points: (N,3) + labels through a segment; two claims until the s
         MESSAGE("the frame that drew slot " << a_slot << " had already retired: released in the same poll");
     }
     // The next poll after the GPU read completes must release the previous slot.
-    while (!caliper_core_live_view_read_done(core, "pts")) caliper_core_frame(core);
+    const auto read_done = [&] { return caliper_core_live_view_read_done(core, "pts"); };
+    while (!read_done()) caliper_core_frame(core);
     caliper_core_live_poll(core);
     CHECK(seg_info(seg).viewer_prev_slot == CALIPER_LIVE_SLOT_NONE);   // read_done released it
     CHECK(seg_info(seg).viewer_reading_slot == (uint32_t)b);           // the current one stays
-    CHECK(caliper_core_live_view_read_done(core, "pts") == 1);
+    CHECK(read_done() == 1);
     caliper_core_frame(core);
     REQUIRE(caliper_core_live_view_info(core, "pts", &li) == 1);
     REQUIRE(li.width > 0);
