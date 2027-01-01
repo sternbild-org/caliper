@@ -200,9 +200,9 @@ NetSource::View* NetSource::by_sub(uint32_t sub) {
     return nullptr;
 }
 
-NetSource::View* NetSource::by_id(uint64_t id) {
+NetSource::View* NetSource::by_key(uint64_t key) {
     for (auto& v : views_)
-        if (v.id == id) return &v;
+        if (v.key == key) return &v;
     return nullptr;
 }
 
@@ -229,6 +229,42 @@ void NetSource::resubscribe(View& v) {
     s.request_id = v.request_id;
     s.max_rate = opt_.max_rate;
     send_msg(s);
+}
+
+// A list can arrive before the server confirms the session. Use it again on confirmation.
+void NetSource::read_session() {
+    for (const auto& s : sessions_) {
+        if (s.identity.id != session_id_ && sessions_.size() != 1) continue;
+        session_id_ = s.identity.id;
+        script_ = s.identity.script;
+        pid_ = (int32_t)s.identity.pid;
+        start_unix_ms_ = s.identity.start_unix_ms;
+        if (s.state == CALIPER_NET_SESSION_ENDED) {
+            ended_ = true;
+            set_state("session ended");
+        }
+    }
+}
+
+// As in sdk/js/client/socket.ts, keep a confirmed session while the server lists it.
+// The server handles a single live session unless the viewer requests a specific session.
+void NetSource::choose_session() {
+    const wire::SessionInfo* named = nullptr;
+    const wire::SessionInfo* newest = nullptr;
+    int live = 0;
+    for (const auto& s : sessions_) {
+        if (!attached_.empty() && s.identity.id == attached_) return;
+        if (!opt_.session.empty() && s.identity.id == opt_.session) named = &s;
+        if (s.state != CALIPER_NET_RUN_LIVE) continue;
+        ++live;
+        // Keep the first entry if two runs start at the same time.
+        if (!newest || s.identity.start_unix_ms > newest->identity.start_unix_ms) newest = &s;
+    }
+    const auto* pick = named ? named : (live > 1 ? newest : nullptr);
+    // A second list can arrive before the server confirms the first request.
+    if (!pick || pick->identity.id == attach_sent_) return;
+    attach_sent_ = pick->identity.id;
+    send_msg(wire::Attach{pick->identity.id});
 }
 
 void NetSource::on_message(const uint8_t* data, uint32_t n, bool text) {
@@ -286,19 +322,18 @@ void NetSource::on_message(const uint8_t* data, uint32_t n, bool text) {
                 session_id_ = str_or(id, "");
             set_state("connected");
         } else if constexpr (std::is_same_v<T, wire::Sessions>) {
-            for (const auto& s : m.list) {
-                if (s.identity.id == session_id_ || m.list.size() == 1) {
-                    session_id_ = s.identity.id;
-                    script_ = s.identity.script;
-                    pid_ = (int32_t)s.identity.pid;
-                    start_unix_ms_ = s.identity.start_unix_ms;
-                    if (s.state == CALIPER_NET_SESSION_ENDED) {
-                        ended_ = true;
-                        set_state("session ended");
-                    }
-                }
-            }
+            sessions_ = std::move(m.list);
+            read_session();
+            choose_session();
         } else if constexpr (std::is_same_v<T, wire::Views>) {
+            // A change of session ends all subscriptions. The next session can reuse the same view IDs.
+            if (const std::string session = m.session.value_or(""); session != attached_) {
+                attached_ = session;
+                views_.clear();
+                if (!session.empty()) session_id_ = session;
+                ended_ = false;
+                read_session();
+            }
             // Keep the views that still exist with the same id; subscribe to
             // new ones this instance shows. The producer ended the
             // subscriptions of views that left or changed id.
@@ -313,6 +348,8 @@ void NetSource::on_message(const uint8_t* data, uint32_t n, bool text) {
                     continue;
                 }
                 View v;
+                // A fresh source key lets the live core accept a sequence that starts again at one.
+                v.key = next_key_++;
                 v.id = vi.id;
                 v.name = vi.name;
                 v.kind = (int32_t)vi.kind;
@@ -565,17 +602,17 @@ bool NetSource::request_data_view(const std::string& json, std::string* err) {
         if (err) *err = "no single subscribed view yet";
         return false;
     }
-    return request_data_view(views_[0].id, json, err);
+    return request_data_view(views_[0].key, json, err);
 }
 
 uint64_t NetSource::key_of(const std::string& name) const {
     for (const auto& v : views_)
-        if (v.name == name && v.sub) return v.id;
+        if (v.name == name && v.sub) return v.key;
     return 0;
 }
 
 bool NetSource::send_event(uint64_t key, const std::string& type, const std::string& detail_json) {
-    View* v = by_id(key);
+    View* v = by_key(key);
     if (!v || !v->sub || closed_) return false;
     Json detail;
     std::string perr;
@@ -602,7 +639,7 @@ bool NetSource::send_event(uint64_t key, const std::string& type, const std::str
 }
 
 bool NetSource::request_data_view(uint64_t key, const std::string& json, std::string* err) {
-    View* v = by_id(key);
+    View* v = by_key(key);
     if (!v || !v->sub) {
         if (err) *err = "the view is not subscribed";
         return false;
@@ -627,12 +664,12 @@ bool NetSource::sync(std::vector<caliper_live::SourceView>* out) {
     views_changed_ = false;
     out->clear();
     for (const auto& v : views_)
-        if (v.sub) out->push_back({v.id, v.name, (uint32_t)v.kind});
+        if (v.sub) out->push_back({v.key, v.name, (uint32_t)v.kind});
     return true;
 }
 
 bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* out) {
-    View* v = by_id(key);
+    View* v = by_key(key);
     if (!v) return false;
     if (v->kind == CALIPER_LIVE_KIND_SERIES) {
         if (v->series_seq == v->series_taken || v->series_seq <= after_seq) return false;
@@ -663,7 +700,7 @@ bool NetSource::take(uint64_t key, uint64_t after_seq, caliper_live::Snapshot* o
 }
 
 bool NetSource::data_view_of(uint64_t key, Json* resolved, Json* offer) {
-    View* v = by_id(key);
+    View* v = by_key(key);
     if (!v) return false;
     if (resolved && !v->data_view.empty()) Json::parse(v->data_view.data(), v->data_view.size(), resolved, nullptr);
     if (offer) *offer = v->offer;
@@ -671,7 +708,7 @@ bool NetSource::data_view_of(uint64_t key, Json* resolved, Json* offer) {
 }
 
 bool NetSource::take_scene(uint64_t key, std::vector<caliper_live::SceneItem>* out) {
-    View* v = by_id(key);
+    View* v = by_key(key);
     if (!v || v->kind != CALIPER_NET_KIND_SCENE || v->scene.items().empty()) return false;
     auto got = v->scene.take_items();
     for (auto& it : got.items) out->push_back(std::move(it));
@@ -679,7 +716,7 @@ bool NetSource::take_scene(uint64_t key, std::vector<caliper_live::SceneItem>* o
 }
 
 void NetSource::stop_scene(uint64_t key) {
-    View* v = by_id(key);
+    View* v = by_key(key);
     if (!v || v->kind != CALIPER_NET_KIND_SCENE || v->scene.stopped) return;
     v->scene.clear_items();
     v->scene.stopped = true;   // what is still in flight is dropped

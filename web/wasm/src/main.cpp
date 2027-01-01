@@ -1102,6 +1102,7 @@ void start() {
     } else {
         NetSource::Options o;
         o.url = g.cfg.src;
+        o.session = config_string("session");
         o.view = g.cfg.view;
         o.kind = g.cfg.kind;
         NetSource::Callbacks cb;

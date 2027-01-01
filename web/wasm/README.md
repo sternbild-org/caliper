@@ -260,7 +260,11 @@ The Metal row is the median of three rounds with the views drawing through the g
 
 ## The stream
 
-An instance reads its settings from `Module.caliperConfig`: `src` is the stream's URL, `ws://127.0.0.1:<port>/v3/stream?token=<token>`, `view` names the one view to show (every view of the session when empty) and `kind` the kind that view must have. The instance connects as a viewer: HELLO, WELCOME, the server's default attach, SUBSCRIBE for its views at 60 snapshots per second, then SNAPSHOT and SERIES messages, which the live views draw. It answers PING, pings after 10 seconds without input and closes after 30. `Module._caliper_views_set_data_view(json)` sends a VIEW_REQUEST for the shown view, and `Module.onDataView(view, dataView)` hears every data view the producer resolved. The frames go through the C++ codec in `src/protocol/net/wire.h`, which the native viewer uses too. Each snapshot's stamp is mapped into the page's clock (`src/runtime/live/live_clock.h`) before the live views see it, so their latency figure is the delay above the fastest recent message, which each view labels "rel lat"; the protocol has no clock exchange, so a constant transit time is not included.
+An instance reads its settings from `Module.caliperConfig`: `src` is the stream's URL, `ws://127.0.0.1:<port>/v3/stream?token=<token>`, `view` names the one view to show (every view of the session when empty) and `kind` the kind that view must have.
+
+The loader reads the requested session ID from `src`. The viewer uses the same [hub session choice](../../docs/web/browser-elements.md#hub-session-choice) as Caliper JS. When the server confirms a different session, the viewer subscribes again. A stream can reuse the same name and ID in the new session.
+
+The viewer requests 60 snapshots per second for each view. The live views draw snapshots and series data. The viewer answers PING, pings after 10 seconds without input and closes after 30. `Module._caliper_views_set_data_view(json)` sends a VIEW_REQUEST for the shown view, and `Module.onDataView(view, dataView)` hears every data view the producer resolved. The frames go through the C++ codec in `src/protocol/net/wire.h`, which the native viewer uses too. Each snapshot's stamp is mapped into the page's clock (`src/runtime/live/live_clock.h`) before the live views see it, so their latency figure is the delay above the fastest recent message, which each view labels "rel lat"; the protocol has no clock exchange, so a constant transit time is not included.
 
 ## Checking
 
