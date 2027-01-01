@@ -728,6 +728,8 @@ They require a real pick and selection events, then compare the selected picture
 
 The `openBlueprint` helper sets `globalThis.__caliperTestUiClock` before the page loads the module. The module reads this name unchanged in the release build. The fixed clock prevents a slow frame mark during a test draw. Input, animation and the scheduler still use the browser clock.
 
+The finite slice tests in `web/test/ui_parity.spec.ts` control the browser clock separately. They advance it past the slice budget until the page reports Held. For a draw with an input, the test also waits for the bound source and the new snapshot. The clock then stays fixed within each frame until the piece publishes the result.
+
 Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
 The browser tests that draw on the backend of the module and read its targets need the test build of the module. Run `python3 tools/package/build_wasm.py --tests` for them. The test build links the objects of the module with the sources in `tests/interface/browser_module/`, and it stays in the folder `tests` of the module's build folder. Without it, these tests skip with the reason, and in CI they fail.
