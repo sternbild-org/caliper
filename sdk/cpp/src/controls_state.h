@@ -157,7 +157,7 @@ public:
     void on_select_event(const caliper_net::wire::Event& ev);
 
     // Sends a new CONTROLS to every attached viewer.
-    void broadcast_controls();
+    void broadcast_controls() { publish_controls(/*step_report=*/false); }
     // Builds the CONTROLS snapshot for a newly attached viewer and hands it to `deliver` in publish order.
     void deliver_controls_snapshot(const std::function<void(const caliper_net::wire::Controls&)>& deliver);
     // Hands the last SELECTION frame published for each space that has a selection to `deliver`, in the order of
@@ -168,6 +168,9 @@ private:
     static bool validate_and_coerce_param_value(const ParamImpl& p, const caliper_net::Json& raw,
                                                 caliper_net::Json* out, std::string* err_code,
                                                 std::string* err_msg);
+    // The script and the pump can decide on the same step report before one of them has the publish lock. With
+    // `step_report`, the frame goes out only when no earlier frame reported the present step.
+    void publish_controls(bool step_report);
     caliper_net::wire::Controls build_controls_msg_locked() const;
     caliper_net::wire::Selection build_selection_msg_locked(const ItemSpaceImpl& sp) const;
     void service_work();
