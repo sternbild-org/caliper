@@ -663,17 +663,19 @@ protected:
         return true;
     }
 
-    void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool in_use) override {
+    bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                         bool in_use, std::string* error) override {
         // The caller can keep its pool open across uploads. The command buffer retains the blit resources.
         @autoreleasepool {
             id<MTLBuffer> dst = buffers_[slot];
             if (!in_use && !queued_write_pending(buffer_writes_, slot)) {
                 auto* bytes = static_cast<uint8_t*>(metal_buffer_contents((__bridge void*)dst));
                 std::memcpy(bytes + offset, data, (size_t)size);
-                return;
+                return true;
             }
             id<MTLBuffer> staging = [device_ newBufferWithBytes:data length:(NSUInteger)size
                                                         options:MTLResourceStorageModeShared];
+            if (staging == nil) { *error = "no staging buffer"; return false; }
             id<MTLCommandBuffer> cb = [queue_ commandBuffer];
             id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
             [blit copyFromBuffer:staging sourceOffset:0 toBuffer:dst destinationOffset:(NSUInteger)offset
@@ -682,11 +684,12 @@ protected:
             [cb commit];
             grow(buffer_writes_, slot);
             buffer_writes_[slot] = cb;
+            return true;
         }
     }
 
     bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
-                          uint32_t row_pitch, bool in_use, std::string*) override {
+                          uint32_t row_pitch, bool in_use, std::string* error) override {
         @autoreleasepool {
             const MTex& t = textures_[slot];
             if (t.shared && !in_use && !queued_write_pending(texture_writes_, slot)) {
@@ -697,6 +700,7 @@ protected:
             const size_t tight = size_t(row_pitch) * (h - 1) + size_t(w) * format_bytes(t.format);
             id<MTLBuffer> staging = [device_ newBufferWithLength:(NSUInteger)row_pitch * h
                                                          options:MTLResourceStorageModeShared];
+            if (staging == nil) { *error = "no staging buffer"; return false; }
             std::memcpy(metal_buffer_contents((__bridge void*)staging), data, tight);
             id<MTLCommandBuffer> cb = [queue_ commandBuffer];
             id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];

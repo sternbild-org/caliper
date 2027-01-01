@@ -79,8 +79,10 @@ protected:
         finish();
         return true;
     }
-    void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool) override {
+    bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                         bool, std::string*) override {
         std::memcpy(static_cast<uint8_t*>(on_mapped(slot)) + offset, data, size_t(size));
+        return true;
     }
     void* on_mapped(uint32_t slot) override {
         const auto& allocation = buffers_[slot].allocation;
