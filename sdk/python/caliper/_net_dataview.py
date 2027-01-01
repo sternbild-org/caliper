@@ -55,6 +55,7 @@ from collections import OrderedDict
 
 from . import _dataview as dv
 from . import _device, _wire
+from ._convert import finite_range
 from ._ring import (FLAG_AUTO_VMAX, FLAG_AUTO_VMIN, KIND_HEATMAP, KIND_HISTOGRAM, KIND_IMAGE,
                     KIND_POINTS, STATS_FLOATS, RingSlot)
 
@@ -280,7 +281,7 @@ class DataViewEngine:
             raise _bad(dv.DataViewError("the data view does not fit the view's data any more"))
         c = self._dv(call)
         if c is not None:
-            y, pre = dv._apply(c.x, p, pre=True)
+            y, pre = dv.payload(p, c)
             plan = dv.payload_plan(p, y, c)
             slot = self._scratch_slot(call.name, plan)
             dv.finish(slot, p, pre, plan)
@@ -294,8 +295,8 @@ class DataViewEngine:
         """A view without dims whose plan would only copy the call's tensor (a
         float32 2-D heatmap, float32 (N, 2|3) points): the data view is applied
         to that tensor itself, with no scratch copy. The stats are those of
-        _apply_plain: a heatmap reports the range of the whole tensor (one
-        aminmax when the data view pools, zooms or tiles it; the transport
+        _apply_plain: a heatmap reports the finite range of the whole tensor (on
+        the device when the data view pools, zooms or tiles it; the transport
         computes the same range on the host when the payload is the whole
         tensor), points those of the points sent (on the host)."""
         import torch
@@ -314,7 +315,7 @@ class DataViewEngine:
                     both = torch.zeros(2, dtype=torch.float32, device=src.device)
                     return both, (both[0], both[1])
                 stats, ends = self._scratch_of(self._stats, (call.name, "range", src.device), src.device, make)
-                torch.aminmax(src, out=ends)
+                finite_range(src, *ends)
             if not y.is_contiguous():            # a strided zoom: buffer copies to the host need it
                 y = y.contiguous()
             return Reduced(y, stats=stats, stats_count=2, **common)
@@ -377,9 +378,9 @@ class DataViewEngine:
             aux = dv.take_rows(aux, p)
         stats = self._scratch_of(self._stats, (call.name, plan.key), y.device, lambda: torch.zeros(
             STATS_FLOATS, dtype=torch.float32, device=y.device))
-        torch.aminmax(y, dim=0, out=(stats[2:2 + 2 * d:2], stats[3:3 + 2 * d:2]))
+        finite_range(y, stats[2:2 + 2 * d:2], stats[3:3 + 2 * d:2], dim=0)
         if aux is not None and plan.label_count == 0 and plan.flags & (FLAG_AUTO_VMIN | FLAG_AUTO_VMAX):
-            torch.aminmax(aux, out=(stats[0], stats[1]))
+            finite_range(aux, stats[0], stats[1])
         return self._reduced(plan, slot, p, y.contiguous(), aux, stats)
 
 

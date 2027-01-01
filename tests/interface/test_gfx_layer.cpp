@@ -164,6 +164,25 @@ TEST_CASE("gfx layer: handles carry their kind, die at release and are never reu
     CHECK(gfx.alive(b));
 }
 
+TEST_CASE("gfx layer: a refused buffer write reports the reason and counts no copy") {
+    struct RefusingBackend final : RecordingBackend {
+        bool on_write_buffer(uint32_t, uint64_t, const void*, uint64_t, bool, std::string* error) override {
+            *error = "upload refused";
+            return false;
+        }
+    } gfx;
+
+    const uint32_t word = 1;  // One word is the smallest aligned buffer write.
+    const Buffer buffer = gfx.create_buffer({sizeof(word), kCopyDst});
+    REQUIRE(buffer);
+    CHECK_FALSE(gfx.write_buffer(buffer, 0, &word, sizeof(word)));
+    CHECK(has(gfx.last_error(), "upload refused"));
+    const auto stats = gfx.take_stats();
+    CHECK(stats.copies == 0);
+    CHECK(stats.bytes_copied_from_host == 0);
+    CHECK(stats.bytes_copied_on_gpu == 0);
+}
+
 TEST_CASE("gfx layer: descriptors are validated against WebGPU's default limits") {
     RecordingBackend gfx;
     CHECK_FALSE(gfx.create_buffer({0, kVertex}));

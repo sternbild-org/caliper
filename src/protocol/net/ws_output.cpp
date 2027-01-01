@@ -19,18 +19,42 @@ std::mt19937_64& rng() {
     return g;
 }
 
+// Check the whole message before the first frame enters the queue. Subtract
+// each part from the limit before adding the prefix and body sizes.
+bool message_fits(const Options& opt, bool client, size_t queued, size_t len, size_t prefix = 0) {
+    if (queued > opt.max_queued_bytes) return false;
+    const size_t available = opt.max_queued_bytes - queued;
+    if (prefix > available || len > available - prefix) return false;
+    const size_t n = prefix + len;
+    const size_t room = available - n;
+    // Keep the reserve for one maximum RFC 6455 section 5.2 header
+    // (two base bytes, eight length bytes and four mask bytes).
+    if (room < 14) return false;
+    const size_t frag = opt.send_fragment_bytes;
+    if (!frag || n <= frag) return true;
+
+    // Each fragment has its own length field and each client frame has a mask.
+    const auto header_bytes = [client](size_t size) -> size_t {
+        return 2 + (size < 126 ? 0 : size <= 0xffff ? 2 : 8) + (client ? 4 : 0);
+    };
+    // Only the last fragment can be short. Divide the space left for the
+    // other headers to avoid overflow in the total header size.
+    const size_t preceding = (n - 1) / frag;
+    const size_t last = n - preceding * frag;
+    return preceding <= (room - header_bytes(last)) / header_bytes(frag);
+}
+
 }  // namespace
 
 bool WsOutput::send_message(SharedBytes msg, bool binary, const std::shared_ptr<SendReceipt>& receipt) {
-    if (!msg) return false;
+    if (!msg || !message_fits(opt_, client_, out_bytes_, msg->size())) return false;
     const size_t n = msg->size();
-    if (out_bytes_ + n + 14 > opt_.max_queued_bytes) return false;
     const uint8_t op = binary ? 2 : 1;
     const size_t frag = opt_.send_fragment_bytes ? opt_.send_fragment_bytes : n;
     size_t off = 0;
     bool first = true;
     do {
-        const size_t len = std::min(frag ? frag : n, n - off);
+        const size_t len = std::min(frag, n - off);
         const bool fin = off + len == n;
         queue_frame(first ? op : 0, fin, msg, off, len, /*data=*/true, /*priority=*/false);
         off += len;
@@ -43,8 +67,7 @@ bool WsOutput::send_message(SharedBytes msg, bool binary, const std::shared_ptr<
 
 bool WsOutput::send_prefixed(Bytes prefix, SharedBytes body, size_t off, size_t len) {
     if (!body || off > body->size() || len > body->size() - off) return false;
-    const size_t n = prefix.size() + len;
-    if (out_bytes_ + n + 14 > opt_.max_queued_bytes) return false;
+    if (!message_fits(opt_, client_, out_bytes_, len, prefix.size())) return false;
     if (client_ || opt_.send_fragment_bytes) {
         auto whole = std::make_shared<Bytes>(std::move(prefix));
         whole->insert(whole->end(), body->begin() + (std::ptrdiff_t)off,
@@ -52,7 +75,7 @@ bool WsOutput::send_prefixed(Bytes prefix, SharedBytes body, size_t off, size_t 
         return send_message(std::move(whole), true);
     }
     Out o;
-    ws_frame::append_header(o.head, 0x2, true, false, n);
+    ws_frame::append_header(o.head, 0x2, true, false, prefix.size() + len);
     o.head.insert(o.head.end(), prefix.begin(), prefix.end());
     o.body = std::move(body);
     o.begin = off;

@@ -602,8 +602,10 @@ protected:
         if (!completed(last)) on_wait(last);
         return healthy(error);
     }
-    void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size, bool) override {
+    bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                         bool, std::string*) override {
         std::memcpy(static_cast<uint8_t*>(objects_->buffers[slot].mapped) + offset, data, size_t(size));
+        return true;
     }
 
     bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,

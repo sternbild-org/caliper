@@ -133,7 +133,7 @@ def rate_interval(rate) -> float:
 
 @dataclass(eq=False)
 class RingSlot(Slot):
-    """A Slot plus cached views of its stats buffer (the aminmax(out=) targets),
+    """A Slot plus cached views of its stats buffer (the targets of finite_range),
     so a snapshot does not build them per call."""
     lo: Any = None            # stats[0]
     hi: Any = None            # stats[1]

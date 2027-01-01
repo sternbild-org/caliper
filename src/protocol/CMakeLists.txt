@@ -29,6 +29,7 @@ if(BUILD_TESTS)
             net/tests/test_ws_frame.cpp
             net/tests/test_ws_poll.cpp
             net/tests/test_ws_output.cpp
+            net/tests/test_ws_send_queue.cpp
             net/tests/test_ws_exchange.cpp
             net/tests/test_ws_reader.cpp
             net/tests/test_ws_url.cpp
