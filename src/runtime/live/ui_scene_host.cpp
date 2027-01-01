@@ -1,4 +1,5 @@
 // The scene host restores the borrowed view on both normal completion and abort.
+#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/live/ui_scene_host.h"
 
 #include "caliper/live_net.h"
@@ -1305,6 +1306,13 @@ caliper_ui::UiSceneInput UiSceneHost::finish_viewport(ImDrawList* dl) {
             view->note(why);
         impl_->panel_gpu_work |= view->resource_uploads() != uploads_before && view->backend().uploads_pending();
 
+        if (view->waiting_for_frame()) {
+            out.waiting = true;
+            if (dl) caliper_ui::draw_scene_wait(dl, p0, p1, impl_->active.look, view->compiling());
+            vp.marks.release_sources();
+            impl_->close_viewport();
+            return out;
+        }
         impl_->viewport_texture_lease = view->retain_color_target();
 
 #if defined(CALIPER_HAVE_DRAW)

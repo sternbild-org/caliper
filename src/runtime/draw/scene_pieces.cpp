@@ -9,6 +9,9 @@
 // once, as the scene core composes its matrices.
 #include "runtime/draw/scene_pieces.h"
 #include "runtime/draw/library_pieces.h"
+#if defined(CALIPER_SCENE_COMPILER)
+#include "runtime/draw/scene_compiler.h"
+#endif
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/scene/scene_math.h"
@@ -253,6 +256,27 @@ const char* input_error_message(InputError kind) {
 
 
 const cs::Piece* ScenePieces::library_piece(const std::string& name) { return caliper_draw::library_piece(name); }
+
+bool ScenePieces::ready(caliper_gfx::Backend& backend, const caliper_gfx::ProgramDesc* programs) {
+#if defined(CALIPER_SCENE_COMPILER)
+    if (backend.scenes->interactive && backend.compile_device()) {
+        return scene_compiler(backend)->prepare_scene([&] {
+            std::vector<SceneTicket> requests;
+            // The tree uses nine shapes. Blueprint entities also substitute surface and path.
+            for (const char* name : {"points", "lines", "arrows", "boxes", "mesh", "image",
+                                     "depth", "segmentation", "frustum", "surface", "path"}) {
+                if (const auto* piece = library_piece(name))
+                    requests.push_back(DrawRuntime::request_shape(backend, *piece));
+            }
+            return requests;
+        }, programs);
+    }
+#else
+    (void)backend;
+    (void)programs;
+#endif
+    return true;
+}
 
 ScenePieces::ScenePieces() = default;
 ScenePieces::~ScenePieces() = default;

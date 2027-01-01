@@ -94,6 +94,9 @@ public:
     ScenePieces();
     ~ScenePieces() override;
 
+    // The first interactive picture requires a result for each shape on this device.
+    static bool ready(caliper_gfx::Backend& backend, const caliper_gfx::ProgramDesc* programs);
+
     // One part of one layer of an entity arrived (SceneView::apply), after the view stored `batch`:
     // its arrays become the piece's resources. An update of the piece form brings the resources
     // themselves in `received` (one section each, named by its id), which the piece draws as they are.

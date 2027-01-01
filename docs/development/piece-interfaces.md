@@ -76,6 +76,18 @@ Before a piece draws, the runtime opens a clipped, scrollable Dear ImGui child r
 
 Each live UI piece draws in a private context. Widget calls return results to the script in the same draw. The display replays complete frames, with the textures and visible overlays that belong to each frame. While the next frame is incomplete, the panel keeps the last complete frame. When data of a newer step arrives during a draw, the panel shows the complete result of that draw first, and then it draws the newer step. This order is the same during a scrub and during a live run, thus a slow panel can show an earlier step than the scene beside it. A change of the run discards the result. The runtime publishes linked state, hover, selection, and cursor updates when it accepts the complete result. A companion panel can read those updates on its next eligible draw.
 
+The first scene of an app run waits for all built-in shape programs, even those the scene does not use. This set includes the path and surface pieces for blueprint entities. The scene also waits for the key mask and the selection colormap. Each later change of the tree updates the shapes, labels, picks and highlights in the same frame. The blueprint programs can still wait for a new revision.
+
+A scene in a live piece can wait for a program while the piece still accepts input. The viewport shows **Compiling shaders** until the first revision has a result for each program. During a later compile, the last complete set of blueprint programs follows the camera, step and viewport size. A pick uses the programs that drew the scene.
+
+Before the first picture, an interactive scene shows **Rendering first frame** until each bound resource supplies a version or the runtime refuses it. The view then shows all ready shapes and programs together. A program without a valid version draws nothing. It can draw as soon as a valid version arrives. A resize does not restart this wait. A headless shot does not wait for the first resource versions.
+
+Each program keeps its parameter order and input bindings until the new revision is ready. State references and steps still use those bindings. If a source piece does not resolve, the program still reads the step at the cursor from history. When history drops a removed source, the program keeps its last version.
+
+The `draw.state` field of `program.status` shows `waiting` while the requested program compiles. Until the first draw report, the command uses the limits of the requested piece. The viewport changes the blueprint programs together when each has a result. A refusal counts as a result. The other programs draw, and the program status includes the source line when the compiler identifies it.
+
+Each refused revision sends one `refused` event, even when the previous revision also failed.
+
 ### Panel Controls
 
 When a script runs across display frames, the panel shows **Held**, the elapsed time for the current load or draw, and **Stop**. Elapsed time includes the time between browser slices. Select **Stop** to cancel the current load or draw. The panel discards unfinished results, keeps the last complete body, and shows **Stopped** with **Restart**. Select **Restart** to run the same source in a fresh Luau VM. The new VM starts with fresh script state.

@@ -91,6 +91,8 @@ public:
         FrameInputs inputs;
         std::vector<Resource> resources;
     };
+    // A displayed revision outside this snapshot still reads its own live inputs.
+    std::weak_ptr<DrawFeed> live;
     std::uint64_t revision_value = 0;
     std::vector<caliper::BoundSource> bound_sources;
     std::vector<Program> captured;
@@ -103,7 +105,8 @@ public:
     }
     void frame(DrawRuntime& runtime, FrameInputs* input) override {
         for (auto& p : captured) {
-            if (p.program.instance.program != runtime.instance().program) continue;
+            if (p.program.instance.program != runtime.instance().program ||
+                p.program.instance.inputs != runtime.instance().inputs) continue;
             for (auto& r : p.resources) {
                 if (!r.version.owner) r.version.bytes = r.bytes.data();
                 runtime.set_resource(r.version);
@@ -115,9 +118,13 @@ public:
             input->live = p.inputs.live;
             input->cursor_moved = false;
             input->epoch = p.inputs.epoch;
+            return;
         }
+        if (auto feed = live.lock()) feed->frame(runtime, input);
     }
-    void status(const DrawRuntime&) override {}
+    void status(const DrawRuntime& runtime) override {
+        if (auto feed = live.lock()) feed->status(runtime);
+    }
 };
 
 // The `draw` object of program.status for one program.
@@ -181,10 +188,10 @@ private:
         std::string program;
         std::string panel;
         PanelProgram draw;
-        caliper_builder::blueprint::Program blueprint;
     };
     void report(const std::string& program, const std::string& panel, const DrawStatus& status);
-    std::vector<std::uint8_t> pack_params(const Record& r) const;
+    std::vector<std::uint8_t> pack_params(const caliper_builder::blueprint::Piece& piece,
+                                          const Instance& instance) const;
 
     Resolver resolver_;
     Resources resources_;
@@ -196,7 +203,7 @@ private:
     Cursor cursor_;
     std::vector<Selected> selection_;
     std::vector<Record> records_;
-    std::map<std::string, std::unique_ptr<Panel>> panels_;
+    std::map<std::string, std::shared_ptr<Panel>> panels_;
     std::uint64_t revision_ = 0;
     std::uint32_t next_pick_ = 1u << 24;   // program pick ids, above the entities' ids
     mutable std::mutex mutex_;

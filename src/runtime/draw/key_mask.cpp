@@ -41,8 +41,8 @@ struct KeyMasks::CaptureToken {
 KeyMasks::KeyMasks(gfx::Backend& gfx, const gfx::ProgramDesc* programs, bool allow_blocking) : gfx_(gfx) {
     blocking_ = allow_blocking && (gfx_.caps().bits & gfx::kCapBlockingWait) && (gfx_.caps().bits & gfx::kCapPersistentMap);
     if (programs) {
-        program_ = gfx_.create_program(programs[std::size_t(gfx::shaders::ProgramId::key_mask)]);
-        if (program_) pipeline_ = gfx_.create_compute_pipeline({program_, "key_mask_op"});
+        descriptor_ = &programs[std::size_t(gfx::shaders::ProgramId::key_mask)];
+        prepare();
     }
     empty_ids_ = gfx_.create_texture({1, 1, gfx::Format::RG32Uint, gfx::kSampled | gfx::kCopyDstTex, "empty pick IDs"});
     const std::uint32_t zero[2] = {};
@@ -50,6 +50,22 @@ KeyMasks::KeyMasks(gfx::Backend& gfx, const gfx::ProgramDesc* programs, bool all
     empty_keys_ = gfx_.create_buffer({16, gfx::kStorage | gfx::kCopyDst, false, "identity pick keys"});
     const std::uint32_t keys[4] = {};
     if (empty_keys_) gfx_.write_buffer(empty_keys_, 0, keys, sizeof(keys));
+}
+
+bool KeyMasks::prepare() {
+    if (pipeline_ || !descriptor_) return true;
+    if (!error_.empty()) return false;
+#if defined(CALIPER_SCENE_COMPILER)
+    if (gfx_.compile_device()) {
+        const bool ready = compile_.prepare(gfx_, *descriptor_, program_, pipeline_);
+        error_ = compile_.error;
+        return ready;
+    }
+#endif
+    program_ = gfx_.create_program(*descriptor_);
+    if (program_) pipeline_ = gfx_.create_compute_pipeline({program_, "key_mask_op"});
+    if (!pipeline_) error_ = gfx_.last_error();
+    return bool(pipeline_);
 }
 
 KeyMasks::~KeyMasks() {

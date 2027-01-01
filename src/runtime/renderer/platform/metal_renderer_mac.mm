@@ -405,6 +405,7 @@ public:
         events_ = [NSMutableDictionary dictionary];
         pass_desc_ = [MTLRenderPassDescriptor new];
         gfx_ = caliper_gfx::make_metal_backend((__bridge void*)device_, (__bridge void*)queue_);
+        if (gfx_) gfx_->scenes->interactive = true;
         return true;
     }
 
@@ -873,6 +874,7 @@ public:
     caliper_gfx::Backend* scene_backend(std::unique_ptr<caliper_gfx::Backend>* owned) override {
         if (!*owned && device_ && queue_)
             *owned = caliper_gfx::make_metal_backend(native_device(), native_queue());
+        if (*owned && gfx_) (*owned)->scenes = gfx_->scenes;
         return owned->get();
     }
     // Colormap/blit a texture FROM an imported buffer at a byte offset, with NO

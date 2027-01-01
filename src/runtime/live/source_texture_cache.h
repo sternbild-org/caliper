@@ -4,6 +4,9 @@
 #pragma once
 
 #include "compute/gfx/gfx.h"
+#if defined(CALIPER_SCENE_COMPILER)
+#include "runtime/draw/scene_compiler.h"
+#endif
 #include "gpu/colormaps/colormap_keys.h"
 #include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_imgui.h"
@@ -97,6 +100,9 @@ private:
     bool source_texture_guard = false;
     std::map<SourceTextureKey, SourceTextureEntry> source_textures;
     std::vector<DyingSourceTexture> dying_source_textures;
+#if defined(CALIPER_SCENE_COMPILER)
+    caliper_draw::SceneCompute cmap_compile;
+#endif
     caliper_gfx::Program cmap_program;
     caliper_gfx::Pipeline cmap_pipeline;
     caliper_gfx::BindGroup cmap_group1;
