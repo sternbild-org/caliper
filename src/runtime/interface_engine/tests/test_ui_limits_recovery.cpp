@@ -188,6 +188,13 @@ VisibleColorOrder draw_data_visible_color_order(const ImDrawData* dd, ImU32 colo
 
 }  // namespace
 
+TEST_CASE("ui_piece: only the smaller frame budget marks the same elapsed value as slow") {
+    // The supplied value lies between the two budgets in the browser cases.
+    constexpr double elapsed_ms = 1.0;
+    CHECK(caliper_ui::limits::slow_frame(elapsed_ms, caliper_ui::limits::frame_ms_cap(0.5)));
+    CHECK_FALSE(caliper_ui::limits::slow_frame(elapsed_ms, caliper_ui::limits::frame_ms_cap(1.5)));
+}
+
 TEST_CASE("ui_piece: runaway guard unwinds partial draw, keeps last good frame, retries after GC, and shows error card on persistent fault") {
     HeadlessImGui ui;
     ImGuiErrorCounter errors;
