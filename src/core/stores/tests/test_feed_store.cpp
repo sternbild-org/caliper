@@ -253,43 +253,36 @@ TEST_CASE("feed: two readers with independent cursors progress independently") {
     CHECK(b == 12u);       // B lags A, entirely independently
 }
 
-TEST_CASE("feed: thread race — a writer injects while a reader loops (bounded, deterministic)") {
+TEST_CASE("feed: a concurrent reader receives each sample once in order") {
     FeedStore store;
     constexpr int N = 4000;
-    // Capacity == N so nothing is ever evicted while the writer produces N
-    // samples: the run is loss-free, so the reader must observe seqs 1..N
-    // exactly and contiguously. max == N so a tail read never skips ahead.
+    // The ring and the read buffer each hold the full sequence, even if the writer finishes first.
     store.add_channel("race", "n", "u", 10.0f, N);
-
-    std::atomic<bool> go{false};
-
-    std::thread writer([&store, &go]() {
-        while (!go.load()) { /* start barrier */ }
-        for (int i = 1; i <= N; ++i)
-            store.push("race", i, static_cast<float>(i));
-    });
 
     std::vector<uint64_t> seen;
     seen.reserve(N);
-    std::thread reader([&store, &go, &seen]() {
-        while (!go.load()) { /* start barrier */ }
-        std::vector<CaliperFeedSample> buf(N);
-        uint64_t cursor = 0;
-        // Bounded: exits the moment N are collected; the guard only trips on a
-        // bug (a stuck cursor), turning a hang into a loud failure.
-        for (long guard = 0; guard < 50'000'000 && seen.size() < (size_t)N; ++guard) {
-            uint32_t n = store.read("race", buf.data(),
-                                    static_cast<uint32_t>(buf.size()), &cursor);
-            for (uint32_t i = 0; i < n; ++i)
-                seen.push_back(buf[i].seq);
+    std::vector<CaliperFeedSample> buf(N);
+    std::atomic<int> pushes{0};
+    std::thread writer([&store, &pushes] {
+        for (int i = 1; i <= N; ++i) {
+            store.push("race", i, static_cast<float>(i));
+            pushes.store(i);
+            pushes.notify_one();
         }
     });
 
-    go.store(true);
+    uint64_t cursor = 0;
+    int completed = 0;
+    while (completed < N) {
+        pushes.wait(completed);
+        // Read the count first. A push during the read must trigger another read.
+        completed = pushes.load();
+        const uint32_t n = store.read("race", buf.data(), static_cast<uint32_t>(buf.size()), &cursor);
+        for (uint32_t i = 0; i < n; ++i)
+            seen.push_back(buf[i].seq);
+    }
     writer.join();
-    reader.join();
 
-    // Join-before-assert: the reader collected every seq, once, in order.
     REQUIRE(seen.size() == static_cast<size_t>(N));
     bool contiguous = true;
     for (int i = 0; i < N; ++i)

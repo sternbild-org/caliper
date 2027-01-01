@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
@@ -444,25 +443,19 @@ class _Controllers(_Transport):
         return self.n
 
 
-class _Clock:
-    """The time module with a monotonic clock that the test moves forward. The linger time is
-    measured on it, so a slow machine cannot use the linger up between two steps."""
-    ahead = 0.0
-
-    def __getattr__(self, name):
-        return getattr(time, name)
-
-    def monotonic(self):
-        return time.monotonic() + self.ahead
-
-
-def test_interventions_end_when_no_controller_stays_for_the_linger_time(monkeypatch):
+@pytest.fixture
+def linger_clock(monkeypatch):
+    """Only the test advances the clock between controller checks."""
     from caliper import _net_programs
 
-    clock = _Clock()
-    monkeypatch.setattr(C, "time", clock)
-    monkeypatch.setattr(_net_programs, "LINGER_S", 600.0)
+    clock = SimpleNamespace(now=0.0, interval=_net_programs.LINGER_S)
+    monkeypatch.setattr(C, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    # Check the controller at each checkpoint, even when the clock stays still.
     monkeypatch.setattr(C, "LINGER_CHECK_S", 0.0)
+    return clock
+
+
+def test_interventions_end_when_no_controller_stays_for_the_linger_time(linger_clock):
     model, batch = _model(), _batch()
     ctl = C.Controls()
     t = _Controllers(1)
@@ -476,14 +469,17 @@ def test_interventions_end_when_no_controller_stays_for_the_linger_time(monkeypa
     t.n = 0                                             # the viewer that set it goes
     _train(model, batch, ctl)
     assert _hooks(model) == 1                           # inside the linger time
+    # The two absences add up to one interval. A return must reset the count.
+    half = linger_clock.interval / 2
+    linger_clock.now += half
     t.n = 1                                             # a reload comes back in time
     _train(model, batch, ctl)
     t.n = 0
     _train(model, batch, ctl)
-    clock.ahead += 400.0
+    linger_clock.now += half
     _train(model, batch, ctl)
     assert _hooks(model) == 1                           # the linger started again at the return
-    clock.ahead += 700.0
+    linger_clock.now += half
     with pytest.warns(RuntimeWarning, match="interventions on blocks.1.attn ended"):
         _train(model, batch, ctl)
     assert _hooks(model) == 0 and torch.equal(_loss(model, batch), base)
@@ -495,12 +491,7 @@ def test_interventions_end_when_no_controller_stays_for_the_linger_time(monkeypa
     route.detach()
 
 
-def test_interventions_end_when_the_server_goes(monkeypatch):
-    from caliper import _net_programs
-    clock = _Clock()
-    monkeypatch.setattr(C, "time", clock)
-    monkeypatch.setattr(_net_programs, "LINGER_S", 600.0)
-    monkeypatch.setattr(C, "LINGER_CHECK_S", 0.0)
+def test_interventions_end_when_the_server_goes(linger_clock):
     model, batch = _model(), _batch()
     ctl = C.Controls()
     route = ctl.attach(_Controllers(1))
@@ -511,7 +502,7 @@ def test_interventions_end_when_the_server_goes(monkeypatch):
     assert _hooks(model) == 1
     route.detach()                                      # no route at all: nobody may control
     _train(model, batch, ctl)
-    clock.ahead += 700.0
+    linger_clock.now += linger_clock.interval
     with pytest.warns(RuntimeWarning):
         _train(model, batch, ctl)
     assert _hooks(model) == 0

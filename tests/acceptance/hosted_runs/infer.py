@@ -1,8 +1,7 @@
 """The inference script of the hosted runs acceptance test: a small model that runs forward passes.
 
-Each forward pass of the model is one step of the run.
+Each forward pass is a checkpoint where the managed run can act on run_stop.
 """
-import time
 
 import torch
 import torch.nn as nn
@@ -17,8 +16,5 @@ caliper.watch(model)
 
 x = torch.randn(64, 8, device=device)
 with torch.no_grad():
-    for step in range(1, 60001):
-        out = model(x)
-        if step % 50 == 0:
-            print(f"pass {step} mean {out.mean().item():.6f}", flush=True)
-        time.sleep(0.01)
+    while True:
+        model(x)

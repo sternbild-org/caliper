@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.docs.generate_piece_reference import UI_DEFS_REL, UI_VM_REL
+from tools.docs.generate_piece_reference import UI_DEFS_REL
 from tools.docs.readers import ui_luau
 
 
@@ -15,7 +15,6 @@ class UiLuauReader(unittest.TestCase):
         self.root = Path(folder.name)
         self.defs = self.root / UI_DEFS_REL
         self.defs.parent.mkdir(parents=True)
-        (self.root / UI_VM_REL).write_text('constexpr std::string_view kUiColormapNames[] = {"blue"};')
 
     def test_calls_keep_callback_arguments_and_each_overload(self):
         self.defs.write_text("""

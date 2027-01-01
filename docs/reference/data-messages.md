@@ -86,10 +86,14 @@ The type and shape of the `data` section depend on the view kind. The table afte
 <!-- by hand: No common declaration specifies the payload shapes and statistics for this subset of snapshot kinds. -->
 | Kind | `data` | `stats` |
 |---|---|---|
-| Heatmap | `f32` `(H, W)` | `[min, max]` of the data before the pool and tile steps |
+| Heatmap | `f32` `(H, W)` | `[min, max]` of the finite values before zoom, pooling and tiling |
 | Image | `u8` `(H, W, 4)`, RGBA | Empty |
 | Points | `f32` `(N, D)`, D = `points_dims` | `[aux min, aux max, x min, x max, y min, y max, z min, z max]` over the points sent. z is 0 for 2-D points |
 | Histogram | `f32` `(B,)`, bin counts | `[lo, hi]`, the range the bins cover |
+
+The producer computes the automatic range of a heatmap after it applies integer indices and reductions. A range on a dimension that a reduction removes selects the inputs to that reduction. A range on a dimension that the heatmap keeps is a zoom. The producer computes the color range before the zoom, pooling and tiling. Thus the same value keeps its color and empty tiles cannot change the range.
+
+The ends of the range are the least and greatest finite values. The same rule applies separately to point values and to each coordinate. Both ends are `null` only when no value is finite.
 
 ### Snapshot Flags
 

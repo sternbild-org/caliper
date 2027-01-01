@@ -80,6 +80,7 @@ caliper_builder_add_tests(loaders
         tests/test_tensor_ops.cpp
         tests/test_npy_npz.cpp
         tests/test_safetensors.cpp
+        tests/test_safetensors_weights.cpp
         tests/test_image_wav.cpp
         tests/test_pickle.cpp
         tests/test_tabular.cpp

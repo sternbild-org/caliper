@@ -20,8 +20,10 @@
 
 namespace caliper_builder {
 
+inline constexpr std::size_t kDiffContextLines = 3;
+
 std::string unified_line_diff(std::string_view before, std::string_view after,
                               std::string_view before_label = "before", std::string_view after_label = "after",
-                              std::size_t context = 3);
+                              std::size_t context = kDiffContextLines);
 
 }  // namespace caliper_builder

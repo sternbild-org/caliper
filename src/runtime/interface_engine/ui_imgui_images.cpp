@@ -23,6 +23,8 @@
 namespace caliper_ui::images {
 namespace {
 
+constexpr std::size_t kMaxImageVertices = 65535u;
+
 UiCanvasInput image_button(ImGuiUiBackend& ui, const std::string& id, float width, float height, ImRect& bounds) {
     ImGui::InvisibleButton(
         id.c_str(),
@@ -233,7 +235,7 @@ void draw_rgba_image(
             if ((col & 0xff000000u) != 0u) {
                 if constexpr (sizeof(ImDrawIdx) == 2) {
                     if (!allow_vtx_offset &&
-                        static_cast<std::size_t>(dl->_VtxCurrentIdx) + 4u > 65535u) {
+                        static_cast<std::size_t>(dl->_VtxCurrentIdx) + 4u > kMaxImageVertices) {
                         c = img_w;
                         r = img_h;
                         break;

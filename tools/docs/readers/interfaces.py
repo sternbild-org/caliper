@@ -6,12 +6,14 @@ with ValueError. The C reference hook supplies the same parser as the site.
 
 import ast
 import re
+from decimal import Decimal
 from pathlib import Path
 
 from tools.boundaries.native_source import strip_comments
 from tools.docs import check_api_reference as api
 from tools.docs.generate_piece_reference import eval_cpp_expr
 from tools.docs.readers import Table
+from tools.docs.readers.registry import active
 
 C = api.load_hook(Path(__file__).resolve().parents[3])
 CPP = "sdk/cpp/include/caliper/caliper.hpp"
@@ -69,23 +71,69 @@ def wrappers(root: Path) -> Table:
     return Table(columns, rows, [SUGAR, *service_tables.sources], code=columns)
 
 
-def constexpr_values(header: str) -> dict[str, str]:
-    return dict(re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=\s*([^;]+);", header, re.M))
+def constexpr_names(header: str) -> list[str]:
+    return re.findall(r"^constexpr\s+\w+\s+(\w+)\s*=", header, re.M)
 
 
-def constants(header: str, prefixes: tuple[str, ...]) -> Table:
+def registered_defaults(root: Path, names: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Read only the limits used by this table."""
+    # The ring value is the network count. The SDK declares the local capacity
+    # separately. The registry checks that copy but gives its floor only as prose.
+    keys = {
+        "kSeriesNetworkRetain": "py_series_retained_ring",
+        "kDefaultRateHz": "py_default_rate_hz",
+        "kDefaultMaxConnections": "py_net_max_connections",
+        "kDefaultHistogramBins": "cpp_default_histogram_bins",
+        "kDefaultWaitConnectedMs": "py_net_wait_connected_s",
+    }
+    selected = [name for name in names if name in keys]
+    if not selected:
+        return {}, [CPP]
+    source, entries = active(root, "limits")
+    values = {}
+    for name in selected:
+        key = keys[name]
+        value = entries.get(key, {}).get("value")
+        if type(value) not in (int, float):
+            raise ValueError(f"{source}: expected an active number for {key} ({name}), got {value!r}")
+        if name == "kDefaultWaitConnectedMs":
+            # The registry gives seconds. The SDK takes whole milliseconds.
+            milliseconds = Decimal(str(value)) * 1000
+            if not milliseconds.is_finite() or milliseconds != milliseconds.to_integral_value():
+                raise ValueError(f"{source}: {key} ({value} s) is not a whole number of milliseconds")
+            value = int(milliseconds)
+        values[name] = str(value)
+    return values, [CPP, source]
+
+
+def constexpr_initializer(header: str, name: str) -> str:
+    match = re.search(rf"^constexpr\s+\w+\s+{name}\s*=\s*([^;]+);", header, re.M)
+    if not match:
+        raise ValueError(f"{CPP}: missing initializer for {name}")
+    return match[1]
+
+
+def constants(root: Path, header: str, prefixes: tuple[str, ...]) -> Table:
+    names = [name for name in constexpr_names(header)
+             if name.startswith(prefixes or ("kSeries", "kDefault"))]
+    values, sources = registered_defaults(root, names)
     rows = []
-    for name, value in constexpr_values(header).items():
-        if name.startswith(prefixes or ("kSeries", "kDefault")):
-            # The package table preserves the expression. Prefix selections also show the count.
-            shift = re.fullmatch(r"size_t\((\d+)\)\s*<<\s*(\d+)", value)
-            if shift and prefixes:
+    for name in names:
+        # Only the C++ declaration gives the spelling of the shift expression.
+        if name == "kSeriesNetworkRetain":
+            expression = constexpr_initializer(header, name)
+            value = f"{values[name]} ({expression})" if prefixes else expression
+        elif name in values:
+            value = values[name]
+        else:
+            value = constexpr_initializer(header, name)
+            if prefixes and (shift := re.fullmatch(r"size_t\((\d+)\)\s*<<\s*(\d+)", value)):
                 value = f"{int(shift[1]) << int(shift[2])} ({value})"
-            rows.append((name, value))
+        rows.append((name, value))
     if not rows:
         raise ValueError(f"{CPP}: no constants for {prefixes}")
     columns = ("Constant", "Value")
-    return Table(columns, rows, [CPP], code=columns)
+    return Table(columns, rows, sources, code=columns)
 
 
 def field_default(kind: str, initializer: str | None) -> str:
@@ -102,7 +150,6 @@ def field_default(kind: str, initializer: str | None) -> str:
 
 def fields(header: str, first: str, last: str | None = None, *, members=False) -> Table:
     """Read the data declarations before inline methods, or a group of plain structs."""
-    values = constexpr_values(header)
     rows = []
     for match in re.finditer(r"^struct\s+(\w+)\s*\{(.*?)\}\s*;", header, re.M | re.S):
         owner, body = match.groups()
@@ -121,10 +168,6 @@ def fields(header: str, first: str, last: str | None = None, *, members=False) -
             if members:
                 rows.append((name, kind))
                 continue
-            if initializer in values:
-                # A field count has no byte unit or digit separators.
-                expr = re.sub(r"size_t\((\d+)\)", r"\1", values[initializer])
-                initializer = eval_cpp_expr(expr).partition(" (")[0].replace(",", "")
             row = (name, kind, field_default(kind, initializer))
             rows.append((owner, *row) if last else row)
         if owner == (last or first):
@@ -133,6 +176,22 @@ def fields(header: str, first: str, last: str | None = None, *, members=False) -
                 columns = ("Struct", *columns)
             return Table(columns, rows, [CPP], code=columns)
     raise ValueError(f"{CPP}: missing struct {last if rows else first}")
+
+
+def field_defaults(root: Path, header: str, first: str, last: str | None = None) -> Table:
+    table = fields(header, first, last)
+    defaults = {row[-1] for row in table.rows}
+    names = [name for name in constexpr_names(header) if name in defaults]
+    if not names:
+        return table
+    values, sources = registered_defaults(root, names)
+    for name in names:
+        if name not in values:
+            # A field count has no byte unit or digit separators.
+            expr = re.sub(r"size_t\((\d+)\)", r"\1", constexpr_initializer(header, name))
+            values[name] = eval_cpp_expr(expr).partition(" (")[0].replace(",", "")
+    rows = [(*row[:-1], values.get(row[-1], row[-1])) for row in table.rows]
+    return Table(table.columns, rows, sources, code=table.code)
 
 
 def public_section(header: str, owner: str) -> str:
@@ -260,11 +319,13 @@ def read(name: str, root: Path) -> Table:
         case ["wrappers"]:
             return wrappers(root)
         case ["constants", *prefixes]:
-            return constants(header(), tuple(prefixes))
-        case ["fields" | "members" as kind, owner]:
-            return fields(header(), owner, members=kind == "members")
+            return constants(root, header(), tuple(prefixes))
+        case ["members", owner]:
+            return fields(header(), owner, members=True)
+        case ["fields", owner]:
+            return field_defaults(root, header(), owner)
         case ["group", first, last]:
-            return fields(header(), first, last)
+            return field_defaults(root, header(), first, last)
         case ["methods", owner]:
             return methods(header(), owner)
         case ["methods", owner, first, last]:

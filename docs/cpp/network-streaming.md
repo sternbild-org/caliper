@@ -29,7 +29,7 @@ When you call `serve()` without custom tokens, the session makes a random 16-byt
 
 ## Capability Negotiation
 
-During the handshake, the session and each viewer exchange `HELLO` and `WELCOME` flags under [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
+After the WebSocket upgrade, the viewer sends `HELLO`. The session replies with `WELCOME`. These messages exchange the capability flags for [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
 
 The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session has one control setting for both, and a call of `serve()` or `connect()` changes it only when its option `control` has a value. A new setting counts at once for each open connection. The session has one setting for GPU programs, which permits them at the start. The option `programs` of `serve()` and `connect()` changes it only when it has a value, and `enable_programs()` changes it directly. The session advertises `programs` while the setting permits them, and each open connection learns a new setting. A setting that permits no programs also removes the installed ones. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
 
@@ -44,6 +44,8 @@ Caliper C++ applies the [subscription rate limit](../reference/data-view-message
 Each network subscription tracks its own data view JSON, such as slices, dimension reductions, mosaic tiles, or extent budgets. Subscriptions that resolve to the same data view share one group. Thus the session computes each distinct snapshot once.
 
 The sender keeps at most one queued snapshot per subscription group. When a newer snapshot arrives before the socket drains, the newer snapshot replaces the older one in place. Producer state updates for view lists, controls, selections, and program statuses also coalesce in place. As a result, a slow viewer never fills producer memory.
+
+For each entity path and part, the sender keeps the newest scene update until the subscription can accept it. The `seq` field of `SCENE_UPDATE` identifies the update. A heartbeat checks the connection and does not confirm delivery of scene data.
 
 If no viewer subscribes to a view, no network snapshot encodes for that view. A late subscriber receives the current view list, the latest snapshot or getter result for each subscribed view, and any retained scene state.
 

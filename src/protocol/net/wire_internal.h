@@ -118,7 +118,15 @@ inline bool opt_ok(const Json& o, const char* key, Check check) {
 
 inline std::string show(const Json& v) {
     std::string s = v.dump();
-    if (s.size() > 80) s = s.substr(0, 77) + "...";
+    // Reserve space for the three dots within the 80-byte refusal excerpt.
+    constexpr size_t limit = 80;
+    if (s.size() > limit) {
+        size_t n = limit - 3;
+        // A UTF-8 continuation byte (10xxxxxx) at the cut belongs to the preceding character.
+        while (n > 0 && (s[n] & 0xc0) == 0x80) --n;
+        s.resize(n);
+        s += "...";
+    }
     return s;
 }
 

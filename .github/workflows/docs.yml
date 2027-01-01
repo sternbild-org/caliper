@@ -33,7 +33,11 @@ jobs:
         sdk/** src/** examples/** web/** tools/** tests/commands/tools/** tests/commands/wgsl_host/**
         pyproject.toml .gitmodules third_party/* cmake/** CMakeLists.txt CMakePresets.json
         tests/** .github/actions/**
-        .github/pull_request_template.md .github/workflows/**
+        .github/pull_request_template.md .github/workflows/** .github/dependabot.yml
+        **/package.json **/package-lock.json **/pyproject.toml **/uv.lock **/Cargo.toml **/Cargo.lock
+        **/requirements*.txt **/requirements*.lock **/requirements*.in **/constraints*.txt
+        **/constraints*.in **/constraints*.lock **/*-version.txt **/.python-version **/.node-version
+        **/rust-toolchain.toml **/CMakePresets.json **/action.yml **/action.yaml
         .github/actions/docs-build/** .github/actions/pip-cache/**
 
   # Builds the docs site with --strict, so a broken link,

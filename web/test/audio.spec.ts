@@ -13,7 +13,7 @@ import { f32, mockApp, ORIGIN, PAGE_CANVAS, pageState, panelData, snapshot, tens
   waitForBlueprintDraw, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
 import { clickScriptWidget, scriptMenu } from '../../tests/support/browser/script-controls.js';
-import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
+import { appSideMissing, controlAudioOutput, installAudioContextCounter } from '../../tests/support/browser/util.js';
 
 const SESSION_URL = `${ORIGIN}/v0/session`;
 const AUDIO_URL = (url: URL) => url.origin === ORIGIN && url.pathname === '/v0/audio';
@@ -536,8 +536,9 @@ end }
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
     test.setTimeout(0);
+    // The clock holds the first sample through both replies. One period of the tone suffices.
     const clips: SyntheticClip[] = [1, 2].map((step) => ({ source: 'speech_audio', step, generation: step, sampleRate: 8000,
-      channels: 1, frames: 8000 * 600, pcm: makeQuietSinePcm(8000 * 600, 1, 8000, 440) }));
+      channels: 1, frames: 20, pcm: makeQuietSinePcm(20, 1, 8000, 400) }));
     // The requests and the command that wait, in order.
     let holding = false;
     const waiting: (() => void)[] = [];
@@ -587,7 +588,9 @@ end }
 
     holding = true;
     const live = await next();   // a request from before Play
+    const setOutputTime = await controlAudioOutput(page);
     await clickButton(page, 'speech', 'Play');
+    await setOutputTime(0);
     await expect.poll(async () => (await facts()).playing, { timeout: 0 }).toBe(true);
     harness.setAvailableSteps([1, 2]);
     live();
@@ -658,7 +661,7 @@ end }
       (s) =>
         s.state === 'ready' &&
         !s.errorCard &&
-        s.frames >= 2 &&
+        (s.canvasPrimitivesDrawn ?? 0) > 0 &&
         Number(s.stateValues.audio_duration) === 3 &&
         Number(s.stateValues.audio_rate) === 16000 &&
         Number(s.stateValues.audio_channels) === 1 &&
@@ -685,30 +688,32 @@ end }
     // The player shares one context across its clips.
     expect(await contexts.count()).toBe(1);
 
-    // 2. Click Play with a real pointer click: audio.playing() == true, live cursor pins, playhead advances monotonically.
+    // 2. Observe two positions before the later drag to 60% of the first clip.
+    const setOutputTime = await controlAudioOutput(page);
+    const duration = clip1.frames / clip1.sampleRate;
     await clickButton(page, 'speech', 'Play');
-
+    await setOutputTime(duration / 4);
     const playing1 = await waitUiStats(
       page,
       'speech',
       (s) =>
         s.stateValues.audio_playing === true &&
         s.stateValues.cursor_live === false &&
-        Number(s.stateValues.audio_pos) > 0.02,
+        s.stateValues.audio_pos === duration / 4,
     );
     const pos1 = Number(playing1.stateValues.audio_pos);
-    expect(pos1).toBeGreaterThan(0.02);
 
     // Step 2 arrives on the host while step 1 plays: history updates to [1, 2]
     // while the pinned cursor stays on step 1 without interrupting playback.
     harness.setAvailableSteps([1, 2]);
     await page.evaluate(() => (window as unknown as { caliperBlueprint: { refresh(): Promise<void> } }).caliperBlueprint.refresh());
+    await setOutputTime(duration / 2);
     const playing2 = await waitUiStats(
       page,
       'speech',
       (s) =>
         s.stateValues.audio_playing === true &&
-        Number(s.stateValues.audio_pos) > pos1 + 0.03 &&
+        s.stateValues.audio_pos === duration / 2 &&
         s.keptSteps.includes(2),
     );
     const pos2 = Number(playing2.stateValues.audio_pos);
@@ -724,7 +729,7 @@ end }
       (s) => s.stateValues.audio_playing === false && s.widgets.some((w) => w.kind === 'button' && w.label === 'Play'),
     );
     const pausedPos = Number(paused.stateValues.audio_pos);
-    expect(pausedPos).toBeGreaterThan(0.02);
+    expect(pausedPos).toBe(pos2);
 
     // Drag the time_cursor handle to 60% of the 3.0 s clip (~1.80 s).
     const tl = paused.widgets.find((w) => w.kind === 'canvas' && w.label === 'speech_timeline');
@@ -766,7 +771,7 @@ end }
     await waitUiStats(
       page,
       'speech',
-      (s) => s.stateValues.audio_playing === true && Number(s.stateValues.audio_pos) > 1.55,
+      (s) => s.stateValues.audio_playing === true && s.stateValues.audio_pos === afterDrag.stateValues.audio_pos,
     );
 
     // 4. Step cursor change (step 1 -> step 2) fetches /v0/audio?step=2, pauses playback, and resets playhead to 0.0.

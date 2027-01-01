@@ -245,7 +245,8 @@ def _resolve(off: Offer, req: dict, kind: str, retain: int = SERIES_RETAIN_MIN) 
                                 f"{_names(s.name for s in off.sources)}")
     sizes = dict(zip(src.dims, src.sizes))
 
-    index = dv.get("index") or {}
+    # Only absent maps default to {}. A supplied index or reduce must be an object.
+    index = dv.get("index", {})
     if not isinstance(index, dict):
         raise DataViewError("index must be an object that maps dims to an integer or a "
                             "[start, stop] or [start, stop, step] range")
@@ -279,7 +280,7 @@ def _resolve(off: Offer, req: dict, kind: str, retain: int = SERIES_RETAIN_MIN) 
             raise DataViewError(f"the index of {_say(dim)} must be an integer or a [start, stop] "
                                 f"or [start, stop, step] range, not {_say(sel)}")
 
-    reduce = dv.get("reduce") or {}
+    reduce = dv.get("reduce", {})
     if not isinstance(reduce, dict):
         raise DataViewError("reduce must be an object that maps dims to mean, sum, max, min "
                             "or norm")

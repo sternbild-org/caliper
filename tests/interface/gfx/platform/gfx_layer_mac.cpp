@@ -173,6 +173,18 @@ std::vector<uint8_t> read_back(Backend& gfx, Texture t, uint32_t w, uint32_t h) 
     return out;
 }
 
+Stats stats_after_draw(Backend& gfx, Serial draw) {
+    // The readback can finish before the draw's completion handler reports its time.
+    double ms;
+    while (!gfx.submit_gpu_ms(draw, &ms)) std::this_thread::yield();
+    CHECK(ms != kGpuMsNone);
+    CHECK(ms != kGpuMsForgotten);
+    const Stats stats = gfx.take_stats();
+    CHECK(stats.gpu_submits >= 1);
+    CHECK(stats.gpu_ms != kGpuMsNone);   // Equal start and end timestamps give a valid sample.
+    return stats;
+}
+
 size_t first_diff(const std::vector<uint8_t>& a, const void* b, size_t n) {
     if (a.size() != n) return 0;
     const auto* p = static_cast<const uint8_t*>(b);
@@ -295,11 +307,10 @@ TEST_CASE("gfx/Metal layer: a quad drawn through the layer reads back byte-exact
     CHECK_MESSAGE(dd == SIZE_MAX, "depth differs at byte ", dd);
     CHECK(gfx->completed(s));
     CHECK(gfx->imgui_texture_id(color) != 0);
-    const Stats st = gfx->take_stats();
+    const Stats st = stats_after_draw(*gfx, s);
     CHECK(st.submits == 1);
     CHECK(st.draws == 3);
     CHECK(st.copies == 0);
-    CHECK(st.gpu_ms >= 0);   // GPU time from the command buffer's start and end
     capture("layer_quad.png", got, W, H);
 
     // The same frame again without a clear keeps what the targets hold (load, not clear).
@@ -416,6 +427,7 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
         }
         const Serial s = gfx->submit(std::move(f));
         REQUIRE_MESSAGE(s != 0, gfx->last_error());
+        return s;
     };
     auto reference = [&](const PointRow* rs) {
         Reference ref(W, H, clear);
@@ -490,16 +502,13 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     ImportResult wrapped = gfx->import_buffer(hext);
     CHECK(wrapped.route == Route::InPlace);
     CHECK(wrapped.bytes_copied == 0);
-    draw(wrapped.buffer);
+    const Serial wrapped_draw = draw(wrapped.buffer);
     CHECK(first_diff(read_back(*gfx, color, W, H), ref.color.data(), ref.color.size()) == SIZE_MAX);
     gfx->release(wrapped.buffer);
     gfx->wait(gfx->last_use(color));
     gfx->poll();
 
-    // The submits since the last take whose GPU time is known are counted beside the sum.
-    const Stats st3 = gfx->take_stats();
-    CHECK(st3.gpu_submits >= 1);
-    CHECK(st3.gpu_ms > 0.0);
+    stats_after_draw(*gfx, wrapped_draw);
 
     // A transient import of the same aligned page is copied, never wrapped, and reads like it.
     hext.transient = true;

@@ -37,7 +37,7 @@ inline bool app_renderer_ready(const std::string& log, int code) {
             return false;
         }
     }
-    FAIL("the app did not start its renderer\n" << log);
+    FAIL("the app did not start its renderer\n" << log << gpu_context_details(log));
     return false;
 }
 

@@ -1972,6 +1972,7 @@ status = "active"
 class = "input_safety"
 value = 0.01
 copies = [
+    { file = "src/protocol/net/wire_programs.cpp", pattern = '^constexpr double kProgramTimeMsMin = (?P<value>[0-9.]+);$' },
     { file = "src/compute/programs/sandbox.cpp", pattern = '\*l\.time_ms >= (?P<value>[0-9.]+) &&' },
     { file = "sdk/python/caliper/_programs.py", pattern = '^TIME_MS_MIN, TIME_MS_MAX = (?P<value>[0-9.]+),' },
     { file = "registry/commands.toml", pattern = '"time_ms": \{"type": "number", "minimum": (?P<value>[0-9.]+),' },
@@ -2757,6 +2758,16 @@ class = "input_safety"
 value = 256
 copies = [
     { file = "src/core/blueprint/blueprint.h", pattern = 'kColumns = (?P<value>\d+);' },
+]
+
+[limit.blueprint_max_reduce_axes]
+summary = "Maximum number of axes in one blueprint reduction."
+source = "Blueprint validation requires distinct axes. A tensor has at most eight axes, as specified by `kMaxRank` in `src/core/blueprint/blueprint.h`."
+status = "active"
+class = "input_safety"
+value = 8
+copies = [
+    { file = "src/core/blueprint/blueprint.h", pattern = '^inline constexpr std::size_t kReduceAxes = (?P<value>\d+);$' },
 ]
 
 [limit.blueprint_max_layout_depth]
@@ -3739,6 +3750,16 @@ copies = [
     { file = "src/core/loaders/python_loader.h", pattern = 'int max_json_depth = (?P<value>\d+);' },
 ]
 
+[limit.reader_max_zip_comment_bytes]
+summary = "Maximum number of comment bytes that the ZIP reader includes in its search for the end record."
+source = "PKWARE APPNOTE.TXT, .ZIP File Format Specification, sections 4.3.16 and 4.4.25, assigns two bytes to the ZIP file comment length."
+status = "active"
+class = "input_safety"
+value = 65535
+copies = [
+    { file = "src/core/loaders/zip_reader.cpp", pattern = '^constexpr int kMaxZipCommentBytes = (?P<value>\d+);$' },
+]
+
 [limit.reader_max_zip_members]
 summary = "Maximum archive members read from one .npz ZIP archive."
 source = "ZIP bomb guard in ReaderLimits inside loaders/tensor_readers.h."
@@ -4625,6 +4646,16 @@ copies = [
     { file = "src/core/loaders/db.h", pattern = 'int threads = (?P<value>\d+);' },
 ]
 
+[limit.shot_frame_rate_hz]
+summary = "Nominal number of frames per second for an offscreen shot."
+source = "Shot and Serve Commands, `caliper shot`, specifies the app cadence of 60 frames per second. This gives instrument jobs the same time as in Caliper App."
+status = "active"
+class = "tuning"
+value = 60
+copies = [
+    { file = "src/app/shot.cpp", pattern = '^    constexpr int kShotFramesPerSecond = (?P<value>\d+);$' },
+]
+
 [limit.app_command_frame_budget_ms]
 summary = "Wall-clock millisecond budget spent per UI frame on queued session commands."
 source = "4.0 ms frame slice leaves 12 ms for GPU render work at 60 Hz in src/app/builder/app_session.h."
@@ -4759,6 +4790,16 @@ copies = [
     { file = "src/compute/gfx/gfx.h", pattern = 'kMaxBindGroups = (?P<value>\d+);' },
 ]
 
+[limit.ui_image_max_vertices]
+summary = "Maximum vertex count for an image in a draw list with 16-bit indices and no vertex offsets."
+source = "The largest unsigned 16-bit index in a draw list is 65,535."
+status = "active"
+class = "tuning"
+value = 65535
+copies = [
+    { file = "src/runtime/interface_engine/ui_imgui_images.cpp", pattern = '^constexpr std::size_t kMaxImageVertices = (?P<value>\d+)u;$' },
+]
+
 [limit.gfx_max_vertex_buffers]
 summary = "Maximum vertex buffer slots supported by the internal graphics abstraction."
 source = "Matches the WebGPU standard default maxVertexBuffers of 8 in src/compute/gfx/gfx.h."
@@ -4810,6 +4851,16 @@ value = 100
 copies = [
     { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
     { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
+]
+
+[limit.alive_freshness_intervals]
+summary = "Maximum number of recent step intervals that Caliper App uses to estimate how often a view updates."
+source = "VictoriaMetrics, `app/vmselect/promql/rollup.go`, `getScrapeInterval`, uses the last 20 intervals for its estimate."
+status = "active"
+class = "tuning"
+value = 20
+copies = [
+    { file = "src/app/alive/freshness.h", pattern = '^inline constexpr std::size_t kVictoriaMetricsIntervalWindow = (?P<value>\d+);$' },
 ]
 
 [limit.operator_surface_default_cells]
@@ -4895,6 +4946,16 @@ value = 100000
 copies = [
     { file = "src/core/session/panel_data.h", pattern = 'max_points = (?P<value>\d+);' },
     { file = "src/runtime/blueprint_runtime/blueprint_prepare.h", pattern = 'max_points = (?P<value>\d+);' },
+]
+
+[limit.panel_max_raw_tensor_mib]
+summary = "Maximum size in MiB of a raw tensor that a panel sends to the browser as base64."
+source = "The WireArray decoder in `web/wasm/src/web_interface_engine.cpp` accepts 32 MiB of base64. Four base64 characters encode three bytes, which permits 24 MiB of raw data."
+status = "active"
+class = "tuning"
+value = 24
+copies = [
+    { file = "src/core/session/panel_data.cpp", pattern = '^constexpr std::size_t kUiRawTensorBytesMax = (?P<value>\d+)u << 20;$' },
 ]
 
 [limit.panel_max_table_rows]
@@ -5084,6 +5145,26 @@ copies = [
     { file = "src/runtime/catalog_providers/metrics_catalog.h", pattern = 'int refresh_ms = (?P<value>\d+);' },
 ]
 
+[limit.run_step_pulse_hold_ms]
+summary = "Time in milliseconds for the run indicator to fade after a step."
+source = "Pure Data, src/g_bang.c, `bng_new`, uses the 250 ms hold time from `IEM_BNG_DEFAULTHOLDFLASHTIME` in src/g_all_guis.h."
+status = "active"
+class = "tuning"
+value = 250
+copies = [
+    { file = "src/runtime/ui/run_heartbeat.h", pattern = "^inline constexpr std::int64_t kStepPulseHoldNs = (?P<value>[0-9]+)'000'000LL;$" },
+]
+
+[limit.run_step_pulse_break_ms]
+summary = "Time in milliseconds for the run indicator to go dark between pulses when steps arrive in quick succession."
+source = "Pure Data, src/g_bang.c, `bng_new`, uses the 50 ms break from `IEM_BNG_DEFAULTBREAKFLASHTIME` in src/g_all_guis.h."
+status = "active"
+class = "tuning"
+value = 50
+copies = [
+    { file = "src/runtime/ui/run_heartbeat.h", pattern = "^inline constexpr std::int64_t kStepPulseBreakNs = (?P<value>[0-9]+)'000'000LL;$" },
+]
+
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
 source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h."
@@ -5112,6 +5193,16 @@ class = "tuning"
 value = 200
 copies = [
     { file = "src/core/commands/history.h", pattern = 'std::size_t max_steps = (?P<value>\d+);' },
+]
+
+[limit.session_diff_context_lines]
+summary = "Default number of unchanged lines on each side of a change in a blueprint diff."
+source = "GNU Diffutils, diff(1), Description, option `-u`, gives three lines of context for a unified diff."
+status = "active"
+class = "tuning"
+value = 3
+copies = [
+    { file = "src/core/session/line_diff.h", pattern = '^inline constexpr std::size_t kDiffContextLines = (?P<value>\d+);$' },
 ]
 
 [limit.session_state_max_nodes]
@@ -6524,6 +6615,16 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^PATTERN_STEPS = (?P<value>\d+)\b' },
 ]
 
+[limit.py_cadence_steps_per_phase]
+summary = "Minimum number of step times per phase when Caliper Py searches for a pattern."
+source = "Period Determination Using Phase Dispersion Minimization (1978), section II f, Summary, item b, reports a loss of accuracy above one phase bin per five observations."
+status = "active"
+class = "tuning"
+value = 5
+copies = [
+    { file = "sdk/python/caliper/_step_pattern.py", pattern = '^STEPS_PER_PHASE = (?P<value>\d+)\b' },
+]
+
 [limit.py_cadence_pattern_period_max]
 summary = "Longest period in steps that the cadence looks for in the step times."
 source = "Many training loops report the loss at each 100th step, as the quickstart tutorial of PyTorch does."
@@ -6756,6 +6857,16 @@ value = 10.0
 copies = [
     { file = "sdk/python/caliper/_watch_run.py", pattern = '^SCENE_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/cpp/include/caliper/torch.hpp", pattern = '^constexpr double kWatchSceneRateHz = (?P<value>[0-9.]+);$' },
+]
+
+[limit.cpp_png_stored_block_bytes]
+summary = "Maximum number of bytes in one uncompressed DEFLATE block in a PNG file from Caliper C++."
+source = "RFC 1951, DEFLATE Compressed Data Format Specification version 1.3, section 3.2.4, assigns two bytes to the unsigned block length LEN."
+status = "active"
+class = "tuning"
+value = 65535
+copies = [
+    { file = "sdk/cpp/include/caliper/detail/png.hpp", pattern = '^    constexpr size_t kMaxStoredBlock = (?P<value>\d+)u;$' },
 ]
 
 [limit.cpp_default_histogram_bins]

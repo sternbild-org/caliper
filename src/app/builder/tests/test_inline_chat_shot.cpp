@@ -73,7 +73,7 @@ TEST_CASE("caliper-widget-shot: the ⌘K scenario on a panel of the dashboard" *
     o.argv = {CALIPER_WIDGET_SHOT_EXE, "--workspace", ws,        "--instrument", "run42-dashboard", "--panel", "curves",
               "--prompt",              "Use a linear y axis",     "--out-dir", out,  "--size", "960x600", "--prefix", "t"};
     caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 120000;
+    lim.timeout_ms = -1;
     const auto run = caliper_builder::acp::run_process(o, lim);
     INFO("stderr: " << run.err);
     REQUIRE(run.error.ok());

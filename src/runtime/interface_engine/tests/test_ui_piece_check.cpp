@@ -233,6 +233,115 @@ TEST_CASE("ui_piece: a call with several overloads takes a value of type any") {
     }
 }
 
+namespace {
+
+using Place = std::pair<int, int>;
+
+std::vector<Place> invalid_options(const std::string& body) {
+    const auto checked = caliper_ui::check_and_compile_ui_piece(
+        "return { draw = function(_ctx: UiContext): ()\n" + body + "\nend }\n");
+    CHECK_MESSAGE(checked.ok(), checked.diagnostic.message);
+    std::vector<Place> found;
+    for (const auto& finding : checked.lint)
+        if (finding.code == caliper_codes::kPieceUiLintInvalidOptions) found.push_back({finding.line, finding.column});
+    return found;
+}
+
+}  // namespace
+
+TEST_CASE("ui_piece: a text in place of an option table is a finding at its place") {
+    // The draw body starts on line 2. The first character of TEXT marks the argument column.
+    for (const std::string call : {
+             "canvas.fill(1, TEXT)",
+             "canvas.rect_filled(0, 0, 9, 9, theme.accent, TEXT)",
+             "canvas.stroke(1, 1, TEXT)",
+             "canvas.text(0, 0, 'a', 1, TEXT)",
+             "canvas.mark(1, 0, 0, TEXT)",
+             "local _hit = canvas.mark(0, 0, 9, 9, TEXT)",
+             "canvas.image(0, 0, 9, 9, 'source', TEXT)",
+             "local _input = ui.image('i', 'source', TEXT)",
+             "local _input = ui.image('i', { 1 }, 1, 1, TEXT)",
+             "plot.line('p', { 1 }, TEXT)",
+             "plot.scatter('p', { 1 }, { 1 }, TEXT)",
+             "plot.scatter('p', 'source', TEXT)",
+             "plot.bars('p', { 1 }, TEXT)",
+             "plot.shaded('p', { 1 }, { 1 }, TEXT)",
+             "plot.vline('p', 1, TEXT)",
+             "plot.heatmap('p', 'source', TEXT)",
+             "scene.points('p', TEXT)",
+             "scene.lines('p', TEXT)",
+             "axis.draw_x(0, 0, 9, 0, 1, TEXT)",
+             "colorbar.draw(0, 0, 9, 9, 'greys', 0, 1, TEXT)",
+             "local _key = legend.draw(0, 0, 9, { { label = 'a' } }, TEXT)",
+             "local _bar = class_bars.draw(0, 0, 9, 9, { 1 }, TEXT)",
+             "local _view = tensor_view.draw('v', 0, 0, 9, 9, { 1 }, TEXT)",
+         }) {
+        CAPTURE(call);
+        const std::size_t at = call.find("TEXT");
+        CHECK(invalid_options(std::string(call).replace(at, sizeof("TEXT") - 1, "'pixels'")) ==
+              std::vector<Place>{{2, static_cast<int>(at) + 1}});
+    }
+    CHECK(invalid_options("local space = tostring(1)\ncanvas.fill(1, space)") == std::vector<Place>{{3, 16}});
+    CHECK(invalid_options("canvas.fill(1, tostring(1))") == std::vector<Place>{{2, 16}});
+    CHECK(invalid_options("local options: FillOpts = 'pixels'\ncanvas.fill(1, options)") == std::vector<Place>{{2, 27}});
+    CHECK(invalid_options("local function options(): FillOpts return 'pixels' end\ncanvas.fill(1, options())") ==
+          std::vector<Place>{{2, 43}});
+
+    for (const char* body : {
+             "canvas.text(0, 0, 'a', 1, true)",
+             "plot.bars('p', 'source')",
+             "plot.scatter('p', 'source', { size = 2 })",
+             "local name = tostring(1)\nplot.vline('p', 1, name and { color = 1 } or nil)",
+             "local name = tostring(1)\nlocal options: PlotSpec = name and { color = 1 } or {}\nplot.vline('p', 1, options)",
+             "local name = tostring(1)\ncanvas.fill(1, if name == 'a' then { space = 'plot' } else nil)",
+             "local options: any = 'pixels'\ncanvas.fill(1, options)",
+             "type Own = { read a: number? }\nlocal function draw(own: Own) ui.text(tostring(own.a)) end\ndraw('a')",
+         })
+        CHECK(invalid_options(body) == std::vector<Place>{});
+}
+
+TEST_CASE("ui_piece: a wrong value in the style of a plot call is a finding at its place") {
+    struct Row {
+        const char* call;
+        const char* wrong;
+        const char* valid;
+    };
+    // The draw body starts on line 2. VALUE marks the first column of the field value or list item.
+    for (const Row row : {
+             Row{"plot.line('l', { 1, 2 }, { color = VALUE })", "'red'", "theme.accent"},
+             Row{"plot.line('l', { 1, 2 }, { line_weight = VALUE })", "true", "if theme.accent > 1 then 2 else nil"},
+             Row{"plot.line('l', { 1, 2 }, { line_weight = VALUE })", "'2'", "2"},
+             Row{"plot.line('l', { 1, 2 }, { horizontal = VALUE })", "1", "false"},
+             Row{"plot.line('l', { 1, 2 }, { keys = VALUE })", "'a'", "{ 1, 2 }"},
+             Row{"plot.line('l', { 1, 2 }, { keys = { VALUE } })", "true", "'a'"},
+             Row{"plot.bars('l', { 1, 2 }, { bar_size = VALUE })", "{ 1 }", "state.get('size')"},
+             Row{"plot.shaded('l', { 1, 2 }, { 1, 2 }, { marker = VALUE })", "2", "'circle'"},
+             Row{"plot.scatter('l', 'source', { size = VALUE })", "'big'", "4"},
+             Row{"plot.scatter('l', 'source', { size_col = VALUE })", "true", "'loss'"},
+             Row{"plot.scatter('l', 'source', { color_col = VALUE })", "false", "1"},
+         }) {
+        CAPTURE(row.call);
+        const std::string call = row.call;
+        const std::size_t at = call.find("VALUE");
+        CAPTURE(row.wrong);
+        const auto with = [&](const char* value) {
+            return invalid_options(std::string(call).replace(at, sizeof("VALUE") - 1, value));
+        };
+        CHECK(with(row.wrong) == std::vector<Place>{{2, static_cast<int>(at) + 1}});
+        CHECK(with(row.valid) == std::vector<Place>{});
+    }
+    // A local table can supply the value at its declaration or in a later assignment.
+    CHECK(invalid_options("local style = { color = 'red' }\nplot.line('l', { 1, 2 }, style)") == std::vector<Place>{{2, 25}});
+    CHECK(invalid_options("local style = {}\nstyle.color = 'red'\nplot.line('l', { 1, 2 }, style)") == std::vector<Place>{{3, 15}});
+    for (const char* call : {
+             "plot.line('l', { 1, 2 }, { 3, 4 })",
+             "plot.bars('l', { 1, 2 }, { 3, 4 })",
+             "plot.shaded('l', { 1, 2 }, { 3, 4 }, 0)",
+             "plot.scatter('l', 'source', { size_col = 1, color_col = 'loss', marker = 'circle' })",
+         })
+        CHECK(invalid_options(call) == std::vector<Place>{});
+}
+
 TEST_CASE("ui_piece: a piece loads only with the scene option values that a draw accepts") {
     // The option stands on line 4.
     const auto script = [](const std::string& option) {

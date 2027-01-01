@@ -568,9 +568,9 @@ protected:
     // on the queue; otherwise the backend may write the memory at once.
     // Backends that write mapped pages must first confirm that all earlier reads ended.
     virtual bool on_prepare_buffer_write(Serial, std::string*) { return true; }
-    virtual void on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
-                                 bool in_use) = 0;
-    // False with the reason when the upload failed; the texture then keeps no new contents.
+    // A failed upload returns false with a reason. The core counts only accepted writes.
+    virtual bool on_write_buffer(uint32_t slot, uint64_t offset, const void* data, uint64_t size,
+                                 bool in_use, std::string* error) = 0;
     virtual bool on_write_texture(uint32_t slot, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data,
                                   uint32_t row_pitch, bool in_use, std::string* error) = 0;
     virtual void* on_mapped(uint32_t slot) = 0;
