@@ -852,29 +852,33 @@ def test_the_ring_follows_the_clock_again_when_the_checkpoints_stop(monkeypatch)
     monkeypatch.setattr(P, "views", lambda ring: None)
     r, plan = _subscribed_ring()
     r.changed()
-    r.step_tick(1, 0.0)                           # a checkpoint long ago
-    import time
-    assert r.due("v", r.default_interval, time.perf_counter())
+    r.step_tick(1, 0.0)
+    assert r.step_mode
+    # The first clock value past the idle interval ends checkpoint control.
+    now = math.nextafter(_net_ring.STEP_IDLE_S, math.inf)
+    assert r.due("v", r.default_interval, now)
     assert not r.step_mode
 
 
 def test_a_snapshot_carries_the_cadence_of_its_pass(monkeypatch):
-    import time
-
     import numpy as np
+    import torch
+
     from caliper import _wire as w
+
     monkeypatch.setattr(P, "views", lambda ring: None)
+    sim = Sim(0, 0)
+    monkeypatch.setattr(_net_ring, "time", _RingClock(sim))
     r, plan = _subscribed_ring()
     r.changed()
     cadence = {"every": 59, "passes_per_s": 5.6, "step_ms": 3.0, "pass_ms": 7.0, "share": 0.039,
                "budget": P.SHARE, "limit": "budget"}
     r.cadence = cadence
-    r.views["v"].offer_t = time.perf_counter()
-    r.step_tick(1, time.perf_counter())
+    r.views["v"].offer_t = sim.t
+    r.step_tick(1, sim.t)
     r.open_pass(2)
-    import torch
-    assert r.take_call("v", plan, time.perf_counter(), (torch.ones(4, 4), 0, None, None, False))
-    r.close_pass(2, time.perf_counter())
+    assert r.take_call("v", plan, sim.t, (torch.ones(4, 4), 0, None, None, False))
+    r.close_pass(2, sim.t)
     assert r.pending[-1].cadence == cadence
     # The key of the 3.2 draft: present for a peer with "programs", left out otherwise.
     data = np.ones((4, 4), np.float32)
