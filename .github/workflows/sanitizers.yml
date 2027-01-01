@@ -95,7 +95,7 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
-          -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
+          -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
       # Save after compilation because later test failures leave valid objects. The shards build the same
       # objects under one key, thus one shard saves them.
       - if: env.SHARD == 'main'
@@ -238,7 +238,7 @@ jobs:
       # that this runner cannot use.
       - name: Model Runner Python
         run: |
-          python="$RUNNER_TEMP/agent-py/bin/python"
+          python="$AGENT_PYTHON"
           uv pip install --torch-backend cpu --python "$python" -r pyproject.toml --extra interp "torch==$ACCEPTANCE_TORCH_VERSION"
           "$python" -c "import torch; from caliper.interp._service import register_service; register_service()"
       - id: sccache
@@ -259,7 +259,7 @@ jobs:
           tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
-          -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/agent-py/bin/python"
+          -DCALIPER_BUILDER_TEST_PYTHON="$AGENT_PYTHON"
       - uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
