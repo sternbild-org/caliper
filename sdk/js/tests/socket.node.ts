@@ -5,6 +5,7 @@ import type { ConnectionState } from '../client/stream.js';
 import { sendControl } from '../controls/run.js';
 import { decode, encode, MessageError } from '../protocol/codec.js';
 import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, KIND_IDS, LIMITS, LIMITS_31, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../protocol/messages.js';
+import { afterAttach, SESSION_LISTS } from '../../../tests/support/browser/session_lists.js';
 
 // Exercise the public client through encoded peer frames without a network.
 class PeerSocket {
@@ -112,6 +113,21 @@ test('Socket Interpretation Handshake and Payloads', (t) => {
     }
   }
 });
+
+for (const { name, requested, sessions, attach } of SESSION_LISTS)
+  test(`Socket Session Choice for ${name}`, (t) => {
+    const { peer } = opened(t, `ws://localhost/v3/stream${requested ? `?session=${requested}` : ''}`);
+    peer.receive({ type: 'welcome', role: 'hub', capabilities: [], minor: 2, session: null });
+    // A second list before confirmation must not cause a second request.
+    peer.receive({ type: 'sessions', sessions });
+    peer.receive({ type: 'sessions', sessions });
+    const choices = () => peer.sent.filter((m) => m.type === 'attach');
+    assert.deepEqual(choices(), attach ? [{ type: 'attach', session: attach }] : []);
+    if (attach) {
+      for (const frame of afterAttach(attach, sessions)) peer.receive(frame);
+      assert.deepEqual(choices(), [{ type: 'attach', session: attach }]);
+    }
+  });
 
 test('Socket Subscribes Again When the Session Changes', (t) => {
   const { client, peer } = opened(t);

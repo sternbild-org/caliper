@@ -13,11 +13,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from '../../sdk/js/env.gen.js';
 import { decode, encode } from '../../sdk/js/protocol/codec.js';
-import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
+import { CLOSE, KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, type Message, type SubscribeMsg } from '../../sdk/js/protocol/messages.js';
 import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
 import { testModule } from '../../tests/interface/browser_module/files.js';
 import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../tests/support/browser/producer.js';
+import { afterAttach, SESSION_LISTS } from '../../tests/support/browser/session_lists.js';
 import { decodePng, drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 
 const FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
@@ -88,13 +89,13 @@ interface DirectHarness {
   direct: {
     now: number;
     socket?: DirectSocket;
-    mount?: { stats: { state?: string }; destroy(): void };
+    mount?: { stats: { state?: string; viewInfo?: string }; destroy(): void };
   };
 }
 
-async function mountDirectSocket(page: Page, base: string) {
+async function mountDirectSocket(page: Page, base: string, session?: string) {
   await page.goto(base);
-  await page.evaluate(async ({ base, compat }) => {
+  await page.evaluate(async ({ base, compat, session }) => {
     const harness: DirectHarness['direct'] = { now: 0 };
     (globalThis as unknown as DirectHarness).direct = harness;
     Object.defineProperty(performance, 'now', { configurable: true, value: () => harness.now });
@@ -117,10 +118,18 @@ async function mountDirectSocket(page: Page, base: string) {
     Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: Peer });
     const { mountCaliperViews } = await import(base + 'caliper-views-loader.js');
     harness.mount = await mountCaliperViews(document.body, {
-      src: base.replace(/^http/, 'ws') + 'v3/stream', height: 64, compat,
+      src: base.replace(/^http/, 'ws') + 'v3/stream' + (session ? `?session=${session}` : ''), height: 64, compat,
     });
-  }, { base, compat: COMPAT });
+  }, { base, compat: COMPAT, session });
   await page.waitForFunction(() => !!(globalThis as unknown as DirectHarness).direct.socket, null);
+}
+
+async function closeDirectSocket(page: Page, site: { close(): void }) {
+  try {
+    await page.evaluate(() => (globalThis as unknown as Partial<DirectHarness>).direct?.mount?.destroy());
+  } finally {
+    site.close();
+  }
 }
 
 for (const setup of ['opening timeout', 'HELLO send refusal'] as const) {
@@ -150,11 +159,7 @@ for (const setup of ['opening timeout', 'HELLO send refusal'] as const) {
         `${expected} disconnected (1006)`, expected);
       expect(await page.evaluate(() => (globalThis as unknown as DirectHarness).direct.socket?.sent)).toEqual([]);
     } finally {
-      try {
-        await page.evaluate(() => (globalThis as unknown as Partial<DirectHarness>).direct?.mount?.destroy());
-      } finally {
-        site.close();
-      }
+      await closeDirectSocket(page, site);
     }
   });
 }
@@ -207,11 +212,7 @@ for (const pongFirst of [true, false]) {
           'The peer did not answer the ping. disconnected (1006)', null);
       }
     } finally {
-      try {
-        await page.evaluate(() => (globalThis as unknown as Partial<DirectHarness>).direct?.mount?.destroy());
-      } finally {
-        site.close();
-      }
+      await closeDirectSocket(page, site);
     }
   });
 }
@@ -244,14 +245,79 @@ for (const [reason, code, state] of [
       await page.waitForFunction((state) => (globalThis as unknown as DirectHarness).direct.mount?.stats.state === state,
         state);
     } finally {
-      try {
-        await page.evaluate(() => (globalThis as unknown as Partial<DirectHarness>).direct?.mount?.destroy());
-      } finally {
-        site.close();
-      }
+      await closeDirectSocket(page, site);
     }
   });
 }
+
+// The module sends its response, if any, in the message callback. Inspect just those frames.
+async function exchange(page: Page, ...messages: Message[]) {
+  const sent = await page.evaluate((frames) => {
+    const peer = (globalThis as unknown as DirectHarness).direct.socket!;
+    if (peer.readyState === 0) {
+      peer.readyState = 1;
+      peer.onopen?.();
+    }
+    const before = peer.sent.length;
+    for (const frame of frames)
+      peer.onmessage?.(new MessageEvent('message', { data: Uint8Array.from(frame).buffer }));
+    return peer.sent.slice(before);
+  }, messages.map((message) => Array.from(encode(message))));
+  return sent.map((frame) => decode(Uint8Array.from(frame)));
+}
+
+const hubTest = test.extend<{ openHub: (session?: string) => Promise<void> }>({
+  openHub: async ({ page }, use, info) => {
+    test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
+    const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+    try {
+      await use(async (session) => {
+        await mountDirectSocket(page, `${site.origin}/`, session);
+        const sent = await exchange(page, {
+          type: 'welcome', role: 'hub', capabilities: [], minor: PROTOCOL_MINOR_3_2, session: null,
+        });
+        expect(sent).toEqual([]);
+      });
+    } finally {
+      await closeDirectSocket(page, site);
+    }
+  },
+});
+
+for (const { name, requested, sessions, attach } of SESSION_LISTS)
+  hubTest(`direct WebAssembly selects the same session as Caliper JS for ${name}`, async ({ page, openHub }) => {
+    await openHub(requested);
+    // A repeat before confirmation must not send the same request twice.
+    const list: Message = { type: 'sessions', sessions };
+    const sent = await exchange(page, list, list);
+    expect(sent).toEqual(attach ? [{ type: 'attach', session: attach }] : []);
+    const later = attach ? await exchange(page, ...afterAttach(attach, sessions)) : [];
+    expect(later).toEqual([]);
+  });
+
+hubTest('direct WebAssembly subscribes again when the session changes', async ({ page, openHub }) => {
+  await openHub();
+  const kind = KIND_IDS.points;
+  const view = 'cloud';
+  const views = (session: string): Message => ({ type: 'views', session, views: [{ id: 1, name: view, kind, sources: [] }] });
+  const subscribe = async (...lists: Message[]) => {
+    const sent = await exchange(page, ...lists);
+    expect(sent).toEqual([expect.objectContaining({ type: 'subscribe', view })]);
+    return (sent[0] as SubscribeMsg).sub;
+  };
+  const draw = async (sub: number, seq: number) => {
+    await exchange(page, { type: 'snapshot', view, sub, kind, seq, stamp_ns: seq, data_view: {},
+      shape: [2, 2], data: new Float32Array([0, 0, 1, 1]), stats: [], axes: [], colormap: 0, flags: 0, vmin: 0, vmax: 1 });
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as DirectHarness).direct.mount?.stats.viewInfo))
+      .toContain(`${view}:kind=${kind},updates=${seq},`);
+  };
+  const first = await subscribe(views('old'), views('old'));
+  await draw(first, 1);
+  await draw(first, 2);
+  // The ID and name recur, but the new session starts its own sequence at one.
+  const second = await subscribe(views('new'));
+  await draw(second, 1);
+});
 
 test('auto draws each view with the WebAssembly views when they list its kind, and with the TypeScript views otherwise', async ({ page, producer }, info) => {
   const errors: string[] = [];

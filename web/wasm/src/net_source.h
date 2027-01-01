@@ -3,7 +3,7 @@
 //
 // A viewer connection on the browser's own WebSocket (Emscripten's websocket
 // API): HELLO (with the capability scenes of the protocol 3.2 draft), WELCOME,
-// SESSIONS (the server's default attach), VIEWS,
+// SESSIONS, ATTACH for a requested session or a choice of live runs, VIEWS,
 // SUBSCRIBE / VIEW_REPLY for the views this instance shows, SNAPSHOT (the
 // latest wins), SERIES deltas with their backfill, VIEW_REQUEST for a new
 // data view, EVENT for what a person did in a view, PING / PONG both ways and
@@ -48,6 +48,7 @@ public:
     struct Options {
         std::string url;    // ws://127.0.0.1:<port>/v3/stream?token=<token>
         std::string view;   // the one view to show; "" = every view of the session
+        std::string session;  // requested session ID, "" for the default choice
         int32_t kind = 0;   // the expected kind of `view`, 0 = any
         double max_rate = 60.0;
     };
@@ -126,7 +127,8 @@ private:
         caliper_net::Json data_view;  // the snapshot's resolved data view
     };
     struct View {
-        uint64_t id = 0;              // the producer's view id = the Source key
+        uint64_t key = 0;             // the Source key, never used again on this connection
+        uint64_t id = 0;              // the producer's view id, which belongs to its session
         std::string name;
         int32_t kind = 0;
         uint32_t sub = 0;             // 0 = not subscribed
@@ -151,11 +153,13 @@ private:
     };
 
     View* by_sub(uint32_t sub);
-    View* by_id(uint64_t id);
+    View* by_key(uint64_t key);
     bool send(std::vector<uint8_t>& frame);
     template <class M> bool send_msg(const M& m);
     bool transmitted(uint64_t end) const;
     void fail_connection(unsigned short code, const char* reason);
+    void read_session();
+    void choose_session();
     void subscribe(View& v);
     void resubscribe(View& v);
     void set_state(const std::string& s);
@@ -166,11 +170,15 @@ private:
     bool welcomed_ = false, closed_ = false, ended_ = false;
     const char* local_failure_ = nullptr;
     std::string state_ = "connecting";
+    std::vector<caliper_net::wire::SessionInfo> sessions_;   // the last list of the server
+    std::string attached_;      // the session that the server confirmed, "" for none
+    std::string attach_sent_;   // the session of the last ATTACH
     std::string session_id_, script_;
     uint64_t start_unix_ms_ = 0;
     int32_t pid_ = 0;
     std::vector<View> views_;
     bool views_changed_ = false;
+    uint64_t next_key_ = 1;   // key_of returns zero for an absent view
     uint32_t next_sub_ = 1, next_request_ = 1, next_nonce_ = 1;
     uint64_t bytes_queued_ = 0;
     std::optional<double> opening_deadline_;

@@ -205,7 +205,13 @@ export async function mountCaliperViews(container, options = {}) {
     if (view && panel !== view) return;
     onUiAudio(panel, actionsJson);
   };
-  const caliperConfig = { src, view, kind, header: header ? 'true' : 'false', compat: compat ? 'true' : 'false',
+  let session = '';
+  try {
+    session = new URL(src).searchParams.get('session') ?? '';
+  } catch {
+    // A relative or malformed src fails when the module opens its socket.
+  }
+  const caliperConfig = { src, session, view, kind, header: header ? 'true' : 'false', compat: compat ? 'true' : 'false',
                           feed, scene: scene ? JSON.stringify(scene) : '', instrument,
                           commands: feed === 'session' && typeof onPageCommand === 'function' ? 'true' : 'false' };
   if (audio === true) caliperConfig['audio'] = true;
