@@ -1,6 +1,7 @@
 // A trigger carries the attachment of the published run.
 #include "app/builder/builder_graph_live.h"
 
+#include "core/source_gate.h"
 #include "protocol/caliper_codes.gen.h"
 
 namespace caliper_host {
@@ -39,9 +40,8 @@ GraphLiveCommand GraphLiveCommand::trigger(const blueprint::Blueprint& open, con
     inv.source_panel = control_id;
     inv.control_attachment = live.attachment;
     if (ctl->bind == "run:pause") {
-        const auto& state = live.run.state;
         inv.name = "run.pause";
-        inv.args = {{"op", state == "paused" || state == "pausing" ? "resume" : "pause"}};
+        inv.args = {{"op", caliper::resumes_run(live.run.state) ? "resume" : "pause"}};
     } else if (ctl->bind.rfind("action:", 0) == 0) {
         inv.name = "run.action";
         inv.args = {{"name", ctl->bind.substr(7)}};

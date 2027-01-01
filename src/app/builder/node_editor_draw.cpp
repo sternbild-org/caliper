@@ -16,6 +16,7 @@
 
 #include <core/blueprint/control.h>
 #include <core/blueprint/state.h>
+#include <core/source_gate.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1337,9 +1338,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             std::string btn_label = bp_control->bind;
                             bool active_btn = false;
                             if (bp_control->bind == "run:pause" && live->run.attached) {
-                                const bool pausing = live->run.state == "pausing";
-                                active_btn = pausing || live->run.state == "paused";
-                                btn_label = pausing ? "Stop" : active_btn ? "Resume" : "Pause";
+                                active_btn = caliper::resumes_run(live->run.state);
+                                btn_label = caliper::run_button_label(live->run.state);
                             }
                             const bool enabled = tgt && blueprint_button_disabled_reason(*tgt, live->run).empty();
                             const auto btn = draw_node_live_button("graph:live:" + node.key + ":trigger",

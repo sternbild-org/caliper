@@ -45,7 +45,7 @@ Python can run due GPU programs before the checkpoint reports `paused`. A progra
 
 The C++ checkpoint runs the step's due GPU programs after the pause returns. Their output can follow the held state. The earlier snapshots and series values still precede it.
 
-The viewer shows “Waiting for data before pause.” in its status line while the run reads `pausing`. Its **Stop** sends `resume` through the existing controls. The viewer shows “Stop requested.” until the producer confirms the result, then “Stopped.” Device copies stay owned by the ring until they complete, even after cancellation.
+The viewer shows “Waiting for data before pause.” in its status line while the run reads `pausing`. Its button **Resume** sends `resume`, which cancels the pause. The viewer shows “Resume requested.” until the producer confirms the result, then “Resumed.” Device copies stay owned by the ring until they complete, even after cancellation.
 
 The producer reports “Waiting for device copies.” or “Waiting for a controller.” on its terminal status stream when that wait starts. Each terminal notice includes “Press CTRL+C to quit”. These notices do not use the protocol output stream.
 
