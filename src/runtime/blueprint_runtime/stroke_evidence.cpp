@@ -49,7 +49,8 @@ cb::Error Controller::notice() const {
     return {caliper_codes::kProgramResourcesUnavailable, problem_, bindings.pad};
 }
 
-std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
+std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp, UnsupportedPin* unsupported) {
+    if (unsupported) *unsupported = {};
     if (bp.evaluation_owner.empty()) return {};
     using Versions = std::vector<std::uint32_t>;
     struct Piece {
@@ -75,6 +76,7 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
     Bindings result;
     result.owner = bp.evaluation_owner;
     result.combined = combined;
+    const cb::blueprint::Program* mismatch = nullptr;
     for (const auto& program : bp.programs) {
         if (!program.piece || !program.panel) continue;
         const auto& ref = *program.piece;
@@ -83,8 +85,10 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         const auto* panel = bp.find_panel(*program.panel);
         if (piece->second.found || !panel || panel->primitive != cb::blueprint::Primitive::ui ||
             ref.from != cb::blueprint::PieceFrom::workspace ||
-            !std::count(piece->second.versions.begin(), piece->second.versions.end(), ref.version) ||
             !result.programs.emplace(panel->id, program.id).second) return {};
+        // Other instruments can use individual pieces. Report a pin only for the complete group.
+        const auto& versions = piece->second.versions;
+        if (!mismatch && !std::count(versions.begin(), versions.end(), ref.version)) mismatch = &program;
         if (ref.name == "digit_draw_pad") {
             result.pad = panel->id;
             result.pages = ref.version > 8;
@@ -111,6 +115,11 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         piece->second.found = true;
     }
     if (result.programs.size() != pieces.size()) return {};
+    if (mismatch) {
+        const auto& ref = *mismatch->piece;
+        if (unsupported) *unsupported = {*mismatch->panel, ref.name + " v" + std::to_string(ref.version)};
+        return {};
+    }
     return result;
 }
 

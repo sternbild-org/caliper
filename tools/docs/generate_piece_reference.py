@@ -222,6 +222,9 @@ def format_schema_constraints(prop: dict) -> str:
         parts.append("enum: " + ", ".join(md_code(v) for v in prop["enum"]))
     if "pattern" in prop:
         parts.append("pattern " + md_code(prop["pattern"]))
+    for rule in prop.get("allOf", []):
+        if "pattern" in rule:
+            parts.append("pattern " + md_code(rule["pattern"]))
     if "minimum" in prop and "maximum" in prop:
         parts.append("range `%s` to `%s`" % (prop["minimum"], prop["maximum"]))
     elif "exclusiveMinimum" in prop and "maximum" in prop:

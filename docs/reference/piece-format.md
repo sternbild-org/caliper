@@ -44,7 +44,7 @@ Keys of each `[[inputs]]` entry for derive tensors and draw buffer inputs.
 |---|---|---|---|
 | `name` | `string` | Yes | pattern `^\[a-z\]\[a-z0-9_\]{0,31}$` |
 | `kind` | `string` | Yes | enum: `tensor`, `buffer` |
-| `dtype` | `string` | No | pattern `^(f32|i32|u32|u8|u16)(\|(f32|i32|u32|u8|u16)){0,4}$` |
+| `dtype` | `string` | No | pattern `^(f32|i32|u32|u8|u16)(\|(f32|i32|u32|u8|u16)){0,4}$`; pattern `^(?!(?:\w+\|){0,3}(\w+)\|(?:\w+\|){0,3}\1\b)` |
 | `rank_min` | `integer` | No | range `0` to `8` |
 | `rank_max` | `integer` | No | range `0` to `8` |
 | `element` | `string` | No | enum: `f32`, `i32`, `u32`, `vec2&lt;f32&gt;`, `vec4&lt;f32&gt;`, `vec2&lt;u32&gt;`, `vec4&lt;u32&gt;`, `u8`, `u16` |
