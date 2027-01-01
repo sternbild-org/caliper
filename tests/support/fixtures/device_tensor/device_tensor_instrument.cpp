@@ -29,6 +29,8 @@ public:
         const auto left = device_tensor::pixels(0, frame_), right = device_tensor::pixels(1, frame_);
         cudaMemcpy(memory_, left.data(), kBytes, cudaMemcpyHostToDevice);
         cudaMemcpy(reinterpret_cast<void*>(address_), right.data(), kBytes, cudaMemcpyHostToDevice);
+        // cudaMemcpy can return before the copy ends. The tensors name no stream, thus the writes must end here.
+        cudaDeviceSynchronize();
         tensor_.data = memory_;
         if (!textures_[0]) for (auto& texture : textures_) texture = bridge_.texture_from_tensor(&tensor_);
         else bridge_.update_texture(textures_[0], &tensor_);
