@@ -222,6 +222,9 @@ def format_schema_constraints(prop: dict) -> str:
         parts.append("enum: " + ", ".join(md_code(v) for v in prop["enum"]))
     if "pattern" in prop:
         parts.append("pattern " + md_code(prop["pattern"]))
+    for rule in prop.get("allOf", []):
+        if "pattern" in rule:
+            parts.append("pattern " + md_code(rule["pattern"]))
     if "minimum" in prop and "maximum" in prop:
         parts.append("range `%s` to `%s`" % (prop["minimum"], prop["maximum"]))
     elif "exclusiveMinimum" in prop and "maximum" in prop:
@@ -411,10 +414,10 @@ def render_markdown(parsed: dict) -> str:
             ]
         )
         for pname, pspec in props.items():
-            # Show the constraints of a referenced list or string in its own row.
+            # Show the item type and bounds of a referenced list in its own row.
             if pspec.get("$ref", "").startswith("#/$defs/"):
                 target = defs[pspec["$ref"].removeprefix("#/$defs/")]
-                if target.get("type") in ("array", "string"):
+                if target.get("type") == "array":
                     pspec = target
             req_str = "Yes" if pname in req else "No"
             lines.append(

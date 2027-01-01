@@ -20,7 +20,7 @@
     "x": { "$ref": "#/$defs/extension" }
   },
   "$defs": {
-    "piece_input_dtype": {"type": "string", "pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"},
+    "piece_input": {"type": "object", "additionalProperties": false, "required": ["name", "kind"], "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}, "kind": {"type": "string", "enum": ["tensor", "buffer"]}, "dtype": {"type": "string", "pattern": "^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$", "allOf": [{"pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)"}]}, "rank_min": {"type": "integer", "minimum": 0, "maximum": 8}, "rank_max": {"type": "integer", "minimum": 0, "maximum": 8}, "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>", "u8", "u16"]}, "struct": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,31}$"}, "fields": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2<f32>|vec4<f32>|vec2<u32>|vec4<u32>)$"}}, "title": {"type": "string", "minLength": 1, "maxLength": 256}, "optional": {"type": "boolean"}}},
     "piece_derive_writes": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
     "piece_draw_writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
     "piece_draw_reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
@@ -1129,31 +1129,6 @@
       "additionalProperties": false,
       "properties": {
         "frame_ms": {"type": "number", "exclusiveMinimum": 0, "maximum": 16}
-      }
-    },
-    "piece_input": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["name", "kind"],
-      "properties": {
-        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
-        "kind": {"type": "string", "enum": ["tensor", "buffer"]},
-        "dtype": {"$ref": "#/$defs/piece_input_dtype"},
-        "rank_min": {"type": "integer", "minimum": 0, "maximum": 8},
-        "rank_max": {"type": "integer", "minimum": 0, "maximum": 8},
-        "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>", "u8", "u16"]},
-        "struct": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]{0,31}$"},
-        "fields": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 16,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z_][a-z0-9_]{0,31}: (f32|i32|u32|vec2<f32>|vec4<f32>|vec2<u32>|vec4<u32>)$"
-          }
-        },
-        "title": {"type": "string", "minLength": 1, "maxLength": 256},
-        "optional": {"type": "boolean"}
       }
     },
     "piece_param": {
