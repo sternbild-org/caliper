@@ -16,6 +16,10 @@
     "-R '^builder_agent_secret_service$'": [
       "builder_agent_secret_service"
     ],
+    "-R '^caliper_(background_tests|cli_app_no_display)$'": [
+      "caliper_background_tests",
+      "caliper_cli_app_no_display"
+    ],
     "-R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'": [
       "caliper_cli_api_elsewhere",
       "caliper_cli_bad_option",
@@ -100,6 +104,7 @@
     "caliper_audio_wire_tests",
     "caliper_audio_wire_tests_gpu",
     "caliper_automatic_launch_acceptance",
+    "caliper_background_tests",
     "caliper_blueprint_instrument_session",
     "caliper_blueprint_runtime",
     "caliper_blueprint_runtime_gpu",
@@ -120,6 +125,7 @@
     "caliper_cli_api",
     "caliper_cli_api_elsewhere",
     "caliper_cli_app_hidden",
+    "caliper_cli_app_no_display",
     "caliper_cli_app_no_renderer",
     "caliper_cli_app_renderer_gl",
     "caliper_cli_bad_option",
@@ -169,6 +175,7 @@
     "caliper_dashboard_viewer_acceptance",
     "caliper_demo_run_again_acceptance",
     "caliper_demo_workspace_tests",
+    "caliper_desktop_menu_tests",
     "caliper_device_cuda",
     "caliper_device_cuda_tests",
     "caliper_device_host",

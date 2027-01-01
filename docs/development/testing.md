@@ -308,6 +308,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_audio_wire_tests` | Native release |
 | `caliper_audio_wire_tests_gpu` | Native release |
 | `caliper_automatic_launch_acceptance` | Local real model (Linux) |
+| `caliper_background_tests` | Build / linux, Native release |
 | `caliper_blueprint_instrument_session` | Native release |
 | `caliper_blueprint_runtime` | Native release |
 | `caliper_blueprint_runtime_gpu` | Native release |
@@ -328,6 +329,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_cli_api` | Native release |
 | `caliper_cli_api_elsewhere` | Build / linux, Native release |
 | `caliper_cli_app_hidden` | Native release |
+| `caliper_cli_app_no_display` | Build / linux, Native release |
 | `caliper_cli_app_no_renderer` | Native release |
 | `caliper_cli_app_renderer_gl` | Native release |
 | `caliper_cli_bad_option` | Build / linux, Native release |
@@ -378,6 +380,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_dashboard_viewer_acceptance` | Local real model (Linux) |
 | `caliper_demo_run_again_acceptance` | Local real model (Linux) |
 | `caliper_demo_workspace_tests` | Native release |
+| `caliper_desktop_menu_tests` | Native release |
 | `caliper_device_cuda` | Build / sender, DGX Spark |
 | `caliper_device_cuda_tests` | Build / sender, DGX Spark |
 | `caliper_device_host` | Build / sender, DGX Spark |
@@ -1189,7 +1192,7 @@ Several test-only environment variables control scripted UI input, approval deci
 - `CALIPER_TEST_APPROVALS` reads decision lines (`approve`, `deny`, `session`, and `always`) defined in `src/app/builder/approval_cards.h`.
 - `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/application/api.cpp`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
 - Python suites read `CALIPER_TEST_NO_WINDOW`, `CALIPER_REQUIRE_WEB_VIEWS`, `CALIPER_PY_LIVE_APPLY`, and `CALIPER_THROWING_WHERE`.
-- `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset.
+- `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset. The `occluded` column uses 1 for a window with no visible part, 0 for a visible part and −1 for unknown coverage. Linux reports 1 when GLFW reports a hidden or iconified window. It leaves coverage unknown for a mapped window because GLFW supplies no cover state.
 - `tools/package/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
 
 The frame log includes a `sources` column with JSON for each UI panel. It reports the displayed step, scene resource step, cursor step, live mode, and the loading, empty, partial, and held-frame flags. The flag `held` is true when the panel kept its last body and published no new one. The flag `marked_other_step` is true when the panel marks its frame as one of another step than the step of the cursor. The cursor value follows the frame commit, thus a UI cursor write can advance it before the next displayed frame. These values distinguish an upload wait from a slow complete frame.
