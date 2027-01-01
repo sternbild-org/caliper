@@ -552,3 +552,40 @@ TEST_CASE("old stage review hashes do not prevent a blueprint from opening") {
     CHECK_MESSAGE(checked.ok(), dump(checked.diagnostics));
     CHECK(cs::to_json(parsed.blueprint).dump().find("stage:") == std::string::npos);
 }
+
+TEST_CASE("an inline interface uses the piece byte limit in TOML and JSON") {
+    auto fixture_piece = cs::parse_toml(fixture("piece-interface.blueprint.toml"));
+    REQUIRE(fixture_piece.ok());
+    auto& bp = fixture_piece.blueprint;
+    bp.programs.front().piece->hash.clear();
+    auto& source = bp.pieces.front().files.at("ui.luau");
+    source += "--\xc3\xa9";
+    source.resize(cs::piece_limits::kUiFileBytes, ' ');
+    const auto toml = cs::check_toml(caliper_test::format_checks, cs::to_toml(bp));
+    CHECK_MESSAGE(toml.ok(), dump(toml.diagnostics));
+    const auto parsed = cs::from_json_text(cs::to_json_text(bp));
+    CHECK_MESSAGE(parsed.ok(), dump(parsed.diagnostics));
+    CHECK(cs::piece_from_json_value(cs::to_json(bp.pieces.front())).ok());
+
+    source += ' ';
+    const auto over = cs::check_toml(caliper_test::format_checks, cs::to_toml(bp));
+    const auto piece_error = cs::validate(caliper_test::format_checks, bp);
+    REQUIRE_FALSE(piece_error.ok());
+    CHECK_MESSAGE(has(over.diagnostics, piece_error.diagnostics.front().code, "piece[0].files.ui"),
+                  dump(over.diagnostics));
+    CHECK(has(cs::from_json_text(cs::to_json_text(bp)).diagnostics, "piece.bad_path", "piece[0].files.ui"));
+    CHECK(has(cs::piece_from_json_value(cs::to_json(bp.pieces.front())).diagnostics, "piece.bad_path", "piece.files.ui"));
+
+    json doc = cs::to_json(bp);
+    doc["piece"][0]["files"] = {{"draw", std::string(cs::limits::kStringChars + 1, 'x')}};
+    CHECK(has(cs::from_json(doc).diagnostics, "blueprint.string_too_long", "piece[0].files.draw"));
+    const json other = {{"piece[0].files.ui", std::string(cs::limits::kStringChars + 1, 'x')}};
+    CHECK(has(cs::from_json(other).diagnostics, "blueprint.string_too_long"));
+    source.resize(cs::limits::kTextBytes, ' ');
+    CHECK(has(cs::from_json_text(cs::to_json_text(bp)).diagnostics, "blueprint.too_large"));
+}
+
+TEST_CASE("the piece byte limit still requires valid UTF-8 in the interface source") {
+    const json item = {{"files", {{"ui", "\xff"}}}};
+    CHECK(has(cs::piece_from_json_value(item).diagnostics, "blueprint.bad_value", "piece.files.ui"));
+}

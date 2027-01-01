@@ -217,6 +217,67 @@ TEST_CASE("run controls: a frame built before a state change never reaches the t
     CHECK(delivered.back() == CALIPER_NET_RUN_PAUSED);
 }
 
+TEST_CASE("run controls: the script and the pump report a step once") {
+    // The first checkpoint sets "running" and then reports step 0. The pump can see the new state first and decide on
+    // the same report. Here the frame of another control holds the publish lock until both threads run, thus both
+    // reports wait for it. Nothing shows from outside that a thread waits for the lock, thus a round without the check
+    // under the lock gives two reports only when both threads decided before the release. With the check, no order
+    // gives two reports.
+    for (int round = 0; round < 100; ++round) {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool lock_held = false, released = false, script_runs = false, pump_runs = false;
+        int reports = 0;
+        ControlsTransportHooks hooks = selection_hooks([](const std::string&) {});
+        hooks.broadcast = [&](const wire::Message& m, const std::string&) {
+            std::unique_lock<std::mutex> lk(mu);
+            if (run_state(m) != CALIPER_NET_RUN_NONE) {
+                ++reports;
+                return;
+            }
+            lock_held = true;
+            cv.notify_all();
+            cv.wait(lk, [&] { return released; });
+        };
+        auto cs = std::make_shared<ControlsState>();
+        cs->set_hooks(std::move(hooks));
+        const auto runs = [&](bool& flag) {
+            std::lock_guard<std::mutex> lk(mu);
+            flag = true;
+            cv.notify_all();
+        };
+
+        std::thread control([&] { cs->broadcast_controls(); });
+        {
+            std::unique_lock<std::mutex> lk(mu);
+            cv.wait(lk, [&] { return lock_held; });
+        }
+        std::thread script([&] {
+            runs(script_runs);
+            cs->checkpoint();
+        });
+        std::thread pump([&] {
+            for (bool reported = false; !reported;) {
+                runs(pump_runs);
+                cs->flush_step_if_due(/*force=*/true);   // no report before the first checkpoint
+                std::lock_guard<std::mutex> lk(mu);
+                reported = reports > 0;
+            }
+        });
+        {
+            std::unique_lock<std::mutex> lk(mu);
+            cv.wait(lk, [&] { return script_runs && pump_runs; });
+            released = true;
+            cv.notify_all();
+        }
+        control.join();
+        script.join();
+        pump.join();
+        CAPTURE(round);
+        CHECK(reports == 1);
+    }
+}
+
 TEST_CASE("run controls: earlier data precedes pause and resume or route loss cancels the wait") {
     enum class Release { Data, Resume, Route };
     Release release = Release::Data;

@@ -92,6 +92,45 @@ std::string get(uint16_t port, const std::string& path, const std::string& extra
     return http(port, "GET " + path + " HTTP/1.1\r\nHost: " + h + "\r\n" + extra + "\r\n");
 }
 
+// Holds the hub at the end of a loop round until the test gives the next round.
+class HubRounds {
+public:
+    std::function<void()> hook() {
+        return [this] {
+            std::unique_lock<std::mutex> lock(mu_);
+            if (!holds_) return;
+            at_end_ = true;
+            cv_.notify_all();
+            cv_.wait(lock, [&] { return next_ || !holds_; });
+            next_ = at_end_ = false;
+        };
+    }
+    // Returns when the hub is at the end of a round.
+    void hold() {
+        std::unique_lock<std::mutex> lock(mu_);
+        holds_ = true;
+        cv_.wait(lock, [&] { return at_end_; });
+    }
+    // Lets the hub do one round.
+    void next() {
+        std::unique_lock<std::mutex> lock(mu_);
+        next_ = true;
+        at_end_ = false;
+        cv_.notify_all();
+        cv_.wait(lock, [&] { return at_end_; });
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(mu_);
+        holds_ = false;
+        cv_.notify_all();
+    }
+
+private:
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool holds_ = false, at_end_ = false, next_ = false;
+};
+
 int status_of(const std::string& response) {
     if (response.size() < 12) return 0;
     return std::atoi(response.substr(9, 3).c_str());
@@ -834,6 +873,67 @@ TEST_CASE("net/hub: shutting down says BYE shutdown to every connection and clos
     CHECK(p->close_code == CALIPER_NET_CLOSE_GOING_AWAY);
     // Nothing listens any more.
     CHECK(get(port, "/").empty());
+}
+
+TEST_CASE("net/hub: a hub that stops tells its viewers the end of a session whose producer said goodbye") {
+    HubRounds rounds;
+    HubOptions o;
+    o.on_tick = rounds.hook();
+    HubRunner h(std::move(o));
+    // On a failed check, the hub must go on before HubRunner joins its thread.
+    struct Release {
+        HubRounds& rounds;
+        ~Release() { rounds.release(); }
+    } release{rounds};
+    World w;
+    auto p = producer(w, h, "clp-end", 7);
+    auto v = viewer(w, h, {CALIPER_NET_CAP_SESSION_ENDS});
+    REQUIRE(w.until([&] { return v->views() && v->views()->session; }));
+
+    // The producer reads only while the hub is held. Thus it has the close frame of the hub, and the hub does not have
+    // its answer. The hub gets the stop request in this state.
+    rounds.hold();
+    p->send(wire::Bye{CALIPER_NET_BYE_NORMAL, {}});
+    for (p->poll(0); !p->closed; p->poll(0)) rounds.next();
+    h.hub->stop();
+    rounds.release();
+    REQUIRE(w.until([&] { return v->closed; }));
+    REQUIRE(find_session(*v, "clp-end"));
+    CHECK(find_session(*v, "clp-end")->state == CALIPER_NET_RUN_ENDED);
+    CHECK(find_session(*v, "clp-end")->end == "normal");
+    REQUIRE(v->last<wire::Bye>());
+    CHECK(v->last<wire::Bye>()->reason == CALIPER_NET_BYE_SHUTDOWN);
+    CHECK(v->close_code == CALIPER_NET_CLOSE_GOING_AWAY);
+}
+
+TEST_CASE("net/hub: a hub that stops tells the end of a session to a viewer with a full send queue") {
+    HubRunner h;
+    World w;
+    auto p = producer(w, h, "clp-full", 7);
+    auto v = viewer(w, h, {CALIPER_NET_CAP_SESSION_ENDS});
+    REQUIRE(w.until([&] { return v->views() && v->views()->session; }));
+    v->subscribe(1, "heat", 1, Json(), 240);
+    REQUIRE(w.until([&] { return v->reply(1) && p->subs_of("heat").size() == 1; }));
+
+    // The viewer does not read. This snapshot of 16 MiB is larger than the socket buffers, thus most of it stays in the
+    // send queue of the hub.
+    World sender;
+    sender.add(p.get());
+    REQUIRE(p->snapshot(1.0f, 2048, 2048) == 1);
+    REQUIRE(sender.until([&] { return h.stats().queued_bytes > size_t(1) << 20; }));
+    const auto held = h.stats().backpressured;
+    p->send(wire::Bye{CALIPER_NET_BYE_NORMAL, {}});
+    p->close(1000);
+    REQUIRE(sender.until([&] { return h.stats().sessions_ended == 1; }));
+    REQUIRE(h.stats().backpressured > held);   // the hub also holds the list with the end of the session
+
+    h.hub->stop();
+    REQUIRE(w.until([&] { return v->closed; }));
+    REQUIRE(find_session(*v, "clp-full"));
+    CHECK(find_session(*v, "clp-full")->state == CALIPER_NET_RUN_ENDED);
+    CHECK(find_session(*v, "clp-full")->end == "normal");
+    REQUIRE(v->last<wire::Bye>());
+    CHECK(v->last<wire::Bye>()->reason == CALIPER_NET_BYE_SHUTDOWN);
 }
 
 TEST_CASE("net/hub: a workspace change replaces viewers and keeps the producer and listener") {
