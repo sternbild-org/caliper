@@ -63,6 +63,19 @@ class SchemaTables(unittest.TestCase):
             ("pair", "{x?, y}", "No"),
         ])
 
+    def test_scene_options_follow_the_nested_declaration_in_order(self):
+        options = {"properties": {
+            "up": {"enum": ["+z", "+y"]},
+            "detail": {"type": "integer"},
+            "axes": {"type": "boolean"},
+        }}
+        self.declare(schemas.SCHEMA_REL, {"$defs": {
+            "panel_scene": {"properties": {"options": options}},
+        }})
+        self.assertEqual(schemas.read("scene-options", self.root).rows, [
+            ("up", "+z, +y"), ("detail", "Integer"), ("axes", "Boolean"),
+        ])
+
     def test_one_pass_keeps_the_source_byte_limit_distinct_from_string_length(self):
         self.declare(schemas.SCHEMA_REL, {"$defs": {
             "program_one_pass": {"required": ["id", "wgsl"], "properties": {
