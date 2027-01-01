@@ -696,7 +696,7 @@ async function clickUiWidget(page: Page, panel: string, label: string, kind: 'bu
   }, { panel, label, kind });
   try {
     const target = (await match.jsonValue())!;
-    await page.mouse.click(target.x, target.y, { delay: 40 });
+    await page.mouse.click(target.x, target.y);
     await page.mouse.move(1, 1);
   } finally {
     await match.dispose();
@@ -1132,9 +1132,15 @@ return { draw = draw }
   history.resources = history.resources.slice(1);
   history.version = 'evicted';
   await checkCursor(20, false, false, 'snapshot');
-  await expect.poll(() => app.requests.slice(beforeEviction).some(
+  // The reply for step 10 moves the cursor to 20. Its new request can still be in flight.
+  // Count that reply before Follow Live needs a snapshot of its own.
+  const held = await waitForBlueprintDraw(page, {
+    pieces: panels, versions: { blueprint: 'b1', frame: `${history.version}:20` },
+  });
+  applied = held.page.framesApplied;
+  expect(app.requests.slice(beforeEviction).some(
     (request) => request.name === 'page.snapshot' && request.args.cursor_step === 20,
-  ), { timeout: 0 }).toBe(true);
+  )).toBe(true);
 
   await clickUiWidget(page, 'scrubber', 'Follow Live');
   await checkCursor(30, true, false, 'snapshot');
