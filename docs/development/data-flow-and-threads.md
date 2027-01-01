@@ -350,6 +350,11 @@ Before publication, the service opens `_publication_scope` (`sdk/python/caliper/
 
 The frame loop in `src/app/application/frame_loop.cpp` runs on the desktop frame thread. The methods in each source file share one `CaliperApp` instance. The frame loop submits the frame and processes capture before it handles Home or Detach. The methods in `src/app/application/instruments.cpp` close instrument and blueprint pages. The methods in `src/app/application/live.cpp` close the live page or detach the live session.
 
+When a pen trace is active, the frame thread samples process CPU time before it supplies the scripted input.
+On macOS and Linux, `process_cpu_us()` adds the cumulative user and system CPU times from `getrusage(RUSAGE_SELF)` in microseconds.
+The service returns `-1` if the sample is unavailable.
+The pen trace stays inactive on Linux because the adapter supplies no trace directory.
+
 The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/application/application.h`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread.
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
