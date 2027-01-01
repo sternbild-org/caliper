@@ -133,7 +133,9 @@ Shared code reaches an adapter only through the interface and the registry. A re
 
 ## Command Path
 
-Every state change of a workspace or of the app is a command. A command has a name from the command table, an origin, a sequence number in the journal and, where it applies, an undo step. The origin names the client that sent the command: `ui`, `builder`, `agent`, `mcp`, `api` or `viewer`. The command table declares each command with its arguments, its effect, its thread, and whether agents can call it. [Command Addition](command-addition.md) gives the steps for a new command.
+Every state change of a workspace or of the app is a command. Each command has a name and an origin. The origin is `ui`, `builder`, `agent`, `mcp`, `api` or `viewer`. The command table declares each command with its arguments, its effect, its thread, and whether agents can call it. [Command Addition](command-addition.md) gives the steps for a new command.
+
+Each journal entry has a sequence number, a time and an origin. The default journal records each completed [session change](../agents/scene-and-state-tools.md#tool-kinds) and [model evaluation](../agents/run-control-and-events.md#read-only-model-evaluation) from chat, inline chat, Caliper MCP or Caliper API. Chat, inline chat and pieces share the `agent` origin, and the client name distinguishes them. These commands from a piece or a person at a window add no entry. The commands leave undo and redo intact for all senders.
 
 One queue, `CommandQueue`, holds the commands in order, and one thread drains it. The drain thread is the frame thread, because that thread owns the window, ImGui and the GPU resources. A headless session drains the same queue without a window. A slow command checks its arguments on the drain thread, starts a job and returns. When the job ends, its result goes into the queue as a reply item, and the drain thread applies it. Thus no job changes the session, and the frame never skips it.
 

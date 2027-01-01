@@ -411,7 +411,7 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     af.issue = [this](caliper_builder::Error* why) -> std::string {
         if (!api_.running()) return {};
         std::string reason;
-        const std::string file = api_.issue_agent_file(&reason, "widget");
+        const std::string file = api_.issue_agent_file(&reason, caliper_builder::kInlineChatClient);
         if (file.empty()) *why = {caliper_codes::kChatNoApiFile, reason};
         return file;
     };
