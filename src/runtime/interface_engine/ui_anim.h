@@ -1,4 +1,6 @@
 // Evaluates and retains animation channels for a UI piece.
+// Each VM owns its channel table. The piece thread advances the channels
+// when the script reads their values during a draw.
 #pragma once
 
 #include "runtime/interface_engine/ui_limits.h"

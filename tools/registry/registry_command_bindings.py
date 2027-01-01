@@ -59,7 +59,8 @@ def render_python(data: dict[str, Any]) -> str:
     commands, names = _collect(data)
     receipt = types.read(registry_commands.fragment_schemas(data)["job_receipt"])
     lines = [
-        f'"""{registry_commands.BANNER}',
+        '"""Python types and request builders for registered commands.',
+        registry_commands.BANNER,
         "",
         "One function per command builds a typed request. A client sends the",
         "request with its own transport. `Request[T]` gives the type of the reply.",
@@ -152,7 +153,10 @@ def render_python(data: dict[str, Any]) -> str:
 
 def render_probes(data: dict[str, Any]) -> str:
     """The probe names for the producer of the intervention points."""
-    lines = [f"# {registry_commands.BANNER}", ""]
+    lines = [
+        f'"""Python names of model probes in the order the model lists them. {registry_commands.BANNER}"""',
+        "",
+    ]
     for name, text in data["probes"].items():
         lines += [f"# {text}", f"{name.upper()} = {json.dumps(name)}"]
     return "\n".join([*lines, "", "# In the order in which a model lists them.",
@@ -192,7 +196,10 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
                 f"registry/commands.toml: {command.name} args.{key}.default must be a finite number in [0, 1]"
             )
         values[key] = float(raw)
-    lines = [f"# {registry_commands.BANNER}", ""]
+    lines = [
+        f'"""Python defaults for trace thresholds, batch size and graph limits. {registry_commands.BANNER}"""',
+        "",
+    ]
     for key, value in values.items():
         lines.append(f"TRACE_{key.upper()} = {value!r}")
     # The command arguments supply the model defaults. The node and edge limits apply to the whole trace.
@@ -207,6 +214,7 @@ def render_typescript(data: dict[str, Any]) -> str:
     commands, names = _collect(data)
     receipt = types.read(registry_commands.fragment_schemas(data)["job_receipt"])
     lines = [
+        "// TypeScript definitions of arguments, replies and values for registered commands.",
         f"// {registry_commands.BANNER}",
         "//",
         "// The types of each command: `args` is what the command takes, `result` is what",

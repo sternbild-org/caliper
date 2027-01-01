@@ -1,3 +1,6 @@
+// `TabActivityTracker` counts data arrivals and summarizes lost snapshots for each instrument tab in the current run.
+// It owns the tab bindings, source revisions and loss records. `AliveHost` updates the app's
+// tracker on the frame thread. `ProjectTabs` decides which tabs have unread data.
 #pragma once
 
 #include <cstdint>
