@@ -172,6 +172,10 @@ def read(name: str, root: Path) -> Table:
         table = codes(root, kind, family)
     elif kind in ("limits", "settings", "copies", "budgets"):
         table = limits(root, kind, family)
+    elif kind == "variables":
+        source, entries = active(root, "env")
+        rows = [(key,) for key, _ in select(entries, family)]
+        table = Table(("Variable",), rows, [source], {"Variable"})
     elif kind == "env":
         source, entries = active(root, kind)
         # Local anchors in the registry refer to its own reference page.

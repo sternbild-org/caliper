@@ -7,6 +7,7 @@ with ValueError. No native code runs and calls share no mutable state.
 import json
 import re
 import shlex
+from decimal import Decimal
 from pathlib import Path
 
 from tools.boundaries.native_source import STRING_LITERAL, strip_comments
@@ -99,7 +100,38 @@ def bundle_bounds(root: Path) -> Table:
     return Table(("Part", "Bound"), rows, [implementation, header])
 
 
+def store_limits(root: Path) -> Table:
+    path = "src/core/stores/duckdb_sizing.h"
+    header = source(root, path)
+
+    def size(mb):
+        # DuckDB uses decimal units. Keep exact values for floors below one GB.
+        return f"{mb} MB" if mb % 1000 else f"{mb // 1000} GB"
+
+    rows = []
+    # The data service describes the three application stores. The workspace has its own database.
+    for store in ("Metrics", "Artifacts", "Data"):
+        values = body(header, rf"inline\s+constexpr\s+DuckDBSizing\s+k{store}DuckDBLimits")
+        share, low, high, divisor, first, last = json.loads(f"[{values}]", parse_float=Decimal)
+        rows.append((store.lower(), f"{(Decimal(share) * 100).normalize():f}% of RAM", f"{size(low)} to {size(high)}",
+                     f"cores / {divisor}", f"{first} to {last}"))
+    return Table(("Store", "RAM Share", "Memory Range (Decimal MB/GB)", "Thread Share", "Thread Range"),
+                 rows, [path], code={"Store", "Thread Share"})
+
+
 def read(name: str, root: Path) -> Table:
+    if name == "store limits":
+        return store_limits(root)
+    if name == "system channels":
+        path = "src/core/platform/system_feed.h"
+        channels = re.findall(r"^inline\s+constexpr\s+Channel\s+\w+\s*\{([^{}]+)\};", source(root, path), re.M)
+        rows = []
+        for channel in channels:
+            identifier, title, unit = json.loads(f"[{channel}]")
+            rows.append((identifier, title, f"`{unit}`" if unit else "none"))
+        if not rows:
+            raise ValueError(f"{path}: missing channel declarations")
+        return Table(("Channel ID", "Name", "Units"), rows, [path], code={"Channel ID"}, markup={"Units"})
     if name == "agent presets":
         path = "src/agent/acp/agents.cpp"
         presets = initializer(source(root, path), r"const std::vector<AgentPreset>\s+presets")

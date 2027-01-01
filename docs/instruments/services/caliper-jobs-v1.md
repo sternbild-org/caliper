@@ -30,6 +30,7 @@ Service id `caliper.jobs.v1` provides background compute with progress and cance
 
 **Quarantine.** When Caliper App knows which instrument submitted a job, a fault or exception in the job quarantines that instrument. This matches a fault in `frame()`:
 
+<!-- by hand: The job and quarantine paths implement these outcomes. No declaration maps callers to fault handling. -->
 | Job submitted from | On a fault or exception |
 |---|---|
 | an instrument entry point (`create`, `initialize`, `frame`, `cleanup`, `destroy`), or another job submitted from one | The job fails, and the app quarantines the instrument before its next `frame()` call or teardown. Its status reads `crashed in background job "{label}": {fault}` (see [Refusal Messages](../../reference/refusal-messages.md#quarantined-messages)). With an instrument process, **Restart** starts a new process after a throw or a signal when process cleanup finishes. In an in-process host, a throw allows **Restart**, but a signal needs a host restart. |

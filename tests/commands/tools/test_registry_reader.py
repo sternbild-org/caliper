@@ -18,6 +18,16 @@ class RegistryTables(unittest.TestCase):
     def declare(self, name, text):
         (self.root / "registry" / f"{name}.toml").write_text(text, encoding="utf-8")
 
+    def test_variable_names_require_active_entries(self):
+        self.declare("env", """
+            [entries.FIRST]
+            status = "active"
+            [entries.SECOND]
+            status = "retired"
+        """)
+        with self.assertRaisesRegex(ValueError, "SECOND"):
+            registry.read("variables FIRST SECOND", self.root)
+
     def test_codes_follow_active_declarations_in_source_order(self):
         self.declare("codes", """
             [entries."draw.z"]

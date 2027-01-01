@@ -20,10 +20,12 @@ caliper.offer(name, sources, kind="heatmap", dims=None, *, data_view=None, rate=
 caliper.watch(model, ..., groups=True)       # the grouped views of watch
 ```
 
+<!-- BEGIN checked interfaces data view arguments -->
 | Argument | Type | Default | Meaning |
 |---|---|---|---|
 | `dims` | sequence of `str` or `None` | `None` | One name for each dimension of the tensor, 1 to 63 bytes each, at most 8. An image names every dimension but the color one (the rule of [`show`][caliper.show] says which one it is). Points name every dimension but the last, which holds the 2 or 3 coordinates, and end with the point dimension. With `data_view` and no `dims`, the names are `dim0`, `dim1`, ... |
 | `data_view` | `dict` or `None` | `None` | The default data view of the view, in the form below |
+<!-- END checked interfaces data view arguments -->
 
 A call with neither argument keeps the layouts of `show`, `points` and `histogram`. With either argument, the view has one source, the tensor of the call, named after the view.
 
@@ -33,6 +35,7 @@ An invalid default for a known source can raise `DataViewError` at registration.
 
 A data view is a dict in which every field is optional:
 
+<!-- by hand: _MEMBERS in _dataview_request.py omits budget. The parser handles it separately and declares no complete field list. -->
 | Field | Form | Meaning |
 |---|---|---|
 | `source` | `str` | The source to read |
