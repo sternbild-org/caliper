@@ -115,6 +115,8 @@ Leave Caliper App and the SSH tunnel open. In the Mac browser, paste the same HT
 
 `--api-port` also takes the form `--api-port=<n>`, and `--api-token-file` the form `--api-token-file=<file>`. `--api` takes no value. When the port is in use or the token file is not usable, the app starts without the HTTP interface and writes the reason to standard error and the Activity pane. In the same case `shot` exits with 1. A failed write of `api.json` stops neither of them: the process prints a warning, and outside agents cannot find the HTTP interface ([Connection File Failure](../agents/http-api.md#connection-file-failure)). With `--api`, SIGINT and SIGTERM end the frames of `shot` early, and it then writes its image as usual.
 
+The **Open in browser** link carries a single-use launch code. The page exchanges the code for a [browser session](../agents/http-api.md#browser-session). If the code expires before the page opens, get a new link from the app.
+
 ### Workspace
 
 The app, `caliper dev` and `caliper shot` hold one builder session for a workspace, a folder that the builder's commands act on. `--workspace <dir>`, or `--workspace=<dir>`, names the folder. If the option is absent, `CALIPER_WORKSPACE` names it when it is set and not empty. Otherwise the workspace is `workspace/` in the app-data folder, which `CALIPER_DATA_DIR` moves ([App-Data Folder](folders-and-environment.md#app-data-folder)). A relative path starts from the working directory.
