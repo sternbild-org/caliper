@@ -794,6 +794,8 @@ It checks discovery, slot claims, view replacement, detach and cleanup after pro
 A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
 It checks that a token has one producer and one viewer at a time, and that a fork child keeps no lock and no connection. It also checks malformed layouts, the limit of open files and Linux allocation failure. On macOS the reader uses Metal without a window.
 
+The CPU reader in `sdk/python/tests/test_live_run.py` sends a heartbeat only when it receives a command. The CUDA slot tests check that the first heartbeat reached the session. Then the `demand` fixture keeps the reader active between commands. The age of the first heartbeat does not decide the result.
+
 `caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 
 - An MPS-style heatmap through the shared-memory session, and `MTLBuffer` payloads of every kind, count no copy in their frames.
