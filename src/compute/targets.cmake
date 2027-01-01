@@ -25,6 +25,19 @@ if(APPLE)
     set_source_files_properties(src/compute/gfx/metal_backend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper_gfx PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(caliper_gfx PUBLIC "-framework Metal" "-framework Foundation")
+
+    if(BUILD_TESTS)
+        # The weak buffer references need ARC and the same Objective-C++ standard as the backend.
+        add_executable(caliper_gfx_metal_tests src/compute/gfx/tests/test_metal_backend.mm)
+        target_include_directories(caliper_gfx_metal_tests PRIVATE tests)
+        target_link_libraries(caliper_gfx_metal_tests PRIVATE caliper_gfx caliper_test_support)
+        set_target_properties(caliper_gfx_metal_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+        target_compile_options(caliper_gfx_metal_tests PRIVATE -fobjc-arc)
+        add_test(NAME caliper_gfx_metal_tests COMMAND caliper_gfx_metal_tests)
+        # Wait for queue completion without a deadline. The GPU test main returns 77 without a device.
+        set_tests_properties(caliper_gfx_metal_tests PROPERTIES LABELS "gfx;module" TIMEOUT 0
+            SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+    endif()
 elseif(WIN32)
     # The Vulkan Win32 implementation keeps <windows.h> out of the graphics header.
     target_sources(caliper_gfx PRIVATE src/compute/gfx/platform/vulkan_win32.cpp)
