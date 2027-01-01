@@ -3,6 +3,7 @@
 // out and keeps its panels' data.
 #include "runtime/ui/control_press.h"
 #include "core/events_gen.h"
+#include "core/source_gate.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
@@ -1255,11 +1256,11 @@ void draw_panel_component(
         input.plot_overlay_hook = [&view, cursor_line] {
             if (view.published) {
                 if (cursor_line) draw_cursor_line(*view.blueprint_panel, view.published->frame.cursor);
-                draw_plot_annotations(*view.blueprint_panel, *view.published);
+                draw_plot_annotations(*view.blueprint_panel, {*view.published, &view.data.text_columns});
             } else {
                 if (cursor_line && view.instruments->history)
                     draw_cursor_line(*view.blueprint_panel, view.instruments->history->cursor());
-                draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+                draw_plot_annotations(*view.blueprint_panel, {*view.instruments, &view.data.text_columns});
             }
         };
     };
@@ -1543,8 +1544,8 @@ void draw_panel_component(
             if (is_bound) {
                 static const BlueprintLiveHost no_session;
                 const AnnotationInput fields = view.published
-                    ? AnnotationInput(*view.published)
-                    : AnnotationInput(view.instruments ? *view.instruments : no_session);
+                    ? AnnotationInput(*view.published, &p.text_columns)
+                    : AnnotationInput(view.instruments ? *view.instruments : no_session, &p.text_columns);
                 std::map<std::string, nlohmann::json> extra;
                 if (view.blueprint_panel->bind.count("value")) extra["value"] = X.value_json;
                 props["bound_value"] = blueprint_bound_text_string(*view.blueprint_panel->options.bound_text, fields, extra);
@@ -1956,7 +1957,7 @@ bool blueprint_scene_event(const char* type, const std::string& panel_id, const 
 // runtime's scene layer, made at the first draw.
 struct EntityPanel {
     BlueprintScene scene;
-    std::unique_ptr<caliper_live_views::SceneView> view;
+    std::shared_ptr<caliper_live_views::SceneView> view;
     std::vector<std::string> drawn;               // the paths written into the view
     std::vector<std::string> marks_drawn;         // the annotations' paths written into the view
     std::string marks_key;                        // what the annotations drew last
@@ -1964,6 +1965,7 @@ struct EntityPanel {
     std::string notice;                           // why no view could start
     caliper_scene::StartingCamera start;          // the panel's view_camera, applied when it changes
     bool start_set = false;
+    caliper::SourceState input = caliper::SourceState::ready;
 };
 
 // The gesture and pick state of each scene panel, and the scenes of panels with entities, by id.
@@ -2363,27 +2365,93 @@ bool BlueprintRuntime::shared_scene_layer(caliper_gfx::Backend** backend,
     return *backend && *programs;
 }
 
+namespace {
+
+std::optional<std::string> live_binding(const blueprint::Panel& panel) {
+    if (panel.primitive != blueprint::Primitive::scene) return {};
+    const auto slot = panel.bind.find(blueprint::kSceneSlot);
+    if (slot == panel.bind.end() || slot->second.bindings.empty()) return {};
+    return blueprint::live_scene_name(slot->second.bindings.front());
+}
+
+bool needs_entities(const EntityScene& scene) {
+    // Before the first resolution there are no draws. Only missing data can still arrive for this frame.
+    return scene.draws.empty() || std::any_of(scene.draws.begin(), scene.draws.end(), [](const EntityDraw& draw) {
+        return draw.visible && draw.error.code == caliper_codes::kEntityNoData;
+    });
+}
+
+caliper_live_views::SceneView* live_input(CaliperCore* core, const std::string& name) {
+    auto* live = core ? caliper_live_views::scene_view(core, name.c_str()) : nullptr;
+    if (!live || !live->tree().batch_count()) return nullptr;
+    return live;
+}
+
+bool draw_scene_wait(const ImRect& content, const std::string& missing, caliper::SourceState state) {
+    caliper::BoundSource source;
+    source.source = missing;
+    source.slot = blueprint::kSceneSlot;
+    source.state = state;
+    const auto gate = caliper::source_gate({source});
+    caliper_ui::draw_ui_loading_state(content.Min, content.Max, gate, caliper_ui::sternbild_ui_look());
+    return true;
+}
+
+}  // namespace
+
+bool BlueprintRuntime::mixed_scene(const blueprint::Panel& panel) {
+    return !panel.entities.empty() && live_binding(panel).has_value();
+}
+
+std::shared_ptr<caliper_live_views::SceneView> BlueprintRuntime::open_entity_view(std::string* why) {
+    caliper_gfx::Backend* backend = nullptr;
+    const caliper_gfx::ProgramDesc* programs = nullptr;
+    if (!shared_scene_layer(&backend, &programs, why)) return {};
+    auto view = std::make_shared<caliper_live_views::SceneView>(*backend, programs);
+    if (!view->init(why)) return {};
+    view->set_box_fit(true);
+    return view;
+}
+
 caliper_live_views::SceneView* BlueprintRuntime::entity_view(const std::string& panel_id) {
     auto it = scenes_->entities.find(panel_id);
     if (it == scenes_->entities.end()) return nullptr;
     EntityPanel& ep = *it->second;
-    if (!ep.view && ep.notice.empty()) {
-        caliper_gfx::Backend* backend = nullptr;
-        const caliper_gfx::ProgramDesc* programs = nullptr;
-        std::string why;
-        const bool ok = shared_scene_layer(&backend, &programs, &why);
-        if (ok) {
-            auto view = std::make_unique<caliper_live_views::SceneView>(*backend, programs);
-            if (view->init(&why)) {
-                view->set_box_fit(true);
-                ep.view = std::move(view);
-            }
+    const auto* panel = blueprint_ ? blueprint_->find_panel(panel_id) : nullptr;
+    const auto name = panel && !panel->entities.empty() ? live_binding(*panel) : std::nullopt;
+    caliper_live_views::SceneView* live = nullptr;
+    ep.input = caliper::SourceState::ready;
+    if (name) {
+        CaliperCore* core = core_ ? core_() : nullptr;
+        if (!core) {
+            // No script can publish the next sample until it attaches.
+            ep.input = caliper::SourceState::unavailable;
+            return nullptr;
         }
-        if (!ep.view) {
-            ep.notice = why.empty() ? "The scene cannot start here" : why;
+        const auto entry = entries_.find(panel_id);
+        if (entry != entries_.end() && entry->second.shown && !entry->second.shown->data()) {
+            ep.input = caliper::SourceState::pending;
+            return nullptr;
+        }
+        // A held entity frame keeps its matching live version, even after another sample arrives.
+        const bool held = entry != entries_.end() && entry->second.view.held_sources;
+        if (!held) live = live_input(core, *name);
+        if (!live || needs_entities(blueprint_scene_content(ep.scene))) {
+            ep.input = caliper::SourceState::pending;
+            return ep.view && ep.view->complete_scene() ? ep.view.get() : nullptr;
         }
     }
+    if (!ep.view && ep.notice.empty()) {
+        std::string why;
+        ep.view = open_entity_view(&why);
+        if (!ep.view) ep.notice = why.empty() ? "The scene cannot start here" : why;
+    }
     if (!ep.view) return nullptr;
+    if (live && ep.view->use_source(*live)) {
+        ep.drawn.clear();
+        ep.marks_drawn.clear();
+        ep.dirty = true;
+    }
     // The panel's starting camera; the walls of the box face away from it, so they follow.
     if (ep.start_set && !same_starting(ep.view->starting(), ep.start)) {
         ep.view->set_starting(ep.start);
@@ -2401,9 +2469,11 @@ caliper_live_views::SceneView* BlueprintRuntime::entity_view(const std::string& 
     if (blueprint_)
         if (const blueprint::Panel* p = blueprint_->find_panel(panel_id)) {
             const auto host = instrument_host(&*blueprint_);
+            const auto* data = prepared(panel_id);
+            const auto* columns = data ? &data->text_columns : nullptr;
             const auto marks = host.frame && host.commands
-                ? scene_annotation_marks(*p, BlueprintFrameInput{*blueprint_, *host.frame, *host.commands})
-                : scene_annotation_marks(*p, host);
+                ? scene_annotation_marks(*p, {BlueprintFrameInput{*blueprint_, *host.frame, *host.commands}, columns})
+                : scene_annotation_marks(*p, {host, columns});
             std::string key;
             char t[160];
             for (const SceneAnnotationMark& m : marks) {
@@ -2417,6 +2487,42 @@ caliper_live_views::SceneView* BlueprintRuntime::entity_view(const std::string& 
             }
         }
     return ep.view.get();
+}
+
+std::shared_ptr<caliper_live_views::SceneView> BlueprintRuntime::mixed_scene_view(
+    std::uint64_t document, const blueprint::Panel& panel, const PanelData& data, bool staged,
+    const BlueprintLiveHost& host, std::string* why) {
+    const auto name = live_binding(panel);
+    if (!name || !document || panel.id != data.panel) return {};
+    if (!staged) {
+        if (!page_blueprint_ || page_blueprint_->document != document || !page_matches_ ||
+            !blueprint_ || !blueprint_->find_panel(panel.id)) return {};
+        if (!entity_view(panel.id)) return {};
+        return scenes_->entity(panel.id).view;
+    }
+    // The staged document cannot borrow the visible instrument's camera or entities.
+    auto* live = live_input(core_ ? core_() : nullptr, *name);
+    if (!live || data.error) return {};
+    const auto scene = build_entity_scene(panel, data);
+    if (needs_entities(scene)) return {};
+    auto view = open_entity_view(why);
+    if (!view) return {};
+    view->use_source(*live);
+    view->set_starting(blueprint_starting_camera(panel));
+    std::vector<std::string> drawn, marks;
+    apply_entity_scene(*view, scene, &drawn);
+    apply_annotation_marks(*view, scene, scene_annotation_marks(panel, {host, &data.text_columns}), &marks);
+    if (data.staged_orbit) {
+        const auto& saved = *data.staged_orbit;
+        caliper_scene::Orbit orbit;
+        orbit.up = view->tree().up();
+        for (int i = 0; i < 3; ++i) orbit.target[i] = saved.target[i];
+        orbit.distance = saved.distance;
+        orbit.azimuth = saved.azimuth * caliper_scene::kPi / 180.0;
+        orbit.elevation = saved.elevation * caliper_scene::kPi / 180.0;
+        view->set_orbit(orbit);
+    }
+    return view;
 }
 
 namespace {
@@ -3390,14 +3496,8 @@ void BlueprintRuntime::bind_scene(Entry& e) {
     o.draw_feed = ui_states_->active_program_host().host.feed(panel);
     e.view.scene = [this, panel, scene, o](const ImRect& content) {
         CaliperCore* core = core_ ? core_() : nullptr;
-        if (!core || scene.empty()) {
-            caliper::SourceGate gate;
-            gate.total = 1;
-            gate.missing = scene.empty() ? panel : scene;
-            gate.unavailable = true;
-            caliper_ui::draw_ui_loading_state(content.Min, content.Max, gate, caliper_ui::sternbild_ui_look());
-            return true;
-        }
+        if (!core || scene.empty())
+            return draw_scene_wait(content, scene.empty() ? panel : scene, caliper::SourceState::unavailable);
         ProgramHost& ph = ui_states_->active_program_host();
         give_program_cursor(ph, history_, displayed_frame());
         sync_program_pick(ph, panel, values_, displayed_frame());
@@ -3429,13 +3529,15 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
     o.labels = e.panel.options.scene.labels.value_or(true);
     o.scale_bar = e.panel.options.scene.scale_bar.value_or(false);
     o.draw_feed = ui_states_->active_program_host().host.feed(panel);
-    e.view.scene = [this, panel, o](const ImRect& content) {
+    e.view.scene = [this, panel, scene = e.view.data.scene, o](const ImRect& content) {
         ProgramHost& ph = ui_states_->active_program_host();
         give_program_cursor(ph, history_, displayed_frame());
         sync_program_pick(ph, panel, values_, displayed_frame());
         caliper_live_views::SceneView* view = entity_view(panel);
         EntityPanel& ep = scenes_->entity(panel);
-        if (!view) return false;   // no backend here: the panel shows its source as offline
+        if (!view)
+            return ep.input != caliper::SourceState::ready &&
+                   draw_scene_wait(content, ep.input == caliper::SourceState::unavailable ? scene : panel, ep.input);
         view->set_all_linked(ui_states_->key_spaces.linked_int_keys());
         if (auto* masks = ui_states_->scene_host.ensure_key_masks()) {
             std::map<std::pair<std::string, int>, caliper_live_views::SceneView::PickBinding> bindings;
@@ -3456,14 +3558,14 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
         }
         caliper_live_views::SceneRectOptions so = o;
         const std::string id = "##blueprint.entities." + panel;
-        auto sink = [this, &panel, &ep](const char* type, const std::string& detail) {
+        auto sink = [this, &panel, &ep, view](const char* type, const std::string& detail) {
             caliper_builder::Event ev;
             if (!blueprint_scene_event(type, panel, "", detail, {}, &ev)) return;
             const bool pick = ev.kind == caliper_builder::EventKind::pick;
             const bool cleared = ev.kind == caliper_builder::EventKind::select &&
                                  ev.fields.value("entities", nlohmann::json::array()).empty();
             std::string hit_space;
-            if (pick && ev.fields.contains("entity") && ev.fields["entity"].is_string() &&
+            if (pick && !view->picked_source() && ev.fields.contains("entity") && ev.fields["entity"].is_string() &&
                 ev.fields.contains("index") && ev.fields["index"].is_number_integer()) {
                 const std::string epath = ev.fields["entity"].get<std::string>();
                 const std::uint64_t idx = ev.fields["index"].get<std::uint64_t>();
@@ -3505,6 +3607,8 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
         const float scale = ImGui::GetIO().DisplayFramebufferScale.x > 0 ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
         const auto r = caliper_live_views::draw_scene_view_in_rect(*view, scale, id.c_str(), content.Min,
                                                                    content.GetSize(), so, scenes_->by_panel[panel], sink);
+        if (view->mixed() && r == caliper_live_views::SceneRectResult::missing)
+            return draw_scene_wait(content, panel, caliper::SourceState::pending);
         // An entity that draws nothing says why, over the picture: its path and its code.
         for (const EntityDraw& d : blueprint_scene_content(ep.scene).draws)
             if (d.error && d.error.code != caliper_codes::kEntityNoData) {
@@ -3600,6 +3704,11 @@ void BlueprintRuntime::set_blueprint(const blueprint::Blueprint& s) {
         if (it != entries_.end()) {
             Entry e = std::move(it->second);
             entries_.erase(it);
+            if ((mixed_scene(e.panel) || mixed_scene(p)) &&
+                (owner_changed || mixed_scene(e.panel) != mixed_scene(p) || live_binding(e.panel) != live_binding(p))) {
+                scenes_->entities.erase(p.id);
+                scenes_->by_panel.erase(p.id);
+            }
             if (sources_changed || e.panel != p) {
                 e.stale = true;
                 e.shown.reset();
@@ -3612,7 +3721,13 @@ void BlueprintRuntime::set_blueprint(const blueprint::Blueprint& s) {
             kept.emplace(p.id, std::move(e));
         }
     }
-    for (auto& gone : entries_) textures_.release(gone.second.view.texture);
+    for (auto& gone : entries_) {
+        textures_.release(gone.second.view.texture);
+        if (mixed_scene(gone.second.panel)) {
+            scenes_->entities.erase(gone.first);
+            scenes_->by_panel.erase(gone.first);
+        }
+    }
     entries_ = std::move(kept);
     match_page();
     ++ui_states_->blueprint_gen;
@@ -3868,7 +3983,13 @@ void BlueprintRuntime::sync_scope() {
         ui_states_->retire_live();
         for (auto& [id, host] : ui_states_->hosts)
             if (host) host->reset_frames();
-        for (auto& [id, entry] : entries_) drop_frame(entry);
+        for (auto& [id, entry] : entries_) {
+            drop_frame(entry);
+            if (mixed_scene(entry.panel)) {
+                scenes_->entities.erase(id);
+                scenes_->by_panel.erase(id);
+            }
+        }
         for (auto& [id, entry] : blueprint_preview_entries_) drop_frame(entry);
         for (auto& [id, entry] : previews_) drop_frame(entry);
         ui_states_->drop_asked();

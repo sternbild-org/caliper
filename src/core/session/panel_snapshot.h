@@ -12,6 +12,7 @@
 //   panel:  {"panel", "primitive", "generation", "error"?: {"code", "message", "where"},
 //            "sources": [{"source", "slot", "state", "step"?, "on_demand"}],
 //            "slots": [slot], "entities": [{"path", "error"?, "generation", "slots": [slot]}],
+//            "text_columns"?: {"<source>.<column>": number | null},
 //            "audio_sources"?: {slot: {"source", "slot", "sample_rate", "channels", "frames",
 //                                      "duration_s", "step", "generation"}}}
 //   slot:   {"slot", "index", "binding", "source", "column", "kind", "generation", "truncated",

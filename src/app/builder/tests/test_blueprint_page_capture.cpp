@@ -2,6 +2,7 @@
 #include "app/api/command_gateway.h"
 #include "app/builder/app_session.h"
 #include "app/builder/blueprint_page.h"
+#include "app/builder/panel_renderer.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "app/builder/workspace_events.h"
 #include "app/pages/instrument_page.h"
@@ -14,9 +15,13 @@
 #include "core/session/page_snapshot.h"
 #include "core/session/runner_commands.h"
 #include "core/session/session.h"
+#include "core/blueprint/format.h"
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/net/wire.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen_canvas.h"
 #include "runtime/live/live_attach.h"
+#include "runtime/live/live_scene.h"
+#include "runtime/live/live_views_scene.h"
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/workspace_loading.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -25,6 +30,7 @@
 #include "support/gpu_skip.h"
 
 #include <doctest/doctest.h>
+#include <caliper/embed.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <nlohmann/json.hpp>
@@ -364,4 +370,137 @@ TEST_CASE("camera.set refuses view and orbit together and preserves the camera" 
     CHECK(camera() == moved);
     ok(session, "camera.set", {{"panel", "world"}, {"view", "start"}});
     CHECK(camera().at("distance") == saved.at("distance"));
+}
+
+TEST_CASE("a retained panel renderer refuses calls after its page or session closes") {
+    namespace cb = caliper_builder;
+    HeadlessPageUi ui;
+    PageSession fixture(blueprint_test::fresh_dir("retained-panel-renderer"));
+    int reads = 0;
+    auto renderer = BlueprintPage::make_panel_renderer([&] {
+        ++reads;
+        return fixture.app.session();
+    }, {}, &fixture.page);
+    fixture.app.set_panel_renderer(renderer);
+    SUBCASE("the page closes") { fixture.page.shutdown(); }
+    SUBCASE("the session closes") { fixture.app.close(); }
+    SUBCASE("the renderer is replaced") { fixture.app.set_panel_renderer(nullptr); }
+    cb::blueprint::Blueprint blueprint;
+    cb::PanelData data;
+    const auto rendered = renderer->render_panel(blueprint, data, 32, 32);
+    REQUIRE(rendered.error);
+    CHECK(rendered.error.code == caliper_codes::kCommandNotAvailable);
+    const auto checked = renderer->check_blueprint(blueprint, {}, 32, 32);
+    REQUIRE(checked.error);
+    CHECK(checked.error.code == caliper_codes::kCommandNotAvailable);
+    CHECK(reads == 0);
+}
+
+namespace {
+
+struct MixedLiveScene {
+    CaliperCore* core = nullptr;
+    ~MixedLiveScene() {
+        if (core) caliper_core_shutdown(core);
+    }
+    bool open(std::string* why) {
+        CaliperCoreDesc desc{};
+        desc.struct_size = sizeof desc;
+        desc.renderer = CALIPER_RENDERER_DEFAULT;
+        core = caliper_core_create(&desc);
+        if (!core) return false;
+        CaliperCanvasDesc canvas{};
+        canvas.struct_size = sizeof canvas;
+        canvas.mode = CALIPER_CANVAS_OFFSCREEN;
+        canvas.width = canvas.height = 64;
+        canvas.content_scale = 1.0f;
+        if (caliper_core_attach_canvas(core, nullptr, &canvas) != 1) return false;
+        if (!caliper_live_views::scene_open(core, "model", {CALIPER_NET_SPACE_3D, "+y", ""}, why)) return false;
+        auto* view = caliper_live_views::scene_view(core, "model");
+        if (!view) return false;
+        caliper_net::wire::SceneUpdate update;
+        update.path = "cloud";
+        update.part = CALIPER_NET_PART_POINTS;
+        update.params = caliper_net::Json::object();
+        const float point[] = {0, 0, 0};
+        caliper_net::wire::Section positions;
+        positions.name = "positions";
+        positions.dtype = CALIPER_NET_DTYPE_F32;
+        positions.shape = {1, 3};
+        positions.data = reinterpret_cast<const std::uint8_t*>(point);
+        positions.size = sizeof point;
+        update.arrays.push_back(positions);
+        return view->apply(update, why);
+    }
+};
+
+std::string mixed_trace_document(const std::string& title) {
+    namespace bp = caliper_builder::blueprint;
+    auto parsed = bp::parse_toml(trace_document(title));
+    REQUIRE(parsed.ok());
+    parsed.blueprint.panels.front().bind[bp::kSceneSlot].bindings = {"live:model"};
+    return bp::to_toml(parsed.blueprint);
+}
+
+}  // namespace
+
+TEST_CASE("a mixed scene capture uses the window camera and keeps a staged orbit separate" * doctest::test_suite("gpu")) {
+    using blueprint_test::ok;
+    std::string why;
+    auto canvas = BlueprintOffscreen::create(960, 600, 1.0f, &why);
+    if (!canvas) {
+        CALIPER_NOTE_NO_GPU("no offscreen canvas: " << why);
+        return;
+    }
+    // The live core creates and destroys its own current ImGui context.
+    MixedLiveScene live;
+    REQUIRE_MESSAGE(live.open(&why), why);
+    canvas->with_context([&] {
+        PageSession fixture(blueprint_test::fresh_dir("mixed-window-camera"));
+        auto& session = *fixture.app.session();
+        fixture.page.set_live_core([&] { return live.core; });
+        fixture.app.set_panel_renderer(BlueprintPage::make_panel_renderer(
+            [&] { return fixture.app.session(); }, {}, &fixture.page));
+        ok(session, "blueprint.new");
+        ok(session, "blueprint.set_text", {{"text", mixed_trace_document("Visible Mixed Scene")}});
+        fixture.page.enter(fixture.app);
+        draw_trace(fixture, *canvas);
+        const auto image = [&] { return ok(session, "panel.render", {{"id", "world"}}).at("png_base64"); };
+        const auto original = image();
+        BlueprintPage::ScenePanelProbe before, after;
+        REQUIRE(fixture.page.scene_probe("world", &before));
+        const nlohmann::json visible_orbit = {{"target", {0, 0, 0}}, {"distance", 7}, {"azimuth", -35}, {"elevation", 30}};
+        const auto applied = ok(session, "camera.set", {{"panel", "world"}, {"orbit", visible_orbit}}).at("orbit");
+        CHECK(applied.at("elevation").get<double>() == doctest::Approx(30.0));
+        CHECK(image() != original);
+        CHECK(ok(session, "camera.get", {{"panel", "world"}}).at("orbit") == applied);
+        REQUIRE(fixture.page.scene_probe("world", &after));
+        CHECK(after.scene_frames > before.scene_frames);
+        const auto visible = ok(session, "camera.get", {{"panel", "world"}});
+
+        ok(session, "blueprint.new", {{"staged", true}});
+        ok(session, "blueprint.set_text", {{"staged", true}, {"text", mixed_trace_document("Staged Mixed Scene")}});
+        const auto staged_original = image();
+        const auto initial = ok(session, "camera.get", {{"panel", "world"}}).at("orbit");
+        const nlohmann::json staged_orbit = {{"target", {0, 0, 0}}, {"distance", 4}, {"azimuth", 55}, {"elevation", 20}};
+        ok(session, "camera.set", {{"panel", "world"}, {"orbit", staged_orbit}});
+        CHECK(ok(session, "camera.get", {{"panel", "world"}}).at("orbit") == staged_orbit);
+        CHECK(image() != staged_original);
+        REQUIRE(fixture.page.scene_probe("world", &before));
+        CHECK(before.drawn == after.drawn);
+        SUBCASE("Undo restores the visible panel") {
+            ok(session, "history.undo", {{"steps", 2}});
+            draw_trace(fixture, *canvas);
+            CHECK_FALSE(session.open_blueprint_staged());
+            CHECK(ok(session, "camera.get", {{"panel", "world"}}) == visible);
+        }
+        SUBCASE("Reveal starts with the instrument camera") {
+            REQUIRE(ok(session, "blueprint.check", {{"reveal", true}}).at("revealed") == true);
+            draw_trace(fixture, *canvas);
+            const auto shown = ok(session, "camera.get", {{"panel", "world"}}).at("orbit");
+            CHECK(shown.at("azimuth") == initial.at("azimuth"));
+            CHECK(shown.at("elevation") == initial.at("elevation"));
+            CHECK(shown.at("distance") != staged_orbit.at("distance"));
+        }
+    });
 }

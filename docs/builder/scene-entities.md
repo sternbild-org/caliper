@@ -4,7 +4,11 @@ A scene panel draws entities that Caliper builds from the sources of the bluepri
 
 ## Entity Table
 
-Each entity is a table in the array `panel.entity` of a scene panel. A panel holds at most 64 entities. A scene panel with at least one entity needs no `scene` slot. When it also binds a live scene, it draws both in one view with one camera.
+Each entity is a table in the array `panel.entity` of a scene panel. A panel holds at most 64 entities. A scene panel with at least one entity needs no `scene` slot. When the panel also binds a live scene, one camera shows both sources. The first view fits both sets of bounds. The live scene keeps its units. Each panel has its own entities, even if another panel uses the same live scene and entity paths.
+
+You can pick points and see labels from both sources. The camera commands and `panel.render` use the view of the specified panel. A staged instrument has its own camera.
+
+Without an attached script, the panel shows the run state or instructions to start the script. While either source waits for data, the panel keeps its last complete picture or shows the loading indicator. If an entity has an error, a batch fails or a program stops, the panel shows the error with the other data.
 
 <!-- fragment: Supply the blueprint, its layout, and the source and output arrays for the terrain entity. -->
 ```toml

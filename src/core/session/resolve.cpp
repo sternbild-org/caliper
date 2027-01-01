@@ -17,12 +17,19 @@
 #include <exception>
 #include <map>
 #include <set>
+#include <utility>
 #include <variant>
 
 #include "core/session/retained_evaluation.h"
 #include "core/session/util.h"
 
 namespace caliper_builder {
+
+bool text_column_binding(const blueprint::Blueprint& bp, const std::string& binding) {
+    // As in bound text validation, an exact source name takes precedence.
+    const auto dot = binding.find('.');
+    return dot != std::string::npos && dot + 1 < binding.size() && !bp.find_source(binding);
+}
 
 namespace {
 
@@ -37,6 +44,21 @@ Binding split_binding(const std::string& b) {
     const auto dot = b.find('.');
     if (dot == std::string::npos) return {b, {}};
     return {b.substr(0, dot), b.substr(dot + 1)};
+}
+
+// Generation depends on binding order. Both the probe and the resolver start
+// with the distinct text column keys, then append the panel or entity slots.
+std::vector<std::string> text_columns(const blueprint::Blueprint& bp, const blueprint::Panel& panel) {
+    std::set<std::string> columns;
+    const auto add = [&](const blueprint::BoundText& text) {
+        for (const auto& [name, field] : text.fields)
+            if (const auto* binding = std::get_if<std::string>(&field); binding && text_column_binding(bp, *binding))
+                columns.insert(*binding);
+    };
+    if (panel.options.bound_text) add(*panel.options.bound_text);
+    for (const auto& annotation : panel.annotations)
+        if (annotation.text) add(*annotation.text);
+    return {columns.begin(), columns.end()};
 }
 
 enum class RootKind { tensor, table, sql, served_tensor, served_table, unavailable };
@@ -55,6 +77,10 @@ struct Chain {
 };
 
 bool is_served(RootKind k) { return k == RootKind::served_tensor || k == RootKind::served_table; }
+
+bool source_absent(const Error& err) {
+    return err.code == caliper_codes::kResolveUnavailable || err.code == caliper_codes::kResolveWaiting;
+}
 
 // Returns true if catalog is not a live:program.* view or names a declared producer
 // program in blueprint (or an operator program).
@@ -310,9 +336,9 @@ std::uint64_t scene_generation(const blueprint::Panel& panel, const DataSources*
 // A panel's generation from its served sources' mix, the cursor and the
 // versions of the references it reads; 0 when it reads neither.
 std::uint64_t panel_mix(bool served, std::uint64_t generation, bool history, const ChainContext* ctx,
-                        std::uint64_t references) {
-    if (!served && references == 0) return 0;
-    const std::uint64_t g = served ? mix_cursor(generation, history, ctx) : 0;
+                        std::uint64_t references, bool has_columns) {
+    // Even a static table can supply a different cell at a held cursor.
+    const auto g = mix_cursor(generation, (served && history) || has_columns, ctx);
     return references ? mix_generation(g, references) : g;
 }
 
@@ -386,11 +412,40 @@ public:
         }
         out.primitive = panel->primitive;
         const ChainContext* ctx = chain_given_ ? &chain_ : nullptr;
+        const bool scene = panel->primitive == blueprint::Primitive::scene;
+        if (scene) out.generation = scene_generation(*panel, sources_);
+        // Text needs its own projection. Its columns must not reduce the number
+        // of rows that fit in the cell budget of a series or a scene.
+        auto bindings = text_columns(blueprint_, *panel);
+        for (const auto& binding : bindings) {
+            const Binding parts = split_binding(binding);
+            const Chain chain = chain_of(parts.source);
+            if (chain.kind == RootKind::table) text_needed_[chain.path.front()->id].insert(parts.column);
+        }
+        for (const auto& binding : bindings) {
+            const Binding parts = split_binding(binding);
+            SlotData data;
+            data.binding = binding;
+            data.source = parts.source;
+            data.column = parts.column;
+            bool served = false;
+            if (Error err = fill(*panel, data, &served, &out.text_columns[binding])) {
+                // A missing value leaves the field null. Only the panel's slots
+                // and entities decide whether it has data to show.
+                if (!source_absent(err)) {
+                    out.error = std::move(err);
+                    if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
+                    return out;
+                }
+                if (served) data.generation = sources_->generation(chain_of(data.source).catalog);
+            }
+            if (served) out.generation = mix_generation(out.generation, data.generation);
+        }
         // A scene panel draws a live scene of the attached script, which the
         // app's live views hold, and the entities that it builds from the
         // blueprint's sources (design/instrument-interface.md, Scene Entities).
-        if (panel->primitive == blueprint::Primitive::scene) {
-            resolve_entities(*panel, out);
+        if (scene) {
+            resolve_entities(*panel, out, std::move(bindings));
             return out;
         }
         if (panel->primitive == blueprint::Primitive::ui && panel->bind.empty()) {
@@ -409,14 +464,14 @@ public:
         // First, what each tabular root must give, so that each is read once.
         for (const BoundSlot& b : bound)
             if (Error err = note_binding(*panel, b.slot, b.binding)) {
-                if (err.code == caliper_codes::kResolveUnavailable || err.code == caliper_codes::kResolveWaiting) continue;
+                if (source_absent(err)) continue;
                 out.error = err;
                 if (sources_) out.generation = panel_generation(blueprint_, panel_id, *sources_, ctx);
                 return out;
             }
-        bool served = false;
         bool history = false;
-        std::uint64_t generation = 0;
+        bool served = out.generation != 0;
+        std::uint64_t generation = out.generation;
         for (const BoundSlot& b : bound) {
             SlotData data;
             data.slot = b.slot;
@@ -429,7 +484,7 @@ public:
             bool slot_served = false;
             Error err = fill(*panel, data, &slot_served);
             if (err && slot_served) data.generation = root_generation(blueprint_, c, *sources_);
-            const bool absent = err.code == caliper_codes::kResolveUnavailable || err.code == caliper_codes::kResolveWaiting;
+            const bool absent = source_absent(err);
             const bool on_demand = optional_unavailable && !c.error && caliper::is_on_demand_catalog(c.catalog) &&
                                    (!err || absent);
             out.sources.push_back({data.source, data.slot,
@@ -459,10 +514,9 @@ public:
             out.slots.push_back(std::move(data));
         }
         if (out.error) out.slots.clear();
-        std::vector<std::string> bindings;
         for (const BoundSlot& b : bound) bindings.push_back(b.binding);
         out.generation = panel_mix(served, held_.generation(generation), history, ctx,
-                                   reference_versions(blueprint_, *panel, bindings, ctx, sources_));
+                                   reference_versions(blueprint_, *panel, bindings, ctx, sources_), !out.text_columns.empty());
         return out;
     }
 
@@ -519,7 +573,7 @@ private:
     // Resolution): a source id gives one slot for each geometry array of the
     // source, a table gives one slot for each binding. An entity's error
     // does not stop the panel or the other entities.
-    void resolve_entities(const blueprint::Panel& panel, PanelData& out) {
+    void resolve_entities(const blueprint::Panel& panel, PanelData& out, std::vector<std::string> bindings) {
         const ChainContext* ctx = chain_given_ ? &chain_ : nullptr;
         std::map<std::size_t, Error> errors;
         const auto bound = entity_bindings(panel, ctx, &errors);
@@ -527,9 +581,9 @@ private:
             if (!errors.count(i))
                 if (Error err = note_binding(panel, b.slot, b.binding)) errors[i] = err;
         out.entities.resize(panel.entities.size());
-        std::uint64_t generation = scene_generation(panel, sources_);
-        bool served = generation != 0;
+        std::uint64_t generation = out.generation;
         bool history = false;
+        bool served = generation != 0;
         for (std::size_t i = 0; i < panel.entities.size(); ++i) out.entities[i].path = panel.entities[i].path;
         for (const auto& [i, b] : bound) {
             EntityData& e = out.entities[i];
@@ -596,10 +650,9 @@ private:
             if (out.entities[i].error.where.empty()) out.entities[i].error.where = panel.entities[i].path;
         }
         limit_panel_arrays(panel, out);
-        std::vector<std::string> bindings;
         for (const auto& [i, b] : bound) bindings.push_back(b.binding);
         out.generation = panel_mix(served, generation, history, ctx,
-                                   reference_versions(blueprint_, panel, bindings, ctx, sources_));
+                                   reference_versions(blueprint_, panel, bindings, ctx, sources_), !out.text_columns.empty());
     }
 
     // The arrays of one panel (design/instrument-interface.md, Entity
@@ -650,11 +703,15 @@ private:
         return s && keeps_no_history(blueprint_, *s);
     }
 
-    Error fill(const blueprint::Panel& panel, SlotData& data, bool* served) {
+    Error fill(const blueprint::Panel& panel, SlotData& data, bool* served, json* last = nullptr) {
         Chain chain = chain_of(data.source);
         if (chain.error) return chain.error;
         *served = is_served(chain.kind);
         if (chain.kind == RootKind::tensor || chain.kind == RootKind::served_tensor) {
+            if (last) {
+                data.generation = served_generation(chain);
+                return {};
+            }
             ChainValue v;
             if (Error err = value_of(chain, &v, &data.generation, panel.primitive == blueprint::Primitive::ui))
                 return err;
@@ -693,28 +750,25 @@ private:
                 return Error(caliper_codes::kResolveNotATensor,
                              "The source " + s->id + " is tabular, so it takes no transforms.", s->id);
         const QueryResult* q = nullptr;
-        if (Error err = table_of(chain, &q)) return err;
+        if (Error err = table_of(chain, last != nullptr, &q)) return err;
         // While the cursor is held, a table with a step column shows its rows
         // up to the cursor (design/instrument-interface.md, Latest at the
         // Cursor: a series shows the points up to the cursor).
-        QueryResult held;
-        if (chain_.history && !chain_.cursor_live) {
-            std::optional<std::size_t> step_column;
+        std::optional<std::size_t> step_column;
+        if ((chain_.history || last) && !chain_.cursor_live)
             for (std::size_t c = 0; c < q->columns.size(); ++c)
                 if (q->columns[c].name == "step") step_column = c;
-            if (step_column) {
-                held.columns = q->columns;
-                held.truncated = q->truncated;
-                held.rows = json::array();
-                for (const auto& row : q->rows) {
-                    const json cell = row.is_array() && *step_column < row.size() ? row[*step_column] : json();
-                    if (cell.is_number() && cell.get<double>() > static_cast<double>(chain_.cursor_step)) continue;
-                    held.rows.push_back(row);
-                }
-                q = &held;
-                data.step = chain_.cursor_step;
-                data.snapshot_step = data.step;
-            }
+        const auto after_cursor = [&](const json& row) {
+            if (!step_column || !row.is_array() || *step_column >= row.size()) return false;
+            const auto& step = row[*step_column];
+            if (step.is_number_unsigned())
+                return chain_.cursor_step < 0 || step.get<std::uint64_t>() > static_cast<std::uint64_t>(chain_.cursor_step);
+            if (step.is_number_integer()) return step.get<std::int64_t>() > chain_.cursor_step;
+            return step.is_number_float() && step.get<double>() > static_cast<double>(chain_.cursor_step);
+        };
+        if (step_column) {
+            data.step = chain_.cursor_step;
+            data.snapshot_step = data.step;
         }
         auto column_index = [&](const std::string& name, std::size_t* out) -> Error {
             for (std::size_t c = 0; c < q->columns.size(); ++c)
@@ -730,10 +784,20 @@ private:
         if (!data.column.empty()) {
             std::size_t c = 0;
             if (Error err = column_index(data.column, &c)) return err;
+            if (last) {
+                // An unread row can still precede the cursor.
+                if (q->truncated) return {};
+                // The last visible row decides, even when only an earlier row has a number.
+                const auto row = std::find_if_not(q->rows.rbegin(), q->rows.rend(), after_cursor);
+                if (row != q->rows.rend() && row->is_array() && c < row->size() && (*row)[c].is_number())
+                    *last = (*row)[c];
+                return {};
+            }
             data.kind = SlotData::Kind::column;
             data.columns = {q->columns[c]};
             data.values = json::array();
-            for (const auto& row : q->rows) data.values.push_back(row.is_array() && c < row.size() ? row[c] : json());
+            for (const auto& row : q->rows)
+                if (!after_cursor(row)) data.values.push_back(row.is_array() && c < row.size() ? row[c] : json());
             return {};
         }
         data.kind = SlotData::Kind::table;
@@ -750,6 +814,7 @@ private:
         for (std::size_t c : picked) data.columns.push_back(q->columns[c]);
         data.values = json::array();
         for (const auto& row : q->rows) {
+            if (after_cursor(row)) continue;
             json kept = json::array();
             for (std::size_t c : picked) kept.push_back(row.is_array() && c < row.size() ? row[c] : json());
             data.values.push_back(std::move(kept));
@@ -1137,9 +1202,12 @@ private:
         return input;
     }
 
-    Error table_of(const Chain& chain, const QueryResult** out) {
+    Error table_of(const Chain& chain, bool text, const QueryResult** out) {
         const blueprint::Source& root = *chain.path.front();
-        const auto cached = tables_.find(root.id);
+        // A SQL query or a served table always supplies the same columns.
+        const bool project_text = text && chain.kind == RootKind::table;
+        const auto key = std::make_pair(root.id, project_text);
+        const auto cached = tables_.find(key);
         if (cached != tables_.end()) {
             *out = &cached->second->table;
             return {};
@@ -1163,17 +1231,13 @@ private:
             }
             if (input) table_generations_[root.id] = input->generation;
         } else {
-            std::string select;
-            std::size_t ncols = 0;
-            if (chain.kind == RootKind::table && !whole_.count(root.id) && needed_.count(root.id)) {
-                for (const auto& c : needed_[root.id]) {
-                    if (!select.empty()) select += ", ";
-                    select += quote_sql_identifier(c);
-                    ++ncols;
-                }
-            }
-            input = read(root.id, select, 0, [id = root.id, catalog = root.catalog, sql = root.sql, select, ncols,
-                                               max_rows, limits = limits_](LoaderStore& store, JobControl* control) {
+            std::set<std::string> wanted;
+            if (project_text) wanted = text_needed_.at(root.id);
+            else if (chain.kind == RootKind::table && !whole_.count(root.id)) wanted = needed_[root.id];
+            const auto projection = json::array({project_text, wanted}).dump();
+            input = read(root.id, projection, 0, [id = root.id, catalog = root.catalog, sql = root.sql,
+                                                  project_text, wanted = std::move(wanted), max_rows,
+                                                  limits = limits_](LoaderStore& store, JobControl* control) {
                 if (sql) return table_input(store.query(*sql, max_rows, limits.query_timeout_ms, 0, control), limits, id);
                 const auto got = store.describe(*catalog);
                 PanelInput result;
@@ -1187,6 +1251,24 @@ private:
                                          "The catalog source " + *catalog + " is not a table.", id);
                     return result;
                 }
+                std::string select;
+                std::size_t ncols = 0;
+                const auto add = [&](const std::string& name) {
+                    if (!select.empty()) select += ", ";
+                    select += quote_sql_identifier(name);
+                    ++ncols;
+                };
+                if (project_text) {
+                    // A private cursor reuses the live read and needs step when
+                    // present. Let column_index diagnose any missing field.
+                    if (got.source.columns) {
+                        for (const auto& column : *got.source.columns)
+                            if (column.name == "step" || wanted.count(column.name)) add(column.name);
+                        if (select.empty()) return result;
+                    }
+                } else {
+                    for (const auto& column : wanted) add(column);
+                }
                 const auto columns = ncols ? ncols : got.source.columns ? got.source.columns->size() : 1;
                 const auto rows = std::max<std::uint64_t>(
                     1, std::min<std::uint64_t>(max_rows, limits.max_cells / std::max<std::size_t>(1, columns)));
@@ -1197,7 +1279,7 @@ private:
         if (!input) return busy(root.id);
         if (input->error) return input->error;
         *out = &input->table;
-        tables_.emplace(root.id, std::move(input));
+        tables_.emplace(key, std::move(input));
         return {};
     }
 
@@ -1209,10 +1291,11 @@ private:
     ChainContext chain_;
     HeldEvaluations held_;
     bool chain_given_ = false;   // a caller's context, not the default one
+    std::map<std::string, std::set<std::string>> text_needed_;  // by catalog table
     std::map<std::string, std::set<std::string>> needed_;  // by tabular root
     std::set<std::string> whole_;                          // tabular roots read whole
     std::map<std::string, std::pair<ChainValue, std::uint64_t>> values_;  // by bound source, with its generation
-    std::map<std::string, std::shared_ptr<const PanelInput>> tables_;            // by tabular root
+    std::map<std::pair<std::string, bool>, std::shared_ptr<const PanelInput>> tables_;  // by root and projection
     std::map<std::string, std::uint64_t> table_generations_;  // by served tabular root
 };
 
@@ -1235,7 +1318,8 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
                                const ChainContext* chain) {
     const blueprint::Panel* panel = s.find_panel(panel_id);
     if (!panel) return 0;
-    std::vector<std::string> bindings;
+    auto bindings = text_columns(s, *panel);
+    const bool has_columns = !bindings.empty();
     const bool scene = panel->primitive == blueprint::Primitive::scene;
     if (scene) {
         for (const auto& [i, b] : entity_bindings(*panel, chain, nullptr)) {
@@ -1246,8 +1330,8 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
         for (const BoundSlot& b : panel_bindings(*panel, chain, nullptr)) bindings.push_back(b.binding);
     }
     std::uint64_t generation = scene ? scene_generation(*panel, &sources) : 0;
-    bool served = generation != 0;
     bool history = false;
+    bool served = generation != 0;
     HeldEvaluations held;
     for (const std::string& b : bindings) {
         const Chain c = chain_of(s, split_binding(b).source, &sources);
@@ -1259,7 +1343,7 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
         generation = mix_generation(generation, root_generation(s, c, sources));
     }
     return panel_mix(served, held.generation(generation), history, chain,
-                     reference_versions(s, *panel, bindings, chain, &sources));
+                     reference_versions(s, *panel, bindings, chain, &sources), has_columns);
 }
 
 PanelData resolve_panel(const blueprint::Blueprint& s, std::string_view panel_id, LoaderStore& store,

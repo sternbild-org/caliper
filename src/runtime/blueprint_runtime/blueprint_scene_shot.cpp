@@ -47,7 +47,7 @@ SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
     apply_entity_scene(view, scene, &drawn);
     // The page draws the text overlay. A scene shot includes the markers and planes.
     std::vector<std::string> marks;
-    apply_annotation_marks(view, scene, scene_annotation_marks(panel, annotations()), &marks);
+    apply_annotation_marks(view, scene, scene_annotation_marks(panel, {annotations(), &data.text_columns}), &marks);
     if (data.staged_orbit) {
         const auto& saved = *data.staged_orbit;
         caliper_scene::Orbit orbit;
