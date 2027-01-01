@@ -17,6 +17,8 @@ from .._machine_budget import CleanStop
 if TYPE_CHECKING:
     from ._backend import Backend
 
+_MISSING_DICTIONARY_LAYER = "dictionary has no layer {layer}"
+
 
 class _LayerWeightsShim:
     """Expose per-layer dimensions and lazy decoder slice lookup."""
@@ -107,7 +109,7 @@ class DictionaryView:
 
     def check_feature(self, layer: int, feature: int) -> None:
         if type(layer) is not int or layer not in self.covered_layers:
-            raise InterventionError(f"dictionary has no layer {layer}", INTERVENE_BAD_REQUEST)
+            raise InterventionError(_MISSING_DICTIONARY_LAYER.format(layer=layer), INTERVENE_BAD_REQUEST)
         latents = self.metadata["latents"]
         if type(feature) is not int or not 0 <= feature < latents:
             raise InterventionError(f"feature {feature} must be in 0..{latents - 1}", INTERVENE_BAD_REQUEST)

@@ -13,6 +13,7 @@ _VERSIONS = {}
 _VERSION = 0
 _LEASE = ContextVar("caliper_publication_lease", default=None)
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
+_MODEL_NAME_CONFLICT = "publication {name!r} conflicts with a model tensor"
 # These documented inputs can await their first trace, output, sweep, or example query.
 INTERPRETATION_TENSORS = frozenset({
     "trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f",
@@ -95,7 +96,7 @@ def _publish_many(values, *, versions=None):
         model = _programs._STATE["model"]
         for name in detached:
             if model is not None and _model_name(model, name):
-                raise ValueError(f"publication {name!r} conflicts with a model tensor")
+                raise ValueError(_MODEL_NAME_CONFLICT.format(name=name))
         _TENSORS.update(detached)
         for name in detached:
             _VERSION += 1
