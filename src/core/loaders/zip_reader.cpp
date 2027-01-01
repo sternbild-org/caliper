@@ -14,6 +14,7 @@ namespace caliper_builder {
 namespace detail {
 namespace {
 
+constexpr int kMaxZipCommentBytes = 65535;
 constexpr uint32_t kEndSig = 0x06054b50;
 constexpr uint32_t kEnd64Sig = 0x06064b50;
 constexpr uint32_t kLocator64Sig = 0x07064b50;
@@ -114,7 +115,7 @@ Error read_zip_directory(InputFile& f, const ReaderLimits& limits, std::vector<Z
     const std::string& where = f.path();
     const uint64_t size = f.size();
     if (size < 22) return malformed(where, "it is too short to hold an end record");
-    const uint64_t tail_len = std::min<uint64_t>(size, 22 + 65535);
+    const uint64_t tail_len = std::min<uint64_t>(size, 22 + kMaxZipCommentBytes);
     std::vector<uint8_t> tail;
     if (Error e = f.read_vec(size - tail_len, tail_len, &tail, tail_len)) return e;
     int64_t found = -1;
