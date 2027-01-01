@@ -1,3 +1,6 @@
+// `FreshnessTracker` reports the age of view data and whether the data lags behind the run.
+// It owns the source records, panel bindings and pause state. `AliveHost` updates the app's
+// tracker on the frame thread. A view without a usable stamp reports no data.
 #pragma once
 
 #include "runtime/blueprint_runtime/view_header_format.h"

@@ -1,4 +1,6 @@
 // The save prompt view draws the question when the app has no name dialog.
+// SavePrompt owns the prompt state. On the frame thread, the view takes
+// the question by value and returns any answer to SavePrompt.
 #pragma once
 
 #include <core/session/page_tab.h>

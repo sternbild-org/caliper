@@ -154,6 +154,7 @@ Source files, comments, tests, commit messages, and documentation hold no sprint
 
 ## Generated Files and Manual Mirrors
 
+The first comment in a generated native header states its purpose before the generator notice.
 Never edit generated artifacts by hand. Update the canonical source file, run its generator script, and commit both in the same pull request. CI checks every generated artifact for drift. Code holds no raw literal of a value that the registry defines, and it reads the generated constant.
 
 <!-- by hand: The other generators have no common declaration for inputs, commands and outputs. -->
@@ -258,7 +259,7 @@ CI checks the documentation in `.github/workflows/docs.yml` through `sternbild-d
 
 ### Bound Tables
 
-Each Markdown table in `docs/` has one of four states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. Write a table by hand if it gives a judgment or if a fact has no declaration. A table with no marker still needs a decision.
+Each Markdown table in `docs/` has one of three states. A generated table takes each cell from a source declaration. A checked table also has a column of prose that the source does not supply. Write a table by hand if it gives a judgment or if a fact has no declaration. A table without a marker fails the check.
 
 The product and the page must use the same declaration for a fact. A reader can use a registry file, schema, preset, navigation file or other data file in TOML, JSON or YAML. It can also use a generated file, a `.d.luau` file or a TypeScript declaration file.
 
@@ -287,7 +288,7 @@ For a new source, add a Python module in `tools/docs/readers/`. Use its file nam
 
 Import `Table` from `tools.docs.readers`. Return `Table(columns, rows, sources, code)` with column names, rows of text and paths relative to the repository root. The optional `code` argument names the columns that contain code. The tool supplies the Markdown. For a checked block, return only the columns of fact. Use the same column names and row order on the page.
 
-Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check --base <commit>` to compare the tables with their sources. The check reports the count for each state. It fails if a block has no owner or if a fact differs. It also fails if the total number of tables with no marker increases from the base commit.
+Run `python tools/docs/bound_tables.py --write` to fill the generated blocks. Correct a checked table by hand. Run `python tools/docs/bound_tables.py --check` to compare the tables with their sources. The check reports the count for each state and the page and line of each table without a marker. It also fails if a block has no owner or if a fact differs.
 
 ### Bound Examples
 
@@ -302,6 +303,8 @@ The check rejects a missing file, a missing section or an include without a decl
 Put Python examples in `examples/python/`. Give each file a doctest that checks its result. Keep code that starts a session or uses a device outside the doctest and the module initialization. The test for that runtime belongs in its own suite.
 
 Leave an inline example without a marker if a validator can check it. The data validators check JavaScript syntax, HTML element pairs and scripts, JSON and TOML. Only some data has a schema. For example, the checker uses the blueprint schema for complete blueprints and the `blueprint.check` schema for recognized command arguments. A syntax check does not execute code.
+
+Use a `mermaid` fence for a diagram. The site renders diagrams in fragments, output and excerpts from files. Thus the check passes each diagram to `mermaid.parse`. If the parser finds a syntax error, the check reports the page and the first line of the fence. Keep the Mermaid version in `tools/docs/package.json` equal to the version in the shared theme.
 
 An unmarked `cpp` fence must list C++ prototypes with a semicolon after each one. The check compares their text with declarations in `sdk/cpp/include/caliper/**/*.hpp`. It accepts a template prefix, parameters with defaults, and the suffixes `const` and `noexcept`. Use an unqualified name or qualify a member with its type, as in `Scene::camera`. A qualified member needs a plain `class` or `struct` definition with an optional `CALIPER_CPP_API` before the name.
 

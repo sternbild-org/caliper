@@ -144,7 +144,8 @@ def header(data):
         f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", "{d["torch"]}", {exports(d)}}},\n'
         for name, d in data["devices"].items()
     )
-    return f"""// {BANNER}
+    return f"""// Each device kind maps to its adapter, framework identifiers and export capabilities.
+// {BANNER}
 #pragma once
 
 #include <caliper/services/device_v1.h>
@@ -193,7 +194,7 @@ def python(data):
     torch = "".join(
         f'    DeviceKind.{name}: "{d["torch"]}",\n' for name, d in data["devices"].items()
     )
-    return f"""# {BANNER}
+    return f'''"""Python device kinds with DLPack codes and PyTorch names. {BANNER}"""
 from enum import IntEnum
 
 
@@ -205,7 +206,7 @@ DLPACK_DEVICE_KINDS = {{
 
 TORCH_NAMES = {{
 {torch}}}
-"""
+'''
 
 
 def typescript(data):
@@ -213,11 +214,12 @@ def typescript(data):
         f'  {name}: {{ value: {d["value"]}, dlpack: {d["dlpack"]}, adapter: "{d["adapter"]}" }},\n'
         for name, d in data["devices"].items()
     )
-    return f"// {BANNER}\nexport const deviceKinds = {{\n{rows}}} as const;\n"
+    return ("// TypeScript table of device kinds, DLPack codes and adapters.\n"
+            f"// {BANNER}\nexport const deviceKinds = {{\n{rows}}} as const;\n")
 
 
 def cmake(data):
-    return f"# {BANNER}\n" + "".join(
+    return f"# Register each device adapter folder with its device kind.\n# {BANNER}\n" + "".join(
         f"caliper_device_folder({d['adapter']} CALIPER_DEV_{name})\n"
         for name, d in data["devices"].items()
     )

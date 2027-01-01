@@ -399,7 +399,9 @@ The [test design check](testing.md#design-checks) runs five scans and fails when
 
 ## Documentation Checks
 
-Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
+Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check compares the move rules on the built Setup and Build page with the source file.
+The move utility requires a tab between fields.
+The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
 
 The check also verifies relative script imports and uses Node to check JavaScript syntax. The hosted jobs send no request to other sites because the project cannot control their availability.
 
@@ -413,7 +415,9 @@ For the local check of external links, run `python tools/site/check_site.py --ex
 
 Branch protection requires the check `docs`. Thus it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
 
-The `check` job uses the dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
+The `check` job uses the Python packages in `[project.optional-dependencies].docs` in `pyproject.toml`.
+It installs the packages in `tools/docs/package-lock.json` before the [example check](code-conventions.md#bound-examples).
+Thus the Mermaid parser works offline.
 
 - `sternbild-docs check-headings`: Rejects headings that break declarative Title Case rules.
 - `python tools/docs/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.

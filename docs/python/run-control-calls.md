@@ -97,6 +97,7 @@ When group 0 has `initial_lr`, the hook scales the scheduled rates for the optim
 
 The call also publishes these names:
 
+<!-- by hand: The optimizer hook publishes these views in separate calls. No declaration lists their names and kinds. -->
 | Name | Kind | Content |
 |---|---|---|
 | `loss` | Series | The last 0-d tensor that `backward()` ran on before the step, also for a closure that `optimizer.step(closure)` runs |

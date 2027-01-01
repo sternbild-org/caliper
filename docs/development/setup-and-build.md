@@ -10,11 +10,13 @@ Plain `git submodule update` stops at the first submodule whose pinned commit is
 
 Run either script once on a fresh clone. Both scripts delete `third_party/` and local build folders (`cmake-build-debug`, `cmake-build-release`, and `build`). They then restore tracked files under `third_party/`, such as `third_party/stb/`, and initialize every submodule. To fetch one submodule later without a wipe, run `git submodule update --init --recursive <submodule-path>`.
 
+<!-- recipe -->
 ```sh
 # macOS, Linux, or Git Bash
 ./init-submodules.sh
 ```
 
+<!-- recipe -->
 ```bat
 REM Windows Command Prompt
 init-submodules.bat
@@ -63,6 +65,7 @@ Users who want to install Caliper Py and optional extras follow [Installation](.
 
 Create a Python 3.12 virtual environment at the repository root with `uv`. Install the base packages and the `[test]` extra from `pyproject.toml`, which covers both `[agent]` and `[interp]`. Add `torchvision` and `nanobind` for native extensions and MNIST acceptance suites:
 
+<!-- recipe -->
 ```sh
 uv venv --python 3.12 .venv
 python3 - <<'PY'
@@ -92,6 +95,7 @@ The table lists the public configure presets in `CMakePresets.json` and includes
 
 Configure and build the release target from the repository root. On macOS the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`.
 
+<!-- recipe -->
 ```sh
 cmake --preset release
 cmake --build --preset release
@@ -157,6 +161,7 @@ Other entries depend on test conditions, the build folder or the environment.
 
 When `CALIPER_BUILDER_TEST_PYTHON` is empty, `src/core/CMakeLists.txt` probes `src/agent/sidecar/.venv`, `.venv`, and `CALIPER_ACCEPTANCE_PYTHON` in order. It selects the first interpreter that imports `numpy`, `pydantic_ai`, `anthropic`, `openai`, `pytest`, and `acp.schema`. When you pass `-DCALIPER_BUILDER_TEST_PYTHON` explicitly, CMake stops at configure time if any package is absent. Pass both variables together to match the macOS CI lane.
 
+<!-- recipe -->
 ```sh
 cmake --preset release \
   -DCALIPER_ACCEPTANCE_PYTHON="$PWD/.venv/bin/python" \
@@ -203,6 +208,7 @@ The script configures `sdk/python/netio/CMakeLists.txt` and builds the sender an
 It copies `_netio` into `sdk/python/caliper/` and any installed package.
 The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and socket tests in `caliper_net_tests`.
 
+<!-- recipe -->
 ```sh
 .venv/bin/python tools/package/build_netio.py
 ```
@@ -211,6 +217,7 @@ The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and
 
 On macOS, run `tools/package/py_stage.sh` after you build the extensions and `caliper-viewer`. The script installs the CMake component `python` into `<build-dir>/py`. It links the Python source files, JSON data and web assets from `sdk/python/caliper` into the package. Run the script again after you rebuild a binary or add a module.
 
+<!-- recipe -->
 ```sh
 cmake --preset release-notorch -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build --preset release-notorch --target _native _live _netio _producer caliper-viewer
@@ -224,6 +231,7 @@ When you need `_producer` beside a full `release` build, configure a second pers
 
 Use a clean checkout with its submodules on Linux arm64. Install Docker, Python, CMake, Ninja and the [Emscripten toolchain](#webassembly-views). Run this command from the repository root.
 
+<!-- recipe -->
 ```sh
 tools/package/linux-wheel.sh dist
 ```
@@ -236,6 +244,7 @@ After the check passes, the script puts the wheel in `dist/`. The check needs no
 
 On the NVIDIA DGX Spark, use the CUDA toolkit and driver that ship with DGX OS. The training build uses CMake 3.25 or later and Ninja. On Linux, CMake uses an archive rescan group for DuckDB when the linker supports it. On Ubuntu 24.04, install the build packages, including the X11, Wayland, and OpenGL headers that the GLFW configuration uses.
 
+<!-- recipe -->
 ```sh
 sudo apt-get install build-essential cmake ninja-build git pkg-config \
   python3-dev zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
@@ -252,6 +261,7 @@ Install Rust and `uv` and make both tools available on your path. Create a Pytho
 
 The installed wheel metadata confirms the tested versions and platform. The CPython 3.12 wheels for aarch64 use Torch `2.15.0+cu132` and TorchVision `0.29.1+cu132`. The same Torch install supplies the CMake package for the C++ trainer. See the [Torch](https://download.pytorch.org/whl/cu132/torch/) and [TorchVision](https://download.pytorch.org/whl/cu132/torchvision/) wheel indexes.
 
+<!-- recipe -->
 ```sh
 uv venv --python 3.12 .venv
 . .venv/bin/activate
@@ -263,6 +273,7 @@ uv pip install dist/caliper-*.whl
 
 Check the three native modules in the installed wheel. This command does not need a display.
 
+<!-- recipe -->
 ```sh
 python -I -c "from caliper import _netio, _live, _producer; print(_producer.ABI_VERSION)"
 ```
@@ -273,6 +284,7 @@ The Python and C++ commands below use the settings from the measured MNIST runs 
 
 Run the installed example from a directory outside the checkout. It downloads the MNIST data if necessary. In `--mode app`, the trainer waits for a viewer.
 
+<!-- recipe -->
 ```sh
 python -m caliper.examples.mnist --mode app --device cuda \
   --steps 80 --probe-every 5 --pace 0.05
@@ -284,6 +296,7 @@ For a payload check, subscribe to `embedding` and decode its point and label arr
 
 From the checkout, build and install the C++ sending library into a local prefix. Pass the Torch wheel's CMake prefix to the release preset and to the standalone MNIST build.
 
+<!-- recipe -->
 ```sh
 torch_prefix=$(python -c 'import torch; print(torch.utils.cmake_prefix_path)')
 caliper_prefix="$PWD/cmake-build-release/cpp-install"
@@ -300,6 +313,7 @@ cmake --build cmake-build-mnist --target mnist_train
 
 The C++ example can use the MNIST data cache from the Python example. From the checkout, pass the bundled viewer files to the C++ sender with `--assets`.
 
+<!-- recipe -->
 ```sh
 ./cmake-build-mnist/mnist_train --mode app --device cuda \
   --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/sdk/python/caliper/_web"
@@ -329,6 +343,7 @@ The WebAssembly module has a separate build in `web/wasm/`.
 
 `tools/package/build_web.py` runs `npm ci` and `npm run build` at the repository root. It then copies `caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html` into `sdk/python/caliper/_web/`. Those five bundles stay committed so Python users need no Node.js, and CMake embeds `sdk/python/caliper/_web/blueprint.html` into `caliper_blueprint_page`.
 
+<!-- recipe -->
 ```sh
 python3 tools/package/build_web.py
 python3 tools/package/build_web.py --check --no-install
@@ -342,6 +357,7 @@ The Emscripten project in `web/wasm/` compiles Caliper's C++ view layer (`calipe
 
 Two scripts place the three git-ignored outputs (`caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`) into `sdk/python/caliper/_web/` and any installed `caliper` package.
 
+<!-- recipe -->
 ```sh
 # Build locally with Emscripten 6.0.13 (or set EMSDK=<emsdk-dir>)
 python3 tools/package/build_wasm.py
@@ -358,6 +374,7 @@ The Release build runs the Closure Compiler of the SDK over the JavaScript glue.
 
 The graphics-layer shaders under `src/gpu/shaders/` live in WGSL and register in `src/gpu/shaders/manifest.json`. After any WGSL or manifest edit, run `tools/shaders/generate.py`. The script builds `tools/shaders/naga-driver/` (pinned to Naga `31.0.1`) and writes committed WGSL, MSL, and SPIR-V headers into `src/gpu/shaders/generated/`. It also writes `uniforms.h`, `programs.h`, `programs_metal.h`, `programs_vulkan.h`, `programs_webgpu.h`, and `programs.json`.
 
+<!-- recipe -->
 ```sh
 python3 tools/shaders/generate.py
 python3 tools/shaders/generate.py --check
@@ -396,6 +413,7 @@ An editor uses the same settings with the repository root as its workspace root.
 
 The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py refs src/protocol/base/app_paths.h 43 13
 ```
@@ -414,24 +432,28 @@ Thus `refs` also counts the other lines that hold the word in files of the same 
 
 `diagnose` shows the errors and warnings for the file on disk without a build. It returns status 1 if the file has an error. It cannot find link errors. The configuration must compile a C++ source, because clangd guesses the flags of another source and reports false errors.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py diagnose src/core/blueprint/annotation.cpp
 ```
 
 `fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Both diagnostic commands use a temporary clangd configuration with strict include checks. Only `fix-includes` reports those findings. The editor keeps its own settings.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py fix-includes src/protocol/net/http_door.cpp
 ```
 
 `unused` lists the uses outside declarations and definitions. It returns status 0 only if the server finds no use and no other line of the same language holds the word. A name that code constructs from strings and a call from another language can still escape it.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py unused src/protocol/base/app_paths.h 43 13
 ```
 
 `rename` applies the edits of the server and prints the edit count for each file. Then a word search of all tracked files lists each line that keeps the old name as `not changed`. Check these lines. Code for another platform, untyped Python code, comments, documentation and export aliases can need an edit by hand.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/code_lookup.py rename src/compute/gfx/core.cpp 244 20 kHandleGenerationLimit
 ```
@@ -443,12 +465,12 @@ For syntax searches, `sgconfig.yml` maps `.h` and `.inc` to C++ in ast-grep. It 
 `tools/navigation/move_files.py` reads a rules file with three tab-separated fields per line. The first `file` or `prefix` match sets the destination. A prefix ends with a slash on both sides. A `rename` rule uses a regular expression on the complete destination path. A path without a match stays in place.
 
 ```text
-file	src/core/old.h	src/core/types/value.h
-prefix	tests/old/	tests/new/
+--8<-- "examples/documentation/paths.moves.tsv"
 ```
 
 Keep the rules file outside the checkout or commit it before the move. Preview the paths, then use `--apply` in a clean checkout. The command stages the moves and updates literal paths in includes, CMake files, documentation, test lists and TypeScript imports. Check the staged diff for paths that code constructs from parts.
 
+<!-- recipe -->
 ```sh
 python3 tools/navigation/move_files.py ../rules.tsv
 python3 tools/navigation/move_files.py ../rules.tsv --apply
@@ -461,6 +483,7 @@ Use the [documentation environment](#reference-generation-and-documentation-prev
 
 The map lists CTest entries by registration site, test executable or script. A shared executable can include tests for other modules. The map also lists Python tests and the tests of each npm workspace by folder. A configured checkout needs no build for the full map. Without a configured checkout, the layer, the pages and the tests by folder remain available.
 
+<!-- recipe -->
 ```sh
 .docs-venv/bin/python tools/navigation/module_map.py show src/core/session
 ```
@@ -471,6 +494,7 @@ Add `--json` to the lookup or module command for use in a script. Use `all --jso
 
 Use the Python environment of the checkout. Install the pinned tools and run the [CI checks](ci.md#unused-code) from the repository root.
 
+<!-- recipe -->
 ```sh
 uv pip install --group unused
 python tools/ci/check_unused_python.py
@@ -484,6 +508,7 @@ The `coverage` dependency group supplies coverage.py for Python runs.
 To export a target list, request the CMake codemodel before you configure the build.
 For example, these commands export the native list for one platform.
 
+<!-- recipe -->
 ```sh
 mkdir -p cmake-build-notorch/.cmake/api/v1/query
 touch cmake-build-notorch/.cmake/api/v1/query/codemodel-v2
@@ -512,8 +537,11 @@ The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 
-Install the `[docs]` extra from `pyproject.toml` into `.docs-venv` and run the same documentation gates that `.github/workflows/docs.yml` executes:
+The [example check](code-conventions.md#bound-examples) uses jsdom to supply a document for the Mermaid parser.
+Use Node.js 26 to match `.github/workflows/docs.yml` and meet the version requirements of jsdom.
+Install the `[docs]` extra from `pyproject.toml` and the diagram tools, then run the documentation checks.
 
+<!-- recipe -->
 ```sh
 uv venv --python 3.12 .docs-venv
 python3 - <<'PY'
@@ -523,10 +551,12 @@ with open("pyproject.toml", "rb") as f:
 subprocess.check_call(["uv", "pip", "install", "--python", ".docs-venv/bin/python", *deps])
 PY
 
+npm ci --prefix tools/docs --ignore-scripts
 .docs-venv/bin/sternbild-docs check-headings
 .docs-venv/bin/python tools/docs/generate_piece_reference.py --check
 .docs-venv/bin/python tools/registry/registry.py --check
 .docs-venv/bin/python tools/docs/bound_tables.py --check
+.docs-venv/bin/python tools/docs/bound_examples.py --check
 .docs-venv/bin/python tools/docs/check_doc_references.py
 .docs-venv/bin/mkdocs build --strict
 ```
@@ -535,6 +565,7 @@ To check public Python and C reference coverage locally, run `.docs-venv/bin/pyt
 
 Start a live local preview on `127.0.0.1:4450` to inspect edits in a browser. The server reloads when files in `docs/`, `sdk/python/caliper/`, `sdk/instrument/include/caliper/`, or `sdk/c/include/caliper/` change.
 
+<!-- recipe -->
 ```sh
 .docs-venv/bin/mkdocs serve -a 127.0.0.1:4450
 ```

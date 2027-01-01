@@ -471,8 +471,8 @@ def render_former_names_header(data: dict[str, Any]) -> str:
     """The former names alone, because the server of Caliper API builds without the command layer."""
     former = [(f.name, command.name) for command in build(data) for f in command.former_names]
     return "\n".join([
+        "// Each former command name maps to its current name.",
         f"// {BANNER}", "#pragma once", "", "#include <array>", "", "namespace caliper_builder::generated {", "",
-        "// A name that a command had before its rename, with its name now.",
         "struct FormerName {", "    const char* former;", "    const char* name;", "};", "",
         f"inline constexpr std::array<FormerName, {len(former)}> kFormerNames{{{{",
         *(f"    {{{_cpp_string(old)}, {_cpp_string(new)}}}," for old, new in former),
@@ -481,7 +481,8 @@ def render_former_names_header(data: dict[str, Any]) -> str:
 
 def render_callers_header(data: dict[str, Any]) -> str:
     """The commands of each limited caller, for the server of Caliper API, which builds without the command layer."""
-    lines = [f"// {BANNER}", "#pragma once", "", "#include <array>", "", "namespace caliper_api {", ""]
+    lines = ["// C++ tables of commands for each limited caller of Caliper API.",
+             f"// {BANNER}", "#pragma once", "", "#include <array>", "", "namespace caliper_api {", ""]
     for caller in CALLERS:
         names = [row["name"] for row in data["commands"] if caller in row.get("callers", ())]
         lines.append(f"inline constexpr std::array<const char*, {len(names)}> k{caller.title()}Commands{{{{")
@@ -544,10 +545,10 @@ def render_rows_header(data: dict[str, Any]) -> str:
     """The rows that command_table.cpp builds its descriptors from."""
     commands = build(data)
     lines = [
+        "// The command table builds its descriptors from these rows.",
         f"// {BANNER}",
         "#pragma once",
-        "// The complete rows of the command table. command_table.cpp is the one",
-        "// file that includes this header.",
+        "// Only command_table.cpp includes this header.",
         "#include <core/commands/command.h>",
         "",
         "#include <array>",

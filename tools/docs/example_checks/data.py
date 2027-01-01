@@ -7,6 +7,8 @@ from html.parser import HTMLParser
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from tools.navigation.move_files import read_rules
+
 LANGUAGES = {"html", "js", "json", "luau", "sql", "toml", "wgsl"}
 
 
@@ -144,6 +146,10 @@ def parse(language, body, root, *, document=False):
 
 
 def validate_file(path, root):
+    # The move utility reads its rules directly from the file.
+    if path.name.endswith(".moves.tsv"):
+        read_rules(path)
+        return
     language = path.suffix[1:]
     body = path.read_text(encoding="utf-8")
     if language == "js":
