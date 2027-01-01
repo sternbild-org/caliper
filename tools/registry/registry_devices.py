@@ -144,7 +144,8 @@ def header(data):
         f'    {{CALIPER_DEV_{name}, {d["dlpack"]}, "{d["adapter"]}", "{d["torch"]}", {exports(d)}}},\n'
         for name, d in data["devices"].items()
     )
-    return f"""// {BANNER}
+    return f"""// Each device kind maps to its adapter, framework identifiers and export capabilities.
+// {BANNER}
 #pragma once
 
 #include <caliper/services/device_v1.h>
@@ -218,7 +219,7 @@ def typescript(data):
 
 
 def cmake(data):
-    return f"# {BANNER}\n" + "".join(
+    return f"# Register each device adapter folder with its device kind.\n# {BANNER}\n" + "".join(
         f"caliper_device_folder({d['adapter']} CALIPER_DEV_{name})\n"
         for name, d in data["devices"].items()
     )

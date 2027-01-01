@@ -114,7 +114,8 @@ def _keys(name: str, fields: dict[str, Any]) -> list[str]:
 def render(data: dict[str, Any]) -> str:
     commands = {c.name: c for c in registry_commands.build(data)}
     fragments = registry_commands.fragment_schemas(data)
-    lines = [f"// {registry_commands.BANNER}", "#pragma once", "", "namespace caliper_builder::cmd {", ""]
+    lines = ["// Native command handlers use these field names and bounds from the command schemas.",
+             f"// {registry_commands.BANNER}", "#pragma once", "", "namespace caliper_builder::cmd {", ""]
     for name in FRAGMENTS:
         lines.extend(_keys(cpp_const_name(name)[1:], _record(fragments[name])))
     for name in ARGUMENTS:

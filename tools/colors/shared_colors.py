@@ -307,6 +307,7 @@ def render_sternbild_theme_colors_inc(data: dict[str, Any]) -> str:
     data_tokens = [t for t in tokens if t["group"] == "data"]
 
     lines = [
+        "// The interface uses these theme colors for controls and plots.",
         f"// {GEN_BANNER}",
         "// Included inside namespace sternbild::col in src/runtime/ui/sternbild_theme.h.",
         "",
