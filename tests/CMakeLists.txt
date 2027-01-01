@@ -1551,7 +1551,7 @@ foreach(target IN ITEMS caliper_demo_workspace_tests caliper_pages_tests)
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
 endforeach()
 caliper_headless_test(caliper_demo_workspace_tests)
-# One case lists stream files in the form that only the Mac writes.
+# The stream rows exercise the platform record format on each host.
 caliper_headless_test(caliper_pages_tests KEEP_MAC)
 # The page cases belong to one module. The demo commands also exercise the shell.
 set_property(TEST caliper_pages_tests APPEND PROPERTY LABELS module)

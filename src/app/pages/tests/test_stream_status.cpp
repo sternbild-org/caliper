@@ -10,7 +10,7 @@ TEST_CASE("landing screen: the pending stream replaces the status line without a
     ctx.renderer_name = "metal";
     auto draw = [&] { landing.draw(ctx); };
     landing.log("attached", "previous");
-    landing.set_attaching("http://127.0.0.1/?session=hidden");
+    landing.set_attaching({"http://127.0.0.1/?session=hidden"});
     ui.frame(draw);
     CHECK(landing.status_event() == "Attaching to http://127.0.0.1/");
     landing.set_attaching({});
