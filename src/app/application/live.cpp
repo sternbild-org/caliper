@@ -172,11 +172,11 @@ void CaliperApp::restore_previous(const Previous& p) {
         note_live_events();
     };
     if (p.url.empty()) restore({}, {});
-    else begin_stream(p.url, managed, true, std::move(restore));
+    else begin_stream({p.url}, managed, std::move(restore));
 }
 
-// Shows the line of the attach until `ready` runs, and Cancel at the control that started it when `cancels`.
-void CaliperApp::begin_stream(const std::string& link, const std::string& managed, bool cancels,
+// Publish Cancel with the new request after the previous callback clears its own status.
+void CaliperApp::begin_stream(const caliper_host::StreamAttachRequest& request, const std::string& managed,
                               caliper_live::Attachment::StreamReady ready) {
     live_.cancel_stream();   // the attach that this one replaces clears its own line
     std::function<bool()> producer_runs;
@@ -186,9 +186,9 @@ void CaliperApp::begin_stream(const std::string& link, const std::string& manage
     if (runner_ && !managed.empty()) producer_runs = runner_->process_check(managed);
 #endif
     std::function<void()> cancel;
-    if (cancels) cancel = [this] { live_.cancel_stream(); };
-    landing_.set_attaching(link, std::move(cancel));
-    live_.begin_stream(renderer_.get(), link, history, std::move(producer_runs),
+    if (request.intent == caliper_host::StreamAttachIntent::Explicit) cancel = [this] { live_.cancel_stream(); };
+    landing_.set_attaching(request, std::move(cancel));
+    live_.begin_stream(renderer_.get(), request.link, history, std::move(producer_runs),
                        [this, ready = std::move(ready)](std::unique_ptr<caliper_live::NetSource> source, std::string err) {
                            landing_.set_attaching({});
                            ready(std::move(source), std::move(err));
@@ -378,7 +378,7 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
         if (page_ == AppPage::Live) set_live_title();
         note_live_events();
     };
-    begin_stream(link, managed, request.intent == caliper_host::StreamAttachIntent::Explicit, std::move(finish));
+    begin_stream(request, managed, std::move(finish));
 }
 
 void CaliperApp::autoattach() {

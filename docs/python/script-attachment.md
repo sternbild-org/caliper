@@ -47,7 +47,11 @@ Each entry also includes `alive`, `protocol`, `compatible`, `start_unix_ms`, `vi
 1. On the Caliper App landing screen, click **Attach Session** in Projects.
 2. Highlight a live session or stream row with the arrow keys and press Enter, or click **Attach**.
 
-The Sessions section lists both shared-memory sessions and local `caliper.serve()` streams ([Caliper Viewer](viewer.md#session-list)). Rows that cannot attach appear dimmed with **Attach** disabled. For a stream from another data directory or a hub, follow [Network Streams](stream-links.md).
+The Sessions section lists both shared-memory sessions and local `caliper.serve()` streams ([Caliper Viewer](viewer.md#session-list)). The app selects the first available row when it first appears. If the list order changes, the selection stays with the same session. If that session leaves the list, the selection stays empty until you select a row.
+
+With no selection, **Attach** is disabled and Enter does nothing. You can attach from a row only if the last frame showed that selection. Rows that cannot attach appear dimmed with **Attach** disabled.
+
+While the app waits for a stream, **Cancel** replaces **Attach** for a row or **Attach link** for a link. If you double-click another stream, **Cancel** replaces **Attach** for the new row. For a stream from another data directory or a hub, follow [Network Streams](stream-links.md).
 
 To attach automatically at app launch, set `CALIPER_AUTOATTACH=<pid>`:
 
@@ -124,7 +128,7 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 | `attach failed` in the Event Log | Another viewer holds the session, the session closed, or the renderer has no device | Detach the active viewer or select another session |
 | `caliper-viewer` exits with status 2 | The data folder has no such session, another viewer holds it, or the connection failed | Check the session token, `--data-dir` or `CALIPER_DATA_DIR`, and the reported error |
 | Session missing from list | Script and viewer use different `CALIPER_DATA_DIR` values | Start the viewer with the same data directory |
-| `Attach` button disabled | Row state is `viewed by <pid>` or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
+| `Attach` button disabled | No selection, or the row shows `viewed by <pid>` or `protocol vN` | Select an available row. See [Caliper Viewer](viewer.md#session-list). |
 | `widget.selection` stays empty during training | Jupyter syncs widget traits only between cells | Wait for cell completion or read `ItemSpace.selection` |
 
 Shared-memory attachment works on macOS with Metal and on Linux with Vulkan and CUDA ([Live Sessions](live-streaming.md#limits)). It runs on the local machine for the same user, with one viewer per session. Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host. For a page with an HTTP or HTTPS `Origin`, the server requires `localhost`, `127.0.0.1` or `[::1]`.

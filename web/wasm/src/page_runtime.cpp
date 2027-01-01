@@ -27,6 +27,7 @@
 #include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/interface_engine/ui_panel_host.h"
 #include "runtime/interface_engine/ui_panel_status.h"   // draw_ui_loading_state
 #include "runtime/interface_engine/ui_input.h"
 
@@ -1032,7 +1033,8 @@ std::string page_state() {
                 if (prepared->text.bound && panel.options.bound_text) {
                     std::map<std::string, json> extra;
                     if (panel.bind.count("value")) extra["value"] = prepared->text.value_json;
-                    item["text"] = caliper_host::blueprint_bound_text_string(*panel.options.bound_text, instruments, extra);
+                    item["text"] = caliper_host::blueprint_bound_text_string(
+                        *panel.options.bound_text, {instruments, &prepared->text_columns}, extra);
                 }
             }
             if (const auto rect = links.panel_rects.find(panel.id); rect != links.panel_rects.end())
@@ -1050,6 +1052,8 @@ std::string page_state() {
             if (panel.primitive == bp::Primitive::ui) {
                 if (const auto out = p.runtime.ui_panel_output(panel.id)) {
                     json ui = ui_stats(*out);
+                    if (const auto* host = p.runtime.ui_panel_host(panel.id); host && host->frames_drawn())
+                        ui["frameBudgetMs"] = host->quality_frame_ms();
                     ui["pickMasks"] = pick_mask_stats(p.runtime, panel.id);
                     ui_pieces[panel.id] = std::move(ui);
                     if (item.contains("contentRect")) {

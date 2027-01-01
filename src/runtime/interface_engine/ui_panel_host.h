@@ -69,6 +69,7 @@ public:
 
     const UiDiagnostic& diagnostic() const;
     std::uint64_t frames_drawn() const;
+    double quality_frame_ms() const;
     std::size_t collect_garbage();
     std::size_t current_memory_bytes() const;
     std::size_t peak_memory_bytes() const;

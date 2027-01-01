@@ -1255,11 +1255,11 @@ void draw_panel_component(
         input.plot_overlay_hook = [&view, cursor_line] {
             if (view.published) {
                 if (cursor_line) draw_cursor_line(*view.blueprint_panel, view.published->frame.cursor);
-                draw_plot_annotations(*view.blueprint_panel, *view.published);
+                draw_plot_annotations(*view.blueprint_panel, {*view.published, &view.data.text_columns});
             } else {
                 if (cursor_line && view.instruments->history)
                     draw_cursor_line(*view.blueprint_panel, view.instruments->history->cursor());
-                draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+                draw_plot_annotations(*view.blueprint_panel, {*view.instruments, &view.data.text_columns});
             }
         };
     };
@@ -1543,8 +1543,8 @@ void draw_panel_component(
             if (is_bound) {
                 static const BlueprintLiveHost no_session;
                 const AnnotationInput fields = view.published
-                    ? AnnotationInput(*view.published)
-                    : AnnotationInput(view.instruments ? *view.instruments : no_session);
+                    ? AnnotationInput(*view.published, &p.text_columns)
+                    : AnnotationInput(view.instruments ? *view.instruments : no_session, &p.text_columns);
                 std::map<std::string, nlohmann::json> extra;
                 if (view.blueprint_panel->bind.count("value")) extra["value"] = X.value_json;
                 props["bound_value"] = blueprint_bound_text_string(*view.blueprint_panel->options.bound_text, fields, extra);
@@ -2401,9 +2401,11 @@ caliper_live_views::SceneView* BlueprintRuntime::entity_view(const std::string& 
     if (blueprint_)
         if (const blueprint::Panel* p = blueprint_->find_panel(panel_id)) {
             const auto host = instrument_host(&*blueprint_);
+            const auto* data = prepared(panel_id);
+            const auto* columns = data ? &data->text_columns : nullptr;
             const auto marks = host.frame && host.commands
-                ? scene_annotation_marks(*p, BlueprintFrameInput{*blueprint_, *host.frame, *host.commands})
-                : scene_annotation_marks(*p, host);
+                ? scene_annotation_marks(*p, {BlueprintFrameInput{*blueprint_, *host.frame, *host.commands}, columns})
+                : scene_annotation_marks(*p, {host, columns});
             std::string key;
             char t[160];
             for (const SceneAnnotationMark& m : marks) {
@@ -5155,7 +5157,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                         host->set_refused(ce.resolved.program_id, ce.resolved.refusal);
                     } else {
                         caliper_ui::UiFrameLimits lim;
-                        lim.quality_frame_ms = caliper_ui::limits::kQualityFrameMs;
+                        // The native worker also uses this limit for its display wait.
+                        if (sliced_frames()) {
+                            lim.quality_frame_ms = caliper_ui::limits::frame_ms_cap(ce.resolved.declared_frame_ms);
+                        }
                         host->set_piece(ce.resolved.program_id, ce.resolved.piece_hash, ce.resolved.source, lim);
                         if (live && ViewLoading::project()) live_compiles.push_back(panel_id);
                     }
@@ -5897,6 +5902,7 @@ struct OffscreenUiSession::Impl {
     const blueprint::Program* prog = nullptr;
     ResolvedUiProgram resolved;
     std::uint64_t frame_counter = 0;
+    bool can_evaluate{};
     caliper_ui::UiPanelDrawOutput last_output;
 
     // Declared in strict reverse destruction order:
@@ -6003,9 +6009,12 @@ bool OffscreenUiSession::draw(const ImRect& content, const BlueprintLook& look) 
     const caliper_ui::UiFrameInput input = build_ui_frame_input(
         impl_->blueprint, impl_->panel_id, *impl_->prog, impl_->resolved, content, ++impl_->frame_counter,
         /*viewer_only=*/true, impl_->values, impl_->history, impl_->ui_data);
+    impl_->can_evaluate = input.evaluation_available();
     impl_->last_output = impl_->ui_host.draw(content.Min, content.Max, input, to_ui_look(look));
     return true;
 }
+
+bool OffscreenUiSession::can_evaluate() const { return impl_->can_evaluate; }
 
 const caliper_ui::UiPanelDrawOutput& OffscreenUiSession::last_output() const {
     static const caliper_ui::UiPanelDrawOutput kEmpty;
@@ -6013,11 +6022,7 @@ const caliper_ui::UiPanelDrawOutput& OffscreenUiSession::last_output() const {
 }
 
 double OffscreenUiSession::frame_ms_cap() const {
-    if (!impl_ || !impl_->prog || !impl_->resolved.declared_frame_ms.has_value() ||
-        *impl_->resolved.declared_frame_ms <= 0.0) {
-        return caliper_ui::limits::kQualityFrameMs;
-    }
-    return std::min(caliper_ui::limits::kQualityFrameMs, *impl_->resolved.declared_frame_ms);
+    return caliper_ui::limits::frame_ms_cap(impl_ && impl_->prog ? impl_->resolved.declared_frame_ms : std::nullopt);
 }
 
 bool OffscreenUiSession::has_program() const {

@@ -192,7 +192,9 @@ Both `macos-image` and Release use the full action. It also creates, signs and v
 
 The script sends each line of disk image output to the job log as it arrives. This includes output from `hdiutil create`, `xattr -cr`, `codesign --sign`, `codesign --verify` and `hdiutil verify`. If a command fails, the script also records the command and its output in `dist/disk-image.log`. Both `hdiutil` commands use `-verbose` because a second attempt cannot show the original failure.
 
-The record includes the attached images and mount points from `hdiutil info -plist`. The `lsof` report names visible processes that still hold the image file or a file on the volume open. The script returns the exit code of the failed command, and the action uploads the log as the `macos-package-image` artifact.
+Only `macos-image` starts `sudo fs_usage -w -f filesys` before `hdiutil create`. It stops the trace after `hdiutil verify` or when a command fails. A process can close a file before the failure report starts. Thus the job log shows file access events for the output image and its volume as they arrive. Each event identifies the process and thread.
+
+On failure, `hdiutil info -plist` supplies the mount and device. The `lsof` report identifies visible processes that still hold the image or files on the volume open. The image job excludes other attachments and records only process IDs and names from `lsof`. The script returns the exit code of the failed command, and the action uploads the log as the `macos-package-image` artifact.
 
 ## Linux Jobs
 

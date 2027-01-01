@@ -188,7 +188,7 @@ int prepare_draw(lua_State* state) {
     lua_setfield(state, -2, "step");
     lua_pushboolean(state, in.viewer_only ? 1 : 0);
     lua_setfield(state, -2, "viewer_only");
-    lua_pushboolean(state, in.can_evaluate && !in.viewer_only);
+    lua_pushboolean(state, in.evaluation_available());
     lua_setfield(state, -2, "can_evaluate");
     lua_pushboolean(state, in.app_evaluates);
     lua_setfield(state, -2, "app_evaluates");
@@ -999,7 +999,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
                        .count();
     out.anim_settled = impl_->anim.all_settled_current_frame();
     mask_frame.commit = true;
-    out.slow_frame = (impl_->limits.quality_frame_ms > 0.0 && out.frame_ms > impl_->limits.quality_frame_ms);
+    out.slow_frame = limits::slow_frame(out.frame_ms, impl_->limits.quality_frame_ms);
     impl_->guard.report(out, backend.key_mask_readback_bytes(), impl_->anim.size());
     out.missing_sources = std::move(impl_->missing_sources);
     out.empty_sources = std::move(impl_->empty_sources);

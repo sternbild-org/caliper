@@ -96,9 +96,9 @@ bool has_workspace_pins(const blueprint::Blueprint& bp) {
 // fields of a text panel's bound text and of the panels' annotations that name a source.
 std::vector<std::string> bound_text_sources(const blueprint::Blueprint& bp) {
     std::set<std::string> out;
-    auto add = [&out](const blueprint::BoundText& t) {
+    auto add = [&](const blueprint::BoundText& t) {
         for (const auto& [name, field] : t.fields)
-            if (const std::string* s = std::get_if<std::string>(&field)) out.insert(*s);
+            if (const auto* s = std::get_if<std::string>(&field); s && !text_column_binding(bp, *s)) out.insert(*s);
     };
     for (const blueprint::Panel& p : bp.panels) {
         if (p.options.bound_text) add(*p.options.bound_text);
@@ -372,6 +372,7 @@ struct PageInputs {
             // private until the whole panel is ready.
             data.slots.clear();
             data.entities.clear();
+            data.text_columns.clear();
             data.sources.clear();
             data.error = Error(caliper_codes::kResolveBusy, "The panel data is not ready.", id);
             data.generation = panel_generation(bp, id, sources, &chain);
