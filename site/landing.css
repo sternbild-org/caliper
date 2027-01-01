@@ -39,8 +39,6 @@ body { background: transparent; }
 .hero-subtitle { margin: 24px 0 0; font: 400 min(19px, 100cqi / 33.2)/1.55 "DM Sans", var(--text); font-variation-settings: "opsz" 19; color: var(--parchment); }
 .hero-line { display: block; white-space: nowrap; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 36px; }
-/* The platform names span 30.8em. Keep them on one line until the phone layout. */
-.hero-meta { margin: 18px 0 0; font: 400 min(14px, 100cqi / 32)/1.45 var(--text); letter-spacing: .02em; color: var(--secondary); }
 
 /* Buttons, square like the header Download. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 18px; font: 13px/1 var(--text); letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; transition: background-color .15s, border-color .15s; }
@@ -133,21 +131,26 @@ body { background: transparent; }
 /* GPU Support: an outline of platforms. Supported tiles read in full color, roadmap tiles in the muted tone of In Preparation. */
 .gpu-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
 .gpu-group { margin: 0 0 14px; font: 12px/1 var(--text); letter-spacing: .16em; text-transform: uppercase; color: var(--bronze); }
-.gpu-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.gpu-tile.dl-card { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 14px; row-gap: 4px; align-items: center; color: var(--parchment); }
+/* Each platform is one square card. All lists use the same columns, thus the tiles of all groups line up. */
+.gpu-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.gpu-tile.dl-card { aspect-ratio: 1; gap: 6px; color: var(--parchment); }
+@media (max-width: 1050px) { .gpu-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .gpu-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gpu-tile.dl-card { padding: 14px; } }
 .gpu-vendors { display: grid; gap: 12px; }
 .gpu-vendor { margin: 8px 0 0; font: 400 15px/1.2 var(--text); color: var(--secondary); }
 .gpu-vendor:first-child { margin-top: 0; }
-.gpu-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 1000px) { .gpu-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .gpu-row { grid-template-columns: minmax(0, 1fr); } }
-.gpu-row .gpu-tile.dl-card { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: 6px; }
-.gpu-row .gpu-logo { grid-row: auto; margin-bottom: 6px; }
-@media (max-width: 760px) { .gpu-row .gpu-tile.dl-card { grid-template-columns: 28px minmax(0, 1fr); column-gap: 14px; } .gpu-row .gpu-logo { grid-row: 1 / span 2; margin: 0; } }
-.gpu-logo { grid-row: 1 / span 2; width: 28px; height: 28px; background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+.gpu-logo { flex: none; width: 28px; height: 28px; margin-bottom: 6px; background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .gpu-logo.gpu-none { background: none; -webkit-mask: none; mask: none; }
 .gpu-name { font: 400 17px/1.2 var(--text); }
 .gpu-note { font: 400 14px/1.4 var(--text); color: var(--secondary); }
+/* Smaller phones: tighter cards and type, thus the longest label still fits the square. */
+@media (max-width: 380px) {
+  .gpu-list { gap: 10px; }
+  .gpu-tile.dl-card { padding: 10px; gap: 4px; }
+  .gpu-logo { width: 20px; height: 20px; margin-bottom: 0; }
+  .gpu-name { font-size: 14px; }
+  .gpu-note { font-size: 11.5px; line-height: 1.3; }
+}
 
 @media (max-width: 760px) {
   .demo-head { padding: 0 16px; }
@@ -163,7 +166,6 @@ body { background: transparent; }
 @media (max-width: 460px) {
   /* The Sternbild bar occupies more rows at this width. */
   .hero { min-height: calc(100svh - 190px); padding: 32px 0 6svh; }
-  .hero-meta { margin-top: 14px; font-size: 12.5px; text-wrap: balance; }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none; }

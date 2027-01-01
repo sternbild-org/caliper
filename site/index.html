@@ -102,7 +102,6 @@ a:focus-visible { outline: 1px solid var(--bronze); outline-offset: 3px; }
         <span class="btn btn-outline is-disabled" role="link" aria-disabled="true" title="Opens soon">Contact Sales</span>
         <a class="btn btn-solid" href="#download">Download</a>
       </div>
-      <p class="hero-meta">Apple Silicon with MPS · Windows with RTX CUDA · Linux with DGX CUDA</p>
     </div>
   </section>
 
@@ -416,43 +415,38 @@ a:focus-visible { outline: 1px solid var(--bronze); outline-offset: 3px; }
   <section class="features gpu" id="gpu-support" aria-labelledby="gpu-support-title">
     <div class="inner">
       <h2 class="start-title" id="gpu-support-title">GPU Support</h2>
-      <p class="sec-lead">Caliper runs on the GPU. These platforms work today, these are in development, and the rest are on the roadmap.</p>
+      <p class="sec-lead">Caliper runs on the GPU. These platforms are supported, and the rest are on the roadmap.</p>
       <div class="gpu-groups">
         <div>
           <h3 class="gpu-group">Supported</h3>
           <ul class="gpu-list">
-          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="Apple Silicon" style="--logo:url(assets/platforms/apple.svg)"></span><span class="gpu-name">Apple Silicon</span><span class="gpu-note">macOS · Metal</span></li>
-          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="Web Browser" style="--logo:url(assets/platforms/web.svg)"></span><span class="gpu-name">Web Browser</span><span class="gpu-note">WebGPU viewer</span></li>
+          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="Apple Silicon" style="--logo:url(assets/platforms/apple.svg)"></span><span class="gpu-name">Apple Silicon</span><span class="gpu-note">macOS · Metal · unified memory</span></li>
+          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="Web Browser" style="--logo:url(assets/platforms/web.svg)"></span><span class="gpu-name">Web Browser</span><span class="gpu-note">WebGPU · viewer</span></li>
           <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="NVIDIA DGX Spark" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA DGX Spark</span><span class="gpu-note">Linux on Arm · CUDA · unified memory</span></li>
-          </ul>
-        </div>
-        <div>
-          <h3 class="gpu-group">In Development</h3>
-          <ul class="gpu-list gpu-row">
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="NVIDIA RTX on Linux" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA RTX on Linux</span><span class="gpu-note">CUDA</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="NVIDIA RTX on Windows" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA RTX on Windows</span><span class="gpu-note">CUDA</span></li>
+          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="NVIDIA RTX on Linux" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA RTX on Linux</span><span class="gpu-note">CUDA · discrete memory</span></li>
+          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="NVIDIA RTX on Windows" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA RTX on Windows</span><span class="gpu-note">CUDA · discrete memory</span></li>
+          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="AMD Ryzen AI Max on Linux" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Ryzen AI Max on Linux</span><span class="gpu-note">ROCm · unified memory</span></li>
+          <li class="gpu-tile dl-card"><span class="gpu-logo" role="img" aria-label="AMD Ryzen AI Max on Windows" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Ryzen AI Max on Windows</span><span class="gpu-note">ROCm · unified memory</span></li>
           </ul>
         </div>
         <div>
           <h3 class="gpu-group">Roadmap</h3>
           <div class="gpu-vendors">
             <p class="gpu-vendor">NVIDIA</p>
-            <ul class="gpu-list gpu-row">
+            <ul class="gpu-list">
             <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="NVIDIA RTX Spark" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA RTX Spark</span><span class="gpu-note">Windows on Arm · CUDA · unified memory</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="NVIDIA Clusters" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA Clusters</span><span class="gpu-note">Linux · HGX and NVL72</span></li>
+            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="NVIDIA Clusters" style="--logo:url(assets/platforms/nvidia.svg)"></span><span class="gpu-name">NVIDIA Clusters</span><span class="gpu-note">Linux · HGX and NVL72 · distributed memory</span></li>
             </ul>
             <p class="gpu-vendor">AMD</p>
-            <ul class="gpu-list gpu-row">
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Radeon on Linux" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Radeon on Linux</span><span class="gpu-note">ROCm</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Radeon on Windows" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Radeon on Windows</span><span class="gpu-note">ROCm</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Ryzen AI Max on Linux" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Ryzen AI Max on Linux</span><span class="gpu-note">ROCm · unified memory</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Ryzen AI Max on Windows" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Ryzen AI Max on Windows</span><span class="gpu-note">ROCm · unified memory</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Clusters" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Clusters</span><span class="gpu-note">Linux · Instinct and Helios</span></li>
+            <ul class="gpu-list">
+            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Radeon on Linux" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Radeon on Linux</span><span class="gpu-note">ROCm · discrete memory</span></li>
+            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Radeon on Windows" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Radeon on Windows</span><span class="gpu-note">ROCm · discrete memory</span></li>
+            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="AMD Clusters" style="--logo:url(assets/platforms/amd.svg)"></span><span class="gpu-name">AMD Clusters</span><span class="gpu-note">Linux · Instinct and Helios · distributed memory</span></li>
             </ul>
             <p class="gpu-vendor">Intel</p>
-            <ul class="gpu-list gpu-row">
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="Intel Arc on Linux" style="--logo:url(assets/platforms/intel.svg)"></span><span class="gpu-name">Intel Arc on Linux</span><span class="gpu-note">XPU</span></li>
-            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="Intel Arc on Windows" style="--logo:url(assets/platforms/intel.svg)"></span><span class="gpu-name">Intel Arc on Windows</span><span class="gpu-note">XPU</span></li>
+            <ul class="gpu-list">
+            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="Intel Arc on Linux" style="--logo:url(assets/platforms/intel.svg)"></span><span class="gpu-name">Intel Arc on Linux</span><span class="gpu-note">XPU · discrete memory</span></li>
+            <li class="gpu-tile dl-card is-soon"><span class="gpu-logo" role="img" aria-label="Intel Arc on Windows" style="--logo:url(assets/platforms/intel.svg)"></span><span class="gpu-name">Intel Arc on Windows</span><span class="gpu-note">XPU · discrete memory</span></li>
             </ul>
           </div>
         </div>
