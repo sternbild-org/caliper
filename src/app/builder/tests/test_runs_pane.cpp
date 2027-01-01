@@ -883,13 +883,11 @@ TEST_CASE("runs panel: a managed run over the model runner, from the start to th
         }
     } guard{*s, runner};
     auto state_is = [&runner](const std::string& id, const std::string& state) {
-        return runner.wait_for(
-            [&](const std::vector<cb::RunEntry>& runs) {
-                for (const auto& e : runs)
-                    if (e.id == id) return e.state == state;
-                return false;
-            },
-            60000);
+        return runner.wait_for([&](const std::vector<cb::RunEntry>& runs) {
+            for (const auto& e : runs)
+                if (e.id == id) return e.state == state;
+            return false;
+        });
     };
 
     RunsPanel panel;
