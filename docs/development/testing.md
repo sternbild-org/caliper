@@ -400,7 +400,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_gfx_tests` | Native release |
 | `caliper_gfx_vulkan_tests` | DGX Spark |
 | `caliper_gpu_programs_acceptance` | Local real model (Linux) |
-| `caliper_gpu_skip_tests` | Native release |
+| `caliper_gpu_skip_tests` | Build / linux, Native release |
 | `caliper_held_locks` | Native release |
 | `caliper_host_names_no_instrument` | Native release |
 | `caliper_hosted_runs_acceptance` | Local real model (Linux) |
@@ -1096,6 +1096,10 @@ Run `ctest --test-dir cmake-build-release -L "^device$" --no-tests=error --outpu
 A separate build adds one adapter folder and one registry row for a private device kind. The production generator supplies its enum, device table and folder list. Both builds use the same lookup and conformance code. A request without a device kind must fail when two adapters match. The same checks prove that the `host` adapter retains an alias and the test adapter keeps a copy.
 
 ## GPU Tests
+
+On Linux, a context refusal report includes `MemAvailable`, `MemFree` and `Cached` from `/proc/meminfo`.
+The test also requests the process IDs and memory use of compute clients from `nvidia-smi`.
+The test collects these values when it reports the refusal. They do not change the test result.
 
 A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
