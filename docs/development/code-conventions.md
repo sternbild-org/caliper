@@ -154,6 +154,7 @@ Source files, comments, tests, commit messages, and documentation hold no sprint
 
 ## Generated Files and Manual Mirrors
 
+The first comment in a generated native header states its purpose before the generator notice.
 Never edit generated artifacts by hand. Update the canonical source file, run its generator script, and commit both in the same pull request. CI checks every generated artifact for drift. Code holds no raw literal of a value that the registry defines, and it reads the generated constant.
 
 <!-- by hand: The other generators have no common declaration for inputs, commands and outputs. -->

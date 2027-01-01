@@ -27,6 +27,11 @@ def stage_managed_tree(dst_root: Path) -> None:
 
 
 class SharedColorsTest(unittest.TestCase):
+    def test_theme_color_purpose(self):
+        data = shared_colors.load_definitions(REPO)
+        output = shared_colors.render_sternbild_theme_colors_inc(data)
+        self.assertEqual(output.splitlines()[0], "// The interface uses these theme colors for controls and plots.")
+
     def test_repository_matches_source(self):
         self.assertEqual(shared_colors.check_files(REPO), [])
         self.assertEqual(shared_colors.main(["--root", str(REPO), "--check"]), 0)

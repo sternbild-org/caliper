@@ -215,6 +215,7 @@ def render_versions_cmake(data: Mapping[str, Any]) -> str:
 def render_versions_cpp(data: Mapping[str, Any]) -> str:
     """Render src/protocol/caliper_versions.gen.h from registry/versions.toml."""
     lines = [
+        "// Native code uses these macros and constants for product and protocol versions.",
         f"// {_gen_banner('versions')}",
         "#pragma once",
         "",
