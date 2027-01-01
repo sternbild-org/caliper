@@ -626,8 +626,15 @@ TEST_CASE("the title of a UI panel states the step of the data that it shows in 
         ++source.rev;
     };
     float page_width = ImGui::GetIO().DisplaySize.x;
-    // The text of the title strip and of the tab bar after a draw that `ready` accepts. The strip of a held script shows its
-    // time and Stop in place of the step, and each draw can be held on a slow computer. Thus its script must be complete.
+    // The title text ends at the menu button on both the strip and the tab bar.
+    const auto menu_left = [&](const char* id) {
+        const auto out = rt.ui_panel_output(id);
+        REQUIRE(out);
+        const auto more = std::find_if(out->widgets.begin(), out->widgets.end(),
+            [](const auto& item) { return item.kind == "button" && item.label == "more"; });
+        REQUIRE(more != out->widgets.end());
+        return more->rect[0];
+    };
     const auto titles = [&](const auto& ready) {
         for (;;) {
             ui.frame([&](const ImRect& area) {
@@ -637,7 +644,7 @@ TEST_CASE("the title of a UI panel states the step of the data that it shows in 
             for (const char* panel : {"strip", "tab"}) {
                 const auto out = rt.ui_panel_output(panel);
                 REQUIRE((!out || out->error.ok()));
-                done = done && out && ready(panel, *out) && !(panel == std::string_view("strip") && out->running);
+                done = done && out && ready(panel, *out);
             }
             if (done) break;
             std::this_thread::yield();
@@ -646,8 +653,9 @@ TEST_CASE("the title of a UI panel states the step of the data that it shows in 
         const auto& links = rt.last_draw_links();
         const ImRect panel = links.panel_rects.at("strip"), content = links.panel_content_rects.at("strip");
         const auto& bar = rt.layout().tabs.front().bar;
-        return std::pair{extract_text_in_rect(data, ImRect(panel.Min, ImVec2(panel.Max.x, content.Min.y)), ui.look),
-                         extract_text_in_rect(data, ImRect(ImVec2(bar.x, bar.y), ImVec2(bar.right(), bar.bottom())), ui.look)};
+        const ImRect strip(panel.Min, ImVec2(menu_left("strip"), content.Min.y));
+        const ImRect tabs(bar.x, bar.y, menu_left("tab"), bar.bottom());
+        return std::pair{extract_text_in_rect(data, strip, ui.look), extract_text_in_rect(data, tabs, ui.look)};
     };
     const auto shows = [&](std::optional<std::int64_t> step) {
         return titles([step](const std::string&, const auto& out) {
@@ -678,7 +686,10 @@ TEST_CASE("the title of a UI panel states the step of the data that it shows in 
         source.state = caliper::SourceState::pending;
         std::map<std::string, std::uint64_t> drawn;
         for (const char* panel : {"strip", "tab"}) drawn[panel] = rt.ui_panel_output(panel)->frames;
-        text = titles([&](const std::string& panel, const auto& out) { return out.frames > drawn.at(panel) + 1; });
+        text = titles([&](const std::string& panel, const auto& out) {
+            // The strip marks a pending source when the script gives control back to the display.
+            return out.frames > drawn.at(panel) + 1 && (panel != "strip" || !out.running);
+        });
         CHECK_FALSE(rt.data_step("strip"));
         CHECK(has(text.first, "Step 10"));
         CHECK_FALSE(has(text.first, "30"));
@@ -696,7 +707,7 @@ TEST_CASE("the title of a UI panel states the step of the data that it shows in 
         CAPTURE(page_width);
         text = shows(30);
         check_title(text.first, "Scores", "step 30", "",
-                    step <= rt.last_draw_links().panel_rects.at("strip").GetWidth() - 2.0f * pad);
+                    step <= menu_left("strip") - rt.last_draw_links().panel_rects.at("strip").Min.x - 2.0f * pad);
         check_title(text.second, "Scores Other", "step 30", "", has(text.second, "step 30"));
     }
     rt.set_instruments(nullptr, nullptr);

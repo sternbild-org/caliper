@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PIECE_UI_TYPE_ERROR, PROGRAM_UI_ERROR, PROGRAM_UI_OVER_MEMORY } from '../../sdk/js/codes.gen.js';
+import { clickScriptWidget, scriptMenu } from '../../tests/support/browser/script-controls.js';
 import {
   f32, f64, mockApp, openBlueprint, pageState, panelData, PAGE_CANVAS, snapshot, tensorSlot,
   VIEWS_FILES, WASM, type Json, type MockApp, type Rect,
@@ -262,7 +263,7 @@ async function waitUiStats(
   },
   consoleLines: string[],
 ): Promise<UiStats> {
-  // A held panel can have completed frames but expose only the Stop button.
+  // A held panel can have complete frames and expose only its menu button.
   const expectState = opts.expectState ?? (opts.expectErrorCard === false ? 'ready' : undefined);
   try {
     const match = await page.waitForFunction(
@@ -1054,14 +1055,14 @@ end }
       expect(held.states.unfinished_write).toBe(false);
       expect(await swatch()).toEqual(completeColor);
 
-      await clickControl(page, held, 'Stop');
+      await clickScriptWidget(page, await scriptMenu(page, panel, held.widgets), 'Stop');
       const stopped = await waitState('stopped');
       expect(stopped.frames).toBe(held.frames);
       expect(stopped.states.slice_marker).toBe(1);
       expect(stopped.states.unfinished_write).toBe(false);
       expect(await swatch()).toEqual(completeColor);
 
-      await clickControl(page, stopped, 'Restart');
+      await clickScriptWidget(page, await scriptMenu(page, panel, stopped.widgets), 'Restart');
       const restarted = await waitState('ready', { slice_marker: 0, loop_armed: false });
       expect(restarted.states.unfinished_write).toBe(false);
       expect(await swatch()).toEqual(initialColor);
@@ -1088,12 +1089,12 @@ end }
       expect(held.frames).toBe(0);
       expect(held.states.first_output).toBe('');
 
-      await clickControl(page, held, 'Stop');
+      await clickScriptWidget(page, await scriptMenu(page, panel, held.widgets), 'Stop');
       const stopped = await waitState('stopped');
       expect(stopped.frames).toBe(0);
       expect(stopped.states.first_output).toBe('');
 
-      await clickControl(page, stopped, 'Restart');
+      await clickScriptWidget(page, await scriptMenu(page, panel, stopped.widgets), 'Restart');
       const heldAgain = await waitState('held');
       expect(heldAgain.frames).toBe(0);
 
