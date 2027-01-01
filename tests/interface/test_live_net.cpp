@@ -121,7 +121,6 @@ public:
     std::vector<std::string> errors;          // ERROR codes the viewer sent
     std::vector<uint16_t> closes;             // close codes of ended connections
     std::vector<std::string> byes;            // BYE reasons the viewer sent
-    std::vector<uint32_t> pongs;              // nonces of the viewer's PONGs
     uint64_t seq = 0;
 
     // ---- 3.1 ------------------------------------------------------------------
@@ -219,6 +218,10 @@ public:
         });
         return result.get();
     }
+
+    // The viewer can answer a PING before it drains its outbox. A PING after that reply
+    // reaches the next input batch, after the viewer has sent its earlier requests.
+    bool outbox_drained(int attempt) { return fence(attempt) && fence(attempt); }
 
     std::future<std::optional<uint32_t>> next_ping(int attempt) {
         auto done = std::make_shared<std::promise<std::optional<uint32_t>>>();
@@ -632,7 +635,6 @@ private:
             if (conn == attempt_conn_ && attempts_ == ping_attempt_) finish_ping(p->nonce);
             if (answer_pings) send(wire::Pong{p->nonce});
         } else if (auto* po = std::get_if<wire::Pong>(&m)) {
-            pongs.push_back(po->nonce);
             if (conn == fence_conn_ && po->nonce == fence_nonce_) finish_fence(true);
         } else if (auto* vr = std::get_if<wire::ViewRequest>(&m)) {
             // Resolved as asked, the source named or the first.
@@ -1022,29 +1024,8 @@ std::vector<uint8_t> map_ref(const std::vector<float>& v, int W, int H, int32_t 
 }
 
 // Waits until `done` holds without polling the core, so nothing is drawn meanwhile.
-bool wait_until(const std::function<bool()>& done, int ms = 10000) {
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-    while (std::chrono::steady_clock::now() < end) {
-        if (done()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return done();
-}
-
-// The producer pings the viewer and waits for the PONG, which the viewer's
-// network thread sends only after it has handled every message the producer
-// sent before the PING: then those snapshots sit in its slots and any ERROR
-// it sent back has reached the producer.
-bool viewer_caught_up(FakeProducer& p) {
-    static uint32_t nonce = 7000;
-    const uint32_t n = ++nonce;
-    p.call([n](FakeProducer& f) {
-        f.send(wire::Ping{n});
-        return 0;
-    });
-    return wait_until([&] {
-        return p.call([n](FakeProducer& f) { return std::count(f.pongs.begin(), f.pongs.end(), n) > 0; });
-    });
+void wait_until(const std::function<bool()>& done) {
+    while (!done()) std::this_thread::yield();
 }
 
 // Forward device identity and allocation limits to the real device. Only the
@@ -1103,13 +1084,10 @@ private:
 };
 
 // Polls and draws until `done` holds (the producer runs on its own thread).
-bool poll_until(CaliperCore* core, const std::function<bool()>& done, int ms = 5000) {
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-    while (std::chrono::steady_clock::now() < end) {
-        caliper_core_live_poll(core);
+bool poll_until(CaliperCore* core, const std::function<bool()>& done) {
+    while (caliper_core_live_poll(core) >= 0) {
         caliper_core_frame(core);
         if (done()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     return false;
 }
@@ -1911,7 +1889,7 @@ TEST_CASE("live/net: a producer streams a heatmap, an image, points, a series an
                       1.0, CALIPER_NET_SNAP_RAW);
         return 0;
     });
-    REQUIRE(viewer_caught_up(p));   // all four are in the viewer's slots before the next poll
+    REQUIRE(p.fence(1));   // all four are in the viewer's slots before the next poll
     REQUIRE(poll_until(core, [&] {
         return readback(core, "heat", 8, HH) ==
                map_ref(std::vector<float>((size_t)8 * HH, 0.8f), 8, HH, CALIPER_NET_COLORMAP_VIRIDIS, 0.0f, 1.0f);
@@ -2055,7 +2033,7 @@ TEST_CASE("live/net: a heatmap that adopts no new snapshot keeps the values of t
                       CALIPER_NET_COLORMAP_MAGMA, 0.0, 1.0, flags);
             return 0;
         });
-        REQUIRE(viewer_caught_up(p));   // the snapshot is in a slot of the viewer
+        REQUIRE(p.fence(1));   // the snapshot is in a slot of the viewer
     };
 
     SUBCASE("while the display is paused") {
@@ -2224,10 +2202,7 @@ TEST_CASE("live/net: only the selected probe history offer is hidden from Live v
     });
     if (!recognized) REQUIRE(poll_until(core, [&] { return view_status(core, probe).updates == 1; }));
     if (recognized) {
-        REQUIRE(wait_until([&] {
-            std::lock_guard<std::mutex> lock(retention->mutex);
-            return !retained.empty();
-        }));
+        REQUIRE(p.fence(1));
         std::lock_guard<std::mutex> lock(retention->mutex);
         CHECK(retained == std::vector<float>{3.5f});
         CHECK(retained_steps == std::vector<int64_t>{7});
@@ -2302,7 +2277,7 @@ TEST_CASE("live/net: stamped arrivals reach retention before a frame consumes th
     p.welcome_caps = {CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_TIMELINES};
     p.start();
     REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
-    REQUIRE(wait_until([&] { return p.call([](FakeProducer& f) { return f.sub_of.size(); }) == 5; }));
+    wait_until([&] { return p.call([](FakeProducer& f) { return f.sub_of.size(); }) == 5; });
     // Deliver several evaluations without a poll, a take, or a rendered frame.
     p.call([](FakeProducer& f) {
         for (int64_t step = 1; step <= 8; ++step) {
@@ -2325,12 +2300,11 @@ TEST_CASE("live/net: stamped arrivals reach retention before a frame consumes th
         }
         return 0;
     });
-    REQUIRE(wait_until([&] {
-        std::lock_guard<std::mutex> lock(retention->mutex);
-        return snapshots.size() == 8 && resources.size() == 8;
-    }));
+    REQUIRE(p.fence(1));
     {
         std::lock_guard<std::mutex> lock(retention->mutex);
+        REQUIRE(snapshots.size() == 8);
+        REQUIRE(resources.size() == 8);
         for (int step = 1; step <= 8; ++step) {
             CHECK(snapshots[step - 1].first == step);
             CHECK(snapshots[step - 1].second == float(step));
@@ -2441,7 +2415,7 @@ TEST_CASE("live/net: a slot allocation loss preserves the last snapshot and the 
     auto source = caliper_live::open_net_source(producer.url(), device.get(), &error);
     INFO(error);
     REQUIRE(source);
-    REQUIRE(wait_until([&] { return producer.call([](FakeProducer& f) { return f.sub_of.count("heat"); }); }));
+    wait_until([&] { return producer.call([](FakeProducer& f) { return f.sub_of.count("heat"); }); });
 
     std::vector<caliper_live::SourceView> views;
     REQUIRE(source->sync(&views));
@@ -2457,14 +2431,14 @@ TEST_CASE("live/net: a slot allocation loss preserves the last snapshot and the 
     };
 
     const auto first = send_heat(1.0f);
-    REQUIRE(viewer_caught_up(producer));
+    REQUIRE(producer.fence(1));
     caliper_live::Snapshot good;
     REQUIRE(source->take(heat->key, 0, &good));
     CHECK(*static_cast<float*>(good.host_base) == 1.0f);
     CHECK_FALSE(source->last_snapshot_loss(heat->key).has_value());
 
     const auto failed = send_heat(2.0f);
-    REQUIRE(viewer_caught_up(producer));
+    REQUIRE(producer.fence(1));
     const auto loss = source->last_snapshot_loss(heat->key);
     REQUIRE(loss.has_value());
     CHECK(loss->sub == failed.sub);
@@ -2489,7 +2463,7 @@ TEST_CASE("live/net: a slot allocation loss preserves the last snapshot and the 
     CHECK(*static_cast<float*>(published.host_base) == 1.0f);
 
     const auto recovered = send_heat(3.0f);
-    REQUIRE(viewer_caught_up(producer));
+    REQUIRE(producer.fence(1));
     CHECK(recovered.sub == first.sub);
     CHECK(failed.sub == first.sub);
     REQUIRE(source->take(heat->key, good.seq, &next));
@@ -2592,9 +2566,9 @@ TEST_CASE("live/net: refusals and bad links fail the attach with the reason") {
     CHECK(poll_until(core, [&] { return status(core).views == 5; }));   // listed from the first poll
     caliper_core_live_detach(core);
     // Detaching says goodbye before it closes.
-    REQUIRE(poll_until(core, [&] {
+    wait_until([&] {
         return p.call([](FakeProducer& f) { return f.byes.size() == 1 && f.conn == 0; });
-    }));
+    });
     CHECK(p.call([](FakeProducer& f) { return f.byes[0]; }) == CALIPER_NET_BYE_NORMAL);
 
     // A named session is attached with ATTACH when the server does not attach by itself.
@@ -2695,7 +2669,7 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         const auto queued = rc->interpret("trace.status", Json::object(), 0);
         REQUIRE(queued.find("request_id"));
         const auto request = uint32_t(queued.find("request_id")->as_double());
-        REQUIRE(wait_until([&] { return p.call([](FakeProducer& f) { return f.controls_in.size() == 4; }); }));
+        wait_until([&] { return p.call([](FakeProducer& f) { return f.controls_in.size() == 4; }); });
         const std::string saved = "saved the example with the literal ?token=";
         const auto error = Json::object_of({{"code", "missing&token="}, {"message", "expected the label ?token="}});
         p.call([&](FakeProducer& f) {
@@ -2813,7 +2787,7 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
         CHECK(rc->state().params.front().pending == Json(pending));
         REQUIRE(rc->set("prompt", Json("new text")));
         REQUIRE(rc->set("caption", Json("new caption")));
-        REQUIRE(wait_until([&] { return p.call([](FakeProducer& f) { return f.controls_in.size() == 2; }); }));
+        wait_until([&] { return p.call([](FakeProducer& f) { return f.controls_in.size() == 2; }); });
         p.call([](FakeProducer& f) {
             for (const auto& request : f.controls_in) {
                 wire::ControlReply reply;
@@ -3210,7 +3184,7 @@ TEST_CASE("live/net: the native source announces controls and selection, and a s
     });
     // The one heatmap above is the only snapshot of this test.
     REQUIRE(poll_until(core, [&] { return view_status(core, "heat").updates == 1; }));
-    REQUIRE(viewer_caught_up(p));   // an ERROR or a close for any frame above would be in by now
+    REQUIRE(p.fence(1));   // an ERROR or a close for any frame above would be in by now
     caliper_core_live_poll(core);
     CHECK(status(core).client_alive == 1);
     CHECK(p.call([](FakeProducer& f) { return f.errors.empty() && f.closes.empty() && f.hellos == 1; }));
@@ -3241,7 +3215,8 @@ TEST_CASE("live/net: without WELCOME's control, or without the script's controls
         CHECK_FALSE(rc->set("lr", Json(0.01)));
         CHECK(rc->notice().text.find("pause") == std::string::npos);   // the last refusal is the set
         CHECK(rc->notice().text.find("set lr") != std::string::npos);
-        poll_until(core, [] { return false; }, 200);
+        CHECK(rc->counts().sent == 0);
+        REQUIRE(p.outbox_drained(1));
         CHECK(p.call([](FakeProducer& f) { return f.controls_in.size(); }) == 0);
         caliper_core_live_detach(core);
     }
@@ -3257,7 +3232,8 @@ TEST_CASE("live/net: without WELCOME's control, or without the script's controls
         CHECK_FALSE(rc->have());
         CHECK(rc->why_not(CALIPER_NET_OP_SET).find("server takes no controls") != std::string::npos);
         CHECK_FALSE(rc->step());
-        poll_until(core, [] { return false; }, 100);
+        CHECK(rc->counts().sent == 0);
+        REQUIRE(p.outbox_drained(1));
         CHECK(p.call([](FakeProducer& f) { return f.controls_in.size(); }) == 0);
     }
     guard.close();
@@ -3330,14 +3306,15 @@ TEST_CASE("live/net: an open viewer follows the start and the end of the program
     std::set<caliper_net::ConnId> attached;
     size_t programs = 0;
     const auto listen = [&] {
-        for (auto& event : script.wait_control(0)) {
+        for (auto& event : script.wait_control(-1)) {
             if (event.kind == "attached") attached.insert(event.conn);
             wire::Message m;
             if (event.kind == "msg" && wire::decode(event.frame.data(), event.frame.size(), &m).ok())
                 programs += std::holds_alternative<wire::Program>(m);
         }
     };
-    REQUIRE(wait_until([&] { listen(); return attached.size() == 1; }));
+    while (attached.empty()) listen();
+    REQUIRE(attached.size() == 1);
 
     std::string error;
     auto direct = caliper_live::open_net_source(
@@ -3345,7 +3322,8 @@ TEST_CASE("live/net: an open viewer follows the start and the end of the program
     REQUIRE_MESSAGE(direct, error);
     auto behind = caliper_live::open_net_source(hub.url() + "&session=clp-watch", device.get(), &error);
     REQUIRE_MESSAGE(behind, error);
-    REQUIRE(wait_until([&] { listen(); return attached.size() == 2; }));
+    while (attached.size() < 2) listen();
+    REQUIRE(attached.size() == 2);
 
     // The viewers have the step after the session list, because both leave the script in this order.
     uint64_t step = 0;
@@ -3358,7 +3336,7 @@ TEST_CASE("live/net: an open viewer follows the start and the end of the program
             caliper_live::Controls seen;
             return source.controls(&seen) && seen.step == step;
         };
-        REQUIRE(wait_until([&] { return at_step(*direct) && at_step(*behind); }));
+        wait_until([&] { return at_step(*direct) && at_step(*behind); });
     };
     for (int watch = 0; watch < 2; ++watch) {
         INFO("watch " << watch);
@@ -3383,7 +3361,8 @@ TEST_CASE("live/net: an open viewer follows the start and the end of the program
             remove.id = "p";
             const size_t before = programs;
             REQUIRE(source->send_program(remove) != 0);
-            REQUIRE(wait_until([&] { listen(); return programs == before + 1; }));
+            while (programs == before) listen();
+            REQUIRE(programs == before + 1);
         }
         script.enable_programs(false, false);
     }
@@ -3611,8 +3590,7 @@ TEST_CASE("live/app: Attachment::attach_url through a hosted core, as the Calipe
         f.append({3.0f, 2.0f, 1.0f});
         return 0;
     });
-    bool got = false;
-    for (int i = 0; i < 2000 && !got; ++i) {
+    do {
         a.poll();
         ImGuiIO& io = ImGui::GetIO();
         io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
@@ -3621,10 +3599,9 @@ TEST_CASE("live/app: Attachment::attach_url through a hosted core, as the Calipe
         renderer->canvas_new_frame();
         a.draw(0.0f, 0.0f, 320.0f, 240.0f, 1.0f);
         renderer->canvas_render();
-        got = values(a.core(), "loss") == std::vector<float>{3.0f, 2.0f, 1.0f};
-        if (!got) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    CHECK(got);
+    } while (a.attached() && values(a.core(), "loss").empty());
+    REQUIRE(a.attached());
+    CHECK(values(a.core(), "loss") == std::vector<float>{3.0f, 2.0f, 1.0f});
     CHECK(a.status().views == 5);
     a.detach();
     CHECK_FALSE(a.attached());
@@ -3673,6 +3650,15 @@ struct HostFrame {
         a.draw(0.0f, 44.0f, 1000.0f, 436.0f, 1.0f);
         renderer->canvas_render();
         if (driver) driver->finish_draw(a.core(), a.controls(), "live", {});
+    }
+    bool until(caliper_live::Attachment& a, const std::function<bool()>& done,
+               caliper_live::UiDriver* driver = nullptr) {
+        while (a.attached()) {
+            frame(a, driver);
+            if (done()) return true;
+            if (driver && !driver->error().empty()) return false;
+        }
+        return false;
     }
 };
 }  // namespace
@@ -3766,7 +3752,7 @@ TEST_CASE("live/net: after the process of its producer ends, the stream does not
     // Both network threads have ended. The listener takes the connections in their order, thus an earlier one would
     // count before this one.
     caliper_net::Client next;
-    REQUIRE_MESSAGE(next.connect(p.url(), &error), error);
+    REQUIRE_MESSAGE(next.connect(p.url(), &error, {}, {}, /*connect_timeout_ms=*/-1), error);
     std::vector<caliper_net::Event> opened;
     while (opened.empty()) opened = next.poll(-1);
     CHECK(opened.front().type == caliper_net::Event::Type::Open);
@@ -3789,10 +3775,10 @@ TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the 
     // The fake script's CONTROLS carry step 7, the step of its last change: the
     // bar names it only once the run is paused there.
     caliper_live::UiDriver driver("state running; bar running; click pause; state paused; bar paused; "
-                                  "set lr 0.02; wait 5; click action:save; wait 5; select heat; wait 5");
+                                  "set lr 0.02; click action:save; select heat");
     bool sent_heat = false;
     std::vector<std::string> steps;
-    for (int i = 0; i < 3000 && !driver.done(); ++i) {
+    while (a.attached() && !driver.done()) {
         if (!sent_heat && p.call([](FakeProducer& f) { return f.sub_of.count("heat"); })) {
             p.call([](FakeProducer& f) {
                 f.heatmap(ramp(8, 4, 1.0f), 4, 8, 0, 0.0, 1.0, 0);   // with chrome: RAW views take no gestures
@@ -3802,7 +3788,6 @@ TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the 
         }
         host.frame(a, &driver);
         for (auto& line : driver.take_log()) steps.push_back(line);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     INFO("driver: " << driver.error());
     for (const auto& s : steps) INFO(s);
@@ -3811,14 +3796,7 @@ TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the 
     CHECK(std::find(steps.begin(), steps.end(), "bar shows 'running'") != steps.end());
     CHECK(std::find(steps.begin(), steps.end(), "bar shows 'paused at step 7'") != steps.end());
     caliper_live::RunControls* rc = a.controls();
-    // Let the last echoes arrive.
-    const auto echoes_by = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!(rc->details() && rc->action_result("save")) && std::chrono::steady_clock::now() < echoes_by) {
-        host.frame(a, nullptr);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    REQUIRE(rc->details());
-    REQUIRE(rc->action_result("save"));
+    REQUIRE(host.until(a, [&] { return rc->details() && rc->action_result("save"); }));
     const auto in = p.call([](FakeProducer& f) { return f.controls_in; });
     REQUIRE(in.size() == 3);
     CHECK(in[0].op == "pause");
@@ -3900,36 +3878,28 @@ TEST_CASE("live/app: a scene view's picks, hovers and selections reach the scrip
     caliper_live::Attachment a;
     std::string err;
     REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &err), err);
-    auto frames_until = [&](const std::function<bool()>& done, caliper_live::UiDriver* d = nullptr) {
-        for (int i = 0; i < 3000; ++i) {
-            host.frame(a, d);
-            if (done()) return true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        return false;
-    };
-    REQUIRE(frames_until([&] { return p.call([](FakeProducer& f) { return f.sub_of.count("world"); }) == 1; }));
+    REQUIRE(host.until(a, [&] { return p.call([](FakeProducer& f) { return f.sub_of.count("world"); }) == 1; }));
     send_three_points(p);
     caliper_live_views::SceneView* sv = nullptr;
-    REQUIRE(frames_until([&] {
+    REQUIRE(host.until(a, [&] {
         sv = caliper_live_views::scene_view(a.core(), "world");
         return sv && sv->counts().batches == 1 && sv->has_target();
     }));
-    caliper_live::UiDriver driver("hover world 0.5 0.5; wait 10; pick world 0.5 0.5; wait 10; rect world 0.4 0.4 0.6 0.6; wait 10");
-    std::vector<std::string> steps;
-    REQUIRE(frames_until([&] {
-        for (auto& line : driver.take_log()) steps.push_back(line);
-        return driver.done();
-    }, &driver));
-    for (const auto& st : steps) INFO(st);
-    REQUIRE(driver.error().empty());
     auto event = [&](const char* type) {
         const auto ev = p.call([](FakeProducer& f) { return f.events; });
         for (const auto& e : ev)
             if (e.type == type && e.view == "world") return std::optional<wire::Event>(e);
         return std::optional<wire::Event>();
     };
-    REQUIRE(frames_until([&] { return event("hover") && event("pick") && event("select"); }));
+    auto gesture = [&](const char* script, const char* type) {
+        caliper_live::UiDriver driver(script);
+        REQUIRE(host.until(a, [&] { return driver.done(); }, &driver));
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        REQUIRE(host.until(a, [&] { return event(type).has_value(); }));
+    };
+    gesture("hover world 0.5 0.5", "hover");
+    gesture("pick world 0.5 0.5", "pick");
+    gesture("rect world 0.4 0.4 0.6 0.6", "select");
     // The hover and the pick: the middle point, index 1, source row 10 through the axes.
     for (const char* type : {"hover", "pick"}) {
         CAPTURE(type);
@@ -3954,7 +3924,7 @@ TEST_CASE("live/app: a scene view's picks, hovers and selections reach the scrip
     CHECK(sel.detail.find("space")->as_string() == "units");
     CHECK(sel.detail.find("items")->at(0).as_double() == 10.0);
     CHECK(sv->selected_count() == 1);
-    REQUIRE(frames_until([&] { return sv->highlighted() == 1; }));
+    REQUIRE(host.until(a, [&] { return sv->highlighted() == 1; }));
     // A selection of the same space from another view: units 0 and 20, the outer points, highlight
     // beside the view's own.
     p.call([&](FakeProducer& f) {
@@ -3966,9 +3936,9 @@ TEST_CASE("live/app: a scene view's picks, hovers and selections reach the scrip
         f.send(other);
         return 0;
     });
-    REQUIRE(frames_until([&] { return sv->highlighted() == 3; }));
+    REQUIRE(host.until(a, [&] { return sv->highlighted() == 3; }));
     // The pointer at rest leaves the frame and completed pick unchanged.
-    REQUIRE(frames_until([&] { return !sv->pick_pending(); }));
+    REQUIRE(host.until(a, [&] { return !sv->pick_pending(); }));
     const uint64_t frame = sv->generation();
     for (int i = 0; i < 20; ++i) host.frame(a, nullptr);
     CHECK(sv->generation() == frame);
@@ -4007,18 +3977,10 @@ TEST_CASE("live/app: a scene view's slow orbit and pans move the camera on their
     caliper_live::Attachment a;
     std::string err;
     REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &err), err);
-    auto frames_until = [&](const std::function<bool()>& done) {
-        for (int i = 0; i < 3000; ++i) {
-            host.frame(a, nullptr);
-            if (done()) return true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        return false;
-    };
-    REQUIRE(frames_until([&] { return p.call([](FakeProducer& f) { return f.sub_of.count("world"); }) == 1; }));
+    REQUIRE(host.until(a, [&] { return p.call([](FakeProducer& f) { return f.sub_of.count("world"); }) == 1; }));
     send_three_points(p);
     caliper_live_views::SceneView* sv = nullptr;
-    REQUIRE(frames_until([&] {
+    REQUIRE(host.until(a, [&] {
         sv = caliper_live_views::scene_view(a.core(), "world");
         return sv && sv->counts().batches == 1 && sv->has_target();
     }));
@@ -4056,7 +4018,7 @@ TEST_CASE("live/app: a scene view's slow orbit and pans move the camera on their
         io.AddMouseButtonEvent(0, false);
         frame();
         CHECK(orbit_numbers(*sv) == cam);   // and the click put it back exactly
-        CHECK(frames_until([&] { return picks() == before + 1; }));
+        CHECK(host.until(a, [&] { return picks() == before + 1; }));
         // Past the double-click time, so that the next press is a click of its own.
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
         for (int k = 0; k < 40; ++k) frame();
@@ -4135,7 +4097,8 @@ TEST_CASE("live/app: a scene view's slow orbit and pans move the camera on their
         frame();
     }
     io.AddMouseButtonEvent(0, false);
-    for (int k = 0; k < 20; ++k) frame();
+    REQUIRE(host.until(a, [&] { return !sv->pick_pending(); }));
+    REQUIRE(p.outbox_drained(1));
     CHECK(picks() == picked);
     CHECK(orbit_numbers(*sv) != out_from);
     // 30 steps of +0.01 and 29 of -0.01 leave one point of orbit within float64 round-off.
@@ -4172,18 +4135,10 @@ TEST_CASE("live/app: new data that reframes a live scene during a click stays, a
     caliper_live::Attachment a;
     std::string err;
     REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &err), err);
-    auto frames_until = [&](const std::function<bool()>& done) {
-        for (int i = 0; i < 3000; ++i) {
-            host.frame(a, nullptr);
-            if (done()) return true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        return false;
-    };
-    REQUIRE(frames_until([&] { return p.call([](FakeProducer& f) { return f.sub_of.count("world"); }) == 1; }));
+    REQUIRE(host.until(a, [&] { return p.call([](FakeProducer& f) { return f.sub_of.count("world"); }) == 1; }));
     send_three_points(p);
     caliper_live_views::SceneView* sv = nullptr;
-    REQUIRE(frames_until([&] {
+    REQUIRE(host.until(a, [&] {
         sv = caliper_live_views::scene_view(a.core(), "world");
         return sv && sv->counts().batches == 1 && sv->has_target();
     }));
@@ -4213,19 +4168,20 @@ TEST_CASE("live/app: new data that reframes a live scene during a click stays, a
             frame();
         }
         half_width *= 2.0f;
+        const auto updates = view_status(a.core(), "world").updates;
         send_wider_cloud(p, half_width);
         if (before_motion) {
-            REQUIRE(frames_until([&] { return distance() > press_distance * 1.2; }));   // framed at once
+            REQUIRE(host.until(a, [&] { return distance() > press_distance * 1.2; }));   // framed at once
             io.AddMousePosEvent(cx + 1.0f, cy);
             frame();
         } else {
-            for (int k = 0; k < 20; ++k) frame();
+            REQUIRE(host.until(a, [&] { return view_status(a.core(), "world").updates > updates; }));
             CHECK(distance() < press_distance * 1.2);   // the wobble holds the framing
         }
         CHECK(angles() != press_angles);
         io.AddMouseButtonEvent(0, false);
         frame();
-        REQUIRE(frames_until([&] { return distance() > press_distance * 1.2; }));
+        REQUIRE(host.until(a, [&] { return distance() > press_distance * 1.2; }));
         CHECK(angles() == press_angles);
         CHECK_FALSE(sv->moved());
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
@@ -4234,7 +4190,7 @@ TEST_CASE("live/app: new data that reframes a live scene during a click stays, a
     // The view still follows its data.
     const double followed = distance();
     send_wider_cloud(p, half_width * 2.0f);
-    CHECK(frames_until([&] { return distance() > followed * 1.2; }));
+    CHECK(host.until(a, [&] { return distance() > followed * 1.2; }));
     CHECK_FALSE(sv->moved());
     // A starting camera that arrives during a click applies: before the first motion at once, after
     // it at the release, which a view that the wobble left moved would not do.
@@ -4286,7 +4242,7 @@ TEST_CASE("live/app: against a server that refuses controls the bar's clicks sen
     bool sent_heat = false;
     const auto play = [&](const std::string& script) {
         caliper_live::UiDriver driver(script);
-        for (int i = 0; i < 3000 && !driver.done(); ++i) {
+        while (a.attached() && !driver.done()) {
             if (!sent_heat && p.call([](FakeProducer& f) { return f.sub_of.count("heat"); })) {
                 p.call([](FakeProducer& f) {
                     f.heatmap(ramp(8, 4, 1.0f), 4, 8, 0, 0.0, 1.0, 0);   // with chrome: RAW views take no gestures
@@ -4295,7 +4251,6 @@ TEST_CASE("live/app: against a server that refuses controls the bar's clicks sen
                 sent_heat = true;
             }
             host.frame(a, &driver);
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         INFO("driver: " << driver.error());
         REQUIRE(driver.done());
@@ -4320,12 +4275,7 @@ TEST_CASE("live/app: against a server that refuses controls the bar's clicks sen
     caliper_live::RunControls* rc = a.controls();
     // The selection's details come back after the select event, so a control
     // sent before it would have reached the script by then.
-    const auto details_by = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!rc->details() && std::chrono::steady_clock::now() < details_by) {
-        host.frame(a, nullptr);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    REQUIRE(rc->details());
+    REQUIRE(host.until(a, [&] { return rc->details() != nullptr; }));
     CHECK(p.call([](FakeProducer& f) { return f.controls_in.size(); }) == 0);
     CHECK(rc->state().run_state == "running");
     CHECK(rc->why_not(CALIPER_NET_OP_PAUSE).find("does not let this viewer control") != std::string::npos);
@@ -4921,36 +4871,28 @@ TEST_CASE("live/app: the data view picker changes the head of an attention map, 
     caliper_live::Attachment a;
     std::string err;
     REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &err), err);
-    auto frames_until = [&](const std::function<bool()>& done, caliper_live::UiDriver* d = nullptr) {
-        for (int i = 0; i < 3000; ++i) {
-            host.frame(a, d);
-            if (done()) return true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        return false;
-    };
-    REQUIRE(frames_until([&] { return p.call([](FakeProducer& f) { return f.sub_of.count("attn"); }) == 1; }));
+    REQUIRE(host.until(a, [&] { return p.call([](FakeProducer& f) { return f.sub_of.count("attn"); }) == 1; }));
     p.call([](FakeProducer& f) {
         f.attention(FakeProducer::attn_default());
         return 0;
     });
     CaliperViewInfo vi{};
     vi.struct_size = sizeof vi;
-    const bool shown = frames_until([&] { return caliper_core_view_info(a.core(), "attn", &vi) == 1 && vi.height == 8; });
+    const bool shown = host.until(a, [&] { return caliper_core_view_info(a.core(), "attn", &vi) == 1 && vi.height == 8; });
     INFO("attn: updates " << view_status(a.core(), "attn").updates << ", error " << view_status(a.core(), "attn").error
                           << ", info " << vi.width << "x" << vi.height);
     REQUIRE(shown);
     CHECK(vi.width == 6);
     // The menus: one per dimension (a heatmap keeps two of three), no source menu.
-    REQUIRE(frames_until([&] { return caliper_live::bar_widgets().count("picker:attn:head") == 1; }));
+    REQUIRE(host.until(a, [&] { return caliper_live::bar_widgets().count("picker:attn:head") == 1; }));
     CHECK(caliper_live::bar_widgets().count("picker:attn:query") == 1);
     CHECK(caliper_live::bar_widgets().count("picker:attn:source") == 0);
 
-    caliper_live::UiDriver pick("click picker:attn:head; wait 3; click picker:attn:head=2; wait 3");
-    REQUIRE(frames_until([&] { return pick.done(); }, &pick));
+    caliper_live::UiDriver pick("click picker:attn:head; click picker:attn:head=2");
+    REQUIRE(host.until(a, [&] { return pick.done(); }, &pick));
     INFO("driver: " << pick.error());
     REQUIRE(pick.error().empty());
-    REQUIRE(frames_until([&] { return p.call([](FakeProducer& f) { return f.view_requests.size(); }) == 1; }));
+    REQUIRE(host.until(a, [&] { return p.call([](FakeProducer& f) { return f.view_requests.size(); }) == 1; }));
     wire::ViewRequest vr = p.call([](FakeProducer& f) { return f.view_requests[0]; });
     CHECK(vr.view == "attn");
     CHECK(vr.data_view.find("source")->as_string() == "src");
@@ -4961,16 +4903,16 @@ TEST_CASE("live/app: the data view picker changes the head of an attention map, 
     caliper_live::Source* src = caliper_live_stream(a.core());
     const uint64_t key = caliper_live_view_key(a.core(), "attn");
     Json resolved, offer;
-    REQUIRE(frames_until([&] {
+    REQUIRE(host.until(a, [&] {
         return src->data_view_of(key, &resolved, &offer) && resolved.find("index") &&
                resolved.find("index")->find("head") && resolved.find("index")->find("head")->as_double() == 2.0;
     }));
 
     // All heads: the heatmap keeps three dims, so the first becomes the mosaic.
-    caliper_live::UiDriver all("click picker:attn:head; wait 3; click picker:attn:head=all; wait 3");
-    REQUIRE(frames_until([&] { return all.done(); }, &all));
+    caliper_live::UiDriver all("click picker:attn:head; click picker:attn:head=all");
+    REQUIRE(host.until(a, [&] { return all.done(); }, &all));
     REQUIRE(all.error().empty());
-    REQUIRE(frames_until([&] { return p.call([](FakeProducer& f) { return f.view_requests.size(); }) == 2; }));
+    REQUIRE(host.until(a, [&] { return p.call([](FakeProducer& f) { return f.view_requests.size(); }) == 2; }));
     vr = p.call([](FakeProducer& f) { return f.view_requests[1]; });
     REQUIRE(vr.data_view.find("tile") != nullptr);
     CHECK(vr.data_view.find("tile")->as_string() == "head");
@@ -4979,9 +4921,9 @@ TEST_CASE("live/app: the data view picker changes the head of an attention map, 
         f.attention(vr.data_view);
         return 0;
     });
-    REQUIRE(frames_until([&] { return caliper_core_view_info(a.core(), "attn", &vi) == 1 && vi.height == 16; }));
+    REQUIRE(host.until(a, [&] { return caliper_core_view_info(a.core(), "attn", &vi) == 1 && vi.height == 16; }));
     CHECK(vi.width == 12);
-    REQUIRE(frames_until([&] { return src->data_view_of(key, &resolved, &offer) && resolved.find("tile"); }));
+    REQUIRE(host.until(a, [&] { return src->data_view_of(key, &resolved, &offer) && resolved.find("tile"); }));
     // The view's payload map now names the mosaic's tile axis.
     const caliper_live_views::View* v = caliper_live_views::find(a.core(), "attn");
     REQUIRE(v != nullptr);
@@ -6953,8 +6895,9 @@ TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONT
         caliper_net::Client client;
         bool open = false;
         std::vector<wire::Message> inbox;
-        void poll() {
-            for (auto& e : client.poll(0)) {
+        void poll(int timeout_ms = -1) {
+            for (auto& e : client.poll(timeout_ms)) {
+                REQUIRE(e.type != caliper_net::Event::Type::Closed);
                 if (e.type == caliper_net::Event::Type::Open) {
                     open = true;
                 } else if (e.type == caliper_net::Event::Type::Message) {
@@ -6983,40 +6926,30 @@ TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONT
 
     auto connect_viewer = [&](TestViewer& tv) {
         std::string err;
-        REQUIRE_MESSAGE(tv.client.connect(url, &err), err);
-        REQUIRE(wait_until([&] {
-            tv.poll();
-            return tv.open;
-        }));
+        REQUIRE_MESSAGE(tv.client.connect(url, &err, {}, {}, /*connect_timeout_ms=*/-1), err);
+        while (!tv.open) tv.poll();
         wire::Hello hello;
         hello.role = CALIPER_NET_ROLE_VIEWER;
         hello.capabilities = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_INTERVENTIONS};
         tv.send(hello);
-        REQUIRE(wait_until([&] {
-            tv.poll();
-            return tv.count_views() >= 1;
-        }));
+        while (!tv.count_views()) tv.poll();
     };
 
     // Connect slow before probe so slow_conn < probe_conn; NetSender::loop pumps slow before probe.
     TestViewer slow, probe;
     std::vector<caliper_net::ConnId> attached;
-    auto drain_attached = [&] {
-        for (auto& c : sender.wait_control(0))
-            if (c.kind == "attached") attached.push_back(c.conn);
+    auto wait_attached = [&](size_t count) {
+        while (attached.size() < count)
+            for (auto& c : sender.wait_control(-1))
+                if (c.kind == "attached") attached.push_back(c.conn);
+        REQUIRE(attached.size() == count);
     };
     connect_viewer(slow);
-    REQUIRE(wait_until([&] {
-        drain_attached();
-        return attached.size() == 1;
-    }));
+    wait_attached(1);
     const caliper_net::ConnId slow_conn = attached[0];
 
     connect_viewer(probe);
-    REQUIRE(wait_until([&] {
-        drain_attached();
-        return attached.size() == 2;
-    }));
+    wait_attached(2);
     const caliper_net::ConnId probe_conn = attached[1];
     REQUIRE(slow_conn < probe_conn);
 
@@ -7027,10 +6960,7 @@ TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONT
         rep.op = CALIPER_NET_OP_PAUSE;
         rep.status = CALIPER_NET_STATUS_OK;
         REQUIRE(sender.send_message(probe_conn, rep));
-        REQUIRE(wait_until([&] {
-            probe.poll();
-            return probe.find_reply(fence_id) != nullptr;
-        }));
+        while (!probe.find_reply(fence_id)) probe.poll();
     };
 
     // Stop polling slow and fill its socket queue past kRoom (64 KiB) with 256 KiB snapshots.
@@ -7113,13 +7043,13 @@ TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONT
     // Stop streaming snapshots and drain slow; it must receive the merged step-11 CONTROLS with points.
     sender.sub_close(slow_conn, 1);
     const size_t views_before = slow.count_views();
-    REQUIRE(wait_until([&] {
-        slow.poll();
+    const auto step_controls = [&](double step) -> const wire::Controls* {
         for (const auto& m : slow.inbox)
             if (const auto* c = std::get_if<wire::Controls>(&m))
-                if (const Json* st = c->run.find("step"); st && st->as_double() == 11.0) return true;
-        return false;
-    }, 15000));
+                if (const Json* st = c->run.find("step"); st && st->as_double() == step) return c;
+        return nullptr;
+    };
+    while (!step_controls(11)) slow.poll();
 
     std::vector<const wire::Controls*> controls_seen;
     size_t views_seen = 0;
@@ -7147,24 +7077,14 @@ TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONT
     CHECK(controls_seen[0]->interventions.find("active")->size() == 1);
 
     // Once drained, a standalone compact CONTROLS stays compact without points.
-    REQUIRE(wait_until([&] {
-        slow.poll();
+    wait_until([&] {
+        slow.poll(0);
         return sender.queued(slow_conn) == 0;
-    }));
+    });
     compact.run.set("step", uint64_t(12));
     REQUIRE(sender.send(slow_conn, encode_controls(compact)));
-    REQUIRE(wait_until([&] {
-        slow.poll();
-        for (const auto& m : slow.inbox)
-            if (const auto* c = std::get_if<wire::Controls>(&m))
-                if (const Json* st = c->run.find("step"); st && st->as_double() == 12.0) return true;
-        return false;
-    }));
-    const wire::Controls* ctl12 = nullptr;
-    for (const auto& m : slow.inbox)
-        if (const auto* c = std::get_if<wire::Controls>(&m))
-            if (const Json* st = c->run.find("step"); st && st->as_double() == 12.0) ctl12 = c;
-    REQUIRE(ctl12 != nullptr);
+    const wire::Controls* ctl12;
+    while (!(ctl12 = step_controls(12))) slow.poll();
     REQUIRE(ctl12->interventions.is_object());
     CHECK(ctl12->interventions.find("points") == nullptr);
     sender.close();
