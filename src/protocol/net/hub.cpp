@@ -559,6 +559,23 @@ void Hub::Impl::end_peers(bool replace) {
     }
 }
 
+void Hub::Impl::send_session_ends() {
+    // A producer that said BYE ended its session, although its connection can still wait for the close handshake.
+    std::vector<std::string> ended;
+    for (const auto& [id, s] : sessions)
+        if (s.live && s.bye_reason) ended.push_back(id);
+    for (const auto& id : ended)
+        if (const auto it = sessions.find(id); it != sessions.end()) end_session(it->second);
+    // A viewer with a full send queue still waits for its newest list.
+    for (auto& [conn, peer] : peers) {
+        if (peer.role != Peer::Role::Viewer || peer.closing || !peer.pending_sessions) continue;
+        std::vector<uint8_t> bytes;
+        if (!wire::encode(sessions_msg(peer.cap_session_ends), &bytes)) continue;
+        peer.pending_sessions = false;
+        server.send(conn, std::make_shared<const Bytes>(std::move(bytes)));
+    }
+}
+
 void Hub::Impl::run(const std::atomic<bool>& stop) {
     {
         std::lock_guard<std::mutex> g(replies_mu);
@@ -593,12 +610,13 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
     // No new replies can enter. Include the API's closing answers even
     // when the stop arrived after the last poll.
     write_replies();
-    // Shut down: the controls of finished commands, BYE to every connection, then the close handshake.
-    // A command that did not end finds its route closed.
+    // Shut down: the controls of finished commands, the ends of the sessions, BYE to every connection, then the
+    // close handshake. A command that did not end finds its route closed.
     for (auto& kv : sessions) {
         forward_controls(kv.second);
         for (auto& route : kv.second.routes) route.second.held.reset();
     }
+    send_session_ends();
     end_peers(false);
     // A peer can answer a close after the last poll. Record the result while
     // the peer roles are still available, without dispatching new work.
