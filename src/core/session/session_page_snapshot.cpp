@@ -837,6 +837,21 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
                 return generations[i] != panel_generation(resolved, bp->panels[i].id, sources, &chain);
             }))
             for (const auto i : reused) f.panels[i] = resolve(bp->panels[i].id);
+        // The window found each age from the copies of its last frame. A request can come after newer data
+        // arrived, and then the panel shows that data. The age of the earlier data has no meaning beside it.
+        const auto replaced = [&](const std::string& panel, std::int64_t step) {
+            const auto shown = std::find_if(f.panels.begin(), f.panels.end(),
+                                            [&](const auto& data) { return data->panel == panel; });
+            if (shown == f.panels.end()) return false;
+            bool newer = false;
+            for (const auto& source : (*shown)->sources) {
+                if (!source.step) continue;
+                if (*source.step == step) return false;
+                newer = newer || *source.step > step;
+            }
+            return newer;
+        };
+        for (auto it = late.begin(); it != late.end();) it = replaced(it->first, it->second.step) ? late.erase(it) : std::next(it);
         for (const auto& data : f.panels) {
             m.u64(data->generation);
             m.u64(data->error.code == caliper_codes::kResolveBusy);
