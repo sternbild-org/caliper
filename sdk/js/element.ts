@@ -36,13 +36,17 @@ import type { LinkAxis, LiveView, ViewHost } from './views/base.js';
 import { HeatmapView } from './views/heatmap.js';
 import { HistogramView } from './views/histogram.js';
 import { RunBar } from './controls/run.js';
-import { toggle } from './views/base.js';
+import { FOLLOW_TITLE, LOG_COUNTS_TITLE, LOG_Y_TITLE, PLAY_LABEL, ROTATE_TITLE, toggle } from './views/base.js';
 import { Picker } from './views/picker.js';
 import { PointsView } from './views/points.js';
 import { SeriesView } from './views/series.js';
 import { hasAdapter, mountWasm, resolveWasmBase, wasmKinds, type WasmHandle } from './wasm.js';
 import { factsInfo, type ViewFacts } from './views/info.js';
 import { C, FONT_MONO, FONT_TEXT, fmt } from './views/theme.js';
+
+const OBSERVED_ATTRIBUTES = [
+  'src', 'view', 'kind', 'height', 'renderer', 'run-controls', 'link', 'details', 'wasm-base', 'no-scrubber',
+] as const;
 
 const enum RendererMode {
   Default = 'auto',
@@ -121,7 +125,7 @@ const HOVER_MS = 1000 / 30;
 
 export class CaliperView extends HTMLElement {
   static get observedAttributes(): string[] {
-    return ['src', 'view', 'kind', 'height', 'renderer', 'run-controls', 'link', 'details', 'wasm-base', 'no-scrubber'];
+    return [...OBSERVED_ATTRIBUTES];
   }
 
   private sourceProp: StreamClient | null = null;
@@ -492,7 +496,7 @@ export class CaliperView extends HTMLElement {
     p.body.append(p.wasm, p.overlay, p.tip, p.msg);
     p.details.hidden = true;
     p.scrubBtn.type = 'button';
-    p.scrubBtn.textContent = 'Play';
+    p.scrubBtn.textContent = PLAY_LABEL;
     p.scrubBtn.addEventListener('click', () => {
       if (this.client instanceof ReplaySource) this.client.togglePlay();
     });
@@ -715,8 +719,8 @@ export class CaliperView extends HTMLElement {
     if (!handle.setToggle || (kind !== 'series' && kind !== 'histogram')) return;
     const set = (name: string) => (on: boolean) => handle.setToggle?.(name, on);
     const host = { tools: this.parts.tools };
-    this.wasmToggles.set('log', toggle(host, 'log', kind === 'series' ? 'Log scale for y' : 'Log scale for counts', false, set('log')));
-    if (kind === 'series') this.wasmToggles.set('follow', toggle(host, 'follow', 'Follow the newest values', true, set('follow')));
+    this.wasmToggles.set('log', toggle(host, 'log', kind === 'series' ? LOG_Y_TITLE : LOG_COUNTS_TITLE, false, set('log')));
+    if (kind === 'series') this.wasmToggles.set('follow', toggle(host, 'follow', FOLLOW_TITLE, true, set('follow')));
   }
 
   /**
@@ -729,7 +733,7 @@ export class CaliperView extends HTMLElement {
     const have = this.wasmToggles.get('rotate');
     if (facts.dims === 3 && !have) {
       const handle = this.wasm;
-      this.wasmToggles.set('rotate', toggle({ tools: this.parts.tools }, 'rotate', 'Turn the view slowly; any drag stops it', false,
+      this.wasmToggles.set('rotate', toggle({ tools: this.parts.tools }, 'rotate', ROTATE_TITLE, false,
         (on) => handle.setToggle?.('rotate', on)));
     } else if (facts.dims !== 3 && have) {
       have.el.remove();
@@ -807,7 +811,7 @@ export class CaliperView extends HTMLElement {
     p.scrub.hidden = false;
     p.scrubRange.max = String(steps.length - 1);
     p.scrubRange.value = String(replay.stepIndex);
-    p.scrubBtn.textContent = replay.playing ? 'Pause' : 'Play';
+    p.scrubBtn.textContent = replay.playing ? 'Pause' : PLAY_LABEL;
     p.scrubStep.textContent = `step ${replay.currentStep} / ${steps[steps.length - 1]}`;
   }
 
