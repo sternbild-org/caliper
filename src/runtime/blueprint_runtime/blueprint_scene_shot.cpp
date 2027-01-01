@@ -48,8 +48,11 @@ SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
     std::vector<std::string> marks;
     apply_annotation_marks(view, scene, scene_annotation_marks(panel, annotations()), &marks);
     auto draw = [&] {
-        return view.render(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
-                           1.0f, 0xff161616u, &why);
+        if (!view.render(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+                         1.0f, 0xff161616u, &why)) return false;
+        if (!view.compiling() && view.has_target()) return true;
+        why = "The scene has no complete picture.";
+        return false;
     };
     if (mode == SceneShotMode::check) {
         for (int f = 0; f < 3; ++f) {

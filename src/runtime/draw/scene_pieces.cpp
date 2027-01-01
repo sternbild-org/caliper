@@ -259,8 +259,8 @@ const cs::Piece* ScenePieces::library_piece(const std::string& name) { return ca
 
 bool ScenePieces::ready(caliper_gfx::Backend& backend, const caliper_gfx::ProgramDesc* programs) {
 #if defined(CALIPER_SCENE_COMPILER)
-    if (backend.scenes->interactive && backend.compile_device()) {
-        return scene_compiler(backend)->prepare_scene([&] {
+    if (auto* compiler = draw_compiler(backend)) {
+        return compiler->prepare_scene([&] {
             std::vector<SceneTicket> requests;
             // The tree uses nine shapes. Blueprint entities also substitute surface and path.
             for (const char* name : {"points", "lines", "arrows", "boxes", "mesh", "image",
@@ -269,7 +269,7 @@ bool ScenePieces::ready(caliper_gfx::Backend& backend, const caliper_gfx::Progra
                     requests.push_back(DrawRuntime::request_shape(backend, *piece));
             }
             return requests;
-        }, programs);
+        }, programs, backend.scenes->interactive);
     }
 #else
     (void)backend;

@@ -720,6 +720,10 @@ bool PointsScene::render(uint32_t width, uint32_t height, float pixel_scale, uin
 uint64_t PointsScene::imgui_texture() const { return color_ ? gfx_.imgui_texture_id(color_) : 0; }
 
 bool PointsScene::read_pixels(std::vector<uint8_t>* rgba, std::string* why) {
+    if (compiling()) {
+        if (why) *why = "Compiling shaders";
+        return false;
+    }
     if (!color_) {
         if (why) *why = "no render target yet";
         return false;

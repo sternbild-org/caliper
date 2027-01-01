@@ -176,6 +176,7 @@ CommandResult CommandQueue::decide(const std::string& id, bool allow, bool reiss
 }
 
 CommandResult CommandQueue::synchronous(Item item) {
+    item.synchronous = true;
     std::size_t position = 0;
     auto result = enqueue(std::move(item), &position);
     if (position) drain(position);
@@ -285,6 +286,13 @@ std::size_t CommandQueue::drain(std::size_t max) {
             std::unique_lock<std::mutex> lock(mutex_);
             // After the start of a close only replies and close requests wait here.
             if (items_.empty()) break;
+            // A suspended read still occupies its queue slot. New commands can pass it.
+            if (items_.front().ready) {
+                const auto next = std::find_if(items_.begin(), items_.end(),
+                    [](const Item& i) { return !i.ready || i.ready->load(); });
+                if (next == items_.end()) break;
+                std::rotate(items_.begin(), next, std::next(next));
+            }
             if (items_.front().barrier && frame_ready_) {
                 // A renderer callback can submit work. Only this drain can remove the front.
                 const auto origin = items_.front().invocation.origin;
@@ -313,8 +321,25 @@ std::size_t CommandQueue::drain(std::size_t max) {
             const auto control = item.invocation.stream_control;
             const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
             const bool read = descriptor && descriptor->effect == CommandEffect::read;
-            auto result = item.kind == Kind::approve ? registry_.dispatch_approval(item.approval, item.reissue)
-                                                     : registry_.dispatch(std::move(item.invocation));
+            CommandResult result;
+            if (item.resume) {
+                item.ready->store(false);
+                if (auto answer = item.resume()) {
+                    result = std::move(*answer);
+                    item.resume = {};
+                }
+            } else if (item.kind == Kind::approve) {
+                result = registry_.dispatch_approval(item.approval, item.reissue);
+            } else {
+                if (frame_ready_ && read && !item.synchronous) current_read_ = &item;
+                result = registry_.dispatch(std::move(item.invocation));
+                current_read_ = nullptr;
+            }
+            if (item.resume) {
+                std::lock_guard lock(mutex_);
+                (closing_ ? refused_ : items_).push_back(std::move(item));
+                continue;
+            }
             for (auto& edit : item.edits) {
                 if (!result.ok) break;
                 const auto origin = edit.origin;

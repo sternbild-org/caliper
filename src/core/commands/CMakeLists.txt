@@ -29,6 +29,7 @@ caliper_builder_add_tests(commands
         tests/test_journal.cpp
         tests/test_registry.cpp
         tests/test_queue.cpp
+        tests/test_frame_read.cpp
         tests/test_command_table.cpp
         tests/test_worked.cpp
         tests/test_permissions.cpp

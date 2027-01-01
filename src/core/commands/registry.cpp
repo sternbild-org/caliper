@@ -745,6 +745,30 @@ CommandResult CommandRegistry::run(std::unique_lock<std::recursive_mutex>& lock,
         if (queue_) lock.unlock();
         CommandOutput out = call(entry, inv, false, approved, allowed_by);
         if (queue_) lock.lock();
+        if (out.read) {
+            if (!queue_ || !queue_->can_suspend_read() || entry.descriptor.effect != CommandEffect::read)
+                return CommandResult::failure(inv.id, Error(caliper_codes::kCommandBusy,
+                    "Submit the read to the frame queue."));
+            auto& item = *queue_->current_read_;
+            item.invocation = inv;
+            item.ready = out.read->ready;
+            item.resume = [this, command = inv, allowed_by, read = std::move(out.read)]() mutable
+                -> std::optional<CommandResult> {
+                HandlerScope scope;
+                CommandOutput reply;
+                try {
+                    auto next = read->resume();
+                    if (!next) return std::nullopt;
+                    reply = std::move(*next);
+                } catch (...) {
+                    reply = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed,
+                        "The display could not finish " + command.name + ".", command.name));
+                }
+                std::lock_guard guard(mutex_);
+                return complete(command, commands_.at(command.name), allowed_by, std::move(reply));
+            };
+            return {};  // The drain keeps the promise and consumes the result of resume().
+        }
         // The row promises its result in this drain turn, and its callers
         // read that result from the response. They would not follow a job.
         if (out.start && entry.descriptor.job == JobUse::never)

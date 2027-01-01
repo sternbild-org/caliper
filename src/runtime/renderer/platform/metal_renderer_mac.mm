@@ -227,6 +227,7 @@ public:
         events_ = [NSMutableDictionary dictionary];
         pass_desc_ = [MTLRenderPassDescriptor new];
         gfx_ = caliper_gfx::make_metal_backend((__bridge void*)device_, (__bridge void*)queue_);
+        if (gfx_) gfx_->scenes->interactive = mode == CANVAS_WINDOW;
         canvas_ready_ = true;
         return true;
     }
