@@ -264,13 +264,20 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
             changed.extend(_mod._clear_over_budget_warnings())
         else:
             changed.extend(_mod._update_over_budget())
-        _mod._set_active()
+        items = _finish_update(changed)
         if _mod._load_log.enabled:
             _mod._load_log.checkpoint(_mod._PROGS, step)
             _mod._load_log.cadence(step, cad.n or cad.n_min(), cad.cost_s(), is_pass, taken,
                                    state["pass"] == nxt)
-        items = [p.item() for p in dict.fromkeys(changed)]
     _mod._notify(items)
+
+
+def _finish_update(changed):
+    """Release unused hooks under the program lock before listeners can see the new state."""
+    from . import _programs as _mod
+
+    _mod._set_active()
+    return [p.item() for p in dict.fromkeys(changed)]
 
 
 def _apply_runtime_stop(p: _Program, status: dict) -> bool:
@@ -476,7 +483,7 @@ class PausedPrograms:
                     outputs = [(p, _mod._outputs(_mod._STATE["rt"], p))]
                 else:
                     continue
-                items = [program.item() for program in dict.fromkeys(changed)]
+                items = _finish_update(changed)
                 if outputs:
                     _mod._OUTPUT_DRAINING = True
             if outputs:
