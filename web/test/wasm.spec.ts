@@ -13,12 +13,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE } from '../../sdk/js/env.gen.js';
 import { decode, encode } from '../../sdk/js/protocol/codec.js';
-import { CLOSE, KIND_IDS, LIMITS, PROTOCOL_MINOR_3_2, type Message, type SubscribeMsg } from '../../sdk/js/protocol/messages.js';
+import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
 import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
 import { testModule } from '../../tests/interface/browser_module/files.js';
 import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from '../../tests/support/browser/producer.js';
-import { afterAttach, SESSION_LISTS } from '../../tests/support/browser/session_lists.js';
+import { afterAttach, HUB_WELCOME, POINT_VIEW, SESSION_LISTS } from '../../tests/support/browser/session_lists.js';
 import { decodePng, drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 
 const FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
@@ -250,6 +250,8 @@ for (const [reason, code, state] of [
   });
 }
 
+type Message = Parameters<typeof encode>[0];
+
 // The module sends its response, if any, in the message callback. Inspect just those frames.
 async function exchange(page: Page, ...messages: Message[]) {
   const sent = await page.evaluate((frames) => {
@@ -273,9 +275,7 @@ const hubTest = test.extend<{ openHub: (session?: string) => Promise<void> }>({
     try {
       await use(async (session) => {
         await mountDirectSocket(page, `${site.origin}/`, session);
-        const sent = await exchange(page, {
-          type: 'welcome', role: 'hub', capabilities: [], minor: PROTOCOL_MINOR_3_2, session: null,
-        });
+        const sent = await exchange(page, HUB_WELCOME);
         expect(sent).toEqual([]);
       });
     } finally {
@@ -297,13 +297,12 @@ for (const { name, requested, sessions, attach } of SESSION_LISTS)
 
 hubTest('direct WebAssembly subscribes again when the session changes', async ({ page, openHub }) => {
   await openHub();
-  const kind = KIND_IDS.points;
-  const view = 'cloud';
-  const views = (session: string): Message => ({ type: 'views', session, views: [{ id: 1, name: view, kind, sources: [] }] });
+  const { kind, name: view } = POINT_VIEW;
+  const views = (session: string): Message => ({ type: 'views', session, views: [POINT_VIEW] });
   const subscribe = async (...lists: Message[]) => {
     const sent = await exchange(page, ...lists);
     expect(sent).toEqual([expect.objectContaining({ type: 'subscribe', view })]);
-    return (sent[0] as SubscribeMsg).sub;
+    return (sent[0] as Extract<Message, { type: 'subscribe' }>).sub;
   };
   const draw = async (sub: number, seq: number) => {
     await exchange(page, { type: 'snapshot', view, sub, kind, seq, stamp_ns: seq, data_view: {},

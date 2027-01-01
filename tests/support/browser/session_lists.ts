@@ -1,5 +1,8 @@
 // Both clients use the same lists and expected session choices.
-import type { Message } from '../../../sdk/js/protocol/messages.js';
+import { KIND_IDS, PROTOCOL_MINOR_3_2, type Message } from '../../../sdk/js/protocol/messages.js';
+
+export const HUB_WELCOME: Message = { type: 'welcome', role: 'hub', capabilities: [], minor: PROTOCOL_MINOR_3_2, session: null };
+export const POINT_VIEW = { id: 1, name: 'cloud', kind: KIND_IDS.points, sources: [] };
 
 type Entry = Extract<Message, { type: 'sessions' }>['sessions'][number];
 
