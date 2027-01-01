@@ -1855,7 +1855,12 @@ TEST_CASE("programs: a drag that starts while a click's pick is in flight moves 
     CHECK(orbit_numbers(*view) != pressed);   // the first point moved the camera
     for (int k = 2; k <= 30; ++k) in.move(x + float(k), y);
     in.button(2, false);
-    for (int k = 0; k < 8; ++k) in.frame();
+    // The click can finish before the drag starts or after it ends.
+    for (;;) {
+        REQUIRE(p.rt->scene_gesture("world", nullptr, &pending));
+        if (!pending) break;
+        in.frame();
+    }
     REQUIRE(pick_events(p) == 1);   // the click's, and none of the drag
     CHECK(p.pick_event()->fields.value("item", std::uint32_t(0xffffffffu)) == item);
     CHECK(orbit_numbers(*view) != pressed);

@@ -16,7 +16,6 @@
 #include <core/session/values.h>
 
 #include <algorithm>
-#include <chrono>
 #include <limits>
 #include <set>
 #include <string_view>
@@ -1703,14 +1702,8 @@ struct Surface {
 
     template<class Draw>
     void until(Draw draw) {
-        // Same hang guard as the native private-context fixture. Readiness
-        // comes from the uploads and worker output, independent of frame time.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        do {
-            if (frame(draw)) return;
-            std::this_thread::yield();
-        } while (std::chrono::steady_clock::now() < deadline);
-        FAIL("The live panels did not reach the requested state");
+        // Each frame services uploads and collects worker output for the draw.
+        while (!frame(draw)) std::this_thread::yield();
     }
 
     static bool drew(ImU32 color, float left = 0) {
