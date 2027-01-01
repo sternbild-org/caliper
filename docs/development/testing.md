@@ -731,6 +731,8 @@ The finite slice tests in `web/test/ui_parity.spec.ts` control the browser clock
 
 The live step and slider tests in `web/test/blueprint-programs.spec.ts` hold a snapshot reply until the panel reports Held. The page shares the current request through `refresh()`. The tests check receipt of the reply while the same draw is still on hold. Then they let the browser resume the draw.
 
+When eviction moves the cursor to the first retained step, the page requests that step again. The cursor test waits for both panels to draw that reply before it clicks Follow Live. Thus the reply for the held step cannot count as the reply for Follow Live.
+
 Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
 The browser tests that draw on the backend of the module and read its targets need the test build of the module. Run `python3 tools/package/build_wasm.py --tests` for them. The test build links the objects of the module with the sources in `tests/interface/browser_module/`, and it stays in the folder `tests` of the module's build folder. Without it, these tests skip with the reason, and in CI they fail.
