@@ -31,6 +31,7 @@ The Caliper JS page and widget modules ship with Caliper Py. The WebAssembly bui
 
 #### Server Addresses
 
+<!-- by hand: The server builds these addresses at run time. No declaration maps each route to its access rule. -->
 | Address | Serves | Token |
 |---|---|---|
 | `http://127.0.0.1:<port>/?token=<token>` | The viewer page: every view of the stream in a grid | Not needed. The page reads it from its own link |

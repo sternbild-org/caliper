@@ -509,7 +509,7 @@ python tools/ci/check_reach.py inventory build/linux --profile linux --write
 python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender --write
 python tools/ci/check_reach.py inventory cmake-build-release --profile release --cpu-build build/linux --write
 python tools/docs/bound_tables.py --write
-python tools/docs/bound_tables.py --check --base origin/main
+python tools/docs/bound_tables.py --check
 ```
 
 ## Local Test Selection
