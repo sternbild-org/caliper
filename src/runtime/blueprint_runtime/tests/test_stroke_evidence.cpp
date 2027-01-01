@@ -8,17 +8,24 @@
 #include "compute/live/live_source.h"
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
 #include "runtime/ui/control_press.h"
+#include "support/headless_landing_ui.h"
 
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
 #include <core/session/evaluation_frame.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
+#include <core/session/session.h>
 #include <core/session/values.h>
+
+#include <doctest/doctest.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <chrono>
 #include <limits>
 #include <set>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -167,6 +174,70 @@ TEST_CASE("Stroke Evidence finds the bindings of each version that a saved works
             CHECK_FALSE(Bindings::from(unknown));
         }
     }
+}
+
+TEST_CASE("Stroke Evidence reports only the first unsupported pin of a complete group") {
+    auto bp = instrument(true);
+    REQUIRE(Bindings::from(bp));
+    // The demo pins the last supported version of each piece.
+    for (auto& program : bp.programs) ++program.piece->version;
+    const auto& first = bp.programs.front();
+    UnsupportedPin mismatch;
+    REQUIRE_FALSE(Bindings::from(bp, &mismatch));
+    CHECK(mismatch.panel == *first.panel);
+    CHECK(mismatch.pin == first.piece->name + " v" + std::to_string(first.piece->version));
+
+    // Other instruments can reuse these pieces without the complete group.
+    bp.programs.pop_back();
+    CHECK_FALSE(Bindings::from(bp, &mismatch));
+    CHECK(mismatch.panel.empty());
+    CHECK(mismatch.pin.empty());
+}
+
+TEST_CASE("Stroke Evidence names the unsupported pin on the affected panel after a piece update") {
+    using exemplar_test::invoke_ok;
+    const auto workspace = blueprint_test::fresh_dir("stroke-pin");
+    exemplar_test::copy_pieces_dir(CALIPER_EXAMPLES_DIR "/mnist", workspace);
+    auto session = exemplar_test::open_test_session(workspace, true);
+    invoke_ok(*session, "blueprint.new");
+    invoke_ok(*session, "blueprint.set_text", {{"text", instrument_text()}});
+
+    HeadlessLandingUi ui;
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures, true);
+    runtime.set_isolated(workspace, true);
+    const auto draw = [&] {
+        const auto frame = session->publish_frame();
+        REQUIRE(frame->blueprint);
+        runtime.set_blueprint(frame->blueprint->resolved);
+        runtime.set_frame_snapshot(frame->blueprint, frame->page);
+        runtime.set_evaluations(frame->graph->evaluations, [](cb::EvaluationChange) {});
+        ui.frame([&] {
+            ImGui::Begin("Stroke Evidence");
+            runtime.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), house_blueprint_look());
+            ImGui::End();
+        });
+    };
+    draw();
+    REQUIRE(runtime.stroke_controller());
+    const std::string name = "pool_and_channel_detail";
+    auto piece = invoke_ok(*session, "piece.show", {{"name", name}, {"from", "workspace"}}).at("piece");
+    const auto base = piece.at("version");
+    piece.erase("version");
+    piece.erase("hash");
+    const auto saved = invoke_ok(*session, "piece.update", {{"base_version", base}, {"piece", piece}});
+    draw();
+    REQUIRE_FALSE(runtime.stroke_controller());
+    const auto notice = runtime.panel_notice("pool_inspector");
+    CAPTURE(notice);
+    CHECK(notice.find("Unsupported pin") != std::string::npos);
+    CHECK(notice.find(name + " v" + saved.at("version").dump()) != std::string::npos);
+    CHECK(runtime.panel_notice("draw_pad").empty());
+
+    invoke_ok(*session, "history.undo");
+    draw();
+    CHECK(runtime.stroke_controller());
+    CHECK(runtime.panel_notice("pool_inspector").empty());
 }
 
 TEST_CASE("Live Stroke Evidence selects one complete publication or an older legacy pair") {

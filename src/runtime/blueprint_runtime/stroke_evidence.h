@@ -20,6 +20,11 @@ namespace caliper_host { class BlueprintRuntime; }
 
 namespace caliper_host::stroke {
 
+struct UnsupportedPin {
+    std::string panel;
+    std::string pin;
+};
+
 struct Bindings {
     using Lane = caliper_builder::AcceptedEvaluations::Lane;
     Lane full, scores;
@@ -29,7 +34,8 @@ struct Bindings {
     std::string pad, evidence;
     std::map<std::string, std::string> programs;
 
-    static std::optional<Bindings> from(const caliper_builder::blueprint::Blueprint& bp);
+    static std::optional<Bindings> from(const caliper_builder::blueprint::Blueprint& bp,
+                                        UnsupportedPin* unsupported = nullptr);
 };
 
 struct Full {
