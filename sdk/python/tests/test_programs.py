@@ -736,24 +736,27 @@ def stop(name):
 def close(first=port.close):
     if order:
         ready.wait()
-    signalled.set()
     stop(stop_close)
+    signalled.set()
     if not stop_wait:
         closing.set()
     first()
 
-def wake(first=server._wake_end, hold=threading.Event().wait):
+def wake(first=server._wake_end):
     first()
     if order == "signal first" and not ready.is_set():
         ready.set()
-        hold()                                      # the signal of the close ends it
+        signalled.wait()
 
 def ended(wait=server._ended.wait):
-    if stop_wait and signalled.is_set() and not closing.is_set():
-        closing.set()
-        stop(stop_wait)
     if order == "wait first":
         ready.set()
+    if stop_wait and not closing.is_set():
+        # A signal can reach a worker or arrive before the main thread blocks.
+        # In either case the event wakes the main thread to handle the signal.
+        signalled.wait()
+        closing.set()
+        stop(stop_wait)
     wait()
 
 class Last:
