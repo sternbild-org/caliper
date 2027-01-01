@@ -290,7 +290,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `blueprint_max_description_chars` | `4096` | None | Maximum character length of a blueprint instrument description. | Blueprint format bound in src/core/blueprint/blueprint.h. |
 | `blueprint_max_sql_chars` | `65536` | None | Maximum character length of an inline SQL query in a blueprint source. | 64 KiB SQL text bound that matches loader_max_sql_bytes in blueprint.h. |
 | `blueprint_max_text_chars` | `16384` | None | Maximum character length of static text inside a blueprint text panel. | Blueprint format bound in src/core/blueprint/blueprint.h. |
-| `blueprint_max_string_chars` | `65536` | None | Maximum character length of any single string value inside a blueprint. | Blueprint format bound in src/core/blueprint/blueprint.h. |
+| `blueprint_max_string_chars` | `65536` | None | Maximum length of a blueprint string in characters. The interface source in piece.files.ui uses piece_ui_source_max in bytes instead. | Blueprint format bound in src/core/blueprint/blueprint.h. |
 | `blueprint_max_safe_integer` | `9007199254740991` | None | Largest exact integer accepted in blueprint JSON and TOML fields. | IEEE 754 binary64 exact integer ceiling (2^53 minus 1) in blueprint.h. |
 | `blueprint_max_diagnostics` | `256` | None | Maximum diagnostic records collected in one blueprint validation report. | Bounds validation error output in src/core/blueprint/blueprint.h. |
 | `blueprint_max_history_steps` | `65536` | None | Maximum step history depth requested on a blueprint source or window step. | Blueprint format bound in src/core/blueprint/blueprint.h. |

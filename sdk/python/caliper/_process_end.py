@@ -3,7 +3,7 @@
 import sys
 
 import caliper
-from caliper import _platform
+from caliper import _convert, _platform
 from caliper._route_registry import ROUTES as _ROUTES
 
 
@@ -64,6 +64,11 @@ def _exit() -> None:
             finally:
                 if server is not None:
                     server.abort()     # Ctrl-C can interrupt an earlier close
+                # Event destructors need torch intact. Only exit ends the retained scenes.
+                _convert.finish_uploads()
+                scenes = sys.modules.get(__package__ + "._scene_state")
+                if scenes is not None:
+                    scenes.forget_all()
             break
         except KeyboardInterrupt as e:
             interrupt = e

@@ -1,5 +1,7 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/demo_open.h"
+#include "app/builder/demo_files.h"
+#include "core/jobs/job_control.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/workspace/workspace_files.h"
 #include "protocol/base/sha256.h"
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <stdexcept>
 #include <utility>
 
 namespace caliper_host {
@@ -26,6 +29,65 @@ void replace_all(std::string& text, const std::string& from, const std::string& 
     }
 }
 }  // namespace
+
+JobSystem::Submission DemoPreparation::start(JobSystem& jobs, const BuiltInDemo& demo, const std::string& root,
+                                              const std::string& instrument, const std::string& stream,
+                                              bool mnist_script) {
+    instrument_ = instrument;
+    stream_ = stream;
+    mnist_script_ = mnist_script;
+    if (opening() && demo_id_ == demo.id) return {job_, {}};
+    discard(jobs);
+    auto result = std::make_shared<PreparedDemo>();
+    // A worker exception or a cleared tray entry must never publish a partial result.
+    result->error = "The demo files could not be prepared.";
+    result->demo = demo;
+    auto prepare = [result, root](cb::JobControl* control) {
+        auto note = [&](const std::string& event, const std::string& detail) {
+            result->notes.emplace_back(event, detail);
+        };
+        auto skip = [&](const std::string& path) { note("demo update skipped", path); };
+        std::string error;
+        if (materialize_demo_workspace(result->demo, root, &result->workspace, &error, skip, note, control) &&
+            prepare_demo_launch(result->demo, result->workspace, &result->capture, &error)) {
+            result->error.clear();
+            return cb::EndReason::normal;
+        }
+        if (control->cancelled()) {
+            result->error.clear();
+            result->cancelled = true;
+            return cb::EndReason::cancelled;
+        }
+        // The host job system reports the failure in the Jobs tray.
+        if (!error.empty()) result->error = std::move(error);
+        throw std::runtime_error(result->error);
+    };
+    auto submission = jobs.submit(demo.title, HostJob{std::make_shared<cb::JobControl>(), std::move(prepare)});
+    if (submission.refusal.empty()) {
+        job_ = submission.id;
+        demo_id_ = demo.id;
+        result_ = std::move(result);
+    }
+    return submission;
+}
+
+const PreparedDemo* DemoPreparation::finished(const JobSystem& jobs) const {
+    return opening() && !jobs.is_running(job_) ? result_.get() : nullptr;
+}
+
+std::optional<PreparedDemo> DemoPreparation::take(const JobSystem& jobs) {
+    if (!finished(jobs)) return {};
+    auto result = std::exchange(result_, {});
+    result->instrument = std::move(instrument_);
+    result->stream = std::move(stream_);
+    result->mnist_script = mnist_script_;
+    return std::move(*result);
+}
+
+void DemoPreparation::discard(JobSystem& jobs) {
+    if (opening()) jobs.request_cancel(job_);
+    result_.reset();
+}
 
 bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
                          cb::blueprint::Blueprint* capture, std::string* error) {

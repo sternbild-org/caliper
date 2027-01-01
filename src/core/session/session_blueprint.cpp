@@ -935,10 +935,10 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         auto digest = request.approved_digest ? std::make_optional(*request.approved_digest) : std::nullopt;
         return std::make_tuple(
             std::move(draft), owner.ws(), inv.args, inv.origin, str_arg(inv.args, cmd::InstrumentSaveArgs::kId),
-            owner.options.scope_instrument_evaluations, overwrite, digest, diagnostic, std::move(saved));
+            owner.options.scope_instrument_evaluations, overwrite, inv.instrument_save_copy, digest, diagnostic, std::move(saved));
     };
     return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
-        auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
+        auto [draft, root, a, origin, requested, scope, overwrite, copy, digest, diagnostic, saved_blueprint] = std::move(values);
         if (!draft) return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
         std::error_code lock_error;
         caliper_workspace::WorkspaceLock workspace_lock(root, lock_error, {}, true, &control);
@@ -968,10 +968,18 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         std::string manifest_id = str_arg(a, cmd::InstrumentSaveArgs::kManifestId);
         // A new local manifest starts at its initial version. Preserve an existing version.
         std::string version = "0.1.0";
+        // An overwrite keeps the target guide. A new instrument has no guide.
+        std::string guide;
         if (target.manifest) {
             ManifestInfo old = manifest_info(*target.manifest, manifest.u8string());
             if (!old.error && !old.version.empty()) version = old.version;
             if (!named && !old.error) manifest_id = old.id;
+            guide = std::move(old.guide);
+        } else if (copy && draft->instrument_id) {
+            // The edited blueprint has no guide. Read the original under the same workspace lock.
+            // A manifest that cannot be read gives no guide, and the copy still keeps the edits.
+            const auto& source = *draft->instrument_id;
+            guide = read_manifest(root, root / "instruments" / source / (source + ".caliper.toml")).guide;
         }
         if (manifest_id.empty()) manifest_id = manifest_id_for(id);
         if (Error e = check_manifest_id(root / "instruments", manifest_id, id, named ? "args.manifest_id" : "args.id"))
@@ -985,7 +993,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         const std::string name = saved_blueprint.instrument.title.value_or(id);
         if (touches_protected_file(blueprint_file.u8string()) || touches_protected_file(manifest.u8string()))
             return fail(caliper_codes::kInstrumentWriteFailed, "A saved instrument file is protected.", id);
-        const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml");
+        const auto manifest_data = manifest_text(manifest_id, name, version, summary, id + ".blueprint.toml", guide);
         if (!control.commit()) return CommandOutput{};  // Publication can create or replace files.
         if (!exists) {
             const SavedInstrument files{id, manifest_id, manifest_data, id + ".blueprint.toml", text};

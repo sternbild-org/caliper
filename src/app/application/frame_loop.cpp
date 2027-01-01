@@ -121,11 +121,17 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (glfwWindowShouldClose(window_)) {
+            next_workspace_ = {};
+#if CALIPER_WITH_BUILDER
+            demo_preparation_ = {};  // The session requests shutdown of the host jobs.
+#endif
             session_->begin_close({caliper_builder::EndReason::shutdown, "Caliper App closed."});
             if (session_->closed() && !loader_->close_processes_for_quit() && !recent_updates_pending()) break;
-        } else if (next_workspace_ && session_->closed()) {
-            auto open = std::exchange(next_workspace_, {});
-            open();
+        } else if (next_workspace_) {
+#if CALIPER_WITH_BUILDER
+            demo_preparation_.discard(caliper_host::host_job_system());
+#endif
+            if (session_->closed()) next_workspace_.apply();
         }
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
@@ -245,6 +251,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             pending_project_.clear();
             open_project_now(folder, pending_project_from_);
         }
+#if CALIPER_WITH_BUILDER
+        if (!next_workspace_ && !glfwWindowShouldClose(window_)) finish_demo_preparation();
+#endif
         // The app opens the default workspace only when something first
         // needs it; it goes on the recent list then.
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
@@ -360,7 +369,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             std::any_of(demo_runs_cache_.begin(), demo_runs_cache_.end(), [&](const auto& run) {
                 return run.id == live_managed_run_ && demo_run(run);
             });
-        const bool mnist_attachment = mnist_project && live_.attached() && (stream_demo_ || managed_mnist);
+        const bool demo_attachment = live_.attached() && (stream_demo_ || managed_mnist);
         const auto latest_demo_run = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(), demo_run);
         const bool starting_demo = !stream_demo_ && latest_demo_run != demo_runs_cache_.rend() &&
             latest_demo_run->state == "starting" && latest_demo_run->id != live_managed_run_;
@@ -390,8 +399,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     failure = caliper_builder::run_failure(run).app;
         const char* demo_state = starting_demo ? "starting" : demo_not_started ? caliper::kRunNotStarted
             : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
-        caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
-                                           demo_state, std::move(failure), &step_rate_);
+        caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, demo_attachment,
+                                           demo_state, std::move(failure), &step_rate_, loader_.get());
         // The providers copied the data of this frame. A command of the next frame that publishes before them has this
         // data and what follows from it here: the marks of the tabs and the late panels.
         sync_alive_host();
@@ -528,7 +537,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     }
                 } else {
                     run_preview.script = live_.status().script;
-                    if (mnist_attachment && stream_demo_) {
+                    if (mnist_project && demo_attachment && stream_demo_) {
                         run_preview.workspace = project_name();
                         run_preview.instrument = home_instrument_title_;
                         ctx.reopen_run_workspace = [this] { show_open_workspace(); };
@@ -682,7 +691,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 
         bool opening_project = !pending_demo_launch_id_.empty();
 #if CALIPER_WITH_BUILDER
-        opening_project |= active_demo_ && session_->opening();
+        // A save question shows over the document that it asks about, not over the progress cover.
+        opening_project |= next_workspace_.opening_demo(demo_preparation_.opening() && !save_prompt_.waiting()) ||
+                           (active_demo_ && session_->opening());
 #endif
         blueprint_page_->draw_opening(opening_project,
                                       demo_open_inflight_ || (!pending_blueprint_open_.empty() && pending_blueprint_source_.origin == "ui"),

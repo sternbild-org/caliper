@@ -13,6 +13,12 @@
 
 namespace caliper_ui {
 
+int check_column_index(lua_State* state, double value, const char* key, const char* fn_name, int max_index) {
+    if (!std::isfinite(value) || std::floor(value) != value || value < 1.0 || value > max_index)
+        luaL_error(state, "%s '%s' column index must be an integer in 1..%d", fn_name, key, max_index);
+    return static_cast<int>(value);
+}
+
 UiColumnRef parse_optional_column_ref(
     lua_State* state,
     int tbl,
@@ -26,9 +32,7 @@ UiColumnRef parse_optional_column_ref(
         if (t == LUA_TNUMBER) {
             const double d = lua_tonumber(state, -1);
             lua_pop(state, 1);
-            if (!std::isfinite(d) || std::floor(d) != d || d < 1.0 || d > static_cast<double>(limits::kTableColumnsMax))
-                luaL_error(state, "%s '%s' column index must be an integer in 1..%zu", fn_name, key, limits::kTableColumnsMax);
-            out.index_1based = static_cast<int>(d);
+            out.index_1based = check_column_index(state, d, key, fn_name, limits::kTableColumnsMax);
             return out;
         }
         if (t == LUA_TSTRING) {

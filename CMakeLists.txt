@@ -966,6 +966,7 @@ add_executable(caliper
     src/app/application/ui_drivers.cpp
     src/app/application/window_input.h
     src/app/application/workspace.cpp
+    src/app/application/workspace_change.h
     ${CALIPER_LANDING_SOURCES}
     src/app/builder/instrument_actions.cpp
     src/app/builder/save_prompt.cpp

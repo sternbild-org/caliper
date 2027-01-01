@@ -1,5 +1,6 @@
 #include "app/builder/demo_files.h"
 
+#include "core/jobs/job_control.h"
 #include "core/workspace/workspace_files.h"
 #include "protocol/net/json.h"
 #include "protocol/base/sha256.h"
@@ -329,7 +330,8 @@ void resolve_demo_removals(const fs::path& root, const fs::path& workspace, cons
 
 static bool publish_demo_files(const fs::path& source, const fs::path& demos_root, const fs::path& workspace,
                                const DemoFiles& bundle, std::string* error,
-                               const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note) {
+                               const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note,
+                               caliper_builder::JobControl* control) {
     using namespace caliper_workspace;
     const auto& [files, folders] = bundle;
     auto fail = [&](const fs::path& path, const std::error_code& ec) {
@@ -341,8 +343,10 @@ static bool publish_demo_files(const fs::path& source, const fs::path& demos_roo
     };
     if (auto ec = ensure_directory(demos_root, workspace)) return fail(workspace, ec);
     std::error_code ec;
-    WorkspaceLock lock(demos_root, ec, workspace);
+    WorkspaceLock lock(demos_root, ec, workspace, true, control);
     if (ec) return fail(workspace, ec);
+    // After the first change the worker must finish the bundle and its digest list together.
+    if (control && !control->commit()) return false;
     // Whatever way this update ends, no empty staging folder stays behind in instruments/.
     struct StagingGuard {
         const fs::path& root;
@@ -520,12 +524,14 @@ static bool publish_demo_files(const fs::path& source, const fs::path& demos_roo
 
 bool materialize_demo_workspace(const BuiltInDemo& demo, const std::string& demos_root,
                                 std::string* workspace_out, std::string* err,
-                                const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note) {
+                                const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note,
+                                caliper_builder::JobControl* control) {
+    if (control && control->cancelled()) return false;
     DemoFiles bundle;
     if (!collect_demo_files(demo, demos_root, bundle, err)) return false;
     // Each demo uses its own writable workspace, separate from the bundled originals.
     const fs::path workspace = fs::path(demo.id) / "workspace";
-    if (!publish_demo_files(demo.source_dir, demos_root, workspace, bundle, err, on_skip, on_note))
+    if (!publish_demo_files(demo.source_dir, demos_root, workspace, bundle, err, on_skip, on_note, control))
         return false;
     if (workspace_out) *workspace_out = (fs::path(demos_root) / workspace).lexically_normal().string();
     return true;

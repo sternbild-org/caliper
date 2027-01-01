@@ -182,6 +182,14 @@ def forget(name: str) -> None:
             st.cameras, st.transforms, st.classes, st.kinds = {}, {}, None, {}
 
 
+def forget_all() -> None:
+    """Release retained records even when the script still holds a Scene."""
+    with _lock:
+        names = tuple(SCENES)
+    for name in names:
+        forget(name)
+
+
 def _live(st: SceneState) -> None:
     """A call on a scene that caliper.remove dropped makes it again."""
     if SCENES.get(st.name) is not st:

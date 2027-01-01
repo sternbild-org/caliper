@@ -92,6 +92,8 @@ The keys have the same meaning as for a library instrument, with these differenc
 | `[instrument]` | `tag` | string | Category label for the Instruments table. |
 | `[instrument]` | `summary` | string | One-line description for the Inspector. |
 | `[instrument]` | `blueprint` | string | File name of the blueprint in the same folder as the manifest. |
+| `[guide]` | `question` | string | Question that the instrument answers. |
+| `[guide]` | `instruction` | string | Instructions for the user. |
 <!-- END checked manifests blueprint -->
 
 A blueprint manifest requires `id`, `name`, `version`, `kind` and `blueprint` in `[instrument]`. The `summary` and `tag` keys are optional.
@@ -105,6 +107,24 @@ A blueprint instrument has no library. Thus Caliper App refuses `[compat].abi_ep
 Caliper App refuses keys that only a library can honor and does not ignore them. Thus a library manifest with `kind = "blueprint"` added by mistake is never taken for a blueprint-based instrument. A manifest without `kind`, or with `kind = "library"`, is an instrument with a library, and a `blueprint` key in it is an unknown key.
 
 A blueprint names the version of the blueprint format that it needs with the key `caliper_blueprint`, written before its first table, as `caliper_blueprint = 4`. The app reads that line when it lists the instrument. It refuses a version that it cannot read (see [Refusal Messages](../reference/refusal-messages.md#blueprint-based-instruments)).
+
+### Instrument Guides
+
+A blueprint manifest can include a `[guide]` table. Its `question` key states the question that the instrument answers. The `instruction` key tells the reader how to use the instrument. The guide title comes from `[instrument].name`, which can differ from the blueprint title.
+
+```toml
+[guide]
+question = "Which channel changed?"
+instruction = "Select a channel to compare its signal with the previous step."
+```
+
+The loader reads the guide only if both values are nonempty strings. If either value is absent, empty or of a different type, the loader opens the instrument without a guide.
+
+Caliper App shows the guide on the cover while the instrument loads. The cover uses the current manifest after a workspace rescan. For each MNIST instrument, the start screen shows the name and question. The instruction appears only on the cover.
+
+When you create an instrument from a new blueprint, it starts without a guide. **Duplicate**, **Open as Copy** and **Save as Copy** keep the `[guide]` table of the original instrument. If **Save as Copy** cannot read the original manifest, the copy starts without a guide. When `instrument.save` overwrites an instrument, it keeps the guide in the target manifest.
+
+The copy keeps its guide until you change or remove the `[guide]` table in the manifest of the copy. Caliper App has no control to change or remove the guide.
 
 ### Workspace Instrument IDs
 

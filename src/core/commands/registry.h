@@ -27,6 +27,9 @@
 // command's origin; a failed undo or redo rolls the step back, drops the
 // steps that depend on it and answers history.undo_failed or
 // history.redo_failed (history.inconsistent if the rollback fails too).
+// If a loader run fails during redo, a successful rollback keeps the
+// step and returns the loader error. A file error after the store commits
+// leaves the new catalog in place and clears the inconsistent history.
 //
 // Resources. Each command row declares the resources that it needs
 // (command.h, ResourceClaims), and the claim gate of the session decides each
@@ -164,9 +167,18 @@ struct ClaimGate {
 struct UndoWorked {
     Error error;
     std::any data;
+    bool keep_redo = false;  // Return this fault after rollback and leave the redo stack intact.
 };
 using UndoWork = std::function<UndoWorked(const nlohmann::json& fields, bool undo, JobControl&, StoreWriter*)>;
-using UndoApply = std::function<Error(nlohmann::json& fields, bool undo, std::any& data)>;
+// While loader outputs are private, the session can keep the document that
+// uses them private too. Only the drain sees this document.
+struct Document;
+using UndoEdit = std::function<Error(nlohmann::json& fields, bool undo, std::shared_ptr<Document>* pending)>;
+using UndoApply = std::function<Error(nlohmann::json& fields, bool undo, std::any& data,
+                                      std::shared_ptr<Document>& pending)>;
+// Store records stage their redo in order on the same writer. The worker
+// that completes the step commits or discards the batch before it replies.
+using FinishRedo = std::function<UndoWorked(StoreWriter*, bool publish, const std::vector<std::any>&)>;
 
 struct RegistryOptions {
     bool check_results = false;  // validate every result against its schema (the tests do)
@@ -223,10 +235,11 @@ public:
     using UndoHandler = std::function<Error(nlohmann::json& fields, bool undo)>;
     using UndoValidator = std::function<bool(const nlohmann::json& fields)>;
     void bind_undo(std::string kind, UndoValidator validate, UndoHandler apply);
+    void bind_undo(std::string kind, UndoValidator validate, UndoEdit edit);
     // A kind whose replay needs file access or SQL. A move over such a
     // record is a job with these claims.
     void bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work,
-                   UndoApply apply);
+                   UndoApply apply, FinishRedo finish = {});
     // Refuse an unknown kind, version or invalid payload before a record enters history.
     // Return nullopt on refusal. When requested, report the reason to the caller.
     std::optional<UndoRecord> decode_undo_record(const nlohmann::json& value, std::string* refusal = nullptr) const;
@@ -319,7 +332,7 @@ private:
     ApprovalDecision ask_policy(const CommandDescriptor& d, const CommandInvocation& inv);
     CommandOutput call(const Entry& entry, const CommandInvocation& inv, bool redo,
                        const ApprovalContent* approved = nullptr, std::string_view allowed_by = {});
-    Error apply_record(HistoryRecord& record, bool undo);
+    Error apply_record(HistoryRecord& record, bool undo, std::shared_ptr<Document>* pending = nullptr);
     bool record_request(const CommandInvocation& inv, bool changed) const;
     std::uint64_t journal_do(const CommandInvocation& inv, bool ok, const std::string& error,
                              const std::string& allowed_by = {});
@@ -339,10 +352,11 @@ private:
     std::map<std::string, Entry, std::less<>> commands_;
     struct UndoBinding {
         UndoValidator validate;
-        UndoHandler apply;
+        UndoEdit apply;
         ResourceClaims claims;
         UndoWork work;  // Set in place of `apply` for a kind that needs a worker.
         UndoApply drain;
+        FinishRedo finish;
     };
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;

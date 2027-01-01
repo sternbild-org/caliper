@@ -70,6 +70,8 @@ std::vector<caliper_ui::OpenWork> CaliperApp::open_work() const {
     app.project_open = !pending_project_.empty();
     app.recent_projects = recent_updates_pending();
 #if CALIPER_WITH_BUILDER
+    // While a save question is open, only the person can end the demo preparation.
+    app.project_open |= demo_preparation_.opening() && !save_prompt_.waiting();
     app.stream_open = (pending_stream_ && !pending_stream_->link.empty()) || !pending_mnist_session_.empty();
     app.run_start = page_run_.has_value();
     app.run_stop = caliper_builder::run_to_stop(demo_runs_cache_).stopping;

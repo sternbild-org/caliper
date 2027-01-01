@@ -82,6 +82,24 @@ Each source supplies a `Snapshot` with an `ExternalMemory` description and the t
 
 On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `SceneTree`, and `ScenePieces` (`src/runtime/draw/scene_pieces.h`) maps scene batches and overrides to library pieces. `DrawRuntime` (`src/runtime/draw/draw_runtime.h`) then composes and submits WGSL passes, and `caliper_gfx::Backend` (`src/compute/gfx/gfx.h`) renders Metal pixels. Caliper JS decodes the same wire protocol (version 3.2) stream in `web/wasm/` (`caliper_wire`, `caliper_view_layer`) for WebGPU or in `sdk/js/protocol/` for Canvas 2D views.
 
+## Demo Workspace Preparation
+
+A host job prepares the files of a built-in demo. The worker reads the bundle, waits for the workspace lock and updates the files.
+The frame thread shows the usual progress message and checks the result once per frame.
+Only a complete bundle and a valid launch configuration let the frame start the workspace change.
+The progress message stays on the screen while the old session closes and until the frame switches to the demo workspace.
+If the job fails, Activity shows the reason and the current session stays open.
+
+The old session stays open during the job, thus the open instrument can change.
+If it then has a change that the person did not answer for, the frame asks the save question again before the close.
+The progress message is not on the screen while a save question is open.
+Cancel keeps the open workspace and drops the prepared result.
+
+A second start of the same demo shares the first job and opens the demo once.
+The frame uses the instrument, stream and script option from the last request.
+Cancel or quit interrupts a lock wait. The worker finishes an update that already started because the digest list must agree with the files.
+The app discards the result on quit or when a different project replaces the request.
+
 ## Command and Blueprint Pipeline
 
 Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. These clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`), the browser session page, and programs that call Caliper API. Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, `ui`, or `viewer`). A client-supplied origin header never changes that origin. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and returns an approval ID for each command that needs review.

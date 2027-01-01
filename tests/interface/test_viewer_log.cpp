@@ -9,6 +9,47 @@
 
 CALIPER_GPU_TEST_MAIN()
 
+TEST_CASE("Caliper Viewer keeps no file of a view dump that fails at the close") {
+    using namespace hub_test;
+    if (caliper_test::force_no_gpu() || !MTLCreateSystemDefaultDevice()) CALIPER_SKIP_NO_GPU("no Metal device");
+    const char* exe = std::getenv(caliper_env::kTestViewerExe);
+    REQUIRE(exe);
+    HubRunner hub;
+    World world;
+    auto script = producer(world, hub, "clp-late", 1, 1, kProducer31);
+    const auto dir = caliper_test::unique_temp_path("caliper-viewer-late");
+    std::filesystem::create_directories(dir);
+    Proc child;
+    {
+        // The Viewer inherits the limit. Two values are below it, and the text of the .json file is not.
+        const caliper_test::FileSizeLimit limit(40);
+        REQUIRE(child.start(exe, {"--headless", "--url", "-", "--dump-dir", dir.string()},
+                            {std::string(caliper_env::kDataDir) + "=" + dir.string()}, hub.url() + "\n"));
+    }
+    auto until = [&](auto ready) {
+        world.until([&] {
+            child.read_some(0);
+            return child.exited() || script->closed || ready();
+        });
+        REQUIRE_FALSE(child.exited());
+        REQUIRE_FALSE(script->closed);
+    };
+    until([&] { return !script->subs_of("loss").empty(); });
+    const auto values = dir / "loss.f32";
+    script->append({1.0f});
+    until([&] { return std::filesystem::exists(values); });
+    // The next file of values comes after the end of the first dump.
+    std::filesystem::remove(values);
+    script->append({0.5f});
+    until([&] { return std::filesystem::exists(values); });
+    CHECK_FALSE(std::filesystem::exists(dir / "loss.json"));
+    child.stop();
+    CHECK(child.wait() == 0);
+    CHECK_FALSE(std::filesystem::exists(dir / "loss.json"));
+    CHECK_FALSE(std::filesystem::exists(dir / "loss.json.tmp"));
+    std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("Caliper Viewer reports each control change once in stream order") {
     using namespace hub_test;
     if (caliper_test::force_no_gpu() || !MTLCreateSystemDefaultDevice()) CALIPER_SKIP_NO_GPU("no Metal device");

@@ -1,5 +1,6 @@
 #include "protocol/platform/paths.h"
 #include "app/shell/demo_workspace.h"
+#include "runtime/instrument_host/instrument_guide.h"
 #include "cli/demo_receipt.h"
 
 #include <toml++/toml.hpp>
@@ -182,6 +183,7 @@ void discover_parts(const fs::path& demo_dir, BuiltInDemo& demo) {
     struct PartEntry {
         std::string folder;
         std::string name;
+        std::string question;
     };
     std::vector<PartEntry> parts;
     for (const fs::path& sub : subfolders) {
@@ -199,19 +201,22 @@ void discover_parts(const fs::path& demo_dir, BuiltInDemo& demo) {
         if (manifests.empty()) continue;
         std::sort(manifests.begin(), manifests.end());
 
-        std::string display_name;
+        std::string display_name, question;
         for (const fs::path& mp : manifests) {
             toml::table tbl;
             if (!parse_toml_file(mp, &tbl)) continue;
             if (const auto* inst = tbl["instrument"].as_table()) {
                 if (const auto n = (*inst)["name"].value<std::string>(); n && !n->empty()) {
                     display_name = *n;
+                    if ((*inst)["kind"].value_or(std::string{}) == "blueprint") {
+                        if (auto guide = instrument_guide(tbl, display_name)) question = std::move(guide->question);
+                    }
                     break;
                 }
             }
         }
         if (display_name.empty()) display_name = folder_name;
-        parts.push_back({folder_name, std::move(display_name)});
+        parts.push_back({folder_name, std::move(display_name), std::move(question)});
     }
 
     std::sort(parts.begin(), parts.end(), [&](const PartEntry& a, const PartEntry& b) {
@@ -227,7 +232,10 @@ void discover_parts(const fs::path& demo_dir, BuiltInDemo& demo) {
     std::set<std::string> seen;
     for (PartEntry& p : parts) {
         demo.part_ids.push_back(std::move(p.folder));
-        if (seen.insert(p.name).second) demo.part_names.push_back(std::move(p.name));
+        if (seen.insert(p.name).second) {
+            demo.part_names.push_back(std::move(p.name));
+            demo.part_questions.push_back(std::move(p.question));
+        }
     }
 }
 

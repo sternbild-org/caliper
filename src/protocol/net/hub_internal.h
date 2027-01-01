@@ -489,6 +489,8 @@ struct Hub::Impl {
 
     std::atomic<bool> replace_viewers{false};
     void end_peers(bool replace);
+    // The last run list before the hub stops. No later loop round can tell a viewer the end of a run.
+    void send_session_ends();
 
     void write_replies();
     void log(const std::string& line) {

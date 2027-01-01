@@ -56,7 +56,7 @@ If the app cannot write the connection file, the agent does not start. The conve
 
 ## Pane
 
-Outside build mode, the pane fills the right column, and Selection sits to its left on the live page. In build mode on the blueprint page, it sits under Properties ([Builder Pane](../builder/builder-pane.md)). The header shows CHAT, the app mode for the chat agent (see [Modes](#modes)), the agent name, and Shared GPU when it applies (see [Local Models](#local-models)). It also shows the agent version, the agent mode, and a state tag. A FAULTS chip marks dropped agent messages, and Restart appears when the agent must start again.
+Outside build mode, the pane fills the right column, and Selection sits to its left on the live page. In build mode on the blueprint page, it sits under Properties ([Builder Pane](../builder/builder-pane.md)). The header shows CHAT, the app mode for the chat agent (see [Modes](#modes)), the agent name, and Shared GPU when it applies (see [Local Models](#local-models)). It also shows the agent version, the agent mode, and a state tag. A FAULTS chip marks dropped agent messages and a closed pipe of the agent, and Restart appears when the agent must start again.
 
 <!-- by hand: No declaration maps side chat tags to their state conditions and available actions. -->
 | Tag | State | Action |
@@ -69,6 +69,8 @@ Outside build mode, the pane fills the right column, and Selection sits to its l
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
 | FAILED | The agent failed to start, for example because it speaks another protocol version or because the app cannot write its [connection file](#agent-startup) | Restart |
 | NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
+
+The app stops an agent that closes its input or its output and continues to run. The tag stays the same until the process ends. Then it shows EXITED with the exit status, and the FAULTS chip names the closed pipe.
 
 The default silence limit applies to an active turn. Output from the agent resets the timer.
 

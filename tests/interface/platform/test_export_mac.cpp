@@ -1,11 +1,12 @@
-// The Metal window capture of caliper_export_tests. The test thread owns the hidden window, its
-// renderer and the binding of that renderer to the service registry. A missing device reports a
-// GPU skip.
+// The Metal window capture of caliper_export_tests, and the PNG writer on a full disk. The test
+// thread owns the hidden window, its renderer and the binding of that renderer to the service
+// registry. A missing device reports a GPU skip. The case of the PNG writer uses no device.
 #include "interface/export_fixture.h"
 #import <Metal/Metal.h>
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include "support/glfw_background.h"
+#include "support/platform/test_proc_posix.h"
 
 namespace {
 
@@ -48,6 +49,27 @@ struct MetalHostEnv {
 MetalHostEnv& env() { static MetalHostEnv e; return e; }
 
 }  // namespace
+
+TEST_CASE("png writer: a write that fails at the close keeps the previous file") {
+    const std::string png = tmp_path("late.png");
+    const std::vector<uint8_t> before(3 * 2 * 4, 0x40), after(3 * 2 * 4, 0xC0);
+    REQUIRE(export_write_png_atomic(png, before.data(), 3, 2));
+    const auto previous = read_file(png);
+    REQUIRE(previous.size() > 40);
+    std::string why;
+    bool written = true;
+    {
+        const caliper_test::FileSizeLimit limit(40);
+        written = export_write_png_atomic(png, after.data(), 3, 2, &why);
+    }
+    CHECK_FALSE(written);
+    CHECK(why == "cannot write the PNG " + png + ".caliper_tmp");
+    CHECK(read_file(png) == previous);
+    CHECK_FALSE(fs::exists(png + ".caliper_tmp"));
+    // The next call writes all the bytes.
+    REQUIRE(export_write_png_atomic(png, after.data(), 3, 2));
+    CHECK(read_file(png) != previous);
+}
 
 // The hidden window gives the test process no Dock icon or menu bar: it is a window
 // of the null platform of GLFW, which starts no AppKit application

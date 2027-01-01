@@ -21,6 +21,7 @@
 #include <future>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace caliper_host {
 
@@ -44,9 +45,13 @@ public:
     // turns out to have unsaved changes and its instrument id is `keep_id`,
     // `keep` runs instead of the question (opening the open blueprint's own
     // dashboard shows it, changes and all). False, and `go` dropped, while
-    // another question is open.
+    // another question is open. `dropped` runs when Cancel drops the action.
     bool ask(std::string what, std::function<void()> go, std::string keep_id = {},
-             std::function<void()> keep = nullptr, bool resume_workspace = false);
+             std::function<void()> keep = nullptr, bool resume_workspace = false,
+             std::function<void()> dropped = nullptr);
+
+    // The open blueprint has no unsaved change, or Don't Save of the last action answered for each one.
+    bool answered_for(AppSession& app) const;
 
     // Hold the close until the workspace opens and the save check completes.
     bool hold_close(AppSession& app, std::function<void()> quit);
@@ -90,10 +95,14 @@ private:
     enum class State { idle, checking, opening, asking, saving, copying, copied };
     using Answer = caliper_builder::SaveAnswer;
 
+    // The identity and the text of a document with unsaved changes.
+    using Changes = std::optional<std::pair<std::uint64_t, std::string>>;
+    static Changes changes(AppSession& app);
+
     void wait_for_workspace();
     bool same_document(AppSession& app) const;
     void cancel();
-    void finish();
+    void finish(Changes left = {});
     bool submit_save(AppSession& app);
     void say(const char* event, const std::string& line);
 
@@ -103,8 +112,9 @@ private:
     std::uint64_t document_id_ = 0;
     std::string what_, name_, error_, keep_id_, original_id_;
     bool untitled_ = false;   // the open blueprint was never saved: Save asks for its name
-    std::function<void()> go_, keep_;
+    std::function<void()> go_, keep_, dropped_;
     bool resume_workspace_ = false;
+    Changes left_;   // what Don't Save left behind
     Log log_;
     std::optional<std::future<caliper_builder::CommandResult>> request_;
 };
