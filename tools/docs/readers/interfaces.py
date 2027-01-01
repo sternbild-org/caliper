@@ -207,11 +207,47 @@ def element(root: Path, module: str, owner: str) -> Table:
     return Table(columns, rows, [source], code=columns)
 
 
+def data_view_arguments(root: Path) -> Table:
+    sources = ["sdk/python/caliper/_stream_calls.py", "sdk/python/caliper/_data_view_calls.py"]
+    calls = ("show", "points", "histogram", "offer")
+    defaults = {}
+    for path in sources:
+        module = ast.parse((root / path).read_text(encoding="utf-8"), filename=path)
+        for node in module.body:
+            if isinstance(node, ast.FunctionDef) and node.name in calls:
+                args = node.args
+                # The last positional parameters have defaults. Keyword-only defaults align by index.
+                positional = zip(args.args[-len(args.defaults):], args.defaults)
+                keywords = zip(args.kwonlyargs, args.kw_defaults)
+                defaults[node.name] = {arg.arg: ast.unparse(value) for arg, value in [*positional, *keywords]
+                                       if value is not None}
+    rows = []
+    for key in ("dims", "data_view"):
+        values = {defaults[call][key] for call in calls}
+        if len(values) != 1:
+            raise ValueError(f"data view calls disagree on the default for {key}")
+        rows.append((key, values.pop()))
+    return Table(("Argument", "Default"), rows, sources, code={"Argument", "Default"})
+
+
 def read(name: str, root: Path) -> Table:
     def header():
         return strip_comments((root / CPP).read_text(encoding="utf-8"))
 
     match name.split():
+        case ["data", "view", "arguments"]:
+            return data_view_arguments(root)
+        case ["descriptor"]:
+            path = "sdk/instrument/include/caliper/abi.h"
+            macros = C.parse_header(str(root / path)).of("macro")
+            symbol, = (ast.literal_eval(m.value) for m in macros if m.name == "CALIPER_DESCRIPTOR_SYMBOL")
+            # The macro in the C++ header declares the exported function across continued lines.
+            header_text = strip_comments((root / SUGAR).read_text(encoding="utf-8")).replace("\\\n", "")
+            export = re.search(rf'extern\s+"C"\s+CALIPER_EXPORT\s+([^;{{}}]+?)\s+{re.escape(symbol)}(\([^)]*\))', header_text)
+            if not export:
+                raise ValueError(f"{SUGAR}: missing export for {symbol}")
+            return Table(("Call", "Signature"), [(symbol, f"{export[1]} {export[2]}")],
+                         [path, SUGAR], code={"Call", "Signature"})
         case ["events"]:
             source = "sdk/c/include/caliper/embed.h"
             declarations = C.parse_header(str(root / source)).of("enum")

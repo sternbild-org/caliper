@@ -379,7 +379,7 @@ std::size_t saturating_add(std::size_t a, std::size_t b) {
 
 void UiVm::Impl::require_frame(lua_State* state, bool reserve_text) {
     if (!active_backend || !active_input)
-        luaL_error(state, "UI piece host API may only be called inside draw(ctx)");
+        luaL_error(state, kDrawContextError);
     if (guard.host_exceeded())
         luaL_error(state, "UI piece frame exceeded its native memory limit");
     // Count what the previous host call allocated. C library functions such as table.sort can call

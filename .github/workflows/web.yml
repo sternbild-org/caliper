@@ -181,6 +181,9 @@ jobs:
           npm run typecheck
           npm run build
           npm test
+      # Deploy Pages publishes the committed script without a rebuild.
+      - name: Check the Docs Replay Script
+        run: git show HEAD:web/docs-embed/caliper-replay.js | cmp - web/docs-embed/caliper-replay.js
       # The archive check uses the built entry point and the Chromium shell from web-build.
       - name: Caliper JS Archive
         run: node tools/package/check-js.mjs --browser

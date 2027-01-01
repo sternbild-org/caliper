@@ -48,11 +48,13 @@ Caliper App runs three DuckDB stores: `data.duckdb` for this service, `metrics.d
 
 **Defaults.** The app computes them from the physical RAM and core count when a store opens:
 
-| Store | Memory limit | Threads |
-|---|---|---|
-| data | 25% of RAM, between 2 GB and 32 GB | cores ÷ 2, between 2 and 16 |
-| metrics | 2% of RAM, between 512 MB and 4 GB | cores ÷ 4, between 1 and 4 |
-| artifacts | 1% of RAM, between 256 MB and 2 GB | cores ÷ 16, between 1 and 2 |
+<!-- BEGIN generated native_tables store limits -->
+| Store | RAM Share | Memory Range (Decimal MB/GB) | Thread Share | Thread Range |
+|---|---|---|---|---|
+| `metrics` | 2% of RAM | 512 MB to 4 GB | `cores / 4` | 1 to 4 |
+| `artifacts` | 1% of RAM | 256 MB to 2 GB | `cores / 16` | 1 to 2 |
+| `data` | 25% of RAM | 2 GB to 32 GB | `cores / 2` | 2 to 16 |
+<!-- END generated native_tables store limits -->
 
 MB and GB are DuckDB's decimal units (10⁶ and 10⁹ bytes), and the core division rounds down. If the app cannot read the RAM or the core count, the lower bound applies. On a 64 GiB, 18-core Mac, the data store gets 17179MB and 9 threads, metrics gets 1374MB and 4 threads, and artifacts gets 687MB and 1 thread. Without a RAM override, the Linux capacity estimate uses the smallest known limit from physical RAM and the cgroup v2 hierarchy. It uses the hardware thread count for CPU capacity. In a constrained container, set the overrides below.
 
@@ -60,12 +62,18 @@ The memory limit caps DuckDB's buffer manager and reserves nothing up front. A q
 
 **Overrides.** The app reads these environment variables when each store opens:
 
-| Variable | Applies to | Value |
-|---|---|---|
-| `CALIPER_DUCKDB_THREADS` | all three stores | an integer, 1 to 1024 |
-| `CALIPER_DUCKDB_MEMORY_LIMIT` | all three stores | a DuckDB size string, e.g. `4GB` |
-| `CALIPER_DUCKDB_<STORE>_THREADS` | one store: `<STORE>` is `DATA`, `METRICS` or `ARTIFACTS` | an integer, 1 to 1024 |
-| `CALIPER_DUCKDB_<STORE>_MEMORY_LIMIT` | one store | a DuckDB size string |
+<!-- BEGIN generated registry env CALIPER_DUCKDB -->
+| Variable | Effect |
+|---|---|
+| `CALIPER_DUCKDB_THREADS` | Sets the DuckDB thread count from `1` to `1024` for all three stores instead of the machine-scaled default. |
+| `CALIPER_DUCKDB_MEMORY_LIMIT` | Sets the DuckDB memory limit such as `4GB` for all three stores instead of the machine-scaled default. |
+| `CALIPER_DUCKDB_METRICS_THREADS` | Sets the DuckDB thread count from `1` to `1024` for `metrics.duckdb` and overrides `CALIPER_DUCKDB_THREADS`. |
+| `CALIPER_DUCKDB_METRICS_MEMORY_LIMIT` | Sets the DuckDB memory limit for `metrics.duckdb` and overrides `CALIPER_DUCKDB_MEMORY_LIMIT`. |
+| `CALIPER_DUCKDB_DATA_THREADS` | Sets the DuckDB thread count from `1` to `1024` for `data.duckdb` and overrides `CALIPER_DUCKDB_THREADS`. |
+| `CALIPER_DUCKDB_DATA_MEMORY_LIMIT` | Sets the DuckDB memory limit for `data.duckdb` and overrides `CALIPER_DUCKDB_MEMORY_LIMIT`. |
+| `CALIPER_DUCKDB_ARTIFACTS_THREADS` | Sets the DuckDB thread count from `1` to `1024` for `artifacts.duckdb` and overrides `CALIPER_DUCKDB_THREADS`. |
+| `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT` | Sets the DuckDB memory limit for `artifacts.duckdb` and overrides `CALIPER_DUCKDB_MEMORY_LIMIT`. |
+<!-- END generated registry env CALIPER_DUCKDB -->
 
 For each setting, the per-store variable wins, then the all-stores variable, then the computed default. An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
 

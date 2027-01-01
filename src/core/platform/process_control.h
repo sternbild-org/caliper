@@ -1,3 +1,5 @@
+// ProcessControl lets the process runner check for cancellation and register
+// a callback that interrupts waits for pipe activity or child exit.
 // A child process borrows cancellation and wakeup from its caller.
 #pragma once
 

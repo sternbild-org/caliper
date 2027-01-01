@@ -30,6 +30,7 @@ from ._hosted_resources import (
     fixture_resources,
     load_resources,
 )
+from ._backend import _WEIGHTS_STAGE_LABEL
 from ._hosted_service import HostedService
 from ._memory import MemoryGuard
 from ._output import Output, bounded_text
@@ -263,7 +264,7 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
                 self._report_progress(
                     state="loading",
                     stage="weights",
-                    label="Loading model weights (stage 1/3)",
+                    label=_WEIGHTS_STAGE_LABEL,
                     panels=ALL_PANELS,
                 )
                 try:

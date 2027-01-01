@@ -392,6 +392,7 @@ def render_codes_ts(data: Mapping[str, Any]) -> str:
     active_prefixes = _active_prefixes(data)
     active_entries = _active_entries(data)
     lines = [
+        "// TypeScript constants for refusal, error and diagnostic codes.",
         f"// {_gen_banner('codes')}",
         "",
     ]

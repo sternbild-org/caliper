@@ -60,7 +60,7 @@
 #include <string>
 #include <vector>
 
-namespace caliper_host { class InstrumentLoader; struct InstrumentEntry; }
+namespace caliper_host { class InstrumentLoader; struct InstrumentEntry; struct StoreErrors; }
 namespace caliper_live { class SessionList; }
 struct LandingInstrumentsView;
 
@@ -311,3 +311,6 @@ private:
     float content_rect_[4] = {0, 0, 0, 0};   // the area right of the rail, for the folder dialog
     LandingStatusView status_;
 };
+
+// Report the host's open results once at startup, before the first draw of Home.
+void log_unavailable_stores(LandingScreen& screen, const caliper_host::StoreErrors& errors);

@@ -149,7 +149,7 @@ The run bar is under the page bar and above the views.
 | Part | Shows and does |
 |---|---|
 | Run state | `running`, `Waiting for data before pause.`, `paused at step N`, `stepping, N left`, `finished at step N` or `no checkpoint yet` |
-| Pause, Resume | Pause holds the training loop at its next checkpoint, and Resume releases it |
+| Pause, Resume | Pause holds the training loop at its next checkpoint. Resume releases it, or cancels a pause that still waits for its checkpoint |
 | Step | Runs one step and pauses again |
 | Parameters | One control for each registered parameter, by its type |
 | Actions | One button for each registered action, then `queued` or `running`, and the result for 15 s after it ends, or `FAILED:` and the reason |

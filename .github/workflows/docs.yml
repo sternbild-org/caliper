@@ -53,6 +53,12 @@ jobs:
       # Fails when any generated reference page drifts from its source definitions.
       - run: python tools/docs/generate_piece_reference.py --check
       - run: python tools/registry/registry.py --check
+      - uses: actions/setup-node@v7
+        with:
+          # Node 26 meets the jsdom engine requirement and supplies npm for the Docs lock file.
+          node-version: '26'
+      # Install the parser before the offline check. No package needs a build script.
+      - run: npm ci --prefix tools/docs --ignore-scripts
       - name: Check Bound Tables and Examples
         env:
           # Each review event names its own base commit. Manual runs use the default branch.
@@ -64,7 +70,7 @@ jobs:
             # The requested branch can lack a local ref. Use the commit from this transfer.
             BASE=$(git rev-parse FETCH_HEAD)
           fi
-          python tools/docs/bound_tables.py --check --base "$BASE"
+          python tools/docs/bound_tables.py --check
           python tools/docs/bound_examples.py --check --base "$BASE"
       # Fails on broken links/anchors, stale repository paths, or unknown commands, CLI subcommands,
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.

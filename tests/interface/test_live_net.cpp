@@ -4480,6 +4480,7 @@ struct ControlsUi {
     ImGuiContext* context = ImGui::CreateContext();
     ScriptedSource source;
     caliper_live::RunControls controls;
+    caliper_live::ControlsLook look;
     ControlsUi(std::string value = {}) {
         auto& io = ImGui::GetIO();
         io.IniFilename = nullptr;
@@ -4504,7 +4505,7 @@ struct ControlsUi {
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(ImVec2(1100, 200));
         ImGui::Begin("controls", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
-        caliper_live::draw_run_bar(controls, {}, 1080);
+        caliper_live::draw_run_bar(controls, look, 1080);
         ImGui::SetCursorPos(ImVec2(10, 100));
         ImGui::Button("Outside");
         ImGui::End();
@@ -4548,6 +4549,24 @@ TEST_CASE("live/controls: the two actions of Caliper Py have names for a person"
     ImGui::Render();
     CHECK(labels == std::vector<std::string>{"Pause", "Step", "save", "Save Checkpoint", "Stop Run"});
     CHECK(sent == std::vector<std::string>{CALIPER_NET_OP_RUN, "caliper.stop"});
+}
+
+TEST_CASE("live/controls: the run button resumes a held run and a run whose pause still waits") {
+    ControlsUi ui;
+    std::vector<std::string> labels;
+    ui.look.button = [&](const char* label, bool, const char*) {
+        labels.push_back(label);
+        return false;
+    };
+    for (const auto& [state, label] : std::vector<std::pair<const char*, std::string>>{
+             {CALIPER_NET_RUN_RUNNING, "Pause"}, {CALIPER_NET_RUN_PAUSING, "Resume"}, {CALIPER_NET_RUN_PAUSED, "Resume"}}) {
+        CAPTURE(state);
+        ui.source.controls_now(state, 0);
+        labels.clear();
+        ui.frame();
+        REQUIRE_FALSE(labels.empty());
+        CHECK(labels.front() == label);
+    }
 }
 
 TEST_CASE("live/controls: a script step acts only on an enabled control") {
@@ -4689,7 +4708,7 @@ TEST_CASE("live/controls: why a control is off, and what a checkpoint unlocks") 
 // caliper.step(step) up to 1,999 sends {"state": "running", "step": 0} once
 // and no CONTROLS after it. The bar and the log name a step for a paused or
 // finished run, which stands at that step.
-TEST_CASE("live/controls: Stop cancels a pending pause and waits for the producer reply") {
+TEST_CASE("live/controls: Resume cancels a pending pause and waits for the producer reply") {
     ScriptedSource source;
     source.ctl.run_state = CALIPER_NET_RUN_PAUSING;
     caliper_live::RunControls controls;
@@ -4697,7 +4716,7 @@ TEST_CASE("live/controls: Stop cancels a pending pause and waits for the produce
     REQUIRE(controls.resume());
     REQUIRE(source.sent.size() == 1);
     CHECK(source.sent[0].op == CALIPER_NET_OP_RESUME);
-    CHECK(controls.notice().text == "Stop requested.");
+    CHECK(controls.notice().text == "Resume requested.");
     source.reply(1, CALIPER_NET_STATUS_QUEUED);
     controls.update(&source, 0);
     CHECK_FALSE(controls.why_not(CALIPER_NET_OP_RESUME).empty());
@@ -4706,10 +4725,10 @@ TEST_CASE("live/controls: Stop cancels a pending pause and waits for the produce
     CHECK_FALSE(controls.step(1));
     CHECK_FALSE(controls.pause());
     CHECK(source.sent.size() == 1);
-    CHECK(controls.notice().text == "Stop requested.");
+    CHECK(controls.notice().text == "Resume requested.");
     source.reply(1, CALIPER_NET_STATUS_OK);
     controls.update(&source, 0);
-    CHECK(controls.notice().text == "Stopped.");
+    CHECK(controls.notice().text == "Resumed.");
     CHECK(controls.why_not(CALIPER_NET_OP_RESUME).empty());
     REQUIRE(controls.resume());
     source.session = "another-session";

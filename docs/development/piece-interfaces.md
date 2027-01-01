@@ -390,6 +390,8 @@ Each stage has a name. A stage can also report a completed count and a total. Fo
 
 A scan piece calls `ui.scan_progress(completed, total)` until it has a complete result. An adaptive scan calls `ui.scan_progress()` when later passes depend on earlier results. Caliper sends the evaluation requests and holds the scan display and state writes. The project presents the result after linked panels read the final values.
 
+When the cursor follows a live run, each stage of a scan reads the stored data of the first stage. New steps do not start the scan again. A `run.eval` request uses the model at the step when the run serves the request. Thus the replies of one scan can come from different steps of the model. Pause the run before the scan if all requests need the same model weights.
+
 A piece can test `ctx.can_evaluate` before it starts a model scan. This field is false in a frozen replay and in each page of Caliper Web. Its controls can still use the stored inputs.
 
 A piece can read `ctx.app_evaluates` to learn that the app window evaluates for the page. The browser page of the person shows the instrument of the app window. While the app window draws the panels of that instrument, its pieces act on each state that the page writes. Then `ctx.app_evaluates` is true in the page, and a control that writes a state is of use there. The field is false in the app window itself and in a viewer page. It is also false while the app window shows Home, another file or the graph of Build. A piece tests `ctx.can_evaluate or ctx.app_evaluates` before it disables such a control or says that evaluation is unavailable. It still sends an evaluation only when `ctx.can_evaluate` is true.
@@ -583,6 +585,7 @@ The machine used an Apple M5 Max, with 80 percent free memory and load averages 
 These values are one replay measurement, not performance limits.
 The gallery includes CPU canvas and plot marks, and checks all four views in the gesture frame.
 
+<!-- fragment: Use the `draw` callback of a UI piece with the `picks` and `ui` globals and a `manifold` pick space. -->
 ```luau
 local count, version = picks.count("manifold")
 local mask, mask_version = picks.mask("manifold")
@@ -828,6 +831,7 @@ The run serves a request at its next checkpoint, and at once while it is paused 
 
 This call occludes the digit with a gray square of the dataset mean (`fill = 0`), as the occlusion of Zeiler and Fergus does:
 
+<!-- fragment: Supply the normalized digit in `normalized` and an integer tag in `request_tag` before this call from `draw`. -->
 ```luau
 cmd.run("run.eval", {
     shape = { 1, 1, 28, 28 },
@@ -1044,6 +1048,7 @@ The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_bluep
 
 Furniture gallery checks also verify zero runtime errors, zero clipped text and zero text overlap. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and long suites.
 
+<!-- recipe -->
 ```sh
 CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|long)$'
 ```

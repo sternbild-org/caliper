@@ -7,6 +7,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/loaders/file_io.h"
+#include "core/loaders/refusals.h"
 
 #include <climits>
 #include <cstring>
@@ -39,8 +40,8 @@ using namespace detail;
 
 TensorReadResult read_image(const std::string& path, int channels, const ReaderLimits& limits) {
     TensorReadResult result;
-    if (channels < 0 || channels > 4) {
-        result.error = Error(caliper_codes::kLoaderBadValue, "`channels` is 0, 1, 2, 3 or 4.", path);
+    if (channels < 0 || channels > kMaxImageChannels) {
+        result.error = Error(caliper_codes::kLoaderBadValue, kImageChannelsError, path);
         return result;
     }
     InputFile f;
@@ -86,7 +87,8 @@ TensorReadResult read_image(const std::string& path, int channels, const ReaderL
         return result;
     }
     const int out_channels = channels ? channels : comp;
-    if (out_channels < 1 || out_channels > 4 || uw * uh * static_cast<uint64_t>(out_channels) > limits.max_derived_bytes) {
+    if (out_channels < 1 || out_channels > kMaxImageChannels ||
+        uw * uh * static_cast<uint64_t>(out_channels) > limits.max_derived_bytes) {
         result.error = Error(caliper_codes::kLoaderTooLarge, "The decoded image would exceed the reader's limit.", path);
         return result;
     }

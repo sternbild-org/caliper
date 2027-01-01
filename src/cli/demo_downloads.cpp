@@ -1,6 +1,7 @@
 // Demo downloads copy local model files and run the download helper for remote files.
 #include "cli/demo_downloads.h"
 
+#include "cli/demo_install.h"
 #include "cli/platform/tools.h"
 
 namespace caliper_host {
@@ -25,7 +26,7 @@ bool DemoDownloads::run(const DemoEnvironment& environment, const DemoInstallOpt
         if (!transfer(environment, opts, out, err)) return false;
     }
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoErrorPrefix << "cancelled\n";
         return false;
     }
     if (!opts.no_models && all_downloads_eager(demo)) models_downloaded = true;
@@ -40,11 +41,11 @@ bool DemoDownloads::transfer(const DemoEnvironment& environment, const DemoInsta
 
     for (const DemoDownloadSpec& dl : demo.downloads) {
         if (demo_cancelled(opts)) {
-            err << "caliper: cancelled\n";
+            err << kDemoErrorPrefix << "cancelled\n";
             return false;
         }
         if (!is_safe_demo_subpath(dl.id)) {
-            err << "caliper: invalid download id '" << dl.id << "' in demo '" << demo.id << "'\n";
+            err << kDemoErrorPrefix << "invalid download id '" << dl.id << "' in demo '" << demo.id << "'\n";
             return false;
         }
         if (dl.kind == "diffusers" || dl.kind == "torchvision") {
@@ -56,17 +57,18 @@ bool DemoDownloads::transfer(const DemoEnvironment& environment, const DemoInsta
         std::error_code ec;
         if (dl.kind == "file") {
             if (!is_safe_demo_subpath(dl.source_repo)) {
-                err << "caliper: invalid file download path '" << dl.source_repo << "' in demo '" << demo.id << "'\n";
+                err << kDemoErrorPrefix << "invalid file download path '" << dl.source_repo << "' in demo '"
+                    << demo.id << "'\n";
                 return false;
             }
             const fs::path src = repo_dir / dl.source_repo;
             if (!fs::exists(src, ec)) {
-                err << "caliper: demo '" << demo.id << "' download file missing: " << src.string() << "\n";
+                err << kDemoErrorPrefix << "demo '" << demo.id << "' download file missing: " << src.string() << "\n";
                 return false;
             }
             fs::create_directories(dst.parent_path(), ec);
             if (ec) {
-                err << "caliper: could not create model directory " << dst.parent_path().string()
+                err << kDemoErrorPrefix << "could not create model directory " << dst.parent_path().string()
                     << ": " << ec.message() << "\n";
                 return false;
             }
@@ -78,14 +80,15 @@ bool DemoDownloads::transfer(const DemoEnvironment& environment, const DemoInsta
                 fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
             }
             if (ec) {
-                err << "caliper: could not copy model file " << src.string() << " to " << dst.string()
+                err << kDemoErrorPrefix << "could not copy model file " << src.string() << " to " << dst.string()
                     << ": " << ec.message() << "\n";
                 return false;
             }
         } else if (dl.kind == "huggingface") {
             fs::create_directories(dst, ec);
             if (ec) {
-                err << "caliper: could not create model directory " << dst.string() << ": " << ec.message() << "\n";
+                err << kDemoErrorPrefix << "could not create model directory " << dst.string() << ": "
+                    << ec.message() << "\n";
                 return false;
             }
             const std::string script = trim_output(std::string(kDemoDownloadCode));
@@ -102,12 +105,12 @@ bool DemoDownloads::transfer(const DemoEnvironment& environment, const DemoInsta
             if (rc != 0) {
                 if (demo_cancelled(opts)) return false;
                 if (opts.json_output && !captured.empty()) err << captured;
-                err << "caliper: failed to download Hugging Face repo '" << dl.source_repo
+                err << kDemoErrorPrefix << "failed to download Hugging Face repo '" << dl.source_repo
                     << "' for demo '" << demo.id << "'\n";
                 return false;
             }
         } else {
-            err << "caliper: unsupported download kind '" << dl.kind << "' in demo '" << demo.id << "'\n";
+            err << kDemoErrorPrefix << "unsupported download kind '" << dl.kind << "' in demo '" << demo.id << "'\n";
             return false;
         }
     }

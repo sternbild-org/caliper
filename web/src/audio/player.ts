@@ -5,7 +5,7 @@
 // mode negotiated audio). Creates no AudioContext and issues no /v0/audio
 // requests until enabled playback or clip readiness.
 
-import { hasAudioQueryFlag } from '../../../sdk/js/client/audio.js';
+import { hasAudioQueryFlag } from '@caliper/view/client';
 
 // Caliper Net audio limits match the native wire decoder.
 const AUDIO_MIN_SAMPLE_RATE = 8000;

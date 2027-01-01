@@ -30,6 +30,42 @@ IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(\s*)['"](\.{1,2}/[^'"]+)['"]""
 CSS_URL = re.compile(r"""url\(\s*['"]?([^'")\s]+)""", re.I)
 
 
+class CodeBlocks(HTMLParser):
+    """Collect the text a reader can copy, including text inside syntax highlights."""
+
+    def __init__(self):
+        super().__init__()
+        self.blocks: list[str] = []
+        self.in_pre = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "pre":
+            self.in_pre = True
+            self.blocks.append("")
+
+    def handle_data(self, data):
+        if self.in_pre:
+            self.blocks[-1] += data
+
+    def handle_endtag(self, tag):
+        if tag == "pre":
+            self.in_pre = False
+
+
+def check_move_rules(docs: Path) -> list[str]:
+    page = Path("development/setup-and-build/index.html")
+    source = Path("examples/documentation/paths.moves.tsv")
+    if not (docs / page).is_file():
+        return [f"Missing {page}"]
+    blocks = CodeBlocks()
+    blocks.feed((docs / page).read_text(encoding="utf-8"))
+    blocks.close()
+    # The move utility needs literal tabs between fields.
+    if (ROOT / source).read_text(encoding="utf-8") not in blocks.blocks:
+        return [f"{page}: expected a code block with the exact contents of {source}"]
+    return []
+
+
 class References(HTMLParser):
     """Collect browser links and their possible fragment targets."""
 
@@ -157,6 +193,7 @@ def main() -> int:
     args = parser.parse_args()
     home = yaml.load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["extra"]["homepage"]
     errors = check_links(SITE, args.docs, home, external=args.external)
+    errors.extend(check_move_rules(args.docs))
     if not site_files("*.js"):
         errors.append("No site scripts to parse")
 

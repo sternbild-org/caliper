@@ -105,7 +105,7 @@ bool DataStore::exec(const std::string& sql) {
     if (!impl_->opened) { set_error("data store is not open"); return false; }
     auto r = impl_->con->Query(sql);
     if (!r || r->HasError()) {
-        set_error(r ? r->GetError() : "query failed");
+        set_error(r ? r->GetError() : arrow_stream::kQueryFailed);
         return false;
     }
     return true;
@@ -118,7 +118,7 @@ bool DataStore::query(const std::string& sql, ArrowArrayStream* out) {
 
     auto result = impl_->con->Query(sql);   // materializes fully
     if (!result || result->HasError()) {
-        set_error(result ? result->GetError() : "query failed");
+        set_error(result ? result->GetError() : arrow_stream::kQueryFailed);
         return false;
     }
 

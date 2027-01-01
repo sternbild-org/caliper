@@ -21,8 +21,29 @@ template<class Table> const Table& local(const char* id) {
 
 using caliper_host::RemoteQueryCancellation;
 
+const char* store_error(Op op) {
+    switch (op) {
+    case Op::begin_run:
+    case Op::end_run:
+    case Op::scalar:
+    case Op::hparams:
+    case Op::histogram:
+    case Op::image:
+    case Op::metrics_query: return caliper_host::store_errors().metrics;
+    case Op::put:
+    case Op::path_of:
+    case Op::exists: return caliper_host::store_errors().artifacts;
+    case Op::data_query:
+    case Op::register_dataset:
+    case Op::open_dataset: return caliper_host::store_errors().data;
+    default: return nullptr;
+    }
+}
+
 Message dispatch(Message& q, const std::string& instrument_id, RemoteQueryCancellation& cancellation,
                  caliper_host::DataStore::RemoteSession& data) {
+    // A void service call cannot report a failed open after dispatch.
+    if (const char* reason = store_error(q.op)) return failure(reason);
     auto& metrics = local<CaliperMetricsV1_1>(CALIPER_METRICS_V1_1);
     auto& artifacts = local<CaliperArtifactsV1>(CALIPER_ARTIFACTS_V1);
     const char* name = q.name.c_str();

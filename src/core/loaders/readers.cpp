@@ -2,6 +2,7 @@
 #include <core/loaders/readers.h>
 
 #include <core/loaders/python_loader.h>
+#include "core/loaders/refusals.h"
 
 #include "protocol/caliper_codes.gen.h"
 
@@ -48,6 +49,10 @@ const char* reader_name(ReaderKind reader) {
         case ReaderKind::python: return "python";
     }
     return "csv";
+}
+
+std::string unknown_reader_option(ReaderKind reader, const std::string& key) {
+    return std::string("The ") + reader_name(reader) + " reader has no option `" + key + "`.";
 }
 
 bool reader_from_name(const std::string& name, ReaderKind* out) {
@@ -182,12 +187,13 @@ Error validate_reader_options(ReaderKind reader, const nlohmann::json& options) 
                 return bad_value(key, "`dataset` is the path of a dataset in the file.");
             }
         } else if (reader == ReaderKind::image && key == "channels") {
-            if (!v.is_number_integer() || v.get<int64_t>() < 0 || v.get<int64_t>() > 4) {
-                return bad_value(key, "`channels` is 0, 1, 2, 3 or 4.");
+            if (!v.is_number_integer() || v.get<int64_t>() < 0 ||
+                v.get<int64_t>() > detail::kMaxImageChannels) {
+                return bad_value(key, detail::kImageChannelsError);
             }
         } else {
             return Error(caliper_codes::kLoaderUnknownKey,
-                         std::string("The ") + reader_name(reader) + " reader has no option `" + key + "`.",
+                         unknown_reader_option(reader, key),
                          "reader." + key);
         }
     }

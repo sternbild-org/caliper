@@ -37,7 +37,8 @@ The macOS (Apple Silicon) provider and the Windows provider each register their 
 
 macOS channels:
 
-| Channel id | Name | Units | Source |
+<!-- BEGIN checked native_tables system channels -->
+| Channel ID | Name | Units | Source |
 |---|---|---|---|
 | `sys.cpu.util` | CPU Utilization | `%` | `host_processor_info` deltas |
 | `sys.mem.used` | Memory Used | `%` | `host_statistics64`. This is used memory, not kernel pressure. |
@@ -46,11 +47,13 @@ macOS channels:
 | `sys.fan.rpm` | Fan Speed | `rpm` | userland AppleSMC |
 | `sys.temp.battery` | Battery Temperature | `degC` | userland AppleSMC |
 | `sys.power.battery` | Battery Power | `W` | IOPMPowerSource |
+<!-- END checked native_tables system channels -->
 
 The thermal channel always registers. Every other channel registers only when its source reads successfully on the machine.
 
 Windows channels:
 
+<!-- by hand: The provider builds its channel list inside the registration function in feed_provider_win.cpp. -->
 | Channel id | Name | Units | Source |
 |---|---|---|---|
 | `sys.cpu.util` | CPU Utilization | `%` | `GetSystemTimes` deltas |

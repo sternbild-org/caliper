@@ -154,6 +154,11 @@ def read(name: str, root: Path) -> Table:
         return workflows(root)
     if name == "shader paths":
         return shader_paths(root)
+    if name == "application bundles":
+        source = packages.WEB_PACKAGE_REL
+        package = json.loads((root / source).read_text(encoding="utf-8"))
+        columns = ("Bundle Stem", "Source")
+        return Table(columns, list(package["appEntryPoints"].items()), [source], code=columns)
     if name in ("options", "embed options"):
         return options(root, embed=name == "embed options")
     if name == "cache":

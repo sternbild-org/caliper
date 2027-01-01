@@ -108,6 +108,8 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.superfences:
+      # Protect field separators before Markdown expands tabs to spaces.
+      preserve_tabs: true
       custom_fences:
         - name: mermaid
           class: mermaid

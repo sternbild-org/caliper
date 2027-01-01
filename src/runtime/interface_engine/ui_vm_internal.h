@@ -1,3 +1,6 @@
+// UiVm::Impl holds the Luau state and frame data for one UI piece.
+// The frame thread or live worker owns the VM and its Luau handles.
+// The VM borrows the input and backend across all slices of one draw.
 #pragma once
 
 #include "protocol/base/load_log.h"
@@ -29,6 +32,8 @@
 #include <vector>
 
 namespace caliper_ui {
+
+inline constexpr char kDrawContextError[] = "UI piece host API may only be called inside draw(ctx)";
 
 struct MemoryBudget {
     std::size_t current_bytes = 0;

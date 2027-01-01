@@ -14,6 +14,8 @@ In a target, `…` stands for a name or an ID. The option `x` holds extensions.
 | `transport` | `cursor` | `speed, keys, x` | The cursor | `control_transport@2` |
 <!-- END checked schemas stock-controls -->
 
+A button with the target `run:pause` reads **Pause** while the run goes on and **Resume** in the states `pausing` and `paused`. A press on **Resume** in the state `pausing` cancels the pause.
+
 A control bound to a state shows the value of the state, thus `state.set` moves it too. Each `[[control]]` table accepts `closable = false` to prevent close commands (`control.not_closable`). When `[instrument]` sets `layout_locked = true`, every control stays non-closable until the layout unlocks (`layout.locked`).
 
 The `min` and `max` options of a slider may be [references](state-and-references.md#reference-places). The control `step_pick` in the example below reads the first and the newest step of the cursor:

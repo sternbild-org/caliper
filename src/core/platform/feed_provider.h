@@ -1,3 +1,8 @@
+// On supported platforms, the feed provider registers channels for system sensors
+// and writes samples to the caller's `FeedStore`. The process-wide provider
+// owns the sampler thread and borrows the store until `feed_provider_stop`
+// joins the thread. If a read fails, the sampler skips that sample and reports
+// zero to the optional callback.
 #pragma once
 
 #include <cstdint>

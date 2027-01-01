@@ -57,6 +57,7 @@
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
+#include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/live/live_attach.h"
 
@@ -381,6 +382,19 @@ void LandingScreen::log(std::string event, std::string object,
                         std::string detail) {
     log_.append({LandingEventLog::now_epoch(), std::move(event), std::move(object),
                  std::move(detail), LandingEventLog::Kind::event});
+}
+
+void log_unavailable_stores(LandingScreen& screen, const caliper_host::StoreErrors& errors) {
+    // The open results identify unavailable stores but do not establish the cause.
+    std::string names;
+    const auto add = [&](const char* name) {
+        if (!names.empty()) names += ", ";
+        names += name;
+    };
+    if (errors.metrics) add("Metrics");
+    if (errors.artifacts) add("Artifacts");
+    if (errors.data) add("Data");
+    if (!names.empty()) screen.log("Stores Unavailable", std::move(names));
 }
 
 // ============================================================================

@@ -63,6 +63,7 @@ Branch protection on `main` requires the ten checks `macos`, `asan`, `tsan`, `wi
 
 The Layout workflow checks all tracked paths because a test can occur in any folder. A documentation change can also change the [Layers](system-architecture.md#layers) table. The workflow uses the merge checkout for pull requests and merge groups. Run the same commands from the repository root.
 
+<!-- recipe -->
 ```sh
 python3 -m unittest tests/commands/tools/test_check_layout.py -v
 python3 tools/boundaries/check_layout.py layers
@@ -257,6 +258,7 @@ Before a merge, a contributor reviews the log, summary, and available artifacts 
 
 To run a suite locally, pass the worktree, sanitizer, step, and machine configure arguments to `tools/sanitizers/sanitize.sh`. The configure arguments apply to each configure of the build folder:
 
+<!-- recipe -->
 ```bash
 tools/sanitizers/sanitize.sh "$PWD" asan build -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
   -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
@@ -274,6 +276,7 @@ On a manual `workflow_dispatch` from `main` with `publish` enabled, an Ubuntu jo
 
 `.github/workflows/interp.yml` runs offline CPU interpretability fixtures on `macos-15` and `windows-latest`. Each job allocates isolated directories (`CALIPER_DATA_DIR`, `TMPDIR`) and sets offline flags (`CALIPER_AGENT_OFFLINE=1`, `CALIPER_TEST_RUN=1`, `HF_HUB_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `TOKENIZERS_PARALLELISM=false`). Both platforms run on each pull request that is ready for review. The job installs the dependencies and test extra from `pyproject.toml`. It runs the following command.
 
+<!-- recipe -->
 ```sh
 python -m pytest -n auto --dist worksteal tests/commands/interp -m "not local_model and not gpu" --strict-markers
 ```
@@ -396,7 +399,9 @@ The [test design check](testing.md#design-checks) runs five scans and fails when
 
 ## Documentation Checks
 
-Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
+Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check compares the move rules on the built Setup and Build page with the source file.
+The move utility requires a tab between fields.
+The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
 
 The check also verifies relative script imports and uses Node to check JavaScript syntax. The hosted jobs send no request to other sites because the project cannot control their availability.
 
@@ -410,7 +415,9 @@ For the local check of external links, run `python tools/site/check_site.py --ex
 
 Branch protection requires the check `docs`. Thus it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
 
-The `check` job uses the dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
+The `check` job uses the Python packages in `[project.optional-dependencies].docs` in `pyproject.toml`.
+It installs the packages in `tools/docs/package-lock.json` before the [example check](code-conventions.md#bound-examples).
+Thus the Mermaid parser works offline.
 
 - `sternbild-docs check-headings`: Rejects headings that break declarative Title Case rules.
 - `python tools/docs/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
@@ -427,6 +434,8 @@ The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Pl
 The module check requires a draw, a snapshot update and a pixel comparison for each texture and labeled points view. The browser jobs use the pinned Emscripten compiler. The optional handoff to Build lasts one day because only the concurrent native build needs it.
 
 The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
+It compares the committed `web/docs-embed/caliper-replay.js` with the output of `npm run build`.
+A difference fails the job because Deploy Pages publishes the committed script.
 
 These checks also cover independent mounts and access from another origin. The Playwright tests run in three steps on a hosted macOS runner without a GPU.
 

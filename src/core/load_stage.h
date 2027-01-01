@@ -1,3 +1,7 @@
+// LoadStage holds the text and optional unit counts for one stage of a load.
+// The caller owns the value. Its operations run on the caller's thread
+// and keep no history across stages. The fraction is absent if the counts
+// are missing, the total is nonpositive or the completed count is negative.
 #pragma once
 
 #include <algorithm>

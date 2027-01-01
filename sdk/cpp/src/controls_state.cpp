@@ -607,8 +607,8 @@ void ControlsState::set_selection_internal(const std::string& space_name, const 
 
     wire::Selection msg;
     uint64_t seq = 0;
-    std::function<void(const std::vector<int64_t>&)> cb;
-    std::function<std::string(const std::vector<int64_t>&)> details_cb;
+    decltype(ItemSpaceOptions::on_select) cb;
+    decltype(ItemSpaceOptions::details_json) details_cb;
     std::function<void(const wire::Message&, const std::string&)> broadcast_fn;
     {
         std::lock_guard<std::mutex> lk(mu_);

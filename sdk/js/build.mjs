@@ -8,16 +8,11 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const common = { absWorkingDir: here, bundle: true, format: 'esm', target: 'es2022' };
 const dist = path.join(here, '../../build/js/dist');
-const { name, exports: entries } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
+const { name, exports: entries, appEntryPoints } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
 const banner = { js: `/* ${name}, Apache License 2.0 */` };
 await esbuild.build({
   ...common,
-  entryPoints: {
-    'caliper-view': 'index.ts',
-    'caliper-widget': 'widget.ts',
-    'caliper-controls-widget': 'controls-widget.ts',
-    'caliper-replay': 'docs-embed.ts',
-  },
+  entryPoints: appEntryPoints,
   outdir: dist,
   minify: true, legalComments: 'none', logLevel: 'warning', banner,
 });

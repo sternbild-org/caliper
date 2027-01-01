@@ -35,6 +35,13 @@ void set_dock_hint_sink(void (*sink)(void* userdata, const char* window_title,
 // after the ImGui/ImPlot/ImPlot3D contexts exist; tables are static and live
 // for the process lifetime (the ABI's pointer-validity guarantee).
 void services_init();
+// A null reason means the store opened. Service tables stay valid even when a store did not open.
+struct StoreErrors {
+    const char* metrics;
+    const char* artifacts;
+    const char* data;
+};
+StoreErrors store_errors();
 const void* services_get(const char* service_id);   // NULL for unknown ids
 const std::set<std::string>& service_ids();
 

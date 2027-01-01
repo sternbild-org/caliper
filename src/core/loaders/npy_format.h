@@ -14,6 +14,9 @@
 namespace caliper_builder {
 namespace detail {
 
+inline constexpr char kNpyOrderWarning[] = "converted from Fortran order to row-major order";
+inline constexpr char kNpyEndianWarning[] = "converted from big-endian to little-endian bytes";
+
 struct NpyHeader {
     DType dtype = DType::f32;
     bool big_endian = false;

@@ -256,6 +256,8 @@ bool CaliperApp::initialize() {
     // workspace's folder is only read, so a workspace that is not open
     // yet stays uncreated.
     scan_instruments();
+    // Home shows the newest event. Finish the startup scan before reporting failed opens.
+    log_unavailable_stores(landing_, caliper_host::store_errors());
 
     // A demo needs the feature check that starts with the session.
     // Keep its instrument folder because a later scan can change the index.

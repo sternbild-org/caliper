@@ -12,13 +12,13 @@ runs:
     - if: ${{ !cancelled() }}
       shell: bash
       run: |
-        find "$RUNNER_TEMP/sccache" -type f ! -newer "$RUNNER_TEMP/compiler-cache-restored" -delete
-        count=$(find "$RUNNER_TEMP/sccache" -type f | wc -l)
-        size=$(du -sk "$RUNNER_TEMP/sccache" | cut -f1)
+        find "$SCCACHE_DIR" -type f ! -newer "$COMPILER_CACHE_RESTORED" -delete
+        count=$(find "$SCCACHE_DIR" -type f | wc -l)
+        size=$(du -sk "$SCCACHE_DIR" | cut -f1)
         echo "This job uses $((count)) objects with $((size / 1024)) MiB."
     # The compiler-cache restore returns no key for an exact hit. Later test failures leave valid objects.
     - if: ${{ !cancelled() && inputs.key != '' }}
       uses: ./.github/actions/save-cache
       with:
-        path: ${{ runner.temp }}/sccache
+        path: ${{ env.SCCACHE_DIR }}
         key: ${{ inputs.key }}

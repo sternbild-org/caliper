@@ -5,6 +5,7 @@
 // blueprint.too_many.
 #include "core/blueprint/validate_additions.h"
 
+#include <core/blueprint/format.h>
 #include <core/source_gate.h>
 
 #include <set>
@@ -91,9 +92,9 @@ void validate_history(const AdditionsCheck& c) {
         for (std::size_t j = 0; j < src.transforms.size(); ++j) {
             const Transform& t = src.transforms[j];
             if (t.op != TransformOp::window) continue;
-            const std::string tp = index_path(path + ".transform", j);
+            const std::string tp = index_path(source_transform_path(i), j);
             if (j != 0) {
-                c.sink.error(caliper_codes::kBlueprintBadTransform, "A window is the first step of a source.", tp);
+                c.sink.error(caliper_codes::kBlueprintBadTransform, kWindowFirst, tp);
                 continue;
             }
             if (!src.from) {
