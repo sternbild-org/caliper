@@ -18,9 +18,13 @@ export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'pyth
 export const MODULE_FILES = ['caliper-views.js', 'caliper-views.wasm'];
 const ORIGIN = 'http://127.0.0.1:7398';
 
+// A panel whose frame takes more than 16 ms draws a slow-frame mark. The app's pictures have none, because ctest holds
+// the app's budget clock still. Here the page's clock stands still inside one animation frame. No frame then has a
+// duration, and a slow computer draws the same picture.
 const PAGE = (instrument: string, w: number, h: number) => `<!doctype html><html><head><meta charset="utf-8"><title>Session Page</title>
 <style>html,body{margin:0;background:#000}canvas{display:block;width:${w}px;height:${h}px}</style></head>
 <body><canvas id="c" tabindex="0"></canvas><script type="module">
+  performance.now = () => document.timeline.currentTime;
   const { default: create } = await import('/m/caliper-views.js');
   globalThis.M = await create({ canvas: document.getElementById('c'),
     caliperConfig: { feed: 'session', instrument: ${JSON.stringify(instrument)} },
