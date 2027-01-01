@@ -358,6 +358,10 @@ The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/app
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
+A native worker can finish a widget draw without help from the frame thread. A scene or texture request needs the frame thread to supply a result before the worker can continue. The frame thread can collect the completed draw in the same display frame if the budget permits it.
+
+When the frame thread publishes an earlier draw, the panel keeps new input in a batch for the next draw. The panel processes that batch even if the next display frame has no new input.
+
 Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` encodes raw PNG requests on its own thread. The snapshot encoder writes the results of `page.snapshot` and `capture.frame`. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
