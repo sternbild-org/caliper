@@ -174,7 +174,10 @@ def read(name: str, root: Path) -> Table:
         table = limits(root, kind, family)
     elif kind == "variables":
         source, entries = active(root, "env")
-        rows = [(key,) for key, _ in select(entries, family)]
+        # The registry lists each variable once, even when several callers read it.
+        callers = set(family.split())
+        rows = [(key,) for key, entry in entries.items()
+                if any(copy["file"] in callers for copy in entry.get("copies", ()))]
         table = Table(("Variable",), rows, [source], {"Variable"})
     elif kind == "env":
         source, entries = active(root, kind)
