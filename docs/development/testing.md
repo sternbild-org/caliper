@@ -392,7 +392,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_gfx_tests` | Native release |
 | `caliper_gfx_vulkan_tests` | DGX Spark |
 | `caliper_gpu_programs_acceptance` | Local real model (Linux) |
-| `caliper_gpu_skip_tests` | Native release |
+| `caliper_gpu_skip_tests` | Build / linux, Native release |
 | `caliper_held_locks` | Native release |
 | `caliper_host_names_no_instrument` | Native release |
 | `caliper_hosted_runs_acceptance` | Local real model (Linux) |
