@@ -64,6 +64,30 @@ export async function installAudioContextCounter(page: Page) {
   };
 }
 
+/** Keep the clip active while the driver controls the output position on this page. */
+export async function controlAudioOutput(page: Page) {
+  const clock = await page.evaluateHandle(() => {
+    let now = 0;
+    // The player takes its start time from currentTime and its position from the output clock.
+    Object.defineProperty(AudioContext.prototype, 'currentTime', { get: () => now });
+    AudioContext.prototype.getOutputTimestamp = () => ({ contextTime: now, performanceTime: 0 });
+    const started = new Promise<void>((resolve) => {
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        // The native source would otherwise signal the end while the output clock stands still.
+        this.loop = true;
+        start.apply(this, args);
+        resolve();
+      };
+    });
+    return async (position: number) => {
+      await started;
+      now = position;
+    };
+  });
+  return (position: number) => clock.evaluate((set, value) => set(value), position);
+}
+
 /** A page with an empty #root. */
 export const BLANK_PAGE = fileURLToPath(new URL('./blank.html', import.meta.url));
 
