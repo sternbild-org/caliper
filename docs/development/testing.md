@@ -303,6 +303,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_audio_wire_tests` | Native release |
 | `caliper_audio_wire_tests_gpu` | Native release |
 | `caliper_automatic_launch_acceptance` | Local real model (Linux) |
+| `caliper_background_tests` | Native release |
 | `caliper_blueprint_instrument_session` | Native release |
 | `caliper_blueprint_runtime` | Native release |
 | `caliper_blueprint_runtime_gpu` | Native release |
@@ -323,6 +324,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_cli_api` | Native release |
 | `caliper_cli_api_elsewhere` | Build / linux, Native release |
 | `caliper_cli_app_hidden` | Native release |
+| `caliper_cli_app_no_display` | Native release |
 | `caliper_cli_app_no_renderer` | Native release |
 | `caliper_cli_app_renderer_gl` | Native release |
 | `caliper_cli_bad_option` | Build / linux, Native release |
@@ -373,6 +375,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_dashboard_viewer_acceptance` | Local real model (Linux) |
 | `caliper_demo_run_again_acceptance` | Local real model (Linux) |
 | `caliper_demo_workspace_tests` | Native release |
+| `caliper_desktop_menu_tests` | Native release |
 | `caliper_device_cuda` | Build / sender, DGX Spark |
 | `caliper_device_cuda_tests` | Build / sender, DGX Spark |
 | `caliper_device_host` | Build / sender, DGX Spark |
