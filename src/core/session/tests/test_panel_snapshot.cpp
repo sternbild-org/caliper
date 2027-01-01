@@ -139,6 +139,13 @@ EntityData scene_layers() {
     return layers;
 }
 
+PanelData scene_panel() {
+    PanelData d;
+    d.panel = "world";
+    d.primitive = blueprint::Primitive::scene;
+    return d;
+}
+
 }  // namespace
 
 TEST_CASE("panel snapshot: a series keeps every line of a list slot, its kind, binding and cursor fields") {
@@ -247,17 +254,13 @@ TEST_CASE("panel snapshot: tables, texts and cells keep their columns, rows and 
 }
 
 TEST_CASE("panel snapshot: a scene entity keeps an operator's geometry and color column") {
-    PanelData d;
-    d.panel = "world";
-    d.primitive = blueprint::Primitive::scene;
+    PanelData d = scene_panel();
     d.entities = {scene_layers()};
     same_panel(d, round_trip(d));
 }
 
 TEST_CASE("panel snapshot: scene errors stay with the panel and the affected entity") {
-    PanelData d;
-    d.panel = "world";
-    d.primitive = blueprint::Primitive::scene;
+    PanelData d = scene_panel();
     d.error = Error("resolve.out_of_range", "The index 12 is past 9.", "source[2].transform[0].index");
     EntityData broken;
     broken.path = "net/broken";
