@@ -731,7 +731,8 @@ TEST_CASE("StoppedBeforeReplacement") {
     p.feed.add("second");
     p.draw();
     p.complete(2);
-    p.draw();
+    // Nothing holds these compiles, thus the draw of their request can already show both programs.
+    if (p.view.compiling()) p.draw();
     REQUIRE(p.view.program_frames() == 2);
     p.feed.stop = "field";
     p.draw();
@@ -905,7 +906,8 @@ TEST_CASE("ScopeChange") {
     p.view.set_draw_feed(&p.feed);
     p.draw();
     p.complete();
-    p.draw();
+    // Nothing holds the second compile, thus the draw of its request can already show the program.
+    if (p.view.compiling()) p.draw();
     CHECK(p.view.program_frames() == 1);
     CHECK(p.starts == 2);
     CHECK(p.results == 1);
