@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasAudioQueryFlag } from '../../sdk/js/client/audio.js';
+import { hasAudioQueryFlag } from '@caliper/view/client';
 import {
   AudioBufferLruCache,
   DEFAULT_MAX_BYTES,

@@ -135,6 +135,14 @@ def _tool_names(data: Mapping[str, Any], binding: str) -> list[str]:
     return [name for name in _active_env_names(data) if binding in data["entries"][name].get("bindings", [])]
 
 
+def render_env_web(data: Mapping[str, Any]) -> str:
+    """Caliper Web tests run without access to the private SDK environment module."""
+    lines = [f"// {_gen_banner('env')}", ""]
+    for name in _tool_names(data, "web"):
+        lines.append(f"export const {name} = {_py_ts_string_literal(name)};")
+    return "\n".join([*lines, ""])
+
+
 def render_env_cmake(data: Mapping[str, Any]) -> str:
     lines = [f"# {_gen_banner('env')}"]
     for name in _tool_names(data, "cmake"):
