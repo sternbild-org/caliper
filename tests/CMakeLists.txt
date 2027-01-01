@@ -420,6 +420,9 @@ endif()
 
 # The message of a skip for each form of its reason (support/gpu_skip.h): headless, no GPU.
 add_executable(caliper_gpu_skip_tests support/test_main.cpp commands/test_gpu_skip.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(caliper_gpu_skip_tests PRIVATE commands/platform/test_gpu_context_linux.cpp)
+endif()
 target_include_directories(caliper_gpu_skip_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(caliper_gpu_skip_tests PRIVATE caliper_test_support)
 set_target_properties(caliper_gpu_skip_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
