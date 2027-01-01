@@ -98,6 +98,57 @@ bool any_popup_open() {
 }
 constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
+cb::CommandOutput scene_camera(const std::string& name, const nlohmann::json& args,
+                               const cb::blueprint::Panel& panel, caliper_live_views::SceneView& view) {
+    auto fail = [](const char* code, const std::string& message, const char* where = "") {
+        return cb::CommandOutput::fail(cb::Error(code, message, where));
+    };
+    constexpr double kDeg = 180.0 / caliper_scene::kPi;
+    auto orbit_json = [&](const caliper_scene::Orbit& o) {
+        return nlohmann::json{{"target", {o.target[0], o.target[1], o.target[2]}},
+                              {"distance", o.distance},
+                              {"azimuth", o.azimuth * kDeg},
+                              {"elevation", o.elevation * kDeg}};
+    };
+    const caliper_scene::Orbit* now = std::get_if<caliper_scene::Orbit>(&view.camera());
+    if (!now) return fail(caliper_codes::kCommandNotAvailable, "The scene of " + panel.id + " is 2-D and has no orbit.");
+    if (name == "camera.get") {
+        nlohmann::json views = nlohmann::json::array();
+        for (const cb::blueprint::SavedView& v : panel.options.views)
+            views.push_back({{"name", v.name},
+                             {"target", {v.target[0], v.target[1], v.target[2]}},
+                             {"distance", v.distance},
+                             {"azimuth", v.azimuth},
+                             {"elevation", v.elevation}});
+        return cb::CommandOutput::ok({{"orbit", orbit_json(*now)}, {"views", views}});
+    }
+    if (name != "camera.set") return fail(caliper_codes::kCommandUnknown, "The app does not answer " + name + ".");
+    caliper_scene::Orbit next = *now;
+    if (args.contains("view") && args["view"].is_string()) {
+        const std::string want = args["view"].get<std::string>();
+        const cb::blueprint::SavedView* found = nullptr;
+        for (const cb::blueprint::SavedView& v : panel.options.views)
+            if (v.name == want) found = &v;
+        if (!found)
+            return fail(caliper_codes::kCameraUnknownView, "The panel " + panel.id + " has no saved view " + want + ".", "args.view");
+        for (int i = 0; i < 3; ++i) next.target[i] = found->target[size_t(i)];
+        next.distance = found->distance;
+        next.azimuth = found->azimuth / kDeg;
+        next.elevation = found->elevation / kDeg;
+    } else if (args.contains("orbit") && args["orbit"].is_object()) {
+        const nlohmann::json& o = args["orbit"];
+        if (auto t = o.find("target"); t != o.end() && t->is_array() && t->size() == 3)
+            for (size_t i = 0; i < 3; ++i) next.target[i] = (*t)[i].get<double>();
+        if (auto d = o.find("distance"); d != o.end() && d->is_number()) next.distance = d->get<double>();
+        if (auto a = o.find("azimuth"); a != o.end() && a->is_number()) next.azimuth = a->get<double>() / kDeg;
+        if (auto e = o.find("elevation"); e != o.end() && e->is_number()) next.elevation = e->get<double>() / kDeg;
+    } else {
+        return fail(caliper_codes::kCommandInvalidArgs, "camera.set takes view or orbit.", "args");
+    }
+    if (!view.set_orbit(next)) return fail(caliper_codes::kCommandInvalidArgs, "The orbit's distance is above 0.", "args.orbit");
+    return cb::CommandOutput::ok({{"orbit", orbit_json(std::get<caliper_scene::Orbit>(view.camera()))}});
+}
+
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
 // scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
 // the given layer, or on the device of an offscreen canvas of its own.
@@ -115,6 +166,52 @@ public:
             return panel_render_output(owner.renderer_.render_panel(blueprint, data, width, height));
         });
     }
+    cb::CommandOutput staged_camera(cb::Session& session, const std::string& name, const nlohmann::json& args) override {
+        const auto id = args.value("panel", std::string());
+        const auto scene = session.staged_scene(id);
+        if (!scene) return cb::CommandOutput::fail(cb::Error(
+            caliper_codes::kPanelNotFound, "The staged blueprint has no panel " + id + ".", "args.panel"));
+        if (scene->panel.primitive != cb::blueprint::Primitive::scene)
+            return cb::CommandOutput::fail(cb::Error(caliper_codes::kCameraNotScenePanel,
+                "The panel " + id + " is not a scene panel.", "args.panel"));
+        if (scene->panel.entities.empty())
+            return cb::CommandOutput::fail(cb::Error(caliper_codes::kCommandNotAvailable,
+                "The staged scene " + id + " has no entities to draw off screen."));
+        std::string why;
+        // Borrow the panel renderer's canvas if it has one. A query before the
+        // first shot must leave the renderer free to select its own scene layer.
+        auto local = canvas_ ? nullptr : BlueprintOffscreen::create(64, 64, 1.0f, &why);
+        auto* canvas = canvas_ ? canvas_.get() : local.get();
+        const auto open = canvas ? canvas->scene_layer() : BlueprintRuntime::SceneLayer{};
+        if (!open) return cb::CommandOutput::fail(cb::Error(
+            caliper_codes::kCommandNotAvailable, "The renderer has no offscreen scene backend. " + why));
+        auto annotations = [&] {
+            BlueprintLiveHost host;
+            host.values = &session.values();
+            host.history = &session.open_history();
+            return host;
+        };
+        cb::CommandOutput result;
+        auto camera = [&](caliper_live_views::SceneView& view) {
+            result = scene_camera(name, args, scene->panel, view);
+            if (result.error || name != "camera.set") return;
+            const auto& orbit = std::get<caliper_scene::Orbit>(view.camera());
+            constexpr double degrees = 180.0 / caliper_scene::kPi;
+            cb::blueprint::SavedView saved;
+            for (int i = 0; i < 3; ++i) saved.target[i] = orbit.target[i];
+            saved.distance = orbit.distance;
+            saved.azimuth = orbit.azimuth * degrees;
+            saved.elevation = orbit.elevation * degrees;
+            if (!session.set_staged_orbit(scene->document_id, id, std::move(saved)))
+                result = cb::CommandOutput::fail(cb::Error(caliper_codes::kHistoryConflict, "The staged instrument changed."));
+        };
+        const auto shot = draw_entity_scene(open, scene->panel, scene->data, cb::kPanelRenderWidth, cb::kPanelRenderHeight,
+                                            SceneShotMode::panel, annotations, why, camera);
+        if (shot.error != SceneShotError::none) return cb::CommandOutput::fail(cb::Error(
+            caliper_codes::kPanelRenderFailed, "The scene could not be drawn: " + why + "."));
+        return result;
+    }
+
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
                                       int width, int height) override {
         return check_blueprint(blueprint, panels, width, height, cb::BlueprintCheckOptions{});
@@ -718,50 +815,7 @@ struct BlueprintPage::Impl {
         if (!view)
             return fail(caliper_codes::kCommandNotAvailable,
                         "The scene panel " + panel + " has no scene view yet: it draws when the page shows it.");
-        constexpr double kDeg = 180.0 / caliper_scene::kPi;
-        auto orbit_json = [&](const caliper_scene::Orbit& o) {
-            return nlohmann::json{{"target", {o.target[0], o.target[1], o.target[2]}},
-                                  {"distance", o.distance},
-                                  {"azimuth", o.azimuth * kDeg},
-                                  {"elevation", o.elevation * kDeg}};
-        };
-        const caliper_scene::Orbit* now = std::get_if<caliper_scene::Orbit>(&view->camera());
-        if (!now) return fail(caliper_codes::kCommandNotAvailable, "The scene of " + panel + " is 2-D and has no orbit.");
-        if (name == "camera.get") {
-            nlohmann::json views = nlohmann::json::array();
-            for (const cb::blueprint::SavedView& v : p->options.views)
-                views.push_back({{"name", v.name},
-                                 {"target", {v.target[0], v.target[1], v.target[2]}},
-                                 {"distance", v.distance},
-                                 {"azimuth", v.azimuth},
-                                 {"elevation", v.elevation}});
-            return cb::CommandOutput::ok({{"orbit", orbit_json(*now)}, {"views", views}});
-        }
-        if (name != "camera.set") return fail(caliper_codes::kCommandUnknown, "The app does not answer " + name + ".");
-        caliper_scene::Orbit next = *now;
-        if (args.contains("view") && args["view"].is_string()) {
-            const std::string want = args["view"].get<std::string>();
-            const cb::blueprint::SavedView* found = nullptr;
-            for (const cb::blueprint::SavedView& v : p->options.views)
-                if (v.name == want) found = &v;
-            if (!found)
-                return fail(caliper_codes::kCameraUnknownView, "The panel " + panel + " has no saved view " + want + ".", "args.view");
-            for (int i = 0; i < 3; ++i) next.target[i] = found->target[size_t(i)];
-            next.distance = found->distance;
-            next.azimuth = found->azimuth / kDeg;
-            next.elevation = found->elevation / kDeg;
-        } else if (args.contains("orbit") && args["orbit"].is_object()) {
-            const nlohmann::json& o = args["orbit"];
-            if (auto t = o.find("target"); t != o.end() && t->is_array() && t->size() == 3)
-                for (size_t i = 0; i < 3; ++i) next.target[i] = (*t)[i].get<double>();
-            if (auto d = o.find("distance"); d != o.end() && d->is_number()) next.distance = d->get<double>();
-            if (auto a = o.find("azimuth"); a != o.end() && a->is_number()) next.azimuth = a->get<double>() / kDeg;
-            if (auto e = o.find("elevation"); e != o.end() && e->is_number()) next.elevation = e->get<double>() / kDeg;
-        } else {
-            return fail(caliper_codes::kCommandInvalidArgs, "camera.set takes view or orbit.", "args");
-        }
-        if (!view->set_orbit(next)) return fail(caliper_codes::kCommandInvalidArgs, "The orbit's distance is above 0.", "args.orbit");
-        return cb::CommandOutput::ok({{"orbit", orbit_json(std::get<caliper_scene::Orbit>(view->camera()))}});
+        return scene_camera(name, args, *p, *view);
     }
 
     // The window receives immutable pages and submits changes to the session.

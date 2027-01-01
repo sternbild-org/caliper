@@ -27,6 +27,11 @@ namespace caliper_host {
 class PanelRenderSeam {
 public:
     virtual ~PanelRenderSeam() = default;
+    virtual caliper_builder::CommandOutput staged_camera(caliper_builder::Session&, const std::string&,
+                                                        const nlohmann::json&) {
+        return caliper_builder::CommandOutput::fail(caliper_builder::Error(
+            caliper_codes::kCommandNotAvailable, "This renderer has no scene camera."));
+    }
     virtual caliper_builder::CommandOutput render_panel(const caliper_builder::blueprint::Blueprint& blueprint,
                                                         const caliper_builder::PanelData& data, int width,
                                                         int height) = 0;

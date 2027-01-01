@@ -148,6 +148,7 @@ struct PanelData {
     // 0 when it reads neither. Equal to panel_generation() for as long as
     // none of those sources and references changes.
     std::uint64_t generation = 0;
+    std::optional<blueprint::SavedView> staged_orbit;  // only for a shot of the staged document
 };
 
 // ---- Sources that the app serves ------------------------------------------

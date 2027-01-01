@@ -129,10 +129,27 @@ struct Document {
     std::string saved_text;           // the canonical text when last opened or saved
     bool staged = false;              // held offscreen until blueprint.check passes
     CommandOrigin staged_origin = CommandOrigin::ui;
+    // The agent's temporary view. It never enters the blueprint or an undo record.
+    std::map<std::string, blueprint::SavedView> staged_orbits;
     std::optional<blueprint::Blueprint> displayed_blueprint;
     std::optional<std::string> displayed_instrument_id;
     std::optional<std::string> displayed_path;
     std::string displayed_saved_text;
+
+    std::optional<blueprint::SavedView> staged_orbit(const std::string& panel) const {
+        if (staged) {
+            const auto it = staged_orbits.find(panel);
+            if (it != staged_orbits.end()) return it->second;
+        }
+        return std::nullopt;
+    }
+    void discard_unused_orbits() {
+        for (auto it = staged_orbits.begin(); it != staged_orbits.end();) {
+            const auto* panel = blueprint.find_panel(it->first);
+            if (!staged || !panel || panel->entities.empty()) it = staged_orbits.erase(it);
+            else ++it;
+        }
+    }
 
     bool saved_file_changed = false;
     bool dirty() const { return saved_file_changed || !path || blueprint::to_toml(blueprint) != saved_text; }
@@ -501,6 +518,7 @@ struct Session::Impl {
                                 CommandOrigin stage_origin = CommandOrigin::ui);
     static bool instrument_saved(const std::filesystem::path& root, const std::string& id);
     static std::string default_save_id(const std::filesystem::path& root, const Document& d);
+    PanelData render_data(blueprint::Blueprint& s, const std::string& id);
     CommandOutput panel_render(const CommandContext& ctx);
     // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the
     // panel notices of the instrument page (Session::note_page_command).

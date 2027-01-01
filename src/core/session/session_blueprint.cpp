@@ -716,6 +716,7 @@ CommandOutput Session::Impl::finish_blueprint_check(CommandOutput host_out, cons
             blueprint::to_toml(doc->blueprint) == checked_toml) {
             edit_document();
             doc->staged = false;
+            doc->staged_orbits.clear();
             doc->displayed_blueprint = doc->blueprint;
             doc->displayed_instrument_id = doc->instrument_id;
             doc->displayed_path = doc->path;

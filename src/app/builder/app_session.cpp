@@ -1147,9 +1147,16 @@ struct AppSession::Impl {
 
     cb::CommandOutput camera_command(const std::string& name, const json& args) {
         AppSession::CameraSeam seam;
+        std::shared_ptr<PanelRenderSeam> offscreen;
         {
             std::lock_guard<std::mutex> lock(renderer_m);
             seam = camera_seam;
+            offscreen = renderer;
+        }
+        // A visible page can have a different instrument with the same panel id.
+        if (auto* session = ready_session(); session && session->open_blueprint_staged()) {
+            if (!offscreen) return failed(caliper_codes::kCommandNotAvailable, name + " needs the offscreen renderer.");
+            return offscreen->staged_camera(*session, name, args);
         }
         if (!seam)
             return failed(caliper_codes::kCommandNotAvailable, name + " needs the blueprint page of the app, which is not open.");
