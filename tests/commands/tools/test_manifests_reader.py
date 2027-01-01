@@ -20,6 +20,10 @@ class ManifestTables(unittest.TestCase):
         self.fixture = self.root / "tests/support/fixtures/sample/sample.caliper.toml"
         self.fixture.parent.mkdir(parents=True)
 
+    def test_exemplar_table_requires_instrument_manifests(self):
+        with self.assertRaisesRegex(ValueError, "missing MNIST instrument manifests"):
+            manifests.read("mnist exemplars", self.root)
+
     def test_fields_keep_the_order_of_their_first_declaration(self):
         self.example.write_text('[instrument]\nname = "Demo"\n[compat]\nabi_epoch = 2\n')
         self.fixture.write_text('[instrument]\nname = "Sample"\n[services]\noptional = ["a", "b"]\n')
