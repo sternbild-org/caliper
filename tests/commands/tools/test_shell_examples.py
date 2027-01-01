@@ -19,7 +19,7 @@ class ShellExamples(unittest.TestCase):
     def recipe(self, body, language="sh", checks=None):
         page = f"<!-- recipe -->\n~~~{language}\n{body}\n~~~\n"
         if checks is None:
-            checks = example_checks.validators()
+            checks = self.enterContext(example_checks.validators())
         fence, = bound_examples.scan(self.root, [("docs/start.md", page)], checks)
         self.assertEqual(fence.state, "recipe")
         return fence

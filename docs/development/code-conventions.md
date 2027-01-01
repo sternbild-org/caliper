@@ -303,6 +303,8 @@ Put Python examples in `examples/python/`. Give each file a doctest that checks 
 
 Leave an inline example without a marker if a validator can check it. The data validators check JavaScript syntax, HTML element pairs and scripts, JSON and TOML. Only some data has a schema. For example, the checker uses the blueprint schema for complete blueprints and the `blueprint.check` schema for recognized command arguments. A syntax check does not execute code.
 
+Use a `mermaid` fence for a diagram. The site renders diagrams in fragments, output and excerpts from files. Thus the check passes each diagram to `mermaid.parse`. If the parser finds a syntax error, the check reports the page and the first line of the fence. Keep the Mermaid version in `tools/docs/package.json` equal to the version in the shared theme.
+
 An unmarked `cpp` fence must list C++ prototypes with a semicolon after each one. The check compares their text with declarations in `sdk/cpp/include/caliper/**/*.hpp`. It accepts a template prefix, parameters with defaults, and the suffixes `const` and `noexcept`. Use an unqualified name or qualify a member with its type, as in `Scene::camera`. A qualified member needs a plain `class` or `struct` definition with an optional `CALIPER_CPP_API` before the name.
 
 The check reports the unsupported declaration or type form, such as a union, a base list or a `final` class. It reports a missing owner separately from a signature mismatch. It does not compile prototypes or check access. Use a tested file for a program and a fragment marker for an incomplete call.
