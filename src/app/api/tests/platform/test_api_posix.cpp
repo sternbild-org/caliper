@@ -302,7 +302,6 @@ struct FakeApp {
     std::unique_ptr<caliper_api::Server> server;
     std::thread frame;
     std::atomic<bool> stop{false};
-    std::atomic<bool> frames_on{true};   // false: the frame thread takes nothing
 
     explicit FakeApp(caliper_api::Options o = caliper_api::Options()) {
         o.port = 0;
@@ -318,14 +317,12 @@ struct FakeApp {
         REQUIRE_MESSAGE(server->start(&err), err);
         frame = std::thread([this] {
             while (!stop.load()) {
-                if (frames_on.load()) {
-                    for (const caliper_api::Call& c : server->take()) {
-                        using K = caliper_api::Call::Kind;
-                        if (c.kind == K::Instruments) {
-                            server->reply(c.ticket, 200, "{\"instruments\":[]}");
-                        } else {
-                            server->reply_capture(c.ticket, 2, 2, std::vector<uint8_t>(16, 7));
-                        }
+                for (const caliper_api::Call& c : server->take()) {
+                    using K = caliper_api::Call::Kind;
+                    if (c.kind == K::Instruments) {
+                        server->reply(c.ticket, 200, "{\"instruments\":[]}");
+                    } else {
+                        server->reply_capture(c.ticket, 2, 2, std::vector<uint8_t>(16, 7));
                     }
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -637,19 +634,13 @@ TEST_CASE("api: the frame deadline does not end a capture that a frame took") {
 }
 
 TEST_CASE("api: stopping answers the calls still waiting with 503") {
-    auto app = std::make_unique<FakeApp>();
-    app->frames_on.store(false);
-    const uint16_t port = app->port();
-    const int a = open_socket(port);
-    const std::string get = "GET /v0/capture.png?token=" + kToken + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n\r\n";
-    ::send(a, get.data(), (int)get.size(), 0);
-    // Wait until the server holds the call. An answer or a close before that ends the wait.
-    while (app->server->stats().pending < 1 && !sock_readable(a))
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    REQUIRE_MESSAGE(app->server->stats().pending == 1, "the call was answered or closed before the stop");
-    app.reset();
-    const Response r = parse_response(read_all(a));
-    ::close(a);
+    caliper_api::Server server(frame_options());
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const int fd = send_request(server.port(), "GET /v0/capture.png");
+    queued(server, fd, 1);
+    server.stop();
+    const Response r = answer(fd);
     CHECK(r.status == 503);
     CHECK(r.body.find("closing") != std::string::npos);
 }
@@ -1051,7 +1042,9 @@ int page_with(uint16_t port, const std::string& token) {
 }
 
 caliper_api::Options page_options() {
-    caliper_api::Options o;
+    auto o = frame_options();
+    // Keep the launch code valid until exchange. The expiry tests advance their own clocks.
+    o.now_ms = [] { return uint64_t{0}; };
     o.blueprint_page_html = "<html>page</html>";
     return o;
 }
@@ -1388,10 +1381,7 @@ TEST_CASE("api: a new browser link replaces the session it finds, whose tokens a
 }
 
 TEST_CASE("api: the browser session ends when the server stops, as the app quits") {
-    caliper_api::Options o = page_options();
-    o.port = 0;
-    o.token = kToken;
-    caliper_api::Server server(o);
+    caliper_api::Server server(page_options());
     std::string err;
     REQUIRE_MESSAGE(server.start(&err), err);
     const Exchanged s = exchange_code(server.port(), server.issue_launch_code());
@@ -1404,28 +1394,21 @@ TEST_CASE("api: the browser session ends when the server stops, as the app quits
 }
 
 TEST_CASE("api: a command of a browser session that ended while it waited for the frame thread never runs") {
-    FakeApp app(page_options());
+    caliper_api::Server server(page_options());
     auto gw = std::make_shared<FakeGateway>();
-    app.server->set_command_gateway(gw);
-    const uint16_t port = app.port();
-    const Exchanged s = exchange_code(port, app.server->issue_launch_code());
+    server.set_command_gateway(gw);
+    std::string err;
+    REQUIRE_MESSAGE(server.start(&err), err);
+    const Exchanged s = exchange_code(server.port(), server.issue_launch_code());
     REQUIRE(s.status == 200);
-    app.frames_on.store(false);
-    const std::string body = "{}";
-    const int fd = open_socket(port);
-    const std::string r = "POST /v0/commands/run.pause HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) +
-                          "\r\nAuthorization: Bearer " + s.token + "\r\nContent-Type: application/json\r\nContent-Length: " +
-                          std::to_string(body.size()) + "\r\n\r\n" + body;
-    ::send(fd, r.data(), (int)r.size(), 0);
-    REQUIRE_MESSAGE(wait_until([&] { return app.server->stats().pending == 1; }, [&] { return sock_readable(fd); }),
-                    "the call was answered or closed before the server held it");
-    app.server->end_session("the page came back to the app");
-    app.frames_on.store(true);
-    const Response late = parse_response(read_all(fd));
-    ::close(fd);
+    const int fd = send_command(server.port(), "run.pause", "{}", {}, s.token);
+    queued(server, fd, 1);
+    server.end_session("the page came back to the app");
+    server.take();
+    const Response late = answer(fd);
     CHECK(late.status == 401);
     CHECK(gw->submitted() == 0);
-    app.server->set_command_gateway(nullptr);
+    server.set_command_gateway(nullptr);
 }
 
 TEST_CASE("api: the stream refuses the browser session's tokens") {
