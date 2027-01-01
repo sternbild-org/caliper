@@ -358,14 +358,20 @@ return {
 		ui.separator()
 
 		-- Section 3: Confusion Matrix at Active Cursor Step
-		local cm_title = string.format("Confusion  step %d  [T:%d P:%d]###confusion", last_logits_step, true_lbl, pred_lbl)
-		local _, charts_h = ui.avail_size()
+		local cm_title = string.format("Confusion  step %d  [T:%d P:%d]", last_logits_step, true_lbl, pred_lbl)
+		local x_label, y_label = "Predicted (0..9)", "True (0 top..9)"
+		local charts_w, charts_h = ui.avail_size()
 		-- Share the space below the class scores with the curve and its tabs.
 		local cm_h = math.min(math.clamp(ctx.height * 0.26, 132, 195), (charts_h - theme.row_height - theme.space_3) / 2)
-		if plot.begin(cm_title, {
+		-- Reserve two columns for the Y ticks and label, and three rows for the title, X ticks and label.
+		local plot_w = charts_w - 2 * theme.row_height
+		local plot_h = cm_h - 3 * theme.row_height
+		-- The plot must still have room for a tick. The rotated Y label needs its full length.
+		local show_title = plot_h >= theme.ui_size and ui.text_width(cm_title) <= plot_w
+		if plot.begin((if show_title then cm_title else "") .. "###confusion", {
 			height = cm_h,
-			x_label = "Predicted (0..9)",
-			y_label = "True (0 top..9)",
+			x_label = if plot_h >= theme.ui_size and ui.text_width(x_label) <= plot_w then x_label else nil,
+			y_label = if plot_w > 0 and ui.text_width(y_label) <= plot_h then y_label else nil,
 			x_min = 0.0,
 			x_max = 10.0,
 			y_min = 0.0,

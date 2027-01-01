@@ -326,7 +326,7 @@ test.describe('Session UI Pieces', () => {
   });
   const probeCases = [
     {
-      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/10',
+      name: 'digit_occlusion', panel: 'probe_stage', piece: 'mnist_transform_probe/11',
       states: { probe_method: 'occlusion', probe_digit: 511 } as Record<string, unknown>,
       extra: {} as Json,
       expectStates: { probe_count: 512, probe_digit: 511 } as Record<string, unknown>, widget: 'Probe Digit', primitives: true,

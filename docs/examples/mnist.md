@@ -105,7 +105,7 @@ Two Luau UI pieces ([UI Pieces](../development/piece-interfaces.md)) in `example
 | Panel or Control | Implementation | Role |
 |---|---|---|
 | `class_projection` | `mnist_class_axes@9 (ui)` | GPU point cloud (`points@1`), optional digit trail (`lines@1`), class-axis handles, probe step control, and separation caption. |
-| `digit_inspector` | `mnist_digit_inspector@5 (ui)` | Stitched `28x28` digit (`ui.image`), 10-class output bars, clickable `10x10` confusion matrix, and loss or accuracy curves. |
+| `digit_inspector` | `mnist_digit_inspector@6 (ui)` | Stitched `28x28` digit (`ui.image`), 10-class output bars, clickable `10x10` confusion matrix, and loss or accuracy curves. |
 | `step_transport` | `transport (cursor)` | Keyboard and play controls over kept steps in `StepHistory`. |
 | `run_pause_btn` | `button (run:pause)` | Pauses or resumes the active run. |
 <!-- END checked blueprint_instances mnist panels-and-controls class_separation -->
@@ -227,7 +227,7 @@ The browser page of the person has the same pad. The app window and the page sho
 
 ## Decision Boundary
 
-**Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`) selects two digits from the 80-digit probe bank with `morph_digit_selector@4` and the WGSL programs `probe_digit_bank` and `probe_digit_meta`. The `morph_boundary_stage@7` piece blends the digits. It estimates each class crossing by interpolating the logit difference between adjacent samples with different predictions.
+**Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`) selects two digits from the 80-digit probe bank with `morph_digit_selector@4` and the WGSL programs `probe_digit_bank` and `probe_digit_meta`. The `morph_boundary_stage@8` piece blends the digits. It estimates each class crossing by interpolating the logit difference between adjacent samples with different predictions.
 
 The linear mode uses the input interpolation formula from mixup, `x = lambda * x_i + (1 - lambda) * x_j`, with `lambda = 1 - alpha`. [Zhang, Cisse, Dauphin, and Lopez-Paz, ICLR 2018](https://arxiv.org/abs/1710.09412)
 The sharp mode multiplies the linear blend by `1 + 0.55 * 4 * alpha * (1 - alpha)`. It clips the result to the pixel range.
@@ -356,7 +356,7 @@ Class Separation links the projection and the inspector to the same digit.
 | Panel | Implementation | What to Inspect |
 |---|---|---|
 | `class_projection` | `mnist_class_axes@9 (ui)` | 2-D projection of class scores (`points@1`), optional digit trail (`lines@1`), class-axis handles, and separation caption. |
-| `digit_inspector` | `mnist_digit_inspector@5 (ui)` | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
+| `digit_inspector` | `mnist_digit_inspector@6 (ui)` | Stitched `28x28` digit (`ui.image`), class output bars, clickable `10x10` confusion matrix, and cursor-linked metric traces. |
 <!-- END checked blueprint_instances mnist panels class_separation -->
 
 Stroke Evidence and Decision Boundary use `run.eval` to request predictions from the model.
@@ -365,7 +365,7 @@ Stroke Evidence and Decision Boundary use `run.eval` to request predictions from
 | Instrument | Programs and Pieces | What to Inspect |
 |---|---|---|
 | Stroke Evidence | `digit_draw_pad@10, conv_layer_maps@5, pool_and_channel_detail@6, dense_layer_response@6, stroke_evidence@6` | Digit pad, activations, class probabilities, and occlusion evidence from one result. Scrub to a retained result. |
-| Decision Boundary | `probe_digit_bank, probe_digit_meta, morph_digit_selector@4, morph_boundary_stage@7` | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
+| Decision Boundary | `probe_digit_bank, probe_digit_meta, morph_digit_selector@4, morph_boundary_stage@8` | Blend of two probe digits in linear, aligned, or sharp mode. Marks each interpolated class crossing. |
 <!-- END checked blueprint_instances mnist programs stroke_evidence decision_boundary -->
 
 ## Model and Training Views

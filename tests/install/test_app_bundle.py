@@ -145,8 +145,8 @@ class AppBundleTest(unittest.TestCase):
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.blueprint.toml",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "9" / "piece.toml",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "9" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "ui.luau",
+            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "6" / "piece.toml",
+            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "6" / "ui.luau",
         ]
         for path in required_files:
             self.assertTrue(path.is_file(), f"missing bundle file: {path}")
