@@ -107,6 +107,16 @@ TEST_CASE("the checker follows draft 2020-12 for the keywords it implements") {
     CHECK(c.passes(json::parse(R"({"a": 1, "e": {"m": 1}})")));
 }
 
+TEST_CASE("a piece input permits each tensor type only once") {
+    const SchemaChecker input({{"$defs", schema().at("$defs")}, {"$ref", "#/$defs/piece_input"}});
+    json value = {{"name", "image"}, {"kind", "tensor"}, {"dtype", "f32|i32"}};
+    CHECK(input.passes(value));
+    value["dtype"] = "f32|f32";
+    CHECK_FALSE(input.passes(value));
+    value["dtype"] = "i32|f32|i32";
+    CHECK_FALSE(input.passes(value));
+}
+
 TEST_CASE("the canonical JSON of every valid fixture passes the schema") {
     for (const std::string& name : valid_fixtures()) {
         CAPTURE(name);

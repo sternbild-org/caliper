@@ -444,4 +444,36 @@ TEST_CASE("the geometry of a program takes the space of its scene and the colors
     CHECK(update.params.find("stats")->dump() == "[0.0,0.0,1.0,4.0,2.0,8.0,0.0,0.0]");
 }
 
+TEST_CASE("piece inputs accept distinct tensor types and refuse a repeated type") {
+    if (no_device()) CALIPER_SKIP_NO_GPU("no Metal device");
+    ProgramRun run;
+    wire::Program piece;
+    piece.op = CALIPER_NET_PROGRAM_SET;
+    piece.id = "typed";
+    piece.piece = Json::object();
+    piece.piece.set("name", "typed");
+    piece.piece.set("version", int64_t(1));
+    piece.piece.set("hash", "sha256:" + std::string(64, '0'));
+    piece.bind = Json::object();
+    piece.bind.set("w", "live:weights");
+    piece.draw = "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
+    auto install = [&](uint32_t request, const char* dtype) {
+        piece.request_id = request;
+        const std::string manifest = std::string(R"({"inputs":[{"name":"w","kind":"tensor","dtype":")") +
+                                     dtype + R"("}]})";
+        std::string error;
+        REQUIRE(Json::parse(manifest.data(), manifest.size(), &piece.manifest, &error));
+        REQUIRE(run.viewer.send(piece));
+        wire::ProgramState state;
+        REQUIRE(run.viewer.wait_for<wire::ProgramState>(
+            &state, [&](const wire::ProgramState& s) { return s.request_id.value_or(0) == request; }));
+        REQUIRE(state.programs.size() == 1);
+        return state.programs.at(0);
+    };
+    CHECK(install(1, "f32|i32").find("state")->as_string() == "compiled");
+    const auto repeated = install(2, "f32|f32");
+    REQUIRE(repeated.find("state")->as_string() == "refused");
+    CHECK(repeated.find("error")->find("code")->as_string() == "piece.bad_manifest");
+}
+
 CALIPER_GPU_TEST_MAIN()
