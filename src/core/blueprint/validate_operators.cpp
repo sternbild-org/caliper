@@ -10,6 +10,7 @@
 // (program.params_mismatch).
 #include "core/blueprint/validate_additions.h"
 
+#include <core/blueprint/format.h>
 #include <compute/programs/operator_kernels.h>
 #include <compute/programs/sandbox.h>
 #include "protocol/caliper_codes.gen.h"
@@ -57,7 +58,7 @@ void verdict(const programs::Verdict& v, const std::string& path, Sink& sink) {
 void validate_operators(const AdditionsCheck& c) {
     for (std::size_t i = 0; i < c.blueprint.sources.size(); ++i) {
         const Source& s = c.blueprint.sources[i];
-        const std::string base = index_path("source", i) + ".transform";
+        const std::string base = source_transform_path(i);
         // A source whose `from` ends in an operator holds geometry: no step
         // reads it.
         bool geometry = false;
@@ -111,8 +112,7 @@ bool apply_operator_shape(const Transform& t, SourceInfo& info, const std::strin
             for (std::size_t c = 0; c < t.columns.size(); ++c)
                 if (t.columns[c] >= shape[1]) {
                     sink.error(caliper_codes::kBlueprintOperatorShape,
-                               "The path reads the column " + std::to_string(t.columns[c]) + ", and its input has " +
-                                   std::to_string(shape[1]) + " columns.",
+                               path_column_error(t.columns[c], shape[1]),
                                index_path(path + ".columns", c));
                     info.shape.reset();
                     return false;

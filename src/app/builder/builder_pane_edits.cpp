@@ -4,6 +4,7 @@
 #include "core/command_keys.gen.h"
 #include "app/builder/builder_pane_edits.h"
 
+#include <core/blueprint/format.h>
 #include <core/session/blueprint_edit.h>
 
 #include <algorithm>
@@ -132,7 +133,7 @@ std::vector<PaneShape> pane_transform_shapes(const blueprint::Blueprint& s, cons
         // A step that the validator refuses leaves the shape unknown, so the
         // inspector shows nothing after it.
         for (const auto& d : report.diagnostics) {
-            const std::string prefix = "source[" + std::to_string(index) + "].transform";
+            const std::string prefix = blueprint::source_transform_path(index);
             if (d.is_error() && d.path.compare(0, prefix.size(), prefix) == 0) shape.known = false;
         }
         out.push_back(std::move(shape));

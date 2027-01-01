@@ -34,6 +34,7 @@ except ImportError as e:
         "caliper.widget() needs anywidget, which the notebook extra installs: "
         "pip install 'caliper[notebook]'") from e
 
+from ._controls_types import _DEFAULT_CONTROLS_HEIGHT
 from ._route_registry import ROUTES
 from . import _assets
 
@@ -202,7 +203,7 @@ def _controls_class(esm):
             drawn in the browser by ``<caliper-controls>``."""
             _esm = esm
             src = traitlets.Unicode("").tag(sync=True)
-            height = traitlets.Int(160).tag(sync=True)
+            height = traitlets.Int(_DEFAULT_CONTROLS_HEIGHT).tag(sync=True)
 
             @traitlets.validate("height")
             def _check_height(self, proposal):
@@ -216,7 +217,7 @@ def _controls_class(esm):
     return cls
 
 
-def controls(*, height: int = 160):
+def controls(*, height: int = _DEFAULT_CONTROLS_HEIGHT):
     """The controls panel of the running stream (see caliper.controls). When
     the build lacks the panel's module, warns and returns a panel that says
     so, so that a notebook still runs from top to bottom."""

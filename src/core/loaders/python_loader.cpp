@@ -6,6 +6,7 @@
 #include "core/loaders/file_io.h"
 #include "core/loaders/interpreter_path.h"
 #include <core/loaders/loader.h>
+#include <core/loaders/readers.h>
 #include <core/platform/subprocess.h>
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/platform/process.h"
@@ -305,7 +306,7 @@ Error parse_python_options(const json& options, PythonReaderOptions* out) {
             }
             r.timeout_s = static_cast<int>(v.get<int64_t>());
         } else {
-            return Error(caliper_codes::kLoaderUnknownKey, "The python reader has no option `" + key + "`.", where);
+            return Error(caliper_codes::kLoaderUnknownKey, unknown_reader_option(ReaderKind::python, key), where);
         }
     }
     if (r.script.empty()) {

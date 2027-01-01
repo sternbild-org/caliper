@@ -71,8 +71,8 @@ struct ItemSpaceImpl {
     std::vector<int64_t> selection;
     bool truncated = false;
     std::optional<std::string> last_view;
-    std::function<void(const std::vector<int64_t>&)> on_select;
-    std::function<std::string(const std::vector<int64_t>&)> details_json;
+    decltype(ItemSpaceOptions::on_select) on_select;
+    decltype(ItemSpaceOptions::details_json) details_json;
 };
 
 // The result of a script's selection details callback, which runs on its own thread.

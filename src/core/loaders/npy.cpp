@@ -318,8 +318,7 @@ TensorReadResult read_npy(const std::string& path, const ReaderLimits& limits) {
         if ((result.error = c.error)) return result;
         t.data = std::move(c.tensor);
         t.derived = true;
-        t.warnings.push_back(h.fortran_order ? "converted from Fortran order to row-major order"
-                                             : "converted from big-endian to little-endian bytes");
+        t.warnings.push_back(h.fortran_order ? kNpyOrderWarning : kNpyEndianWarning);
     }
     result.tensors.push_back(std::move(t));
     return result;

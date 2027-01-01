@@ -3,6 +3,7 @@
 #include "core/blueprint/internal.h"
 
 #include <core/blueprint/colormaps.h>
+#include <core/blueprint/format.h>
 
 #include <algorithm>
 #include <cmath>
@@ -301,7 +302,29 @@ std::string index_path(const std::string& base, std::size_t index) {
     return base + "[" + std::to_string(index) + "]";
 }
 
+std::string transform_path(const std::string& source) {
+    return key_path(source, "transform");
+}
+
 // ---- diagnostics ----------------------------------------------------------
+
+std::string unknown_panel_option(const std::string& key, const std::string& kind,
+                                 const std::vector<std::string>& allowed) {
+    return quote(key) + " is not an option of a " + kind +
+           (allowed.empty() ? "; it takes no options." : "; its options are " + join(allowed) + ".");
+}
+
+std::string unknown_key(const std::string& key, const std::string& owner) {
+    return quote(key) + " is not a key of " + owner + ".";
+}
+
+std::string too_many_values(std::size_t limit) {
+    return "The document holds more than " + std::to_string(limit) + " values.";
+}
+
+std::string text_too_long(const std::string& where, std::size_t limit) {
+    return where + " is longer than " + std::to_string(limit) + " characters.";
+}
 
 void Sink::add(Severity s, std::string code, std::string message, std::string path) {
     if (s == Severity::error) ++errors_;
@@ -335,7 +358,7 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
                   bool allow_null, std::size_t max_values) {
     const std::string where = path.empty() ? std::string("the document") : path;
     if (++count > max_values) {
-        sink.error(caliper_codes::kBlueprintTooMany, "The document holds more than " + std::to_string(max_values) + " values.",
+        sink.error(caliper_codes::kBlueprintTooMany, too_many_values(max_values),
                    path);
         return false;
     }
@@ -374,19 +397,19 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
         case json::value_t::string: {
             const auto& s = v.get_ref<const std::string&>();
             if (!valid_utf8(s)) {
-                sink.error(caliper_codes::kBlueprintBadValue, where + " is not valid UTF-8.", path);
+                sink.error(caliper_codes::kBlueprintBadValue, where + kInvalidUtf8, path);
                 return false;
             }
             if (s.size() > limits::kStringChars && code_points(s) > limits::kStringChars) {
                 sink.error(caliper_codes::kBlueprintStringTooLong,
-                           where + " is longer than " + std::to_string(limits::kStringChars) + " characters.", path);
+                           text_too_long(where, limits::kStringChars), path);
                 return false;
             }
             return true;
         }
         case json::value_t::binary:
         case json::value_t::discarded:
-            sink.error(caliper_codes::kBlueprintWrongType, where + " is not a value a blueprint can hold.", path);
+            sink.error(caliper_codes::kBlueprintWrongType, where + kUnsupportedValue, path);
             return false;
         case json::value_t::array: {
             bool ok = true;
@@ -405,7 +428,7 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
                 const std::string& key = it.key();
                 const std::string child = key_path(path, key);
                 if (!valid_utf8(key)) {
-                    sink.error(caliper_codes::kBlueprintBadValue, "A key in " + where + " is not valid UTF-8.", path);
+                    sink.error(caliper_codes::kBlueprintBadValue, "A key in " + where + kInvalidUtf8, path);
                     ok = false;
                     continue;
                 }
@@ -426,3 +449,11 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
 }
 
 }  // namespace caliper_builder::blueprint::detail
+
+namespace caliper_builder::blueprint {
+
+std::string source_transform_path(std::size_t i) {
+    return detail::transform_path(detail::index_path("source", i));
+}
+
+}  // namespace caliper_builder::blueprint

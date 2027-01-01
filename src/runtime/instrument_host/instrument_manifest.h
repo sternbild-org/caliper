@@ -7,6 +7,10 @@
 
 namespace caliper_host {
 
+namespace detail {
+inline constexpr char kManifestUnreadablePrefix[] = "manifest unreadable: ";
+} // namespace detail
+
 // How an instrument is built ([instrument].kind): a shared library the host opens and
 // calls, or a blueprint, a folder of data (a manifest and a blueprint, no
 // library) that the app draws as a page and never executes.

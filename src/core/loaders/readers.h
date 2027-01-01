@@ -21,6 +21,8 @@ namespace caliper_builder {
 enum class ReaderKind : uint8_t { csv, parquet, json, jsonl, arrow, npy, npz, safetensors, hdf5, image, wav, python };
 
 const char* reader_name(ReaderKind reader);
+// The message for an option key that the reader does not take.
+std::string unknown_reader_option(ReaderKind reader, const std::string& key);
 bool reader_from_name(const std::string& name, ReaderKind* out);
 // Every reader name, in the order above.
 std::vector<std::string> reader_names();

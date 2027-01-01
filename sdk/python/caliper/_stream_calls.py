@@ -271,7 +271,8 @@ def series(value, name: str = "series", rate=None, *, items=None):
 
 
 def watch(model, optimizer=None, *, activations: bool = True, gradients: bool = False,
-          every: int = 1, include=None, rate=None, groups=True, scene: bool = True, pace: float = 0.0):
+          every: int = 1, include=None, rate=None, groups=True, scene: bool = True,
+          pace: float = _controls._DEFAULT_WATCH_PACE):
     """Hook a module so that `show` displays its outputs and gradients, and with an optimizer, the run.
 
     The call returns a [`WatchHandle`][caliper._watch.WatchHandle]. The root module is labeled with

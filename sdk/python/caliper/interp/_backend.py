@@ -18,7 +18,7 @@ import sys
 import numpy as np
 import torch
 
-from .._ablate import suspend
+from .._ablate import _MISSING_WRITE_POINT, suspend
 from .._codes_gen import INTERVENE_UNKNOWN_DICTIONARY
 from .._env_gen import CALIPER_AGENT_OFFLINE
 from .._interpret_protocol import MAX_STRING, text as _valid_text
@@ -31,9 +31,11 @@ from .._trace_defaults_gen import (
 )
 from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
+    _INVALID_PROMPT_TOKENS,
     Graph,
     LARGE_EDGE_CAP,
     LARGE_NODE_CAP,
+    TOKEN_CAP,
     resolve_pruning_thresholds,
 )
 from .._autorelease_mac import autorelease_scope
@@ -42,6 +44,7 @@ from ._memory import buffer_batch_pool_scope
 
 _device.enable_transformer_backend()
 
+_WEIGHTS_STAGE_LABEL = "Loading model weights (stage 1/3)"
 WINDOW_TOKENS = 33
 DEFAULT_CORPUS = (
     "Fact: the capital of the state containing Dallas is",
@@ -280,13 +283,14 @@ class Backend:
     def tokenize(self, prompt: str) -> torch.Tensor:
         """Encode one prompt into ``(1, T)`` token IDs on ``self.device`` with ``1 <= T <= 32``."""
         if not _valid_text(prompt, MAX_STRING, empty=False):
-            raise ValueError(f"prompt must contain 1 to {MAX_STRING} valid UTF-8 bytes without NUL")
+            from ._prompt import _INVALID_PROMPT_TEXT
+            raise ValueError(_INVALID_PROMPT_TEXT.format(limit=MAX_STRING))
         prepend = bool(getattr(self.model.cfg, "default_prepend_bos", True))
         ids = self.model.to_tokens(prompt, prepend_bos=prepend)
         if ids.ndim == 1:
             ids = ids.unsqueeze(0)
-        if ids.ndim != 2 or ids.shape[0] != 1 or not 1 <= int(ids.shape[1]) <= 32:
-            raise ValueError("prompt must contain 1 to 32 integer tokens in one row")
+        if ids.ndim != 2 or ids.shape[0] != 1 or not 1 <= int(ids.shape[1]) <= TOKEN_CAP:
+            raise ValueError(_INVALID_PROMPT_TOKENS)
         vocab = int(self.model.cfg.d_vocab)
         if int(ids.min().item()) < 0 or int(ids.max().item()) >= vocab:
             raise ValueError("prompt contains a token outside the vocabulary")
@@ -420,7 +424,7 @@ class Backend:
             m_tl = re.fullmatch(rf"blocks\.(\d+)\.{re.escape(out_hook)}", point)
             if m_tl and int(m_tl.group(1)) in self.dictionary.covered_layers:
                 return int(m_tl.group(1))
-        raise InterventionError("features require a configured dictionary write point")
+        raise InterventionError(_MISSING_WRITE_POINT)
 
     def feature_count(self, layer: int, *, point: str | None = None) -> int:
         if self.dictionary is None or layer not in self.dictionary.covered_layers:
@@ -1306,7 +1310,7 @@ def load_backend(
 ) -> Backend:
     """Load a staged ``ReplacementModel`` or ``HookedTransformer`` (+ optional ``SAE``) backend."""
     if str(model_ref) == "tiny-lm":
-        _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
+        _emit_progress(progress, "weights", _WEIGHTS_STAGE_LABEL)
         dev = torch.device(device) if device is not None else torch.device(_device.HOST)
         dt = dtype if dtype is not None else torch.float32
         backend = make_tiny_backend(device=dev, dtype=dt, guard=guard)
@@ -1335,7 +1339,7 @@ def load_backend(
         from circuit_tracer.utils.hf_utils import load_transcoder_from_hub
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
+        _emit_progress(progress, "weights", _WEIGHTS_STAGE_LABEL)
         with autorelease_scope(dev):
             if is_local_model:
                 tok = AutoTokenizer.from_pretrained(str(model_path), local_files_only=True)
@@ -1402,7 +1406,7 @@ def load_backend(
     from transformer_lens import HookedTransformer
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
+    _emit_progress(progress, "weights", _WEIGHTS_STAGE_LABEL)
     with autorelease_scope(dev):
         if is_local_model:
             tok = AutoTokenizer.from_pretrained(str(model_path), local_files_only=True)
