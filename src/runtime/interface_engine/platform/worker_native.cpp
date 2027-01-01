@@ -1186,19 +1186,10 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         else draw_ui_loading_state(min, max, out.source_gate, look, scan_mark ? &out.held_stage : &stage,
                                    out.kept_last_good_frame);
     } else if (out.empty_state) draw_ui_loading_state(min, max, out.source_gate, look);
-    if (!hidden && (out.running || out.stopped)) {
-        // Blueprint panels put the title at the top of the parent child.
-        // A hidden strip or a clipped title falls back to the visible body.
-        const auto& panel = *ImGui::GetCurrentWindow();
-        auto bounds = clip;
-        if (input.held_mark_in_chrome && min.y - panel.Pos.y >= ImGui::GetFrameHeight()) {
-            ImRect strip(panel.Pos, ImVec2(panel.Pos.x + panel.Size.x, min.y));
-            strip.ClipWith(panel.OuterRectClipped);
-            if (strip.GetHeight() >= ImGui::GetFrameHeight()) bounds = strip;
-        }
-        control(bounds.Min, bounds.Max, look, out);
-        out.held_mark |= out.running;
-    } else control_frame_ = -1;
+    if (!hidden && out.running) out.held_mark = true;
+    if (!hidden && !input.script_menu && (out.running || out.stopped))
+        control(clip.Min, clip.Max, look, out);
+    else control_frame_ = -1;
     return out;
 }
 

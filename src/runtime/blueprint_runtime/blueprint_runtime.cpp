@@ -1710,6 +1710,15 @@ std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
     return fresh && fresh->step_text == shown.step_text ? fresh : shown;
 }
 
+bool has_script_menu(const blueprint::Blueprint& page, const std::string& id, bool live) {
+    return live && std::any_of(page.programs.begin(), page.programs.end(),
+        [&](const auto& program) { return program.piece && program.panel == id; });
+}
+
+float script_menu_left(float right) {
+    return std::floor(right - sternbild::key_button_width("more") - ImGui::GetStyle().FramePadding.x);
+}
+
 void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
                           std::string_view info, const caliper_ui::UiPanelDrawOutput* output,
                           const std::optional<caliper_alive::PanelHeaderFreshness>& fresh) {
@@ -3130,6 +3139,77 @@ struct BlueprintRuntime::UiPanelStates {
         return std::nullopt;
     }
 
+    void release_panel_input(const std::string& id) {
+        last_hovered.erase(id);
+        key_spaces.clear_stale_implicit_hovers([&](const auto& owner) { return owner != id; });
+        last_interacted_ui_panel.clear();
+        last_interacted_control = false;
+    }
+
+    // The display owns this popup even when the piece has no complete frame or has a popup of its own.
+    void draw_script_menu(const std::string& id, float left, const ImRect& strip,
+                          const std::set<std::string>& drawn_pieces,
+                          std::vector<caliper_ui::UiWidgetRect>* deferred = nullptr) {
+        auto* output = drawn_pieces.count(id) ? &outputs.at(id) : nullptr;
+        const bool held = output && output->running;
+        const auto record = [&](const char* kind, const char* label) {
+            if (!output || ImGui::GetCurrentWindow()->Hidden || !ImGui::IsItemVisible()) return;
+            const auto pos = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
+            auto& widgets = deferred ? *deferred : output->widgets;
+            widgets.push_back({kind, label, {pos.x, pos.y, size.x, size.y}});
+        };
+        ImGui::PushID(id.c_str());
+        ImGui::SetCursorScreenPos({left, strip.GetCenter().y - sternbild::metric::key_button * 0.5f});
+        const bool open = sternbild::key_button("", "more", true, nullptr, held);
+        record("button", "more");
+        // A private popup locks the mouse button while it takes the outside press to close.
+        // Let that same press open the panel menu. A display popup still owns its own window.
+        auto& display = *ImGui::GetCurrentContext();
+        const bool popup_press = display.IO.MouseClicked[ImGuiMouseButton_Left] && ImGui::IsItemHovered() &&
+                                 caliper_ui::UiPieceInput::popup_owns_pointer(display);
+        if (popup_press) caliper_ui::UiPieceInput::claim_control(display);
+        const std::string prefix = "ui:" + id + ":";
+        if (caliper_ui::pressed(prefix + "more", open || popup_press)) ImGui::OpenPopup("##script");
+        if (ImGui::IsPopupOpen("##script")) {
+            // Use the same placement as a right-aligned ImGui combo once the popup has a measured size.
+            if (auto* popup = display.OpenPopupStack[display.BeginPopupStack.Size].Window) {
+                const ImRect button(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+                const auto size = ImGui::CalcWindowNextAutoFitSize(popup);
+                const auto bounds = ImGui::GetPopupAllowedExtentRect(popup);
+                ImGuiDir side = ImGuiDir_Left;   // Below the button, toward the left.
+                ImGui::SetNextWindowPos(ImGui::FindBestWindowPosForPopupEx(
+                    {button.Max.x - size.x, button.Max.y}, size, &side, bounds, button, ImGuiPopupPositionPolicy_ComboBox));
+            }
+        }
+        // The page can have zero padding. Keep the elapsed time clear of the popup edge as its digits change.
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, sternbild::menu_padding());
+        const bool menu_open = ImGui::BeginPopup("##script");
+        ImGui::PopStyleVar();
+        if (menu_open) {
+            // Keep Stop on the second line when a draw finishes with the menu open.
+            const bool stopped = output && output->stopped;
+            if (held) ImGui::Text("Held %.0f ms", output->elapsed_ms);
+            else if (stopped) ImGui::TextUnformatted("Stopped");
+            else ImGui::NewLine();
+            const bool stop = caliper_ui::pressed(prefix + "Stop", ImGui::MenuItem("Stop", nullptr, false, held), held);
+            record("menu_item", "Stop");
+            bool restart = false;
+            if (stopped) {
+                restart = caliper_ui::pressed(prefix + "Restart", ImGui::MenuItem("Restart"));
+                record("menu_item", "Restart");
+            }
+            if (stop || restart) {
+                if (stop) hosts.at(id)->stop();
+                else hosts.at(id)->restart();
+                release_panel_input(id);
+                ImGui::CloseCurrentPopup();
+            }
+            sternbild::menu_end();
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+
     void retire_live() {
         if (!live) return;
 #if CALIPER_WITH_BUILDER
@@ -4376,10 +4456,20 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
     const ImVec2 a(t.bar.x, t.bar.y), b(t.bar.right(), t.bar.bottom());
     dl->AddRectFilled(a, b, L.ground);
     dl->AddRectFilled(ImVec2(a.x, b.y - 1.0f), b, L.rule);
+    const std::string shown = t.path.empty() ? std::to_string(t.active) : t.path + "." + std::to_string(t.active);
+    const auto tab = std::find_if(layout_.panels.begin(), layout_.panels.end(),
+        [&](const auto& lp) { return lp.tab && lp.path == shown; });
+    float title_right = b.x;
+    const auto& page = blueprint_preview_ ? *blueprint_preview_ : *blueprint_;
+    const auto* panel = tab == layout_.panels.end() ? nullptr : page.find_panel(tab->id);
+    if (panel && panel->primitive == blueprint::Primitive::ui && has_script_menu(page, tab->id, ui_states_->live)) {
+        title_right = std::max(a.x, script_menu_left(b.x));
+        ui_states_->draw_script_menu(tab->id, title_right, ImRect(a, b), drawn_pieces);
+    }
     const float s = L.text_scale, pad = std::round(12.0f * s);
     float x = a.x;
     for (size_t i = 0; i < t.labels.size(); ++i) {
-        const std::string label = fit_text(L.ui, L.ui_size, t.labels[i], std::max(0.0f, b.x - x - 2.0f * pad));
+        const std::string label = fit_text(L.ui, L.ui_size, t.labels[i], std::max(0.0f, title_right - x - 2.0f * pad));
         if (label.empty()) break;
         const ImVec2 ts = text_size(L.ui, L.ui_size, label);
         const ImVec2 p0(x, a.y), p1(x + ts.x + 2.0f * pad, b.y);
@@ -4404,22 +4494,21 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
         x = p1.x + 1.0f;
     }
     // The shown tab's info string, when the tab is a panel, at the bar's right.
-    const std::string shown = t.path.empty() ? std::to_string(t.active) : t.path + "." + std::to_string(t.active);
-    for (const auto& lp : layout_.panels) {
-        if (lp.path != shown || !lp.tab) continue;
+    if (tab != layout_.panels.end()) {
+        const auto& lp = *tab;
         auto pv = previews_.find(lp.id);
         auto it = entries_.find(lp.id);
         const Entry* e = pv != previews_.end() ? &pv->second : it != entries_.end() ? &it->second : nullptr;
-        if (!e) break;
+        if (!e) return;
         float left = x + 14.0f * s;
         if (pv != previews_.end()) {
             // A tab drawn from a preview: the PREVIEW tag after the tabs.
             const float th = text_size(L.ui, L.small_size, "P").y;
-            if (left + preview_tag_width(L) < b.x - std::round(8.0f * s))
+            if (left + preview_tag_width(L) < title_right - std::round(8.0f * s))
                 preview_tag(dl, L, ImVec2(std::round(left), std::round(a.y + (t.bar.h - th) * 0.5f)));
             left += preview_tag_width(L) + 14.0f * s;
         }
-        if (!e->view.data.state.ready()) break;
+        if (!e->view.data.state.ready()) return;
         std::optional<caliper_alive::PanelHeaderFreshness> fresh;
         const auto* frame = displayed_frame();
         if (!blueprint_preview_ && pv == previews_.end()) {
@@ -4431,10 +4520,9 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
                 fresh = caliper_alive::query_panel_header_freshness(e->view.data.id);
         }
         // The names of the tabs are controls, thus they keep their width, and the step goes when the rest has no room.
-        const float right = b.x - std::round(8.0f * s);
+        const float right = title_right - std::round(8.0f * s);
         if (whole_step_width(L, fresh, right - left))
             draw_panel_header_info(dl, ImRect(ImVec2(left, a.y), ImVec2(right, b.y)), L, e->view.data.info, fresh);
-        break;
     }
 }
 
@@ -4579,10 +4667,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     if (ui_states_->live) {
         for (auto& [id, host] : ui_states_->hosts) {
             if (!host || !host->control_press()) continue;
-            ui_states_->last_hovered.erase(id);
-            ui_states_->key_spaces.clear_stale_implicit_hovers([&](const auto& owner) { return owner != id; });
-            ui_states_->last_interacted_ui_panel.clear();
-            ui_states_->last_interacted_control = false;
+            ui_states_->release_panel_input(id);
             break;
         }
     }
@@ -4695,6 +4780,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         ImDrawList* list;
         ImRect strip, clip;
         std::string panel, title, info;
+        std::vector<caliper_ui::UiWidgetRect> controls;
     };
     std::vector<DeferredUiInfo> deferred_ui_info;
     auto panel_uses_live_source = [&](const blueprint::Panel& p) -> bool {
@@ -4811,6 +4897,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         input.run_state = ui_states_->run_state;
         input.run = displayed_run;
         input.held_mark_in_chrome = title_strip;
+        input.script_menu = ui_states_->live;
         if (sliced_frames()) {
             input.browser_panels = browser_panels;
             if (ui_states_->live && browser_audio_.read) input.audio = browser_audio_.read(panel_id);
@@ -5231,8 +5318,11 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.instruments = e.view.published ? nullptr : &instruments;
             e.view.live_header = !blueprint_preview_ && (e.view.published ? e.view.published->frame.cursor.live :
                                                          history_ && history_->frame_cursor().live);
-            e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
-            if (e.view.data.primitive == blueprint::Primitive::ui) {
+            const bool ui_panel = e.view.data.primitive == blueprint::Primitive::ui;
+            e.view.defer_ui_header = ui_panel;
+            const bool script_menu = ui_panel && has_script_menu(shown, lp.id, ui_states_->live);
+            std::optional<float> menu_left;
+            if (ui_panel) {
                 e.view.ui = [this, &shown, &instruments,
 #if CALIPER_WITH_BUILDER
                              pen, linked, &placements, &pad_last,
@@ -5459,7 +5549,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 ImGui::GetIO().DisplayFramebufferScale.x > 0.0f ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
             ui_states_->scene_host.set_pixel_scale(fb_scale);
             e.view.scene_provider = &ui_states_->scene_host;
-            const bool stock = e.view.data.primitive != blueprint::Primitive::ui;
+            const bool stock = !ui_panel;
             if (stock) {
                 ui_states_->scene_host.merge_key_masks(&ui_states_->key_spaces.snapshots);
                 e.view.key_spaces = &ui_states_->key_spaces.snapshots;
@@ -5486,19 +5576,31 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 const auto& [command, error] = *refusal;
                 e.view.command_notice = {PanelStateKind::error, refused_label(command), refused_reason(error)};
             }
-            BlueprintPanelFrame f = draw_blueprint_panel(e.view, r, L, textures_, band, header_right_);
+            // Reserve the same space before the draw in every state, including a notice or a preview.
+            const auto header_right = [&](const BlueprintPanelFrame& frame) {
+                const float right = header_right_ ? header_right_(frame) : frame.header.Max.x;
+                if (!script_menu) return right;
+                menu_left = std::max(frame.header.Min.x, script_menu_left(right));
+                return *menu_left;
+            };
+            BlueprintPanelFrame f = draw_blueprint_panel(e.view, r, L, textures_, band, header_right);
             ui_states_->drawn_notices[lp.id] = f.notice;
             if (f.ui_header_deferred) {
                 auto* list = ImGui::GetWindowDrawList();
                 if (ui_states_->live) {
                     deferred_ui_info.push_back({list, f.header_text, ImGui::GetCurrentWindow()->ClipRect,
-                                                lp.id, e.view.data.title, e.view.data.info});
+                                                lp.id, e.view.data.title, e.view.data.info, {}});
                 } else {
                     const auto* output = drawn_pieces.count(lp.id) ? &ui_states_->outputs.at(lp.id) : nullptr;
                     const auto fresh = e.view.live_header && !e.view.held_sources
                         ? caliper_alive::query_panel_header_freshness(lp.id) : std::nullopt;
                     draw_ui_panel_header(list, f.header_text, L, e.view.data.title, e.view.data.info, output, fresh);
                 }
+            }
+            if (menu_left) {
+                // A linked publication can replace the body widgets before the deferred title.
+                auto* controls = f.ui_header_deferred ? &deferred_ui_info.back().controls : nullptr;
+                ui_states_->draw_script_menu(lp.id, *menu_left, f.header, drawn_pieces, controls);
             }
             if (stock) ui_states_->scene_host.set_key_spaces(nullptr);
             e.view.key_spaces = nullptr;
@@ -5973,8 +6075,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 
     for (const auto& header : deferred_ui_info) {
         const auto it = ui_states_->outputs.find(header.panel);
-        const auto* output = drawn_pieces.count(header.panel) && it != ui_states_->outputs.end()
+        auto* output = drawn_pieces.count(header.panel) && it != ui_states_->outputs.end()
             ? &it->second : nullptr;
+        if (output) output->widgets.insert(output->widgets.end(), header.controls.begin(), header.controls.end());
         header.list->PushClipRect(header.clip.Min, header.clip.Max);
         const auto fresh = blueprint_preview_ ? std::nullopt : displayed_ui_header(header.panel, output);
         draw_ui_panel_header(header.list, header.strip, L, header.title, header.info, output, fresh);

@@ -12,6 +12,7 @@ import path from 'node:path';
 import { f32, mockApp, ORIGIN, PAGE_CANVAS, pageState, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
   waitForBlueprintDraw, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
+import { clickScriptWidget, scriptMenu } from '../../tests/support/browser/script-controls.js';
 import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
 
 const SESSION_URL = `${ORIGIN}/v0/session`;
@@ -522,11 +523,7 @@ end }
     );
     expect(await position()).toBe(0.25);
 
-    const stop = held.widgets.find((w) => w.kind === 'button' && w.label === 'Stop');
-    expect(stop).toBeDefined();
-    const [x, y, w, h] = stop!.rect;
-    const box = await canvasOrigin(page);
-    await page.mouse.click(box.left + x + w / 2, box.top + y + h / 2);
+    await clickScriptWidget(page, await scriptMenu(page, 'speech', held.widgets), 'Stop');
     await waitUiStats(page, 'speech', (s) => s.state === 'stopped');
     expect(await position()).toBe(0.25);
   });

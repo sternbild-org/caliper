@@ -180,8 +180,9 @@ end }
         input.cursor.has_history = true;
         input.step = 5;
         input.states = {{"hold", false}, {"refuse", false}};
-        // Keep the separate held-script control above the body under comparison.
+        // The title strip and the menu of a panel hold the mark and Stop. Thus no control covers the body under comparison.
         input.held_mark_in_chrome = true;
+        input.script_menu = true;
     }
 
     ~SliderPage() {

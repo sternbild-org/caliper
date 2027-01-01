@@ -182,6 +182,8 @@ struct UiFrameInput {
     std::string run;
     // The host chrome shows the held mark in the panel's title strip; otherwise the panel draws it.
     bool held_mark_in_chrome = false;
+    // A panel or tab menu owns Stop and Restart. A standalone host draws them on the body.
+    bool script_menu = false;
     // The cursor of a browser page while the snapshot for it is on its way. `cursor` belongs to the snapshot that
     // supplies the sources, thus a script reads one step. A slider keeps the value that the person gave it.
     std::optional<UiCursorInfo> page_cursor;
