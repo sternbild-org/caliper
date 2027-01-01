@@ -18,7 +18,7 @@ ScopedUiAudioFrame::State* require_audio_frame(lua_State* state, UiVm::Impl* sel
     self->require_frame(state);
     ScopedUiAudioFrame::State* af = t_active_audio_frame;
     if (!af || af->owner != self) {
-        luaL_error(state, "UI piece host API may only be called inside draw(ctx)");
+        luaL_error(state, kDrawContextError);
     }
     return af;
 }

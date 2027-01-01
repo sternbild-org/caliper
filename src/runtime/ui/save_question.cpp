@@ -50,7 +50,7 @@ std::optional<SaveAnswer> draw_content(const SaveQuestion& question, BarItems* i
     }
     const bool asking = question.state == SaveQuestion::State::asking;
     ImGui::BeginDisabled(!asking);
-    if (placed("save:save", sternbild::primary_button(question.copy ? "Save as Copy" : "Save", ImVec2(0.0f, 24.0f), "Enter")))
+    if (placed("save:save", sternbild::primary_button(question.copy ? kSaveCopyLabel : "Save", ImVec2(0.0f, 24.0f), "Enter")))
         answer = SaveAnswer::save;
     ImGui::SameLine(0.0f, sternbild::metric::gap);
     if (placed("save:cancel", sternbild::key_button("Esc", "Cancel"))) answer = SaveAnswer::cancel;

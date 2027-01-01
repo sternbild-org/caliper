@@ -1,5 +1,6 @@
 #include "runtime/interface_engine/ui_canvas_library.h"
 
+#include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_canvas_path.h"
 #include "runtime/interface_engine/ui_draw_scope.h"
 #include "runtime/interface_engine/ui_luau_value.h"
@@ -128,9 +129,7 @@ void require_canvas_open(lua_State* state, UiVm::Impl* self, const char* fn_name
 void require_canvas_draw(lua_State* state, UiVm::Impl* self) {
     self->require_frame(state);
     if (!self->draw.active()) {
-        luaL_error(
-            state,
-            "canvas.begin or canvas.reserve must be called before drawing on canvas (or call inside plot.begin / scene.begin)");
+        luaL_error(state, kCanvasSurfaceRequired);
     }
     self->guard.consume_canvas_primitives(state, 1);
 }
@@ -2324,7 +2323,7 @@ UiDragOptions parse_drag_opts(lua_State* state, int idx) {
             lua_pop(state, 1);
             if (!isnum || !std::isfinite(sv)) {
                 lua_pop(state, 1);
-                luaL_error(state, "canvas DragOpts.snap_values element %d must be a finite number", i);
+                luaL_error(state, kFiniteNumberElementFormat, "canvas DragOpts.snap_values", i);
             }
             opts.snap_values.push_back(sv);
         }

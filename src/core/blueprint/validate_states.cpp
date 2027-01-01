@@ -104,7 +104,7 @@ void check_state(const AdditionsCheck& c, std::size_t i, std::set<std::string>& 
             c.sink.error(caliper_codes::kBlueprintOutOfRange, path + "." + key + " must be a finite number.", path + "." + key);
     }
     if (bounded && s.min && s.max && std::isfinite(*s.min) && std::isfinite(*s.max) && !(*s.min < *s.max))
-        c.sink.error(caliper_codes::kBlueprintOutOfRange, path + ".min must be below " + path + ".max.", path + ".min");
+        c.sink.error(caliper_codes::kBlueprintOutOfRange, invalid_range(path), path + ".min");
 
     // Choices: text, integer and list only; 1 to 1,024 distinct values that
     // fit the type of a value (or of an item of a list).
@@ -172,7 +172,7 @@ void check_select(const AdditionsCheck& c, std::size_t i) {
         const StateType type = field ? field->type : StateType::number;
         c.sink.error(caliper_codes::kBlueprintReferenceType,
                      "The pick field " + quote(w.field) + " gives " +
-                         (type == StateType::integer ? "an integer" : type == StateType::number ? "a number" : "a text") +
+                         (type == StateType::integer ? kIntegerLabel : type == StateType::number ? kNumberLabel : kTextLabel) +
                          ", which does not fit the " + state_type_name(s->type) + " state " + quote(s->id) + ".",
                      path + ".field");
     }

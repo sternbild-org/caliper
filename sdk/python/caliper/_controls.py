@@ -125,6 +125,8 @@ __all__ = [
     "intervention_key",
 ]
 
+_DEFAULT_WATCH_PACE = 0.0  # Zero skips the checkpoint hold when the caller requests no delay.
+
 ACTION_WAIT_S = 600.0                  # CALIPER_NET_ACTION_WAIT_MS
 DETAILS_TIMEOUT_S = 2.0                # CALIPER_NET_DETAILS_TIMEOUT_MS
 WAIT_POLL_S = 0.1

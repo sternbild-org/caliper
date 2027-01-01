@@ -3,6 +3,7 @@
 #include "runtime/live/live_net_source.h"
 #include "runtime/ui/control_press.h"
 
+#include "core/source_gate.h"
 #include "protocol/caliper_codes.gen.h"
 #include "caliper/live_net.h"
 #include "protocol/net/wire.h"
@@ -701,7 +702,7 @@ static bool is_run_transition(const char* op) {
 }
 
 std::string RunControls::why_not(const char* op, const char* action) const {
-    if (pause_stop_request_ && is_run_transition(op)) return "Stop requested.";
+    if (pause_stop_request_ && is_run_transition(op)) return caliper::kResumeRequested;
     if (!access_.allowed) return access_.why;
     if (!have_) return "the script has sent no controls";
     const bool needs_checkpoint = is_run_transition(op) || std::strcmp(op, CALIPER_NET_OP_RUN) == 0;
@@ -773,7 +774,7 @@ bool RunControls::resume() {
         ops_[id] = CALIPER_NET_OP_RESUME;
         if (controls_.run_state == CALIPER_NET_RUN_PAUSING) {
             pause_stop_request_ = id;
-            notice_ = Result{"Stop requested.", false, now_ns_};
+            notice_ = Result{caliper::kResumeRequested, false, now_ns_};
         }
     }
     return id != 0;
@@ -1081,7 +1082,7 @@ void RunControls::on_reply(const ControlReply& r) {
     if (it != ops_.end()) ops_.erase(it);
     if (pause_stop_request_ && r.request_id == pause_stop_request_) {
         pause_stop_request_ = 0;
-        if (r.status == CALIPER_NET_STATUS_OK) notice_ = Result{"Stopped.", false, now_ns_};
+        if (r.status == CALIPER_NET_STATUS_OK) notice_ = Result{caliper::kResumed, false, now_ns_};
     }
     if (r.status == CALIPER_NET_STATUS_ERROR) refuse(op, reply_error(r));
 }
@@ -1175,16 +1176,8 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
     g_state_text = rc.have() ? run_state_text(c) : "no controls";
     coloured(look.secondary, g_state_text.c_str());
     ImGui::SameLine(0.0f, st.ItemSpacing.x * 2.0f);
-    const bool paused = c.run_state == CALIPER_NET_RUN_PAUSED;
-    const bool pausing = c.run_state == CALIPER_NET_RUN_PAUSING;
-    if (paused || pausing) {
-        const std::string why = rc.why_not(CALIPER_NET_OP_RESUME);
-        if (look_button(look, "resume", pausing ? "Stop" : "Resume", why))
-            request(rc, look, CALIPER_NET_OP_RESUME);
-    } else {
-        std::string why = rc.why_not(CALIPER_NET_OP_PAUSE);
-        if (look_button(look, "pause", "Pause", why)) request(rc, look, CALIPER_NET_OP_PAUSE);
-    }
+    const char* op = caliper::resumes_run(c.run_state) ? CALIPER_NET_OP_RESUME : CALIPER_NET_OP_PAUSE;
+    if (look_button(look, op, caliper::run_button_label(c.run_state), rc.why_not(op))) request(rc, look, op);
     ImGui::SameLine();
     {
         const std::string why = rc.why_not(CALIPER_NET_OP_STEP);
@@ -1251,7 +1244,7 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
     const std::string off = rc.why_not(CALIPER_NET_OP_SET);
     if (!off.empty()) note = "controls off: " + off;
     if (rc.stop_pending()) {
-        note = "Stop requested.";
+        note = caliper::kResumeRequested;
         note_c = look.text;
     } else if (!n.text.empty() && rc.now_ns() - n.at_ns < kNoticeShowNs) {
         note = n.text;
@@ -1679,7 +1672,7 @@ void AttachmentRunLink::show_refusal(const std::string& op, const std::string& n
 }
 
 std::string RunControls::send_control(const std::string& op, const std::string& name, const Json& value, uint32_t count) {
-    if (stop_pending() && is_run_transition(op.c_str())) return "Stop requested.";
+    if (stop_pending() && is_run_transition(op.c_str())) return caliper::kResumeRequested;
     bool sent = false;
     if (op == CALIPER_NET_OP_PAUSE) sent = pause();
     else if (op == CALIPER_NET_OP_RESUME) sent = resume();

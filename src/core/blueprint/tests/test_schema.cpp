@@ -314,6 +314,11 @@ TEST_CASE("scene and control documents refused by the schema are refused by the 
     const std::string head = R"("caliper_blueprint": 4)";
     auto doc = [&](const std::string& rest) { return json::parse("{" + head + ", " + rest + "}"); };
     const std::string scene = R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}}])";
+    auto with_options = [&](const char* options) {
+        json d = doc(scene);
+        d["panel"][0]["options"] = json::parse(options);
+        return d;
+    };
     const std::vector<json> documents = {
         doc(R"("control": [{"id": "k", "kind": "knob", "bind": "value"}])"),
         doc(R"("control": [{"id": "k", "kind": "slider"}])"),
@@ -330,6 +335,8 @@ TEST_CASE("scene and control documents refused by the schema are refused by the 
         doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"up": "+w"}}])"),
         doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"include": []}}])"),
         doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"view_camera": {"elevation": 90}}}])"),
+        with_options(R"({"views": []})"),
+        with_options(R"({"views": [{"name": "v", "distance": 1, "azimuth": 0, "elevation": 0}]})"),
         doc(R"("panel": [{"id": "w", "primitive": "scene", "bind": {"scene": "live:model"}, "options": {"colormap": "magma"}}])"),
         json::parse(R"({"caliper_blueprint": 3, "instrument": {"id": "a"}, "control": [{"id": "k", "kind": "button", "bind": "run:pause"}]})"),
     };
@@ -339,7 +346,9 @@ TEST_CASE("scene and control documents refused by the schema are refused by the 
         CHECK_FALSE(library_accepts(d));
     }
     // And what both accept.
-    for (const json& d : {doc(scene), doc(R"("control": [{"id": "k", "kind": "slider", "bind": "param:lr", "options": {"min": 0.001, "max": 1, "log": true}}])")}) {
+    for (const json& d : {doc(scene),
+                          with_options(R"({"views": [{"name": "v", "target": [0, 0, 0], "distance": 1, "azimuth": 0, "elevation": 0}]})"),
+                          doc(R"("control": [{"id": "k", "kind": "slider", "bind": "param:lr", "options": {"min": 0.001, "max": 1, "log": true}}])")}) {
         CAPTURE(d.dump());
         const std::vector<std::string> errors = checker().errors(d);
         CHECK_MESSAGE(errors.empty(), join_errors(errors));
@@ -467,4 +476,16 @@ options = { text = "hi" }
         CHECK_FALSE(checker().passes(d));
         CHECK_FALSE(library_accepts(d));
     }
+}
+
+TEST_CASE("a ui panel can write the selected row to an integer state") {
+    const auto parsed = cs::parse_toml(fixture("piece-interface.blueprint.toml"));
+    REQUIRE(parsed.ok());
+    json doc = cs::to_json(parsed.blueprint);
+    doc.at("state").push_back({{"id", "selected_true"}, {"type", "integer"}, {"default", 0}});
+    doc.at("panel").at(0)["options"]["select"] = {{"field", "row"}, {"state", "selected_true"}};
+    REQUIRE(library_accepts(doc));
+    const auto errors = checker().errors(doc);
+    CHECK_MESSAGE(errors.empty(), join_errors(errors));
+    keep(doc, true);
 }

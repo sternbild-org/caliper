@@ -51,7 +51,7 @@ import math
 import warnings
 import weakref
 
-from . import _dataview, _managed
+from . import _controls, _dataview, _managed
 from ._convert import CMAPS
 from ._intervention_protocol import is_internal_forward
 
@@ -205,7 +205,7 @@ def _register_groups(h, picked, activations, gradients, rate, prefix):
 
 def watch(model, optimizer=None, *, activations: bool = True, gradients: bool = False,
           every: int = 1, include=None, rate=None, groups=True, scene: bool = True,
-          pace: float = 0.0) -> WatchHandle:
+          pace: float = _controls._DEFAULT_WATCH_PACE) -> WatchHandle:
     import torch
     if not isinstance(model, torch.nn.Module):
         raise TypeError("caliper.watch expects a torch.nn.Module")

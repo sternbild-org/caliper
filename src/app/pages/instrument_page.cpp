@@ -2,6 +2,7 @@
 #include "app/pages/instrument_page.h"
 
 #include "app/pages/host_status_items.h"
+#include "core/jobs/job_system.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/instrument_host/host_services.h"
@@ -120,10 +121,8 @@ void JobsTray::note_failures(const std::vector<JobSystem::JobView>& views,
         bool known = false;
         for (const auto& f : failed_) known |= f.id == v.id;
         if (known) continue;
-        // JobSystem writes the reason as the message, "failed: <why>".
         std::string reason = v.message;
-        constexpr const char* kPrefix = "failed: ";
-        if (reason.rfind(kPrefix, 0) == 0) reason.erase(0, std::strlen(kPrefix));
+        if (reason.rfind(kJobFailurePrefix, 0) == 0) reason.erase(0, std::strlen(kJobFailurePrefix));
         if (reason.empty()) reason = "no reason given";
         failed_.push_back({v.id, v.label, std::move(reason)});
         if (on_new) on_new(failed_.back());

@@ -1,3 +1,8 @@
+// Caliper CLI uses ToolRunner to run external programs for builds, setup and demos.
+// The platform owns the runner. Its methods run on the caller's thread and
+// keep no state between calls. The caller owns the output streams and buffers.
+// If the platform has no runner, tool_runner() returns nullptr and
+// require_tools() reports an error and returns false.
 #pragma once
 
 #include "cli/cli_demo.h"

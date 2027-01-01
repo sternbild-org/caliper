@@ -253,7 +253,7 @@ FoundPiece read_workspace_piece(const fs::path& root, const std::string& name, s
     }
     if (!fs::is_directory(fs::symlink_status(folder, ec))) {
         f.error = fail(cp::kPieceNotFound,
-                       "The workspace has no piece " + name + " version " + std::to_string(version) + ".");
+                       missing_workspace_piece(name, version));
         return f;
     }
     if (Error e = no_links(folder)) {
@@ -358,7 +358,7 @@ Error remove_workspace_piece(const std::string& workspace, const std::string& na
                                            std::string(caliper_names::kProductAppTitle) +
                                            " refuses links in the pieces folder.");
     if (!fs::is_directory(fs::symlink_status(folder, ec)))
-        return fail(cp::kPieceNotFound, "The workspace has no piece " + name + " version " + std::to_string(version) + ".");
+        return fail(cp::kPieceNotFound, missing_workspace_piece(name, version));
     const fs::path staging = fresh_piece_staging(root, version);
     if (staging.empty()) return fail(cp::kPieceBadPath, "Cannot create a staging folder for removal.");
     fs::rename(folder, staging / "removed", ec);
@@ -840,7 +840,6 @@ FoundPiece WorkspaceFolderPieces::find(std::string_view name_view, std::optional
     f.from = blueprint::PieceFrom::workspace;
     const std::string name(name_view);
     const std::string& workspace = workspace_;
-    const std::string which = name + (version ? " version " + std::to_string(*version) : std::string());
     fs::path root;
     if (Error e = pieces_root(workspace, false, &root)) {
         f.error = e;
@@ -852,7 +851,7 @@ FoundPiece WorkspaceFolderPieces::find(std::string_view name_view, std::optional
     } else {
         const std::vector<std::uint32_t> saved = workspace_versions(root, name);
         if (saved.empty()) {
-            f.error = fail(cp::kPieceNotFound, "The workspace has no piece " + which + ".");
+            f.error = fail(cp::kPieceNotFound, missing_workspace_piece(name, version));
             return f;
         }
         v = saved.back();

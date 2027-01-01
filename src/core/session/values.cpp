@@ -22,6 +22,7 @@
 
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
+#include <core/blueprint/format.h>
 #include <core/blueprint/state.h>
 
 #include <algorithm>
@@ -67,7 +68,7 @@ void each_reference(const blueprint::Blueprint& s,
     for (std::size_t i = 0; i < s.sources.size(); ++i)
         for (std::size_t j = 0; j < s.sources[i].transforms.size(); ++j)
             for (const auto& [key, ref] : s.sources[i].transforms[j].references)
-                f(index(index("source", i) + ".transform", j), ref);
+                f(index(blueprint::source_transform_path(i), j), ref);
     for (std::size_t i = 0; i < s.panels.size(); ++i) {
         const blueprint::Panel& p = s.panels[i];
         const std::string pp = index("panel", i);
@@ -187,6 +188,12 @@ json reference_value(const blueprint::Reference& ref, const CursorState& cursor,
 }
 
 }  // namespace
+
+std::string control_binding_error(const std::string& id, const std::string& binding, bool parameter) {
+    return "The control " + id + " binds " + binding +
+           (parameter ? "; run.set_param sets a parameter."
+                      : "; control.set sets a control bound to value or to a state.");
+}
 
 json frame_value(const PageFrame& frame, const blueprint::Reference& ref) { return frame_value(frame, ref, frame.states); }
 
@@ -488,8 +495,7 @@ Error ValueStore::set_control(const std::string& id, const nlohmann::json& value
         }
         if (!t || (t->kind != ControlTarget::Kind::value && t->kind != ControlTarget::Kind::state))
             return Error(caliper_codes::kControlNotSettable,
-                         "The control " + id + " binds " + c->second.bind +
-                             "; control.set sets a control bound to value or to a state.",
+                         control_binding_error(id, c->second.bind, false),
                          "args.id");
         json fitted;
         if (Error err = m.fit(c->second, value, &fitted)) return err;

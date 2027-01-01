@@ -54,9 +54,20 @@ Error read_text(const fs::path& p, std::size_t max, std::string* out) {
     if (size > max) return Error(caliper_codes::kLoaderTooLarge, "The file is larger than its limit.", p.u8string());
     std::ifstream in(p, std::ios::binary);
     if (!in) return Error(caliper_codes::kLoaderIo, "The file could not be opened.", p.u8string());
-    std::ostringstream s;
-    s << in.rdbuf();
-    *out = s.str();
+    out->resize(static_cast<std::size_t>(size));
+    if (!in.read(out->data(), static_cast<std::streamsize>(size)))
+        return Error(caliper_codes::kLoaderIo, "The file could not be read.", p.u8string());
+    return {};
+}
+
+// Only a missing folder at the start means an empty list. An error during
+// iteration leaves the list incomplete, even if the iterator reached its end.
+Error read_folder(const fs::path& folder, std::vector<fs::directory_entry>* entries) {
+    std::error_code ec;
+    fs::directory_iterator it(folder, ec), end;
+    if (ec == std::errc::no_such_file_or_directory) return {};
+    for (; !ec && it != end; it.increment(ec)) entries->push_back(*it);
+    if (ec) return Error(caliper_codes::kLoaderIo, "The folder could not be read: " + ec.message(), folder.u8string());
     return {};
 }
 
@@ -244,16 +255,21 @@ json LoadedSource::to_json() const {
 
 namespace {
 
-std::vector<LoadedSource> select_sources(ReadDb& db, const std::string& where, const std::string& tail = "") {
+struct SourceRows {
+    Error error;
+    std::vector<LoadedSource> sources;
+};
+
+SourceRows select_sources(ReadDb& db, const std::string& where, const std::string& tail = "") {
+    SourceRows result;
     json rows;
-    std::vector<LoadedSource> out;
-    if (db.rows(std::string("SELECT ") + kSourceColumns + " FROM caliper.sources" +
-                    (where.empty() ? "" : " WHERE " + where) + " ORDER BY \"id\"" + tail,
-                &rows)) {
-        return out;
+    result.error = db.rows(std::string("SELECT ") + kSourceColumns + " FROM caliper.sources" +
+                               (where.empty() ? "" : " WHERE " + where) + " ORDER BY \"id\"" + tail,
+                           &rows);
+    if (!result.error) {
+        for (const json& row : rows) result.sources.push_back(source_from_row(row));
     }
-    for (const json& row : rows) out.push_back(source_from_row(row));
-    return out;
+    return result;
 }
 
 bool loader_row(ReadDb& db, const std::string& id, LoaderRecord* out) {
@@ -300,9 +316,11 @@ struct LoaderStore::Impl {
 
     // The database transaction covers the rows and relations. A file can
     // change more than once in the same step. Only its last change counts.
-    struct Replay {
+    struct Step {
         std::map<fs::path, fs::path> files;  // Destination to temporary file, empty for deletion.
-        std::set<std::string> remove_python;
+        // A new Python run keeps its own folder until the commit. An
+        // empty path removes all prior runs after a native replacement.
+        std::map<std::string, fs::path> python;
 
         void remove(const fs::path& path) {
             auto& temp = files[path];
@@ -312,15 +330,11 @@ struct LoaderStore::Impl {
                 temp.clear();
             }
         }
-        ~Replay() {
-            std::error_code ec;
-            for (const auto& [path, temp] : files)
-                if (!temp.empty()) fs::remove(temp, ec);
-        }
     };
-    std::unique_ptr<Replay> replay;
+    std::unique_ptr<Step> step;
 
     fs::path ws() const { return fs::u8path(workspace); }
+    fs::path database_file() const { return ws() / "workspace.duckdb"; }
     fs::path loader_file(const std::string& id) const { return ws() / "loaders" / fs::u8path(id + kLoaderSuffix); }
 
     AllowedRoots roots() const { return AllowedRoots{workspace, granted_folders, granted_files}; }
@@ -334,8 +348,8 @@ struct LoaderStore::Impl {
         o.temp_directory = (ws() / "workspace.duckdb.tmp").u8string();
         o.threads = options.threads;
         o.memory_limit = options.memory_limit;
-        if (touches_protected_file((ws() / "workspace.duckdb").u8string())) return protected_error(ws() / "workspace.duckdb");
-        return Db::open((ws() / "workspace.duckdb").u8string(), o, &db);
+        if (touches_protected_file(database_file().u8string())) return protected_error(database_file());
+        return Db::open(database_file().u8string(), o, &db);
     }
 
     Error ensure_schema() {
@@ -351,10 +365,17 @@ struct LoaderStore::Impl {
             "\"tensor\" VARCHAR, \"data_file\" VARCHAR, \"data_offset\" BIGINT, \"derived\" BOOLEAN);");
     }
 
-    bool schema_exists() {
+    Error database_read_error(const Error& cause) const {
+        return Error(caliper_codes::kLoaderIo, "The workspace database could not be read: " + cause.message,
+                     database_file().u8string());
+    }
+
+    Error schema_exists(bool* exists) {
         int64_t n = 0;
-        return !db->scalar("SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'caliper'", &n) &&
-               n > 0;
+        if (Error e = db->scalar("SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'caliper'", &n))
+            return database_read_error(e);
+        *exists = n > 0;
+        return {};
     }
 
     // inputs.toml: caliper_inputs = 0, files = [...], folders = [...]
@@ -417,8 +438,11 @@ struct LoaderStore::Impl {
                                                            "\nfolders = " + list(granted_folders) + "\n");
     }
 
-    std::vector<LoadedSource> select_sources(const std::string& where, const std::string& tail = "") {
-        return caliper_builder::select_sources(*db, where, tail);
+    Error select_sources(const std::string& where, std::vector<LoadedSource>* out) {
+        SourceRows result = caliper_builder::select_sources(*db, where);
+        if (result.error) return database_read_error(result.error);
+        *out = std::move(result.sources);
+        return {};
     }
 
     bool loader_row(const std::string& id, LoaderRecord* out) { return caliper_builder::loader_row(*db, id, out); }
@@ -443,14 +467,15 @@ struct LoaderStore::Impl {
     void remove_tensor(const LoadedSource& s) {
         if (!s.derived || s.data_file.empty() || !path_within(s.data_file, (ws() / "tensors").u8string())) return;
         std::error_code ec;
-        if (replay) replay->remove(fs::u8path(s.data_file));
+        if (step) step->remove(fs::u8path(s.data_file));
         else fs::remove(fs::u8path(s.data_file), ec);
     }
 
     // Drops the relations of a loader's table sources, deletes its rows, and
     // removes its derived tensor files.
     Error remove_sources_of(const std::string& id) {
-        const std::vector<LoadedSource> old = select_sources("\"loader\" = " + lit(id));
+        std::vector<LoadedSource> old;
+        if (Error e = select_sources("\"loader\" = " + lit(id), &old)) return e;
         for (const LoadedSource& s : old) {
             if (s.kind == "table") {
                 if (Error e = db->drop_relation(s.name)) return e;
@@ -461,103 +486,114 @@ struct LoaderStore::Impl {
         return {};
     }
 
-    std::vector<std::string> loader_file_ids() {
-        std::vector<std::string> ids;
-        std::error_code ec;
-        for (fs::directory_iterator it(ws() / "loaders", ec), end; !ec && it != end; it.increment(ec)) {
-            const std::string name = it->path().filename().u8string();
-            const std::string suffix = kLoaderSuffix;
-            if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0 &&
-                it->is_regular_file(ec)) {
-                ids.push_back(name.substr(0, name.size() - suffix.size()));
+    using Recipes = std::map<std::string, std::string>;
+
+    // Read each recipe once. A rebuild also needs the text for a kept
+    // output whose folder name is no longer a valid loader ID.
+    Error read_loader_files(const std::set<std::string>& kept, Recipes* files) {
+        std::vector<fs::directory_entry> entries;
+        if (Error e = read_folder(ws() / "loaders", &entries)) return e;
+        const std::string suffix = kLoaderSuffix;
+        for (const auto& entry : entries) {
+            const std::string name = entry.path().filename().u8string();
+            if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+                continue;
+            const std::string id = name.substr(0, name.size() - suffix.size());
+            if (!valid_id(id) && !kept.count(id)) continue;
+            std::error_code ec;
+            if (!entry.is_regular_file(ec)) {
+                if (ec) return Error(caliper_codes::kLoaderIo, "The loader file could not be checked.",
+                                     entry.path().u8string());
+                continue;
             }
+            if (Error e = read_text(entry.path(), kMaxLoaderText, &(*files)[id])) return e;
         }
-        std::sort(ids.begin(), ids.end());
-        return ids;
+        return {};
+    }
+
+    // A failed first scan must not leave a new schema. The next open
+    // would otherwise sync the empty index and never run its loaders.
+    Error refresh(bool rebuild_index) {
+        std::set<std::string> kept;
+        if (rebuild_index) {
+            std::vector<fs::directory_entry> outputs;
+            if (Error e = read_folder(ws() / "loader-outputs", &outputs)) return e;
+            for (const auto& output : outputs) kept.insert(output.path().filename().u8string());
+        }
+        Recipes files;
+        if (Error e = read_loader_files(kept, &files)) return e;
+        if (Error e = ensure_schema()) return e;
+        return rebuild_index ? rebuild(files, std::move(kept)) : sync(files);
     }
 
     // Inserts or refreshes the row of a loader file, keeping its run status.
-    Error index_loader_file(const std::string& id, const std::string& now, bool* parsed_ok) {
-        std::string text;
-        if (Error e = read_text(loader_file(id), kMaxLoaderText, &text)) return e;
-        LoaderParse parsed = parse_loader(text);
-        std::string title = id;
-        Error problem = parsed.error;
-        if (!problem && parsed.loader.id != id) {
-            problem = Error(caliper_codes::kLoaderBadId, "The loader's id differs from its file name.", loader_file(id).u8string());
+    Error index_loader_file(const std::string& id, const std::string& text, const std::string& now, LoaderParse* parsed) {
+        if (!parsed->error && parsed->loader.id != id) {
+            parsed->error = Error(caliper_codes::kLoaderBadId, "The loader's id differs from its file name.",
+                                  loader_file(id).u8string());
         }
-        if (!problem) title = parsed.loader.title.empty() ? parsed.loader.id : parsed.loader.title;
+        const std::string& title = parsed->error || parsed->loader.title.empty() ? id : parsed->loader.title;
         if (Error e = upsert_loader(id, title, text, now)) return e;
-        if (problem) {
-            if (Error e = set_status(id, now, problem)) return e;
-        }
-        if (parsed_ok) *parsed_ok = !problem;
-        return {};
+        return parsed->error ? set_status(id, now, parsed->error) : Error{};
     }
 
     // Brings the rows in line with the files: rows without a file go, files
     // without a row (or with changed text) are indexed.
-    Error sync() {
-        const std::vector<std::string> files = loader_file_ids();
+    Error sync(const Recipes& files) {
         json rows;
-        if (Error e = db->rows("SELECT \"id\", \"recipe\" FROM caliper.loaders", &rows)) return e;
-        std::map<std::string, std::string> recipes;
+        if (Error e = db->rows("SELECT \"id\", \"recipe\" FROM caliper.loaders", &rows)) return database_read_error(e);
+        Recipes recipes;
         for (const json& r : rows) recipes[str_at(r, 0)] = str_at(r, 1);
         const std::string now = now_utc();
         for (const auto& [id, recipe] : recipes) {
-            if (std::find(files.begin(), files.end(), id) == files.end()) {
+            if (!files.count(id)) {
                 if (Error e = remove_sources_of(id)) return e;
                 if (Error e = db->execute("DELETE FROM caliper.loaders WHERE \"id\" = " + lit(id))) return e;
                 remove_python_outputs(id);
             }
         }
-        for (const std::string& id : files) {
-            if (!valid_id(id)) continue;
+        for (const auto& [id, text] : files) {
             auto it = recipes.find(id);
-            std::string text;
-            if (it != recipes.end() && !read_text(loader_file(id), kMaxLoaderText, &text) && text == it->second) continue;
-            if (Error e = index_loader_file(id, now, nullptr)) return e;
+            if (it != recipes.end() && text == it->second) continue;
+            LoaderParse parsed = parse_loader(text);
+            if (Error e = index_loader_file(id, text, now, &parsed)) return e;
         }
         return {};
     }
 
-    Error rebuild() {
-        for (const LoadedSource& s : select_sources("\"kind\" = 'table'")) {
+    Error rebuild(const Recipes& files, std::set<std::string> orphans) {
+        std::vector<LoadedSource> tables;
+        if (Error e = select_sources("\"kind\" = 'table'", &tables)) return e;
+        for (const LoadedSource& s : tables) {
             if (Error e = db->drop_relation(s.name)) return e;
         }
         if (Error e = db->execute("DELETE FROM caliper.sources; DELETE FROM caliper.loaders;")) return e;
         const std::string now = now_utc();
-        const std::vector<std::string> ids = loader_file_ids();
-        for (const std::string& id : ids) {
+        for (const auto& [id, text] : files) {
+            LoaderParse parsed = parse_loader(text);
+            if (parsed.error || parsed.loader.reader == ReaderKind::python) orphans.erase(id);
             if (!valid_id(id)) continue;
-            bool ok = false;
-            if (Error e = index_loader_file(id, now, &ok)) return e;
-            if (ok) run(id, RunOptions{}, true);
+            if (Error e = index_loader_file(id, text, now, &parsed)) return e;
+            if (parsed.error) continue;
+            // An input failure belongs to the loader. A failure to read
+            // the source rows invalidates the list for the whole cleanup.
+            const RunResult result = run_recipe(parsed.loader, now_utc(), RunOptions{}, true);
+            if (result.error.code == caliper_codes::kLoaderIo && result.error.where == database_file().u8string())
+                return result.error;
         }
-        // Kept outputs of loaders that are gone, or are no longer Python loaders, are removed.
-        std::vector<fs::path> orphans;
-        std::error_code oec;
-        for (fs::directory_iterator it(ws() / "loader-outputs", oec), end; !oec && it != end; it.increment(oec)) {
-            const std::string name = it->path().filename().u8string();
-            bool keep = false;
-            std::string text;
-            if (std::find(ids.begin(), ids.end(), name) != ids.end() &&
-                !read_text(loader_file(name), kMaxLoaderText, &text)) {
-                LoaderParse parsed = parse_loader(text);
-                keep = parsed.error || (parsed.loader.reader && *parsed.loader.reader == ReaderKind::python);
-            }
-            if (!keep) orphans.push_back(it->path());
-        }
-        for (const fs::path& p : orphans) remove_unprotected(p);
-        // Derived tensors that no source uses any more are removed.
+        // Only the rebuilt sources can tell which derived files are unused.
+        std::vector<LoadedSource> derived;
+        if (Error e = select_sources("\"derived\"", &derived)) return e;
         std::set<std::string> used;
-        for (const LoadedSource& s : select_sources("\"derived\"")) used.insert(s.data_file);
-        std::error_code ec;
-        for (fs::directory_iterator it(ws() / "tensors", ec), end; !ec && it != end; it.increment(ec)) {
-            std::error_code rec;
-            const std::string p = fs::canonical(it->path(), rec).u8string();
-            if (!rec && !used.count(p) && it->is_regular_file(rec) && !touches_protected_file(it->path().u8string()))
-                fs::remove(it->path(), rec);
+        for (const LoadedSource& s : derived) used.insert(s.data_file);
+        std::vector<fs::directory_entry> tensors;
+        if (Error e = read_folder(ws() / "tensors", &tensors)) return e;
+        for (const auto& id : orphans) remove_unprotected(python_root(id));
+        for (const auto& tensor : tensors) {
+            std::error_code ec;
+            const std::string p = fs::canonical(tensor.path(), ec).u8string();
+            if (!ec && !used.count(p) && tensor.is_regular_file(ec) && !touches_protected_file(tensor.path().u8string()))
+                fs::remove(tensor.path(), ec);
         }
         return {};
     }
@@ -627,7 +663,9 @@ struct LoaderStore::Impl {
                     const std::string& title, const TabularRead& read, int64_t bytes,
                     const std::vector<std::string>& extra_warnings, const std::string& now,
                     std::vector<LoadedSource>* made) {
-        if (!db->relation_type(name).empty() || !select_sources("\"id\" = " + lit("table:" + name)).empty()) {
+        std::vector<LoadedSource> existing;
+        if (Error e = select_sources("\"id\" = " + lit("table:" + name), &existing)) return e;
+        if (!existing.empty() || !db->relation_type(name).empty()) {
             return Error(caliper_codes::kLoaderSourceExists,
                          "A table or view named " + name + " exists already and is not this loader's.",
                          "output[" + std::to_string(i) + "].name");
@@ -779,8 +817,8 @@ struct LoaderStore::Impl {
 
     void remove_python_outputs(const std::string& id) {
         if (!valid_id(id)) return;
-        if (replay) {
-            replay->remove_python.insert(id);
+        if (step) {
+            step->python[id].clear();
             return;
         }
         remove_unprotected(python_root(id));
@@ -905,7 +943,7 @@ struct LoaderStore::Impl {
     // ---- runs ----
 
     RunResult failed(const std::string& id, const std::string& now, Error e) {
-        // Failed status is a durable change to the loader record.
+        // The writer records the failure in the current transaction, if any.
         if (control && !control->commit()) {
             RunResult cancelled;
             cancelled.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
@@ -920,8 +958,8 @@ struct LoaderStore::Impl {
     using MakeSources =
         std::function<Error(std::vector<LoadedSource>*, std::vector<PendingFile>*, std::vector<std::string>*)>;
 
-    // A normal run owns its transaction. During redo, all runs in the step
-    // share the writer's transaction and leave their tensor files staged.
+    // A standalone run owns its transaction. A save with a run and a
+    // redo use the writer's transaction and leave tensor files staged.
     RunResult commit_run(const Loader& l, const std::string& now, const MakeSources& make) {
         RunResult res;
         const std::string& id = l.id;
@@ -931,8 +969,9 @@ struct LoaderStore::Impl {
             std::error_code ec;
             for (const PendingFile& p : pending) fs::remove(p.temp, ec);
         };
-        const std::vector<LoadedSource> old = select_sources("\"loader\" = " + lit(id));
-        if (!replay) {
+        std::vector<LoadedSource> old;
+        if (Error e = select_sources("\"loader\" = " + lit(id), &old)) return failed(id, now, e);
+        if (!step) {
             if (Error e = db->begin()) return failed(id, now, e);
         }
         Error err = [&]() -> Error {
@@ -944,7 +983,10 @@ struct LoaderStore::Impl {
             if (Error e = db->execute("DELETE FROM caliper.sources WHERE \"loader\" = " + lit(id))) return e;
             if (Error e = make(&made, &pending, &res.warnings)) return e;
             for (const LoadedSource& s : made) {
-                if (s.kind == "tensor" && !select_sources("\"id\" = " + lit(s.id)).empty()) {
+                if (s.kind != "tensor") continue;
+                std::vector<LoadedSource> existing;
+                if (Error e = select_sources("\"id\" = " + lit(s.id), &existing)) return e;
+                if (!existing.empty()) {
                     return Error(caliper_codes::kLoaderSourceExists, "The source " + s.id + " belongs to another loader.");
                 }
             }
@@ -957,17 +999,17 @@ struct LoaderStore::Impl {
             return set_status(id, now, Error());
         }();
         if (err) {
-            if (!replay) db->rollback();
+            if (!step) db->rollback();
             discard();
             return failed(id, now, err);
         }
         if (control && !control->commit()) {
-            if (!replay) db->rollback();
+            if (!step) db->rollback();
             discard();
             res.error = Error(caliper_codes::kCommandCancelled, "The loader run was cancelled.");
             return res;
         }
-        if (!replay) {
+        if (!step) {
             if (Error e = db->commit()) {
                 db->rollback();
                 discard();
@@ -976,7 +1018,7 @@ struct LoaderStore::Impl {
         }
         std::set<std::string> kept;
         for (const PendingFile& p : pending) {
-            if (replay) replay->files[p.final] = p.temp;
+            if (step) step->files[p.final] = p.temp;
             else replace_file(p.temp, p.final);
             kept.insert(p.final.u8string());
         }
@@ -1128,12 +1170,13 @@ struct LoaderStore::Impl {
             remove_unprotected(kept);
             return r;
         }
-        prune_python(id, kept, false);
+        // Readers still use the previous files until the new rows commit.
+        if (step) step->python[id] = kept;
+        else prune_python(id, kept, false);
         return r;
     }
 
-    // Runs a loader. `reuse_kept` is set by rebuild().
-    RunResult run(const std::string& id, const RunOptions& run_options, bool reuse_kept) {
+    RunResult run(const std::string& id, const RunOptions& run_options) {
         RunResult res;
         const std::string now = now_utc();
         if (!valid_id(id) || !loader_row(id, nullptr)) {
@@ -1143,15 +1186,22 @@ struct LoaderStore::Impl {
         auto fail = [&](Error e) { return failed(id, now, std::move(e)); };
         std::string text;
         fs::path file = loader_file(id);
-        if (replay) {
-            const auto staged = replay->files.find(file);
-            if (staged != replay->files.end()) file = staged->second;
+        if (step) {
+            const auto staged = step->files.find(file);
+            if (staged != step->files.end()) file = staged->second;
         }
         if (Error e = read_text(file, kMaxLoaderText, &text)) return fail(e);
         LoaderParse parsed = parse_loader(text);
         if (parsed.error) return fail(parsed.error);
         const Loader& l = parsed.loader;
         if (l.id != id) return fail(Error(caliper_codes::kLoaderBadId, "The loader's id differs from its file name."));
+        return run_recipe(l, now, run_options, false);
+    }
+
+    // A rebuild uses the same recipe for the row, the run and the kept outputs.
+    RunResult run_recipe(const Loader& l, const std::string& now, const RunOptions& run_options, bool reuse_kept) {
+        const std::string& id = l.id;
+        auto fail = [&](Error e) { return failed(id, now, std::move(e)); };
         // A Python loader names its reader, and its input is handed to the
         // script, never to a native reader, so the pickle check does not apply.
         if (l.reader && *l.reader == ReaderKind::python) return run_python(l, now, run_options, reuse_kept);
@@ -1245,7 +1295,7 @@ StoreWriter::~StoreWriter() { release(); }
 
 void StoreWriter::release() {
     if (!state_) return;
-    if (state_->impl->replay) finish_replay(false);
+    if (state_->impl->step) finish_step(false);
     std::lock_guard<std::mutex> lock(state_->shared->mutex);
     state_->shared->home = std::move(state_->impl);
     state_.reset();
@@ -1291,38 +1341,49 @@ Error StoreWriter::grant(const std::string& path) {
 std::vector<std::string> StoreWriter::granted_files() const { return state_->impl->granted_files; }
 std::vector<std::string> StoreWriter::granted_folders() const { return state_->impl->granted_folders; }
 
-Error StoreWriter::begin_replay() {
+Error StoreWriter::begin_step() {
     auto& im = *state_->impl;
-    if (im.replay) return {};
-    auto replay = std::make_unique<LoaderStore::Impl::Replay>();
+    if (im.step) return {};
+    auto step = std::make_unique<LoaderStore::Impl::Step>();
     if (Error e = im.db->begin()) return e;
-    im.replay = std::move(replay);
+    im.step = std::move(step);
     return {};
 }
 
-StoreWriter::ReplayResult StoreWriter::finish_replay(bool publish) {
+StoreWriter::StepResult StoreWriter::finish_step(bool publish) {
     auto& im = *state_->impl;
-    auto replay = std::move(im.replay);
-    if (!replay) return {};
-    if (!publish) return {im.db->rollback()};
-    if (Error e = im.db->commit()) {
-        im.db->rollback();
-        return {std::move(e)};
-    }
-    // All rows now refer to the new files. One failure must not discard
-    // the other replacements when the batch releases its temporary files.
-    Error first;
-    for (const auto& [path, temp] : replay->files) {
-        if (temp.empty()) {
-            std::error_code ec;
+    auto step = std::move(im.step);
+    if (!step) return {};
+    Error first = publish ? im.db->commit() : im.db->rollback();
+    const bool committed = publish && !first;
+    if (publish && first) im.db->rollback();
+
+    // After a commit every row needs its file, even if another move fails.
+    // On rollback remove only the staged files and report a failed cleanup.
+    for (const auto& [path, temp] : step->files) {
+        std::error_code ec;
+        if (!committed) {
+            if (!temp.empty()) fs::remove(temp, ec);
+            if (ec && !first)
+                first = Error(caliper_codes::kLoaderIo, "The staged file could not be removed.", path.u8string());
+        } else if (temp.empty()) {
             fs::remove(path, ec);
             if (ec && !first) first = Error(caliper_codes::kLoaderIo, "The file could not be removed.", path.u8string());
         } else if (Error e = replace_file(temp, path)) {
             if (!first) first = std::move(e);
+            fs::remove(temp, ec);
         }
     }
-    for (const auto& id : replay->remove_python) im.remove_python_outputs(id);
-    return {std::move(first), true};
+    for (const auto& [id, kept] : step->python) {
+        if (!committed) {
+            if (!kept.empty()) remove_unprotected(kept);
+        } else if (kept.empty()) {
+            im.remove_python_outputs(id);
+        } else {
+            im.prune_python(id, kept, false);
+        }
+    }
+    return {std::move(first), committed};
 }
 
 Error StoreWriter::save(const Loader& loader) {
@@ -1338,8 +1399,8 @@ Error StoreWriter::save(const Loader& loader) {
     }
     const std::string text = write_loader(checked.loader);
     const fs::path file = im.loader_file(loader.id);
-    if (im.replay) {
-        auto& temp = im.replay->files[file];
+    if (im.step) {
+        auto& temp = im.step->files[file];
         temp = fs::u8path(file.u8string() + ".tmp");
         if (Error e = stage_text(file, temp, text)) return e;
     } else if (Error e = write_text_atomic(file, text)) {
@@ -1351,10 +1412,10 @@ Error StoreWriter::save(const Loader& loader) {
 StoreWriter::LoaderGet StoreWriter::get(const std::string& id) { return get_loader(*state_->impl->db, id); }
 std::vector<LoaderRecord> StoreWriter::list() { return list_loaders(*state_->impl->db); }
 
-std::vector<LoadedSource> StoreWriter::sources() { return select_sources(*state_->impl->db, ""); }
+std::vector<LoadedSource> StoreWriter::sources() { return select_sources(*state_->impl->db, "").sources; }
 
 std::vector<LoadedSource> StoreWriter::sources_of(const std::string& loader_id) {
-    return state_->impl->select_sources("\"loader\" = " + lit(loader_id));
+    return select_sources(*state_->impl->db, "\"loader\" = " + lit(loader_id)).sources;
 }
 
 Error StoreWriter::remove(const std::string& id) {
@@ -1364,14 +1425,14 @@ Error StoreWriter::remove(const std::string& id) {
     if (!valid_id(id) || (!im.loader_row(id, nullptr) && !has_file)) {
         return Error(caliper_codes::kLoaderNotFound, "There is no saved loader " + id + ".");
     }
-    if (!im.replay) {
+    if (!im.step) {
         if (Error e = im.db->begin()) return e;
     }
     Error e = im.remove_sources_of(id);
     if (!e) e = im.db->execute("DELETE FROM caliper.loaders WHERE \"id\" = " + lit(id));
-    if (im.replay) {
+    if (im.step) {
         if (e) return e;
-        im.replay->remove(im.loader_file(id));
+        im.step->remove(im.loader_file(id));
         im.remove_python_outputs(id);
         return {};
     }
@@ -1387,7 +1448,7 @@ Error StoreWriter::remove(const std::string& id) {
 
 RunResult StoreWriter::run(const std::string& id, const RunOptions& options) {
     LoaderStore::Impl& im = *state_->impl;
-    if (!options.control) return im.run(id, options, false);
+    if (!options.control) return im.run(id, options);
     // The control of this run reaches only the one write connection, and
     // only for the duration of the run.
     struct Scope {
@@ -1399,7 +1460,7 @@ RunResult StoreWriter::run(const std::string& id, const RunOptions& options) {
     } scope{im};
     im.control = options.control;
     im.control->interrupt_with([db = im.db.get()] { db->interrupt(); });
-    return im.run(id, options, false);
+    return im.run(id, options);
 }
 
 std::vector<StoreWriter::ImportItem> StoreWriter::import_files(const std::vector<std::string>& paths,
@@ -1444,7 +1505,7 @@ std::vector<StoreWriter::ImportItem> StoreWriter::import_files(const std::vector
     return items;
 }
 
-Error StoreWriter::rebuild() { return state_->impl->rebuild(); }
+Error StoreWriter::rebuild() { return state_->impl->refresh(true); }
 
 LoaderStore::LoaderStore() : shared_(std::make_shared<Shared>()) {}
 LoaderStore::~LoaderStore() = default;
@@ -1466,12 +1527,10 @@ StoreOpen LoaderStore::open(const std::string& workspace, const StoreOptions& op
     fs::create_directories(im.ws() / "loaders", ec);
     fs::create_directories(im.ws() / "tensors", ec);
     if ((r.error = im.read_inputs())) return r;
-    const bool existed = fs::exists(im.ws() / "workspace.duckdb", ec);
     if ((r.error = im.open_db())) return r;
-    const bool had_schema = im.schema_exists();
-    if ((r.error = im.ensure_schema())) return r;
-    r.error = (existed && had_schema) ? im.sync() : im.rebuild();
-    if (r.error) return r;
+    bool had_schema = false;
+    if ((r.error = im.schema_exists(&had_schema))) return r;
+    if ((r.error = im.refresh(!had_schema))) return r;
     Shared& shared = *store->shared_;
     shared.workspace = im.workspace;
     shared.options = im.options;
@@ -1519,13 +1578,13 @@ std::vector<LoadedSource> LoaderStore::sources(const std::string& kind, const st
     std::string where;
     if (!kind.empty()) where = "\"kind\" = " + lit(kind);
     if (!prefix.empty()) where += (where.empty() ? "" : " AND ") + std::string("starts_with(\"name\", ") + lit(prefix) + ")";
-    return select_sources(*shared_->reads, where, limit ? " LIMIT " + std::to_string(limit) : "");
+    return select_sources(*shared_->reads, where, limit ? " LIMIT " + std::to_string(limit) : "").sources;
 }
 
 LoaderStore::SourceGet LoaderStore::describe(const std::string& source_id) {
     std::lock_guard<std::mutex> lock(shared_->mutex);
     SourceGet r;
-    std::vector<LoadedSource> found = select_sources(*shared_->reads, "\"id\" = " + lit(source_id));
+    std::vector<LoadedSource> found = select_sources(*shared_->reads, "\"id\" = " + lit(source_id)).sources;
     if (found.empty()) {
         r.error = Error(caliper_codes::kCatalogNotFound, "There is no source " + source_id + ".");
         return r;

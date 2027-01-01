@@ -35,6 +35,8 @@
 
 namespace caliper_host {
 
+inline constexpr char kDefaultPanelText[] = "Text";
+
 // ---- shapes -----------------------------------------------------------------------------
 
 struct PaneColumn {

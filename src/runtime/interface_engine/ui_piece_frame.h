@@ -34,6 +34,7 @@ class UiPieceContextScope;
 class UiPieceInput;
 class UiPieceReplay;
 class UiVm;
+struct UiStagedScan;
 
 // The backend borrows the look, widgets and input for the entire private
 // frame. Keep the recovery marks with their windows until Render or rollback.
@@ -45,6 +46,7 @@ public:
         UiImageTexturePool& image_pool;
         UiSceneProvider* scene_provider;
         const std::shared_ptr<const UiSceneProvider::SourceSnapshot>& shown_scene_sources;
+        const UiStagedScan& scan;
         const std::string& program_id;
         UiVm* vm;
         const UiFrameLimits& limits;
@@ -71,6 +73,10 @@ public:
     caliper::SourceGate check_sources() const;
     void set_input(const UiFrameInput& original, ImVec2 size, bool browser);
     void use_shown_sources(const caliper::SourceGate& gate, const UiFrameInput& shown);
+    // Read the stored sources of the first stage. The replies to evaluations stay those of this frame.
+    void use_scan_sources(const UiStagedScan& scan);
+    // Move the sources of this first stage of a live scan into `scan`. The frame draws no more after it.
+    void keep_scan_sources(UiStagedScan& scan, UiSceneProvider* provider);
     void prepare_script(const nlohmann::json& writes, const caliper::SourceGate& gate, const UiFrameInput& source_input);
     void record_usage(UiFrameResult& res_out);
     void suspend(double elapsed_ms, bool retried_after_gc);

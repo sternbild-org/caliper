@@ -105,7 +105,7 @@ PatchResult patch_item(const LuauChecks& checks, const Blueprint& blueprint, Ite
     } catch (...) {
         r.applied = false;
         r.blueprint = blueprint;
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     return r;
 }

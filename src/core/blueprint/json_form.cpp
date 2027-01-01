@@ -69,7 +69,7 @@ public:
               const std::string& owner) {
         for (auto it = o.begin(); it != o.end(); ++it) {
             if (it.key() == "x" || contains(allowed, it.key())) continue;
-            sink_.error(caliper_codes::kBlueprintUnknownKey, quote(it.key()) + " is not a key of " + owner + ".",
+            sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key(it.key(), owner),
                         key_path(path, it.key()));
         }
     }
@@ -190,9 +190,7 @@ public:
         }
         if (!ok) {
             sink_.error(caliper_codes::kBlueprintBadReference,
-                        (path.empty() ? std::string("A reference") : path) +
-                            " is not a binding reference; it needs one of control, selection and state with a text "
-                            "value, and may add field, entity and default.",
+                        (path.empty() ? std::string("A reference") : path) + kInvalidReference,
                         path);
             return Ref::bad;
         }
@@ -423,7 +421,7 @@ public:
                      const std::string& owner) {
         for (auto it = o.begin(); it != o.end(); ++it) {
             if (contains(allowed, it.key())) continue;
-            sink_.error(caliper_codes::kBlueprintUnknownKey, quote(it.key()) + " is not a key of " + owner + ".",
+            sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key(it.key(), owner),
                         key_path(path, it.key()));
         }
     }
@@ -1098,8 +1096,7 @@ public:
                 for (auto k = opts.begin(); k != opts.end(); ++k) {
                     if (k.key() == "x" || contains(control_option_names(), k.key())) continue;
                     sink_.error(caliper_codes::kBlueprintUnknownOption,
-                                quote(k.key()) + " is not an option of a control; its options are " +
-                                    join(control_option_names()) + ".",
+                                unknown_panel_option(k.key(), "control", control_option_names()),
                                 key_path(op, k.key()));
                 }
                 out.min = or_reference(opts, "min", op, out.references, [&] { return number(opts, "min", op); });
@@ -1160,7 +1157,7 @@ public:
         for (const char* k : {"distance", "azimuth", "elevation"})
             if (auto n = number(v, k, path)) out[k] = *n;
         if (v.find("x") != v.end())
-            sink_.error(caliper_codes::kBlueprintUnknownKey, "\"x\" is not a key of an orbit table.", key_path(path, "x"));
+            sink_.error(caliper_codes::kBlueprintUnknownKey, unknown_key("x", "an orbit table"), key_path(path, "x"));
         return out;
     }
 
@@ -1178,7 +1175,7 @@ public:
         s.from = string(o, "from", path);
         s.history = integer(o, "history", path);
         if (auto it = o.find("transform"); it != o.end()) {
-            const std::string tp = key_path(path, "transform");
+            const std::string tp = transform_path(path);
             if (!it->is_array()) {
                 sink_.error(caliper_codes::kBlueprintWrongType,
                             tp + " must be an array of tables; write each one as [[source.transform]].", tp);
@@ -1317,7 +1314,7 @@ public:
                     if (p.primitive == Primitive::ui) {
                         if (!valid_id(s.key())) {
                             sink_.error(caliper_codes::kBlueprintUnknownSlot,
-                                        quote(s.key()) + " is not a valid slot id of a ui panel.", sp);
+                                        quote(s.key()) + kInvalidSlotId, sp);
                             continue;
                         }
                     } else if (!contains(slots_of(p.primitive), s.key())) {
@@ -1362,9 +1359,7 @@ public:
                 for (auto k = opts.begin(); k != opts.end(); ++k) {
                     if (k.key() == "x" || contains(allowed, k.key())) continue;
                     sink_.error(caliper_codes::kBlueprintUnknownOption,
-                                quote(k.key()) + " is not an option of a " + prim_name +
-                                    (allowed.empty() ? std::string("; it takes no options.")
-                                                     : "; its options are " + join(allowed) + "."),
+                                unknown_panel_option(k.key(), prim_name, allowed),
                                 key_path(op, k.key()));
                 }
                 Options& out = p.options;
@@ -1798,7 +1793,7 @@ Decoded<T> decode_item(const json& item, const std::string& path, int depth, F d
         T value = decode(item, path, sink);
         if (sink.errors() == 0) out.value = std::move(value);
     } catch (...) {
-        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", path});
+        out.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, path});
     }
     return out;
 }
@@ -1812,7 +1807,7 @@ ParseResult decode_document(const json& document, std::size_t max_values) {
         Blueprint blueprint = detail::Decoder(sink).blueprint(document);
         if (sink.errors() == 0) r.blueprint = std::move(blueprint);
     } catch (...) {
-        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
+        r.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, detail::kLibraryFailure, ""});
     }
     return r;
 }

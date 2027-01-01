@@ -1,4 +1,6 @@
 #include "core/session/tests/intervene_commands_fixture.h"
+#include "builder/panel.h"
+#include "protocol/caliper_codes.gen.h"
 
 TEST_CASE("interventions: the session binds the four commands") {
     auto s = open_session(fresh_dir("intervene_bound") + "/workspace");
@@ -631,5 +633,86 @@ TEST_CASE("interpretation: run.eval and intervene.set journal metadata without t
         }
     }
     CHECK(eval_lines == 7);
+    session->set_run_control(nullptr);
+}
+
+TEST_CASE("the default journal records each session command by sender and preserves both history stacks") {
+    FakeRun run = training();
+    auto session = open_session(fresh_dir("session-journal") + "/workspace");
+    session->set_run_control(&run);
+    ok(*session, "blueprint.new");
+    ok(*session, "state.create", {{"id", "index"}, {"type", "integer"}, {"min", 0}, {"max", 2}, {"default", 0}});
+    ok(*session, "control.create", {{"id", "pick"}, {"kind", "slider"}, {"bind", "state:index"},
+                                    {"options", {{"min", 0}, {"max", 2}, {"step", 1}}}});
+    ok(*session, "panel.create", caliper_test::panel_args("world", "scene", {{"scene", "live:model"}}));
+    ok(*session, "source.add", {{"id", "act"}, {"catalog", "live:act"}});
+    ok(*session, "source.add", {{"id", "extra"}, {"catalog", "live:extra"}});
+    ok(*session, "history.undo");
+    const auto history = ok(*session, "history.list");
+    REQUIRE(history["can_undo"] == true);
+    REQUIRE(history["can_redo"] == true);
+    for (int step : {1, 2}) {
+        auto value = TensorData::allocate(DType::f32, {1});
+        REQUIRE(value.error.ok());
+        session->history().append("live:act", step, value.tensor);
+    }
+
+    struct Sender {
+        CommandOrigin origin;
+        const char* client;
+        bool recorded;
+    };
+    const Sender senders[] = {{CommandOrigin::agent, "chat", true}, {CommandOrigin::agent, caliper_builder::kInlineChatClient, true},
+                              {CommandOrigin::mcp, "", true}, {CommandOrigin::api, "", true},
+                              {CommandOrigin::agent, "piece", false}, {CommandOrigin::ui, "", false},
+                              {CommandOrigin::builder, "", false}, {CommandOrigin::viewer, "", false}};
+    const std::pair<std::string, json> commands[] = {
+        {"state.set", {{"id", "index"}, {"value", 1}}},
+        {"state.set", {{"id", "index"}, {"value", 0}}},
+        {"control.set", {{"id", "pick"}, {"value", 2}}},
+        {"selection.set", {{"panel", "world"}, {"clear", true}}},
+        {"cursor.set", {{"step", 1}}},
+        {"cursor.step", {{"count", 1}}},
+        {"run.eval", {{"shape", {2}}, {"values", {0.25, 0.75}}}},
+    };
+    const auto path = session->workspace() + "/journal/commands.jsonl";
+    auto count = read_journal(path).events.size();
+    for (const auto& sender : senders) {
+        INFO(std::string(command_origin_name(sender.origin)) << " " << std::string(sender.client));
+        for (const auto& [name, args] : commands) {
+            CommandInvocation inv;
+            inv.origin = sender.origin;
+            inv.client = sender.client;
+            inv.name = name;
+            inv.args = args;
+            CAPTURE(inv.name);
+            const auto result = session->follow_job(session->invoke(inv));
+            if (sender.origin == CommandOrigin::viewer && name != "run.eval") {
+                CHECK(result.error.code == caliper_codes::kCommandNotAllowed);
+            } else {
+                REQUIRE_MESSAGE(result.ok, result.error.code << ": " << result.error.message);
+            }
+            const auto read = read_journal(path);
+            REQUIRE(read.error.ok());
+            REQUIRE(read.problems.empty());
+            const auto& events = read.events;
+            CHECK(events.size() == count + (sender.recorded ? 1 : 0));
+            if (sender.recorded && events.size() > count) {
+                const auto& event = events.back();
+                CHECK(event.event == "do");
+                CHECK(event.ok);
+                CHECK(event.name == name);
+                CHECK(event.origin == sender.origin);
+                CHECK_FALSE(event.ts.empty());
+                if (name == "run.eval") CHECK(event.args == json{{"shape", {2}}, {"values_count", 2}});
+                else CHECK(event.args == args);
+            }
+            count = events.size();
+        }
+        CHECK(ok(*session, "history.list") == history);
+    }
+    CHECK(ok(*session, "history.redo")["steps"][0] == history["redo"][0]);
+    CHECK(ok(*session, "history.undo")["steps"][0] == history["redo"][0]);
+    CHECK(ok(*session, "history.list") == history);
     session->set_run_control(nullptr);
 }

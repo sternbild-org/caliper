@@ -1,12 +1,11 @@
 // The instrument page hosts one module instance and reads the app's snapshots.
 import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
-import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
-  EVENTS_OTHER_SESSION, INSTRUMENT_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
-import type { CommandEvent, Commands } from '../../../sdk/js/commands.gen.js';
-import { PRODUCTS } from '../../../sdk/js/names.gen.js';
-import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
-import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
+import {
+  COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN, EVENTS_OTHER_SESSION, HTTP_API_PREFIX,
+  INSTRUMENT_NOT_FOUND, PRODUCTS, type CommandEvent, type Commands,
+} from '@caliper/view/protocol';
+import { hasAdapter, LOADER_FILE } from '@caliper/view/client';
 import { SessionConnection, type ControlContext } from './connection.js';
 
 export interface PageCredentials { token: string; assetToken: string; origin: 'viewer' | 'ui'; audio: boolean }

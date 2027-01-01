@@ -416,7 +416,10 @@ TEST_CASE("blueprint controls: a button queues its action, and run:pause pauses 
     // Both controls use the pending requests of the same attachment.
     run.run.actions.front().queued = true;
     run.run.state = "pausing";
+    CHECK(caliper_host::blueprint_button_label(pause, run.run) == "Resume");
     run.run.stop_pending = true;
+    CHECK(caliper_host::blueprint_button_disabled_reason(*blueprint::parse_control_target(pause.bind), run.run) ==
+          "Resume requested.");
     ui.click(200, 15, [&] { return caliper_host::draw_blueprint_control(save, kRow, look, host); });
     ui.click(200, 15, draw);
     CHECK(run.sent.size() == 3);

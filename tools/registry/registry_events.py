@@ -74,7 +74,8 @@ def _names(namespace: str, keys) -> list[str]:
 def header(data: dict[str, Any]) -> str:
     # The host also builds without the command layer or its JSON library.
     tags = data["kinds"]
-    lines = [f"// {BANNER}", "#pragma once", "#include <cstdint>", "#include <string>",
+    lines = ["// Event producers use these event kinds, field names and record types.",
+             f"// {BANNER}", "#pragma once", "#include <cstdint>", "#include <string>",
              "", "namespace caliper_builder {", "",
              "enum class EventKind { " + ", ".join(tags) + " };",
              "inline constexpr const char* kEventKinds[] = {" + json.dumps(list(tags))[1:-1] + "};", "",
@@ -102,7 +103,8 @@ def header(data: dict[str, Any]) -> str:
 
 
 def codec(data: dict[str, Any]) -> str:
-    lines = [f"// {BANNER}", "#pragma once", '#include "core/events_gen.h"',
+    lines = ["// The event codec maps records to JSON and supplies the event schema.",
+             f"// {BANNER}", "#pragma once", '#include "core/events_gen.h"',
              "#include <nlohmann/json.hpp>", "#include <vector>", "",
              "namespace caliper_builder {", "",
              "inline const std::vector<const char*>& event_keys(EventKind kind) {",

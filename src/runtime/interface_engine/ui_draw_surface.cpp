@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_draw_surface.h"
 
 #include "runtime/interface_engine/ui_affine.h"
+#include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_imgui_canvas.h"
 
 #include <imgui.h>
@@ -105,7 +106,7 @@ bool UiDrawSurface::require_active_vector_surface(std::string* error_out) const 
         return false;
     }
     if (error_out)
-        *error_out = "canvas.begin or canvas.reserve must be called before drawing on canvas (or call inside plot.begin / scene.begin)";
+        *error_out = kCanvasSurfaceRequired;
     return false;
 }
 

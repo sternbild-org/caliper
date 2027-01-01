@@ -6,13 +6,15 @@ from .. import _device
 import torch
 
 from .._interpret_protocol import MAX_STRING, text as _valid_text
-from ._graph import TOKEN_CAP, bounded_integer
+from ._graph import _INVALID_PROMPT_TOKENS, TOKEN_CAP, bounded_integer
+
+_INVALID_PROMPT_TEXT = "prompt must contain 1 to {limit} valid UTF-8 bytes without NUL"
 
 
 def prompt_inputs(model_or_backend, tokenizer, prompt: str) -> dict[str, torch.Tensor]:
     """Encode one bounded UTF-8 prompt into ``{"input_ids": (1, T)}`` with ``1 <= T <= 32``."""
     if not _valid_text(prompt, MAX_STRING, empty=False):
-        raise ValueError(f"prompt must contain 1 to {MAX_STRING} valid UTF-8 bytes without NUL")
+        raise ValueError(_INVALID_PROMPT_TEXT.format(limit=MAX_STRING))
     if hasattr(model_or_backend, "tokenize"):
         return {"input_ids": model_or_backend.tokenize(prompt)}
     model = model_or_backend
@@ -35,7 +37,7 @@ def prompt_inputs(model_or_backend, tokenizer, prompt: str) -> dict[str, torch.T
     if ids.ndim == 1:
         ids = ids.unsqueeze(0)
     if ids.ndim != 2 or ids.shape[0] != 1 or ids.dtype not in (torch.int32, torch.int64):
-        raise ValueError("prompt must contain 1 to 32 integer tokens in one row")
+        raise ValueError(_INVALID_PROMPT_TOKENS)
     bounded_integer(int(ids.shape[1]), "prompt tokens", 1, TOKEN_CAP)
     cfg = getattr(model, "cfg", None) or getattr(model, "config", None)
     vocab = getattr(cfg, "d_vocab", None) or getattr(cfg, "vocab_size", None)

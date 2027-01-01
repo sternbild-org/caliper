@@ -18,6 +18,21 @@ class NativeTablesReader(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+    def test_store_limits_use_decimal_units(self):
+        self.source("core/stores/duckdb_sizing.h", "".join(
+            f"inline constexpr DuckDBSizing k{store}DuckDBLimits {{0.035, 750, 3000, 5, 1, 7}};\n"
+            for store in ("Data", "Metrics", "Artifacts")))
+        self.assertEqual(native_tables.read("store limits", self.root).rows[0],
+                         ("metrics", "3.5% of RAM", "750 MB to 3 GB", "cores / 5", "1 to 7"))
+
+    def test_channels_distinguish_an_empty_unit(self):
+        self.source("core/platform/system_feed.h", """
+inline constexpr Channel state{"state", "State", ""};
+inline constexpr Channel fan{"fan", "Speed", "rpm"};
+""")
+        self.assertEqual(native_tables.read("system channels", self.root).rows,
+                         [("state", "State", "none"), ("fan", "Speed", "`rpm`")])
+
     def test_only_a_resource_prefix_gets_a_path(self):
         self.source("agent/mcp/resources.h", """
             constexpr const char* kFirstUri = "local://first";

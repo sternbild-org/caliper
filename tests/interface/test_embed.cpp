@@ -14,6 +14,7 @@
 #include "embed_fixture.h"
 #include "platform/embed_host.h"
 #include "protocol/platform/process.h"
+#include "../support/core_owner.h"
 #include "../support/scoped_env.h"
 #include <caliper/live.h>
 #include <caliper/live_views.h>
@@ -79,25 +80,28 @@ TEST_CASE("embed/version: the library reports the version of its header; no core
 TEST_CASE("embed/gate: one core per process; create-destroy cycles twice") {
     CaliperCoreDesc d = base_desc();
 
-    CaliperCore* a = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* a = owner.get();
     REQUIRE(a != nullptr);
 
     // A second live core is refused with an honest NULL (not a crash).
-    CaliperCore* b = caliper_core_create(&d);
+    auto second = caliper_test::create_core(d);
+    CaliperCore* b = second.get();
     CHECK(b == nullptr);
 
-    caliper_core_shutdown(a);
+    owner.reset();
 
     // The lock cleared on shutdown, so a fresh create succeeds — twice in one
     // process (the ImGui context + service registry cycle cleanly).
-    CaliperCore* c = caliper_core_create(&d);
+    owner = caliper_test::create_core(d);
+    CaliperCore* c = owner.get();
     REQUIRE(c != nullptr);
-    caliper_core_shutdown(c);
 }
 
 TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // No canvas yet: frame is a no-op that records an honest error.
@@ -111,14 +115,13 @@ TEST_CASE("embed/gate: frame + event before a canvas refuse without crashing") {
     ev.type = CALIPER_EVENT_MOUSE_MOVE;
     ev.x = 10.0f; ev.y = 10.0f;
     caliper_core_event(core, &ev);
-
-    caliper_core_shutdown(core);
 }
 
 TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean shutdown" *
           doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     const int W = 256, H = 256;
@@ -127,7 +130,6 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (offscreen attach failed): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -156,7 +158,7 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
     CHECK(px != clear_px);
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its renderer" * doctest::test_suite("gpu")) {
@@ -177,7 +179,8 @@ TEST_CASE("embed/offscreen: each of 32 canvases in one process starts its render
 
 TEST_CASE("embed/gate: load before a canvas refuses (W1); read_pixels needs a canvas") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // W1: loading an instrument before a canvas is attached is an honest refusal
@@ -191,7 +194,7 @@ TEST_CASE("embed/gate: load before a canvas refuses (W1); read_pixels needs a ca
     std::vector<uint8_t> px(16, 0);
     CHECK(caliper_core_read_pixels(core, px.data(), 4) == 0);   // no canvas
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +214,8 @@ void record_fault(void*, const char* id, const char*) {
 
 TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_init)" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(128, 128);
@@ -219,7 +223,6 @@ TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_ini
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (same-id restart case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -243,13 +246,14 @@ TEST_CASE("embed/reload: same-id load is a clean restart (on_cleanup then on_ini
 
     caliper_core_frame(core);      // the restarted instrument still renders
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 #ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
 TEST_CASE("embed/reload: load a different id after active swaps instruments" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(256, 256);
@@ -257,7 +261,6 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments" * d
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (swap case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -286,7 +289,7 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments" * d
     CHECK(px != clear_px);
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 #endif
 
@@ -296,7 +299,8 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
 
     CaliperCoreDesc d = base_desc();
     d.crash_fn = &record_fault;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(128, 128);
@@ -304,7 +308,6 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (failed-load case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -345,7 +348,7 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
 #endif
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +372,8 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
     using namespace caliper_host;
 
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     const int W = 4, H = 3;
@@ -378,7 +382,6 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (offscreen attach failed, §7 case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -415,7 +418,7 @@ TEST_CASE("embed/§7 host-axis: bridge upload under the embed core is byte-exact
     CHECK(got == ref);   // byte-exact: the embed-core-wired seam == the CPU ref
 
     bridge->release_texture(id);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ===========================================================================
@@ -428,7 +431,8 @@ TEST_CASE("embed/get_service: known ids vend the process table; unknown/null ref
     CHECK(caliper_core_get_service(nullptr, CALIPER_METRICS_V1) == nullptr);
 
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // No canvas attached: metrics/jobs are frame-thread-independent and vend now.
@@ -444,8 +448,6 @@ TEST_CASE("embed/get_service: known ids vend the process table; unknown/null ref
     // Unknown id and NULL id -> NULL, never UB.
     CHECK(caliper_core_get_service(core, "does.not.exist.v1") == nullptr);
     CHECK(caliper_core_get_service(core, nullptr) == nullptr);
-
-    caliper_core_shutdown(core);
 }
 
 // A non-frame host thread queries metrics.v1
@@ -464,7 +466,9 @@ void stream_scalars(void* user, const CaliperJobControl*) {
 TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v1 "
           "rows while a jobs.v1 worker streams them") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    ScalarStream s{};  // Shutdown joins the worker before its input goes out of scope.
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* metrics = (const CaliperMetricsV1*)caliper_core_get_service(core, CALIPER_METRICS_V1);
@@ -475,12 +479,11 @@ TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v
     uint64_t run = metrics->begin_run("compass", "stream");
     if (run == 0) {   // metrics store failed to open on this box: no rows to read
         MESSAGE("metrics store not open — skipping the Compass streaming case");
-        caliper_core_shutdown(core);
         return;
     }
 
     const int N = 200;
-    ScalarStream s{metrics, run, N};
+    s = {metrics, run, N};
     uint64_t jid = jobs->submit("stream-scalars", &stream_scalars, &s);
     REQUIRE(jid != 0);
 
@@ -507,7 +510,7 @@ TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v
     CHECK(torn == false);                   // no torn / partial rows
     CHECK(rows.size() == (size_t)N);        // all streamed rows became visible
 
-    caliper_core_shutdown(core);            // joins the worker (cancel_all_and_join)
+    owner.reset();            // joins the worker (cancel_all_and_join)
 }
 
 // ===========================================================================
@@ -544,7 +547,9 @@ bool drain_step_value(ArrowArrayStream* st,
 TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
           "while a jobs.v1 worker streams them; non-SELECT refused") {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    ScalarStream s{};  // Shutdown joins the worker before its input goes out of scope.
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* metrics = (const CaliperMetricsV1*)caliper_core_get_service(core, CALIPER_METRICS_V1);
@@ -562,12 +567,11 @@ TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
     uint64_t run = metrics->begin_run("compass", "arrow-stream");
     if (run == 0) {   // metrics store failed to open on this box: nothing to read
         MESSAGE("metrics store not open — skipping the metrics.v1_1 Arrow case");
-        caliper_core_shutdown(core);
         return;
     }
 
     const int N = 200;
-    ScalarStream s{metrics, run, N};
+    s = {metrics, run, N};
     uint64_t jid = jobs->submit("stream-scalars", &stream_scalars, &s);
     REQUIRE(jid != 0);
 
@@ -623,7 +627,7 @@ TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
         st2.release(&st2);   // the runs table survived the refused DROP
     }
 
-    caliper_core_shutdown(core);         // joins the worker (cancel_all_and_join)
+    owner.reset();         // joins the worker (cancel_all_and_join)
 }
 
 // ===========================================================================
@@ -644,7 +648,8 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
     CaliperCoreDesc d = base_desc();
     std::string root_str = root.string();
     d.data_dir = root_str.c_str();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     // Drive a metrics write so the store is exercised (opened at create).
@@ -655,13 +660,14 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
     metrics->end_run(run);
 
     bool db_under_root = fs::exists(root / "metrics.duckdb");
-    caliper_core_shutdown(core);
+    owner.reset();
     CHECK(db_under_root);   // routed under the embedder's directory, not default
 
     // --- data_dir NULL: the default root is used, and the override did NOT leak ---
     CaliperCoreDesc d2 = base_desc();
     d2.data_dir = nullptr;
-    CaliperCore* core2 = caliper_core_create(&d2);
+    owner = caliper_test::create_core(d2);
+    CaliperCore* core2 = owner.get();
     REQUIRE(core2 != nullptr);
 
     // After a shut-down override, path resolution is back to the OS default:
@@ -670,7 +676,7 @@ TEST_CASE("embed/data_dir: a per-core data_dir roots the stores under it; "
     bool default_restored = (def_path.find(root_str) == std::string::npos);
     CHECK(default_restored);
 
-    caliper_core_shutdown(core2);
+    owner.reset();
     fs::remove_all(root, ec);
 }
 
@@ -709,7 +715,8 @@ TEST_CASE("embed/log: with log_fn installed, a log.v1 line reaches the sink "
     reset_log_capture();
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
@@ -730,14 +737,15 @@ TEST_CASE("embed/log: with log_fn installed, a log.v1 line reaches the sink "
     CHECK(tagged_instrument);
     CHECK(absent_from_stderr);
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // The host treats a level outside 0 to 3 as CALIPER_LOG_INFO (caliper/services/log_v1.h), also for the log_fn.
 TEST_CASE("embed/log: log_fn receives each declared level, and INFO for a level outside the range") {
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
@@ -752,13 +760,12 @@ TEST_CASE("embed/log: log_fn receives each declared level, and INFO for a level 
         log->log(static_cast<CaliperLogLevel>(given), "level probe");
         CHECK(instrument_log_level() == expected);
     }
-
-    caliper_core_shutdown(core);
 }
 
 TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path unchanged)") {
     CaliperCoreDesc d = base_desc();   // no log_fn: the caliper exe configuration
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     auto* log = (const CaliperLogV1*)caliper_core_get_service(core, CALIPER_LOG_V1);
@@ -773,7 +780,7 @@ TEST_CASE("embed/log: without log_fn, log.v1 still writes stderr (exe path uncha
     bool on_stderr = err.find("compass-stderr-probe") != std::string::npos;
     CHECK(on_stderr);   // the built-in stderr writer, exactly as v0 / the exe
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sink, "
@@ -781,7 +788,8 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
     reset_log_capture();
     CaliperCoreDesc d = base_desc();
     d.log_fn = &capture_log_fn;
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(128, 128);
@@ -789,7 +797,6 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (instrument-log routing case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -809,7 +816,7 @@ TEST_CASE("embed/log: a live instrument's log.v1 line routes to the embedder sin
     CHECK(instrument_line_off_stderr);    // no longer leaks to raw stderr
 
     caliper_core_unload_instrument(core);
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 // ===========================================================================
@@ -829,7 +836,8 @@ using caliper_test::ScopedEnv;
 TEST_CASE("embed/refusal: a renderer that cannot start refuses attach_canvas with its reason") {
     ScopedEnv fail("CALIPER_TEST_RENDERER_FAIL", "1");
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     CaliperCanvasDesc c = offscreen_desc(64, 64);
@@ -843,7 +851,6 @@ TEST_CASE("embed/refusal: a renderer that cannot start refuses attach_canvas wit
     caliper_core_frame(core);
     CHECK(std::string(caliper_core_last_error(core)).find("no canvas attached") !=
           std::string::npos);
-    caliper_core_shutdown(core);
 }
 
 TEST_CASE("embed/refusal: CALIPER_RENDERER=gl is refused at create, and the log says OpenGL was removed") {
@@ -852,7 +859,7 @@ TEST_CASE("embed/refusal: CALIPER_RENDERER=gl is refused at create, and the log 
         ScopedEnv gl("CALIPER_RENDERER", "gl");
         CaliperCoreDesc d = base_desc();
         d.log_fn = &capture_log_fn;
-        CHECK(caliper_core_create(&d) == nullptr);
+        CHECK(caliper_test::create_core(d) == nullptr);
     }
     const std::string expected =
         std::string("caliper_core_create: CALIPER_RENDERER=gl asks for the OpenGL renderer, "
@@ -861,9 +868,9 @@ TEST_CASE("embed/refusal: CALIPER_RENDERER=gl is refused at create, and the log 
 
     // The refusal released the one-core slot: the next create succeeds.
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
-    caliper_core_shutdown(core);
 }
 
 // ===========================================================================
@@ -888,7 +895,8 @@ TEST_CASE("embed/views: colormap_lut ABI == the bridge's internal LUTs") {
 TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs the "
           "CPU colormap reference" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     const int W = 64, H = 48;
     CaliperCanvasDesc c = offscreen_desc(W, H);
@@ -896,7 +904,6 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (RAW ramp case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
 
@@ -932,20 +939,20 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
     MESSAGE("RAW ramp canvas vs reference: max abs diff = " << diff);
     CHECK(diff == 0);
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 
 TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing else" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
     CaliperCanvasDesc c = offscreen_desc(256, 256);
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (windowed view case): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
         return;
     }
     // Save the exact clear frame for comparison after removal.
@@ -971,12 +978,13 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
     REQUIRE(caliper_core_read_pixels(core, px.data(), 256 * 4) == 1);
     CHECK(px == clear_px);
 
-    caliper_core_shutdown(core);
+    owner.reset();
 }
 
 TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean" * doctest::test_suite("gpu")) {
     CaliperCoreDesc d = base_desc();
-    CaliperCore* core = caliper_core_create(&d);
+    auto owner = caliper_test::create_core(d);
+    CaliperCore* core = owner.get();
     REQUIRE(core != nullptr);
 
     std::vector<float> f(8 * 8, 0.5f);
@@ -1004,7 +1012,7 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         !caliper_core_attach_canvas(core, nullptr, &c)) {
         CALIPER_NOTE_NO_GPU("no embeddable GPU (the gates case's canvas half): "
                 << std::string(caliper_core_last_error(core)));
-        caliper_core_shutdown(core);
+        owner.reset();
         return;
     }
 
@@ -1042,11 +1050,15 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         vd.tensor = &tf;
         CHECK(caliper_core_view_tensor(core, &vd) == 1);
         caliper_core_frame(core);
-        caliper_core_shutdown(core);   // live view: released before the renderer
+        owner.reset();   // live view: released before the renderer
+    } else {
+        // The platform helper already shut down the core before it freed the device buffer.
+        owner.release();
     }
 
     // A fresh core after a shutdown-with-views works and starts empty.
-    CaliperCore* again = caliper_core_create(&d);
+    owner = caliper_test::create_core(d);
+    CaliperCore* again = owner.get();
     REQUIRE(again != nullptr);
     CHECK(caliper_core_view_count(again) == 0);
     CaliperCanvasDesc c2 = offscreen_desc(32, 32);
@@ -1057,7 +1069,7 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
         CHECK(caliper_core_view_tensor(again, &vd) == 1);
         caliper_core_frame(again);
     }
-    caliper_core_shutdown(again);
+    owner.reset();
 }
 
 TEST_CASE("embed/error: last_error persists across succeeding calls and updates on set_error and raw refusals") {

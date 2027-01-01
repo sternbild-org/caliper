@@ -2,6 +2,8 @@
 
 <!-- State what changed and why. -->
 
+Closes # <!-- The number of the issue. Repeat the line for each issue, or remove it if the change closes none. -->
+
 ## Verification
 
 <!-- List the build, test, and check commands that ran. -->

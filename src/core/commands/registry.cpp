@@ -386,11 +386,13 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
 }
 
 bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
-    // Run controls, launches and Detach belong in the journal and leave document history intact.
     // Slider motion previews the edit. Only the final value is a completed request.
     if (inv.parameter_drag) return false;
-    if (journals_outside_history(inv.name)) return true;
-    return changed || (journal_ && journal_->options().include_read_only);
+    if (changed || (journal_ && journal_->options().include_read_only)) return true;
+    if (!journals_by_sender(inv.name)) return journals_outside_history(inv.name);
+    // A piece and the chat agents share an origin. The client identifies a piece.
+    return inv.origin == CommandOrigin::mcp || inv.origin == CommandOrigin::api ||
+           (inv.origin == CommandOrigin::agent && inv.client != "piece");
 }
 
 std::uint64_t CommandRegistry::journal_do(const CommandInvocation& inv, bool ok, const std::string& error,

@@ -18,6 +18,20 @@ class RegistryTables(unittest.TestCase):
     def declare(self, name, text):
         (self.root / "registry" / f"{name}.toml").write_text(text, encoding="utf-8")
 
+    def test_variables_follow_active_declarations_for_the_selected_callers(self):
+        self.declare("env", """
+            [entries.FIRST]
+            status = "active"
+            copies = [{file = "a.py"}, {file = "b.py"}]
+            [entries.SECOND]
+            status = "retired"
+            copies = [{file = "a.py"}]
+            [entries.THIRD]
+            status = "active"
+            copies = [{file = "c.py"}]
+        """)
+        self.assertEqual(registry.read("variables a.py b.py", self.root).rows, [("FIRST",)])
+
     def test_codes_follow_active_declarations_in_source_order(self):
         self.declare("codes", """
             [entries."draw.z"]

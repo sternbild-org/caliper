@@ -127,6 +127,17 @@ def _range_flags(vmin, vmax):
     return flags, lo, hi
 
 
+def finite_range(x, lo, hi, dim=()) -> None:
+    """Write the least and the greatest finite value of ``x`` into ``lo`` and ``hi``, and NaN into both
+    when no value is finite. With ``dim=0`` the ends are those of each column. Nothing is read back."""
+    import torch
+    torch.amin(x.nan_to_num(math.inf, math.inf, math.inf), dim, out=lo)
+    torch.amax(x.nan_to_num(-math.inf, -math.inf, -math.inf), dim, out=hi)
+    empty = lo > hi
+    lo.masked_fill_(empty, math.nan)
+    hi.masked_fill_(empty, math.nan)
+
+
 def _heatmap_plan(x, cm, vmin, vmax, raw, stats_src=None, mosaic=None):
     import torch
     flags, lo, hi = _range_flags(vmin, vmax)

@@ -36,6 +36,14 @@ class BuildReader(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cycle"):
             build.read("presets", self.root)
 
+    def test_application_bundles_follow_manifest_order(self):
+        source = self.root / "sdk/js/package.json"
+        source.parent.mkdir(parents=True)
+        entries = {"viewer": "index.ts", "chart": "plots/chart.ts"}
+        source.write_text(json.dumps({"appEntryPoints": entries}))
+        self.assertEqual(build.read("application bundles", self.root).rows,
+                         [("viewer", "index.ts"), ("chart", "plots/chart.ts")])
+
     def test_build_defaults_require_top_level_literal_declarations(self):
         path = self.root / "CMakeLists.txt"
         path.write_text("""

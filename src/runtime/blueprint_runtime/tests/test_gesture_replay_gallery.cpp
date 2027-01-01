@@ -188,13 +188,15 @@ return {
     CHECK(state_num(values, "line_x") > line_before);
 
     if (scene_attached) {
-        // UiSceneHost 2D GPU click pick (delivers on +1 extra frame).
+        // UiSceneHost 2D GPU click pick.
         const float sc_cx = static_cast<float>(state_num(values, "sc_rx")) + 100.0f;
         const float sc_cy = static_cast<float>(state_num(values, "sc_ry")) + 80.0f;
         step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc_cx, sc_cy); });
         step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
         step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
-        CHECK(state_num(values, "pick_count") == 0.0);
+        // The GPU can answer in the frame of the release or in a later one.
+        while (state_num(values, "pick_count") == 0.0) step_frame(1.0f / 60.0f, nullptr);
+        // One click gives one pick.
         step_frame(1.0f / 60.0f, nullptr);
         CHECK(state_num(values, "pick_count") == 1.0);
 

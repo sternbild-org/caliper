@@ -72,6 +72,7 @@ if __package__:
         render_env_header,
         render_env_python,
         render_env_ts,
+        render_env_web,
     )
 else:
     from registry_env_binding import (
@@ -85,6 +86,7 @@ else:
         render_env_header,
         render_env_python,
         render_env_ts,
+        render_env_web,
     )
 
 if __package__:
@@ -374,6 +376,7 @@ NAMES_RETIRED_SKIP_REL: frozenset[str] = frozenset(
     {
         # tools/package/build_web.py copies these bundles from web/, which the scan reads, and checks that they match.
         "sdk/python/caliper/_web",
+        # Check the Docs Replay Script in .github/workflows/web.yml compares this file with the build.
         "web/docs-embed/caliper-replay.js",
         # generate.py in that folder writes these refusals from the texts of the Python codec, which the scan reads, and
         # sdk/python/tests/test_wire.py checks that they match.
@@ -918,7 +921,7 @@ def validate_env(data: dict[str, Any]) -> None:
 
         # Only names that standalone tools use need a binding outside the product libraries.
         bindings = entry.get("bindings", [])
-        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
+        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell", "web") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
 
         if "config" in entry:
@@ -1766,6 +1769,7 @@ def render_names_ts(data: dict[str, Any]) -> str:
     fixed: dict[str, Any] = data["fixed"]
 
     lines = [
+        "// TypeScript tables of product names and shared identifiers.",
         f"// {gen_banner('names')}",
         "",
         "export interface ProductSurface {",
@@ -2940,7 +2944,7 @@ def _format_limit_override(entry: dict[str, Any]) -> str:
 
 def render_limits_python(data: dict[str, Any]) -> str:
     """Render the fixed limits that declare a copy in the Caliper Py binding."""
-    lines = [f"# {gen_banner('limits')}", ""]
+    lines = [f'"""Python constants for the fixed limits in Caliper Py. {gen_banner("limits")}"""', ""]
     for limit_id, entry in data["limit"].items():
         # A retired or derived limit cannot supply a current constant at generation time.
         if entry["status"] != "active" or "value" not in entry:
@@ -3199,6 +3203,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
+            FullTarget(rel="web/env.gen.ts", render=render_env_web),
             FullTarget(rel="tools/sanitizers/env.gen.zsh", render=render_env_shell),
             FullTarget(rel="tools/registry/env_gen.py", render=render_env_tools),
             FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),

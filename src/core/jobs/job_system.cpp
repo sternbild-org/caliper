@@ -241,7 +241,7 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
         // panel already looks (the message), and say so once on stderr.
         std::string failure;
         auto fail = [&](const char* what) {
-            failure = std::string("failed: ") + what;
+            failure = std::string(kJobFailurePrefix) + what;
             std::fprintf(stderr, "[jobs] job #%" PRIu64 " \"%s\" failed: %s\n",
                          raw->id, raw->label.c_str(), what);
         };
@@ -390,7 +390,7 @@ void JobSystem::disconnect_remote_view(uint64_t id) {
     const auto it = remote_jobs_.find(id);
     if (it == remote_jobs_.end() || !it->second.view.running) return;
     auto& view = it->second.view;
-    view.message = "failed: instrument process disconnected";
+    view.message = std::string(kJobFailurePrefix) + "instrument process disconnected";
     view.failed = true;
     view.running = false;
     report(it->second.events, view, JobState::Failed);

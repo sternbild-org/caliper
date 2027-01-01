@@ -12,7 +12,7 @@
 import { colormapLut, lutIndex, paletteLut } from '../colors/colormap.js';
 import { TOKENS } from '../colors/palette.gen.js';
 import { COLORMAPS, LIMITS, snapshotRange, type SnapshotMsg } from '../protocol/messages.js';
-import { linkedIn, toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
+import { NO_2D_CONTEXT, ROTATE_TITLE, linkedIn, toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
 import { BoxFrame } from './box3d.js';
 import { CAMERA, Orbit, ortho, type Mat4 } from './camera.js';
 import { pointsInfo } from './info.js';
@@ -63,7 +63,7 @@ class Points2D {
 
   constructor() {
     const ctx = this.canvas.getContext('2d', { alpha: false });
-    if (!ctx) throw new Error('no 2d context');
+    if (!ctx) throw new Error(NO_2D_CONTEXT);
     this.ctx = ctx;
   }
 
@@ -173,7 +173,7 @@ export class PointsView implements LiveView {
     this.r.canvas.className = 'data';
     host.body.prepend(this.r.canvas);
     const octx = host.overlay.getContext('2d');
-    if (!octx) throw new Error('no 2d context');
+    if (!octx) throw new Error(NO_2D_CONTEXT);
     this.octx = octx;
     this.detach = attachGestures(host.overlay, {
       hover: (x, y) => this.onHover(x, y),
@@ -332,7 +332,7 @@ export class PointsView implements LiveView {
   /** 3-D: the rotate toggle in the header, which a 2-D view does not have. */
   private rotateTool(): void {
     if (this.dims === 3 && !this.rotateBtn) {
-      this.rotateBtn = toggle(this.host, 'rotate', 'Turn the view slowly; any drag stops it', false, (on) => this.setRotate(on));
+      this.rotateBtn = toggle(this.host, 'rotate', ROTATE_TITLE, false, (on) => this.setRotate(on));
     } else if (this.dims !== 3 && this.rotateBtn) {
       this.rotateBtn.el.remove();
       this.rotateBtn = null;

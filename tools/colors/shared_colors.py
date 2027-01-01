@@ -307,6 +307,7 @@ def render_sternbild_theme_colors_inc(data: dict[str, Any]) -> str:
     data_tokens = [t for t in tokens if t["group"] == "data"]
 
     lines = [
+        "// The interface uses these theme colors for controls and plots.",
         f"// {GEN_BANNER}",
         "// Included inside namespace sternbild::col in src/runtime/ui/sternbild_theme.h.",
         "",
@@ -384,6 +385,7 @@ def render_palette_gen_ts(data: dict[str, Any]) -> str:
         return f"[{c[0]}, {c[1]}, {c[2]}]"
 
     lines = [
+        "// TypeScript tables of shared theme colors and categorical palettes.",
         f"// {GEN_BANNER}",
         "// The app draws with these constants, and the page with this table.",
         "",
@@ -416,6 +418,7 @@ def render_colormaps_gen_ts(data: dict[str, Any]) -> str:
     sampled = [e for e in entries if e["kind"] == "lut256"]
 
     lines = [
+        "// TypeScript definitions of the shared colormaps and their lookup tables.",
         f"// {GEN_BANNER}",
         "// All 16 built-in colormaps (ids 0 to 15), matching src/gpu/colormaps/colormap_tables.h.",
         "",

@@ -51,6 +51,15 @@ inline constexpr char kRunNotStarted[] = "not_started";
 // The title of a run that failed, in the run bar and in each panel that waits for that run.
 inline constexpr char kRunFailedTitle[] = "Run Failed";
 
+// The button that holds the run or continues it: in the run bar, in a control of a blueprint and in the Graph. A press
+// in the state pausing cancels the pause before the script reaches a checkpoint, thus it continues the run too.
+inline bool resumes_run(std::string_view state) { return state == "paused" || state == "pausing"; }
+inline const char* run_button_label(std::string_view state) { return resumes_run(state) ? "Resume" : "Pause"; }
+
+// After a press that cancels a pause: the text until the script answers, and the text after its yes.
+inline constexpr char kResumeRequested[] = "Resume requested.";
+inline constexpr char kResumed[] = "Resumed.";
+
 // The phase of the run whose `state` the page shows. A run of the app keeps its phase when the app is not attached to
 // it. An attached script that has not ended is live, also before its first step (state none).
 inline RunPhase run_phase(bool attached, std::string_view state) {

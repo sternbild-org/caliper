@@ -98,11 +98,13 @@ public:
     void stage(const Display& display, Candidate next, std::function<bool()>&& done);
     void publish(const Display& display, Candidate next, bool publish_input, bool cacheable);
 
+    const UiStagedScan& stages() const { return active_scan; }
     void clear_scan();
-    void prepare_script(UiPieceFrame& frame, const UiFrameInput& input, const caliper::SourceGate& gate,
+    void prepare_script(UiPieceFrame& frame, const UiDispatchSnapshot& current_snapshot, const caliper::SourceGate& gate,
                         const UiFrameInput& source_input);
     bool stage_scan(bool resuming, const UiDispatchSnapshot& dispatch_snapshot,
-                    const UiDispatchSnapshot& current_snapshot, const UiFrameResult& res);
+                    const UiDispatchSnapshot& current_snapshot, const UiFrameResult& res,
+                    UiPieceFrame& frame, UiSceneProvider* provider);
     void flush_scan_writes(UiPanelDrawOutput& out);
     bool filter_resumed(const UiDispatchSnapshot& dispatch_snapshot, const UiDispatchSnapshot& current_snapshot,
                         UiFrameResult& res, UiSceneProvider* scene_provider, bool viewer,
