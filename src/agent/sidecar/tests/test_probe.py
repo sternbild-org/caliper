@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -219,33 +221,36 @@ def _result(base: str = "http://127.0.0.1:1/v1", model: str = "m", *, tools=True
 
 def test_the_cache_keeps_results_and_overrides(tmp_path):
     cache = ProbeCache(tmp_path / "settings")
-    cache.put_result(_result(tools=True, vision=False, context=4096))
+    now = 0.0
+    cache.put_result(_result(tools=True, vision=False, context=4096, at=now))
     cache.set_override("http://127.0.0.1:1/v1", "m", "context_length", 16384)
     assert cache.save()
     path = tmp_path / "settings" / CACHE_FILE
     assert oct(path.stat().st_mode & 0o777) == "0o600"
     again = ProbeCache(tmp_path / "settings")
     entry = again.get("http://127.0.0.1:1/v1", "m")
-    known = resolve(entry)
+    known = resolve(entry, now=now)
     assert (known.tools.value, known.tools.source) == (True, "probe")
     assert (known.vision.value, known.vision.source) == (False, "probe")
     assert (known.context_length.value, known.context_length.source) == (16384, "override")
     assert known.quirks == {"strict": False, "max_tokens_field": "max_tokens"}
     # An option on the command line wins over the override, which wins over the probe.
-    known = resolve(entry, options={"context_length": 2048, "vision": True})
+    known = resolve(entry, now=now, options={"context_length": 2048, "vision": True})
     assert known.context_length.source == "option" and known.vision.value is True
     # "auto" clears the override.
     again.set_override("http://127.0.0.1:1/v1", "m", "context_length", None)
-    assert resolve(again.get("http://127.0.0.1:1/v1", "m")).context_length.value == 4096
+    assert resolve(again.get("http://127.0.0.1:1/v1", "m"), now=now).context_length.value == 4096
 
 
 def test_the_cache_expires_results_but_not_overrides(tmp_path):
     cache = ProbeCache(tmp_path)
-    cache.put_result(_result(tools=False, at=time.time() - TTL_S - 60))
+    cache.put_result(_result(tools=False, at=0.0))
     cache.set_override("http://127.0.0.1:1/v1", "m", "vision", False)
     entry = cache.get("http://127.0.0.1:1/v1", "m")
-    assert entry.stale()
-    known = resolve(entry)
+    assert not entry.stale(now=TTL_S)
+    now = math.nextafter(TTL_S, math.inf)  # The first instant past expiry.
+    assert entry.stale(now=now)
+    known = resolve(entry, now=now)
     assert (known.tools.value, known.tools.source) == (True, "default")   # the stale "no" is not relied on
     assert (known.vision.value, known.vision.source) == (False, "override")
     assert known.context_length.value == 8192 and known.context_length.source == "default"
@@ -466,7 +471,8 @@ def test_cached_vision_and_context_reach_the_session_and_the_request(caliper, fa
 
 def test_options_win_and_a_stale_cache_is_not_relied_on(caliper, fake, tmp_path):
     server = fake()
-    _write_cache(tmp_path, server.base_url, "fake-model", tools=False, at=time.time() - TTL_S - 5)
+    # The epoch predates the cache lifetime, even if the clock changes between processes.
+    _write_cache(tmp_path, server.base_url, "fake-model", tools=False, at=0.0)
     agent = _sidecar(caliper, server, tmp_path, "--context-length", "32000", "--model-vision", "no")
     try:
         model = _session_new(agent)["result"]["_meta"]["caliper"]["model"]
@@ -668,6 +674,26 @@ def test_slow_and_stalling_loopback_http_server(monkeypatch):
         server.server_close()
 
 
+def test_token_heartbeats_follow_the_interval_within_each_stream(monkeypatch, capsys):
+    from caliper.agent import probe as module
+
+    now = 0.0
+    monkeypatch.setenv("CALIPER_PROBE_HEARTBEAT", "1")
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(module, "_last_token_heartbeat", None)
+    module._emit_progress("token")
+    assert capsys.readouterr().err == "[probe] token\n"
+    now = math.nextafter(module._TOKEN_HEARTBEAT_INTERVAL_S, 0.0)
+    module._emit_progress("token")
+    assert capsys.readouterr().err == ""
+    now = module._TOKEN_HEARTBEAT_INTERVAL_S
+    module._emit_progress("token")
+    assert capsys.readouterr().err == "[probe] token\n"
+    module._emit_progress("vision:start")
+    module._emit_progress("token")
+    assert capsys.readouterr().err.splitlines() == ["[probe] vision:start", "[probe] token"]
+
+
 def test_probe_heartbeat_emits_to_stderr_and_keeps_stdout_pure_json(fake):
     server = fake(models=[{"id": "fake-model"}], reasoning="reasoning")
     code, doc, err = run_probe_cli(
@@ -679,13 +705,12 @@ def test_probe_heartbeat_emits_to_stderr_and_keeps_stdout_pure_json(fake):
     assert code == 0, err
     assert isinstance(doc, dict)
     assert doc["capabilities"]["tools"]["value"] is True
-    assert "[probe] models:start" in err
-    assert "[probe] tools:start" in err
-    assert "[probe] token" in err
-    assert "[probe] tools:done" in err
-    # Token heartbeats are rate-limited (at most once every 0.25 s per stream).
-    token_lines = [line for line in err.splitlines() if line == "[probe] token"]
-    assert 1 <= len(token_lines) <= 2
+    lines = err.splitlines()
+    assert "[probe] models:start" in lines
+    for stage in ("tools", "vision"):
+        start = lines.index(f"[probe] {stage}:start")
+        done = lines.index(f"[probe] {stage}:done")
+        assert "[probe] token" in lines[start + 1:done]
 
     # Without CALIPER_PROBE_HEARTBEAT=1, no heartbeat lines are written.
     code_quiet, doc_quiet, err_quiet = run_probe_cli(
