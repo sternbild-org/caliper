@@ -487,19 +487,21 @@ def test_the_arcs_piece_publishes_its_resources_in_the_cadence(attached):
     before = model.attn0.clone()
     item = _install()
     assert item["state"] in ("compiled", "waiting"), item["error"]
-    # Step until the first pass runs, then finish the 600-step cadence run to check multi-pass
-    # repetition of dynamic resources while static labels stay published once.
+    # A second publication distinguishes dynamic resources from static labels.
+    # A cycle without a base step time cannot supply the overhead share.
     step = 0
-    while step < 600 and next(x for x in P.status() if x["id"] == "tower_arcs")["runs"] == 0:
+    first_run = None
+    while True:
         _train(model, opt, 1, first=step)
         step += 1
-    first_run = next(x for x in P.status() if x["id"] == "tower_arcs")
-    assert first_run["runs"] == 1
-    if step < 600:
-        _train(model, opt, 600 - step, first=step)
-    st = next(x for x in P.status() if x["id"] == "tower_arcs")
+        st = next(x for x in P.status() if x["id"] == "tower_arcs")
+        assert st["state"] in ("compiled", "waiting", "running") and st["error"] is None, st
+        if first_run is None and st["runs"]:
+            first_run = st["runs"]
+            assert first_run == 1
+        if first_run is not None and st["runs"] > first_run and st["overhead_share"] is not None:
+            break
     assert st["state"] == "running", st["error"]
-    assert st["runs"] > first_run["runs"]
 
     # The draw half goes first, with all three sections.
     first = ctl.posts[0][1]
@@ -534,7 +536,7 @@ def test_the_arcs_piece_publishes_its_resources_in_the_cadence(attached):
     assert st["every"] >= P.N_MIN
     failure = overhead_targets.overhead_share("tower_arcs", st["overhead_share"], P.SHARE)
     assert failure is None, failure
-    print(f"arcs: {st['runs']} runs in 600 steps, every {st['every']}, share {st['overhead_share']:.4f}, "
+    print(f"arcs: {st['runs']} runs in {step} steps, every {st['every']}, share {st['overhead_share']:.4f}, "
           f"step {st['step_ms']:.3f} ms, cost {st['last_cost_ms']:.3f} ms, pass {st['last_pass_ms']} ms")
     assert torch.equal(model.attn0, before)          # read in place, never written
 
@@ -747,15 +749,20 @@ def test_a_piece_that_publishes_64_mib_every_pass_keeps_its_overhead_share(attac
     ln = ctl.link
     queued = [0]
     ln.backlog = lambda: queued[0]
-    parts: dict = {}                                 # version -> its part frames, without a copy
+    parts = []
+    complete = None
 
     def post(link, frame, cap):                      # the viewer drains its queue at each step
+        nonlocal parts, complete
         queued[0] += len(frame)
         f = w.decode_frame(frame)
         if f.type == P.RESOURCE_TYPE and "split" in f.meta:
-            parts.setdefault(f.meta["split"]["version"], []).append(frame)
-            for v in sorted(parts)[:-2]:
-                del parts[v]
+            split = f.meta["split"]
+            if split["part"] == 0:
+                parts = []
+            parts.append(frame)
+            if split["part"] + 1 == split["parts"]:
+                complete = parts
     ctl.post = post
     n = 4194304
     big = {"name": "big_words", "version": 1, "inputs": [{"name": "t", "kind": "tensor"}],
@@ -775,23 +782,26 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
                            bind={"t": "live:attn0"}, derive=derive)
     assert item["state"] in ("compiled", "waiting"), item["error"]
     x = torch.randn(256, 64, device=model.attn0.device)
-    steps = 12000                                    # long enough for the cadence to settle: a step takes ~0.15 ms
-    for i in range(steps):
+    # The last part and the first measured overhead share can arrive in either order.
+    steps = 0
+    while True:
         loss = model(x)
         opt.zero_grad()
         loss.backward()
-        caliper.step(i)
+        caliper.step(steps)
         opt.step()
         queued[0] = 0
-    st = next(x for x in P.status() if x["id"] == "big_words")
-    assert st["state"] == "running", st["error"]
-    whole = None
-    for v in sorted(parts, reverse=True):
-        sr = w.SplitResources()
-        got = [sr.add(w.decode(f)) for f in parts[v]]
-        if got[-1] is not None:
-            whole = got[-1]
+        steps += 1
+        st = next(x for x in P.status() if x["id"] == "big_words")
+        assert st["state"] in ("compiled", "waiting", "running") and st["error"] is None, st
+        if complete is not None and st["overhead_share"] is not None:
             break
+    assert st["state"] == "running", st["error"]
+    # Reassemble outside the measured pass. SplitResources checks the order and the version.
+    sr = w.SplitResources()
+    whole = None
+    for frame in complete:
+        whole = sr.add(w.decode(frame))
     assert whole is not None and whole.count == n and whole.stride == 16
     words = np.frombuffer(bytes(whole.data), np.uint32).reshape(n, 4)
     i = np.arange(n, dtype=np.uint32)

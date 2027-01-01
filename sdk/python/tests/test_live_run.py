@@ -945,13 +945,20 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
         parent.close()
 
 
+def _start_cpu_reader(session, cpu_reader, demand, name):
+    # The reader sends a heartbeat only on a command. Check receipt even if the reply was delayed.
+    assert cpu_reader(name) is None
+    assert session.stats()["viewer_heartbeat_age_s"] is not None
+    demand()
+
+
 @pytest.mark.gpu(device="cuda")
-def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_device, cpu_reader, posix_exe):
+def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_device, cpu_reader, demand, posix_exe):
     from concurrent.futures import ThreadPoolExecutor
 
     import caliper
     t = cuda_session
-    assert cpu_reader("points") is None and t.attached()
+    _start_cpu_reader(t, cpu_reader, demand, "points")
     x = torch.arange(8, dtype=torch.float32, device=cuda_device).reshape(4, 2)
     labels = torch.arange(4, dtype=torch.float32, device="cpu")
     ring = caliper._ROUTES.session().ring
@@ -1298,12 +1305,12 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
 
 
 @pytest.mark.gpu(device="cuda")
-def test_cuda_slots_do_not_need_the_network_module(cuda_session, cuda_device, cpu_reader, monkeypatch):
+def test_cuda_slots_do_not_need_the_network_module(cuda_session, cuda_device, cpu_reader, demand, monkeypatch):
     import caliper
 
     # The live client has its own driver query. Thus the local route works without caliper._netio.
     monkeypatch.setitem(sys.modules, "caliper._netio", None)
-    assert cpu_reader("tensor") is None and cuda_session.attached()
+    _start_cpu_reader(cuda_session, cpu_reader, demand, "tensor")
     x = torch.arange(6, dtype=torch.float32, device=cuda_device).reshape(2, 3)
     assert caliper.show(x, rate=0)
     seg = cuda_session.segment("tensor")
@@ -1345,10 +1352,10 @@ def test_cuda_session_publishes_finite_ranges(cuda_device, demand, cpu_reader):
 
 
 @pytest.mark.gpu(device="cuda")
-def test_cuda_points_classes_fit_the_slot_metadata(cuda_session, cuda_device, cpu_reader):
+def test_cuda_points_classes_fit_the_slot_metadata(cuda_session, cuda_device, cpu_reader, demand):
     import caliper
 
-    assert cpu_reader("points") is None and cuda_session.attached()
+    _start_cpu_reader(cuda_session, cpu_reader, demand, "points")
     z = torch.zeros((1, 2), dtype=torch.float32, device=cuda_device)
     labels = torch.zeros(1, dtype=torch.float32, device=cuda_device)
     # A CUDA snapshot publishes after the call returns. Thus the call itself must refuse the value.

@@ -927,8 +927,13 @@ def test_the_cadence_measures_a_real_run(monkeypatch):
     try:
         decl, src = _geometry(4)
         assert P.install("norms", decl, src, scene="s")["state"] == "compiled"
-        _train(net, opt, 400)
+        # A cycle with coincident completion marks cannot supply a base step time.
+        # Three passes delimit two cycles. Wait for the cadence to measure a complete cycle.
+        step, _ = _runs_until(net, opt, "norms", 3, first=0)
         st = P.status()[0]
+        while st["last_cost_ms"] is None:
+            step, _ = _runs_until(net, opt, "norms", 1, first=step)
+            st = P.status()[0]
         assert st["state"] == "running" and st["runs"] >= 3
         assert st["step_ms"] > 0 and st["last_cost_ms"] is not None
         assert P.N_MIN <= st["every"] <= P._CAD.ceiling
@@ -998,33 +1003,26 @@ def test_the_declared_every_is_a_floor(run):
 @pytest.mark.gpu
 @needs_device
 def test_a_program_over_its_time_limit_runs_at_a_lower_rate_and_training_continues(run):
-    """A program whose real passes take longer than its stated time_ms is not stopped by the time
-    limit: it keeps running and publishing at a lower rate, and its status says so in words
-    (program.slow_pass), as a browser gives a page whose frame work runs long fewer frames. The
-    case first measures the slow pass, then states a time_ms of a third of it, so that the lower rate
-    is about one pass in 3 and the case sees several passes at it."""
+    """A slow pass lowers the rate. Training and publication continue at the new rate."""
     net, opt, calls, _ = run
     seen = []
     P.listeners.append(seen.append)
-    loop = "c < 8u; c++) { let v = w[row * 8u + c];"
-    decl, src = _geometry(4, time_ms=50)
-    assert loop in src
-    src = src.replace(loop, "c < 200000u; c++) { let v = w[row * 8u + c % 8u];")   # a long pass
+    # Use the 9 / 4 example in GPU Programs. Only the reported cost is fixed.
+    decl, src = _geometry(4, time_ms=4)
     P.install("slow", decl, src, scene="s")
-    _train(net, opt, P.PACED_SAMPLES)
-    median = P.status()[0]["median_pass_ms"]
-    assert median is not None and median > 0
-    decl["limits"]["time_ms"] = max(P.TIME_MS_MIN, median / 3)
-    P.install("slow", decl, src, scene="s")          # the same program with a wish of a third of its pass
+    _pass_times([9.0])
     before = len(calls)
-    i, steps = _runs_until(net, opt, "slow", P.PACED_SAMPLES + 4, first=100, limit=400)
+    # After the first median, check two more pairs of publications at the lower rate.
+    runs = P.PACED_SAMPLES + 4
+    _, steps = _runs_until(net, opt, "slow", runs, first=0)
     st = P.status()[0]
     assert st["state"] == "running" and st["error"] is None and P.ACTIVE, st
+    assert st["median_pass_ms"] == 9.0
     assert st["warning"]["code"] == "program.slow_pass"
     assert "runs at a lower rate" in st["warning"]["message"]
     assert st["every"] > P._CAD.period(st["every_min"])
-    assert st["runs"] >= P.PACED_SAMPLES + 4          # it keeps running at the lower rate
-    assert len(calls) - before >= P.PACED_SAMPLES + 4  # and publishes its points at each pass
+    assert st["runs"] >= runs
+    assert len(calls) - before >= runs
     assert steps[-1] - steps[-2] > 1                 # passes further apart than every step
     assert not any(e.get("state") == "stopped" for e in seen)
 
@@ -1055,7 +1053,7 @@ def test_a_slow_program_is_warned_only_when_its_rate_drops_below_its_every(run):
     decl, src = _geometry(4, every=50, time_ms=4)
     P.install("p", decl, src, scene="s")
     _pass_times([9.0])
-    i, _ = _runs_until(net, opt, "p", P.PACED_SAMPLES + 1, first=0, limit=400)
+    _runs_until(net, opt, "p", P.PACED_SAMPLES + 1, first=0)
     item = next(x for x in P.status() if x["id"] == "p")
     assert item["state"] == "running" and item["warning"] is None, item
     assert item["every"] == P._CAD.period(50)
@@ -1166,21 +1164,20 @@ def _pass_times(times):
     P._STATE["rt"] = _Reported(P._runtime(), times)
 
 
-def _runs_until(net, opt, pid, runs, first, limit=2000):
-    """Train until program ``pid`` has run ``runs`` more times; returns the next step and the steps
-    between its last two runs."""
+def _runs_until(net, opt, pid, runs, first):
+    """Train for the requested passes. Return the next step and the step of each pass."""
     start = next(i["runs"] for i in P.status() if i["id"] == pid)
     steps = []
     i = first
-    while i < first + limit:
+    while True:
         _train(net, opt, 1, first=i)
         item = next(x for x in P.status() if x["id"] == pid)
+        assert item["state"] in ("compiled", "running") and item["error"] is None, item
         if item["last_step"] == i:
             steps.append(i)
         i += 1
         if item["runs"] >= start + runs:
-            break
-    return i, steps
+            return i, steps
 
 
 @pytest.mark.gpu

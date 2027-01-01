@@ -257,6 +257,8 @@ struct SessionApp {
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         o.port = 0;
+        // Keep a browser link valid until the page opens, even if the host suspends the test.
+        if (!o.now_ms) o.now_ms = [] { return uint64_t{0}; };
         o.token = kToken;
         o.mcp_token = kMcpToken;
         o.info_json = "{\"host\":\"test\"}";

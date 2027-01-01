@@ -52,7 +52,7 @@ A subscription to a scene takes the default data view only: `data_view` absent, 
 {"budget":{"max_extent":1024,"max_items":100000,"max_points":100000,"max_vertices":1000000},"entities":{"exclude":[],"include":["**"]}}
 ```
 
-Any other data view is answered with `bad_data_view`. The producer applies the budget to points and to line segments by stride sampling, with every array of the batch sampled alike, and then sends `axes` with the batch, as a points snapshot does ([Payload axes](data-view-messages.md#payload-axes)); the other parts travel whole.
+Any other data view is answered with `bad_data_view`. The producer applies the budget to points and line segments by stride sampling. It samples every array of the batch alike. It then sends `axes` with the batch, as a points snapshot does ([Payload axes](data-view-messages.md#payload-axes)). The other parts travel whole.
 
 ## Message Types
 
@@ -88,7 +88,9 @@ Every scene message has the keys `sub`, `view`, `seq` and `stamp_ns`, and may ca
 
 ### Stamp
 
-A **stamp** is T signed 64-bit integers, one per timeline in the order of their ids, from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`) of them; the value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the section `stamp`, i64 (T,), written after every other section; SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), one stamp per entity transform. A message with `static` true carries neither. The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
+A **stamp** contains T signed 64-bit integers, one per timeline in the order of their ids. T ranges from 1 to 8 (`CALIPER_NET_MAX_TIMELINES`). The value −2<sup>63</sup> (`CALIPER_NET_STAMP_ABSENT`) means absent on that timeline. A scene message carries its stamp in the last section, `stamp`, i64 (T,). SCENE_TRANSFORMS may instead carry `stamps`, i64 (K, T), with one stamp per entity transform. A message with `static` true carries neither.
+
+The senders of `caliper.serve()`, C++ `Session`, and the hub announce `timelines`. They declare the timelines `step` (sequence) and `time` (time, with an epoch) in VIEWS when the peer announces `timelines`. Each sender stamps every SNAPSHOT and every SERIES value with the checkpoint step at the call and the wall time in nanoseconds. A snapshot or series value thus keeps its own step when it arrives later. The in-process and shared-memory senders declare no timelines and send no stamp. A receiver checks a stamp and keeps it with the message.
 
 The hub forwards `VIEWS.timelines` and retains SERIES stamps for viewers that announce `timelines`. Caliper App and Caliper Viewer use the stamped steps. The runner also announces `timelines`, and `RunConnection` reads the step from the snapshot stamp.
 
@@ -240,20 +242,30 @@ A scene has one class table. The table of a message replaces it whole, and an em
 
 ## Scene State for a New Subscription
 
-When a subscription to a scene opens, the producer first sends the scene's state, each message with `state` true: SCENE_CLEAR with `path` `""` and `reset` true; SCENE_CLASSES, when the scene has a class table; SCENE_TRANSFORMS of every entity that has an entity transform, the static ones and the others in separate messages; then a SCENE_UPDATE of every camera and every batch it holds, in the byte order of their paths and, within a path, in the order of the parts in the table above. It holds the class table, the entity transforms, the cameras and every static item, which it copies once at the call even while nothing is attached, and the newest batch it still has of each other entity part, which exists only for the batches it sent while some subscription was open. A viewer draws an entity whose batch was not held from its next update.
+When a subscription to a scene opens, the producer first sends the scene's state. Each message has `state` true. The producer sends SCENE_CLEAR with `path` `""` and `reset` true. It then sends SCENE_CLASSES if the scene has a class table. Next, the producer sends all entity transforms in SCENE_TRANSFORMS messages. It sends static entity transforms separately from the others.
+
+Finally, the producer sends a SCENE_UPDATE for each camera and each batch it holds. It uses the byte order of their paths. Within a path, the producer uses the order of the parts in the table above. It holds the class table, the entity transforms, the cameras and every static item, which it copies once at the call even while nothing is attached, and the newest batch it still has of each other entity part, which exists only for the batches it sent while some subscription was open. A viewer draws an entity whose batch was not held from its next update.
 
 ## Flow Control
 
 The rules of [Flow control](wire-protocol.md#flow-control) hold, with these additions:
 
 - Per subscription, a sender keeps at most one pending SCENE_UPDATE for each entity path and part, which a newer one replaces. Pending entity transforms merge into one SCENE_TRANSFORMS, the newest per path and the static ones apart, and a newer SCENE_CLASSES replaces a pending one.
-- A scene's state goes before any later message of that scene, and a SCENE_CLEAR is never dropped; it drops the pending updates and entity transforms it clears that were queued before it.
+- The sender sends a scene's state before any later message of that scene. It never drops a SCENE_CLEAR. SCENE_CLEAR drops the pending updates and entity transforms that it clears if they entered the queue before it.
 - `max_rate` applies to each entity part of a scene. Entity transforms, cameras, class tables and clears are not limited.
 - Among pending data, series go first, then scene messages, then snapshots. The native sender of Caliper Py and Caliper C++ queues its scene messages as control frames, with at most two frames queued at once. Thus they still coalesce in the producer while a viewer drains slowly.
 
 ## Hub Forwarding
 
-The hub announces `scenes` to producers and viewers. It removes the views of kind 6 from the VIEWS it sends to a viewer without `scenes`, and refuses that viewer's SUBSCRIBE to one with `unknown_view`. It forwards the scene messages to the viewers of the producer subscription, rewriting `sub` and sharing the payload sections, with the flow control above per viewer. Of the messages that go to a viewer in order, clears and states, it keeps at most 2 × `CALIPER_NET_MAX_BATCHES` waiting: a reset drops what waits before it, and past that bound the hub's own state replaces what waits. For a late viewer it keeps, per producer subscription, the newest batch of each entity part, the class table and the newest entity transform of each entity, a clear removing what it clears and a reset all of it, and sends them as the scene's state, opened by its own SCENE_CLEAR with `reset`. A viewer's pending entity transforms merge into one SCENE_TRANSFORMS, the newest per entity, and a camera and a class table are not held to the viewer's `max_rate`. The hub puts the pieces of a split update together before it forwards them, and then sends and keeps them as one update, in order and replaced only as a whole; it drops a piece whose piece 0 it does not hold. The hub announces `scene_pieces` to producers and viewers. It keeps the newest RESOURCE version of each scene program apart from its program route, and the update in the piece form that names it takes it into one bundle, which the hub then forwards, keeps, replaces and clears as one update, the RESOURCE frames first and as they came. It drops an update whose versions did not come before it. It sends a bundle only to a viewer that announced `scene_pieces`. What it keeps counts toward its budget of retained bytes. Over that budget, or past `CALIPER_NET_MAX_BATCHES` batches of one scene, it forgets a scene's state, even one that viewers watch; they keep receiving the scene, and when a later viewer subscribes, the hub subscribes again at the producer, whose fresh state reaches that viewer.
+The hub announces `scenes` to producers and viewers. It removes the views of kind 6 from the VIEWS it sends to a viewer without `scenes`, and refuses that viewer's SUBSCRIBE to one with `unknown_view`. It forwards the scene messages to the viewers of the producer subscription, rewriting `sub` and sharing the payload sections, with the flow control above per viewer. Of the messages that go to a viewer in order, clears and states, it keeps at most 2 × `CALIPER_NET_MAX_BATCHES` waiting: a reset drops what waits before it, and past that bound the hub's own state replaces what waits.
+
+For a late viewer it keeps, per producer subscription, the newest batch of each entity part, the class table and the newest entity transform of each entity, a clear removing what it clears and a reset all of it, and sends them as the scene's state, opened by its own SCENE_CLEAR with `reset`. A viewer's pending entity transforms merge into one SCENE_TRANSFORMS, the newest per entity, and a camera and a class table are not held to the viewer's `max_rate`.
+
+The hub assembles the pieces of a split update before it forwards them. It then sends and keeps the result as one update, in order. It replaces only the whole update. It drops a piece if it does not hold piece 0 of that update.
+
+The hub announces `scene_pieces` to producers and viewers. It keeps the newest RESOURCE version of each scene program apart from its program route, and the update in the piece form that names it takes it into one bundle, which the hub then forwards, keeps, replaces and clears as one update, the RESOURCE frames first and as they came. It drops an update whose versions did not come before it. It sends a bundle only to a viewer that announced `scene_pieces`.
+
+What it keeps counts toward its budget of retained bytes. The hub forgets a scene's state when the hub exceeds that budget or holds more than `CALIPER_NET_MAX_BATCHES` batches of one scene. This applies to any scene, even one that viewers watch. Those viewers continue to receive the scene. When a later viewer subscribes, the hub subscribes again at the producer. The fresh state from the producer reaches that viewer.
 
 ## Limits
 
@@ -368,7 +380,9 @@ The codecs build all of these parts of the draft. Senders and the hub send timel
 
 ### Timelines and Stamps
 
-VIEWS may carry `timelines`: 2 to 8 objects `{"name", "kind", "epoch"}` in the order of their ids, `name` 1 to 63 bytes of `[A-Za-z0-9_.-]` and unique, `kind` `sequence` or `time`, `epoch` an optional boolean; the first two are `step` (sequence) and `time` (time). A stamp has one value per timeline. SNAPSHOT and CONTROLS take the section `stamp` i64 (T,); SERIES takes `stamps` i64 (M, T), a stamp per value, or `stamp` i64 (T,) for all; a SNAPSHOT with `static` true carries no stamp. **Stamp text**, where a stamp value travels in metadata, is decimal digits with an optional leading minus, at most 20 characters, within the signed 64-bit range, such as `"1763200000123456789"`.
+VIEWS may carry `timelines` with 2 to 8 objects `{"name", "kind", "epoch"}` in the order of their ids. Each `name` is unique and contains 1 to 63 bytes of `[A-Za-z0-9_.-]`. The `kind` is `sequence` or `time`. The optional `epoch` is a boolean. The first two timelines are `step` (sequence) and `time` (time).
+
+A stamp has one value per timeline. SNAPSHOT and CONTROLS take the `stamp` section i64 (T,). SERIES takes `stamps` i64 (M, T) for a stamp per value or `stamp` i64 (T,) for all values. A SNAPSHOT with `static` true carries no stamp. **Stamp text**, where a stamp value travels in metadata, is decimal digits with an optional leading minus, at most 20 characters, within the signed 64-bit range, such as `"1763200000123456789"`.
 
 ### `text`
 
