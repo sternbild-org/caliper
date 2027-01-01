@@ -5278,7 +5278,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                         host->set_refused(ce.resolved.program_id, ce.resolved.refusal);
                     } else {
                         caliper_ui::UiFrameLimits lim;
-                        lim.quality_frame_ms = caliper_ui::limits::kQualityFrameMs;
+                        // The native worker also uses this limit for its display wait.
+                        if (sliced_frames()) {
+                            lim.quality_frame_ms = caliper_ui::limits::frame_ms_cap(ce.resolved.declared_frame_ms);
+                        }
                         host->set_piece(ce.resolved.program_id, ce.resolved.piece_hash, ce.resolved.source, lim);
                         if (live && ViewLoading::project()) live_compiles.push_back(panel_id);
                     }
@@ -6018,6 +6021,7 @@ struct OffscreenUiSession::Impl {
     const blueprint::Program* prog = nullptr;
     ResolvedUiProgram resolved;
     std::uint64_t frame_counter = 0;
+    bool can_evaluate{};
     caliper_ui::UiPanelDrawOutput last_output;
 
     // Declared in strict reverse destruction order:
@@ -6124,9 +6128,12 @@ bool OffscreenUiSession::draw(const ImRect& content, const BlueprintLook& look) 
     const caliper_ui::UiFrameInput input = build_ui_frame_input(
         impl_->blueprint, impl_->panel_id, *impl_->prog, impl_->resolved, content, ++impl_->frame_counter,
         /*viewer_only=*/true, impl_->values, impl_->history, impl_->ui_data);
+    impl_->can_evaluate = input.evaluation_available();
     impl_->last_output = impl_->ui_host.draw(content.Min, content.Max, input, to_ui_look(look));
     return true;
 }
+
+bool OffscreenUiSession::can_evaluate() const { return impl_->can_evaluate; }
 
 const caliper_ui::UiPanelDrawOutput& OffscreenUiSession::last_output() const {
     static const caliper_ui::UiPanelDrawOutput kEmpty;
@@ -6134,11 +6141,7 @@ const caliper_ui::UiPanelDrawOutput& OffscreenUiSession::last_output() const {
 }
 
 double OffscreenUiSession::frame_ms_cap() const {
-    if (!impl_ || !impl_->prog || !impl_->resolved.declared_frame_ms.has_value() ||
-        *impl_->resolved.declared_frame_ms <= 0.0) {
-        return caliper_ui::limits::kQualityFrameMs;
-    }
-    return std::min(caliper_ui::limits::kQualityFrameMs, *impl_->resolved.declared_frame_ms);
+    return caliper_ui::limits::frame_ms_cap(impl_ && impl_->prog ? impl_->resolved.declared_frame_ms : std::nullopt);
 }
 
 bool OffscreenUiSession::has_program() const {

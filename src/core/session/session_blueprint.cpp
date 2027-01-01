@@ -737,7 +737,7 @@ CommandOutput Session::Impl::finish_blueprint_check(CommandOutput host_out, cons
         options.on_blueprint_revealed(reveal_origin);
     }
 
-    return CommandOutput::ok({
+    json result = {
         {cmd::BlueprintCheckResult::kOk, ok},
         {cmd::BlueprintCheckResult::kStaged, now_staged},
         {cmd::BlueprintCheckResult::kRevealed, revealed},
@@ -755,7 +755,13 @@ CommandOutput Session::Impl::finish_blueprint_check(CommandOutput host_out, cons
         {cmd::BlueprintCheckResult::kClippedText, std::move(clipped_text)},
         {cmd::BlueprintCheckResult::kOverlappingText, std::move(overlapping_text)},
         {cmd::BlueprintCheckResult::kLint, std::move(lint)},
-    });
+    };
+    // SessionHost supplies the draw context. A single draw leaves checks empty.
+    for (const auto key : {cmd::BlueprintCheckResult::kCanEvaluate, cmd::BlueprintCheckResult::kWidth,
+                           cmd::BlueprintCheckResult::kHeight, cmd::BlueprintCheckResult::kFixture}) {
+        if (const auto field = hr.find(key); field != hr.end()) result[key] = *field;
+    }
+    return CommandOutput::ok(std::move(result));
 }
 
 // The live catalog has the IDs of the script. Another session can give a program another ID there, thus a

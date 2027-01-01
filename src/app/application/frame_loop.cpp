@@ -14,6 +14,7 @@
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stop_request.h"
+#include "app/shell/stream_attach.h"
 #include "core/jobs/job_system.h"
 #include "protocol/base/load_log.h"
 #include "protocol/env_gen.h"
@@ -487,7 +488,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             ctx.attach = [this](const std::string& s) { attach_session(s); };
             ctx.running_jobs = jobs_tray_.running_count();
             ctx.after_bars = [this] { jobs_tray_.draw(); };
-            ctx.attach_url = [this](const std::string& u) { attach_stream(u); };
+            ctx.attach_url = [this](caliper_host::StreamAttachRequest request) { attach_stream(std::move(request)); };
             // The attached session, which the command bar shows with F5
             // Live page, the way back to it.
             LandingScreen::LiveSession live_row;

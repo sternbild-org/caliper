@@ -57,11 +57,9 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
     ImFont* ui = sternbild::fonts().ui;
     ImFont* mono = sternbild::fonts().mono;
 
-    // The selection follows the token, so a relist that reorders or drops rows
-    // keeps it; with none, the first row that can attach takes it.
+    // Keep the same token across a reorder. Only the first choice is automatic.
     int sel = list.find(sessions_.selected());
-    if (sel < 0 && !rows.empty()) {
-        sel = 0;
+    if (sessions_.needs_initial_selection()) {
         for (size_t i = 0; i < rows.size(); ++i) {
             if (caliper_live::can_attach(rows[i]) || attached(rows[i])) {
                 sel = (int)i;
@@ -72,7 +70,7 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
 
     // The section's keys, claimed like the other lists' so ImGui's nav cursor
     // does not also act on them. While a field has the keys, they are its own.
-    bool attach = false, row_opened = false;   // the button or Enter, which cancel an attach, and a double-click
+    bool enter = false, row_opened = false;
     if (!any_popup_open() && !sessions_.input_active() && !editor_.active()) {
         const ImGuiID owner = ImGui::GetID("##session_keys");
         for (const ImGuiKey k : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter})
@@ -81,8 +79,8 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) step += 1;
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) step -= 1;
         sel = sessions_.step(sel, step, (int)rows.size());
-        attach = ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                 ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+        enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     }
 
     // The footer is the plate and a padding above and below it, as in the
@@ -93,6 +91,7 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
     const float table_y = ImGui::GetCursorPosY();
     const float table_h =
         std::max(metric::row * 2.0f, ImGui::GetContentRegionAvail().y - footer_h);
+    int drawn = -1;
     if (list_table("##sessions", 5, ImVec2(0.0f, table_h),
                                ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -114,7 +113,9 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
             ImGui::TableNextColumn();
             const float cell_x = ImGui::GetCursorPosX();
             bool double_clicked = false;
-            if (teal_row("##row", selected, &double_clicked)) sel = i;
+            // Select on press so the release draws the choice before a second click opens it.
+            if (teal_row("##row", selected, &double_clicked) || ImGui::IsItemClicked()) sel = i;
+            if (selected && ImGui::IsItemVisible()) drawn = i;
             remember_rect(observations_, "session-row:" + e.session);
             if (double_clicked && can) {
                 sel = i;
@@ -153,7 +154,8 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
                           : list.error().c_str());
         sternbild::end_table();
     }
-    sessions_.select(rows, sel);
+    // The child window did not show a choice while the person used another section.
+    const bool shown = sessions_.select(rows, sel, drawn) && !ImGui::IsWindowAppearing();
 
     // Footer: Attach, disabled with the reason beside it when the selected
     // row cannot attach.
@@ -164,14 +166,14 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
     const float button_y = ImGui::GetCursorPosY();
     const bool cancel_row = sessions_.cancel_row();
     const bool cancel_link = sessions_.cancel_link();
-    ImGui::BeginDisabled(!can && !cancel_row);
+    ImGui::BeginDisabled(!(can && shown) && !cancel_row);
     const char* action = cancel_row ? "session:cancel" : "session:attach";
     const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
-    if (caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter")))
-        attach = true;
+    const bool pressed = caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter"));
     remember_rect(observations_, action);
     ImGui::EndDisabled();
-    bool cancel = cancel_row && attach;
+    // Cancel still belongs to its button if the pending row leaves the list.
+    bool cancel = cancel_row && (pressed || (enter && shown));
     if (!can && !cancel_row) {
         const char* reason = "no session to attach to";
         if (cur) {
@@ -222,7 +224,7 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
     // shows its page.
     if (cancel) {
         sessions_.cancel();
-    } else if ((attach || row_opened) && can) {
+    } else if ((enter || pressed || row_opened) && can && shown) {
         sessions_.request_row(*cur, cur_attached, static_cast<bool>(ctx.attach_url), navigation_);
     }
 }

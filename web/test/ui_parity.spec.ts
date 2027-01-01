@@ -9,7 +9,8 @@ import {
   VIEWS_FILES, WASM, type Json, type MockApp, type Rect,
 } from './blueprint-mock.js';
 import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snapshot.js';
-import { appSideMissing, decodePng, REPO } from '../../tests/support/browser/util.js';
+import { drawUiPiece } from '../../tests/support/browser/ui_piece.js';
+import { appSideMissing, decodePng, REPO, serve } from '../../tests/support/browser/util.js';
 
 interface UiStats {
   state: string;
@@ -825,6 +826,33 @@ end`;
       }
       await page.setViewportSize({ width: 800, height: 600 });
     });
+
+    for (const feed of ['ui', 'session'] as const) {
+      test(`${feed} draws each piece with its declared frame budget`, async ({ page }) => {
+        // Both budgets are below the quality cap. The fractions expose any loss of precision.
+        const budgets = [0.5, 1.5];
+        const source = 'return { draw = function(_ctx: UiContext): () ui.text("Budget") end }';
+        const server = await serve(WASM);
+        try {
+          const draws = [];
+          for (const frameMs of budgets) {
+            const { blueprint } = uiFixture(instrument, panel, 'Frame Budget', source, {});
+            attachUiPiece(blueprint, panel, source, { frameMs });
+            const program = blueprint.program[0];
+            draws.push(await drawUiPiece(page, server.origin, feed === 'ui' ? {
+              feed, panel, piece: { id: program.id, panel_id: panel, piece: program.piece,
+                state: 'ready', error: null, frame_ms: frameMs, params: {}, source },
+            } : {
+              feed, panel, instrument,
+              snapshot: snapshot(instrument, blueprint, { frame: { panels: [panelData(panel, 'ui')] } }),
+            }));
+          }
+          expect(draws).toEqual(budgets.map((frameBudgetMs) => ({ frameBudgetMs })));
+        } finally {
+          server.close();
+        }
+      });
+    }
 
     async function openPiece(page: Page, fixture: InstrumentFixture, beforeSnapshot?: (args: Json) => Promise<void>) {
       const pageErrors: string[] = [];

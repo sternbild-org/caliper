@@ -48,6 +48,7 @@
 #include "app/pages/landing_sessions_view.h"
 #include "app/pages/landing_status_view.h"
 #include "app/platform/shortcuts.h"
+#include "app/shell/stream_attach.h"
 #include "protocol/platform/process.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/loading/loading_run.h"
@@ -347,9 +348,8 @@ void LandingScreen::draw(const Context& ctx) {
     if (const std::string session = sessions_.take_session(); !session.empty()) {
         if (ctx.attach) ctx.attach(session);
     }
-    if (const std::string link = sessions_.take_link(); !link.empty()) {
-        if (ctx.attach_url) ctx.attach_url(link);
-    }
+    if (auto request = sessions_.take_stream(); !request.link.empty() && ctx.attach_url)
+        ctx.attach_url(std::move(request));
     if (navigation_.take_live_request()) {
         if (has_live_ && show_live_) show_live_();
     }
@@ -785,8 +785,8 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
     }
 }
 
-void LandingScreen::set_attaching(const std::string& link, std::function<void()> cancel) {
-    sessions_.set_attaching(link, std::move(cancel));
+void LandingScreen::set_attaching(const caliper_host::StreamAttachRequest& request, std::function<void()> cancel) {
+    sessions_.set_attaching(request, std::move(cancel));
 }
 
 void LandingScreen::remember_item(const std::string& name) {

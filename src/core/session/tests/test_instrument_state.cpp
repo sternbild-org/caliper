@@ -66,7 +66,7 @@ public:
     CommandOutput app_launch(const std::string&) override { return none(); }
     CommandOutput render_panel(const blueprint::Blueprint&, const PanelData&, int, int) override { return none(); }
     CommandOutput capture_frame() override { return none(); }
-    CommandOutput check_blueprint(const blueprint::Blueprint& bp, const std::vector<PanelData>&, int, int,
+    CommandOutput check_blueprint(const blueprint::Blueprint& bp, const std::vector<PanelData>&, int width, int height,
                                   const BlueprintCheckOptions&) override {
         json panels = json::array();
         for (const auto& panel : bp.panels)
@@ -76,7 +76,8 @@ public:
                               {"clipped_text", json::array()}, {"overlapping_text", json::array()},
                               {"missing_sources", json::array()}, {"empty_sources", json::array()},
                               {"nan_sources", json::array()}});
-        return CommandOutput::ok({{"panels", panels}});
+        return CommandOutput::ok({{"panels", panels}, {"can_evaluate", false}, {"width", width},
+                                  {"height", height}, {"fixture", "live"}});
     }
 
 private:
@@ -111,6 +112,21 @@ struct Project {
 };
 
 }  // namespace
+
+TEST_CASE("blueprint.check returns the draw context from SessionHost without extra checks") {
+    auto session = open_session(fresh_dir("check-draw-context"));
+    session->set_host(std::make_shared<CheckHost>());
+    // The window differs from the default size and from the single pixel of the panel.
+    const json result = ok(*session, "blueprint.check", {{"text", kDash}, {"width", 960}, {"height", 600}},
+                           CommandOrigin::mcp);
+    REQUIRE(result.at("ok") == true);
+    REQUIRE(result.at("runtime_errors").empty());
+    REQUIRE(result.at("checks").empty());
+    CHECK(result.value("can_evaluate", json{}) == false);
+    CHECK(result.value("width", json{}) == 960);
+    CHECK(result.value("height", json{}) == 600);
+    CHECK(result.value("fixture", json{}) == "live");
+}
 
 TEST_CASE("instrument state: the work of the person stays while another instrument is open") {
     Project p("instrument-state-return");

@@ -919,11 +919,15 @@ The error card uses a `plate` fill and a 1 px `status_error` border inside the p
 
 ### Frame Quality Rule and Slow-Frame Mark
 
-The `16.0 ms` frame budget (`kQualityFrameMs`) is a quality rule, not a runtime abort. No frame time stops a piece. A panel whose frame takes more than `16.0 ms` draws normally and shows a Sternbild slow-frame mark in its top-right corner. The mark draws over panel content with a `plate` fill, a 1 px `warning` border, and `warning` monospace `"Slow N ms"`. The mark never acts on the piece. Browsers treat a long task in the same way: the Long Tasks API reports a task of 50 ms or more and does not stop it.
+Caliper Web uses the [quality budget](../reference/piece-format.md#validation-and-host-refusal-codes) for the `slowFrame` report. A live panel reads `ui_piece.frame_ms` from the session. The session supplies `kFrameMsDefault` if the piece omits the field. A blueprint page reads `[ui].frame_ms` directly from the piece. A smaller positive value reduces the budget from `kQualityFrameMs`. After a draw, the page reports the effective budget in `frameBudgetMs`.
+
+The browser budget does not change the display deadline or stop a draw. Caliper App uses `kQualityFrameMs` for its report.
+
+A panel that exceeds its budget still draws the frame. The panel shows a Sternbild slow-frame mark in its top-right corner. The mark has a `plate` fill, a 1 px `warning` border, and `warning` monospace text `"Slow N ms"`.
 
 The live app shares one wait budget among all live UI panels in a display frame. The display serves the scene and texture requests of a draw and waits for its end for at most this budget. A draw that ends in that time shows in the frame that started it. After that time the display continues, holds the last complete frame, and serves one request of the draw in each later frame.
 
-In `blueprint.check`, a panel that exceeds its quality frame budget (`16.0 ms`, or a smaller declared `[ui].frame_ms`) emits `piece.ui_lint_slow_frame` in `lint`. A slow frame never appears in `runtime_errors`. The declared `[ui].frame_ms` sets only this lint and the value on the foreign piece review card.
+In `blueprint.check`, a panel that exceeds the quality budget emits `piece.ui_lint_slow_frame` in `lint`. A slow frame never appears in `runtime_errors`. The foreign piece review card also shows the declared `[ui].frame_ms`.
 
 ### Guard Telemetry and Soak Verification
 

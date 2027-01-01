@@ -30,11 +30,15 @@ import plistlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 from xml.parsers.expat import ExpatError
 
 if __package__:
@@ -61,6 +65,7 @@ INSTALL_PYTHON = "3.12"
 BUNDLE_IDENTIFIER = "ai.caliperapp.caliper"
 DMG_NAME = "Caliper-macos-arm64.dmg"
 DMG_VOLUME_NAME = "Caliper"
+DMG_VOLUME = f"/Volumes/{DMG_VOLUME_NAME}"
 ARCHIVE_NAME = "Caliper-macos-arm64.tar.gz"
 CPP_ARCHIVE_NAME = "Caliper-cpp-macos-arm64.tar.gz"
 INSTALLER_NAME = "install.sh"
@@ -436,6 +441,144 @@ def _resign_and_verify(
     )
 
 
+def _image_job() -> bool:
+    # Release uses the same package action. Only the separate image job can trace the host.
+    return os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_JOB") == "macos-image"
+
+
+def _log_image_events(stream: BinaryIO, dmg_out: Path) -> None:
+    # fs_usage(1) in wide mode ends each event with elapsed time, optional W and process.thread.
+    # Compare the whole path field. A substring can also name a different volume or a side file.
+    event = re.compile(
+        r"(\d+:\d+:\d+\.\d+)\s+(\S+)\s+.*?(?<!\S)(/.*?)\s+"
+        r"\d+\.\d+\s+(?:W\s+)?([^/\r\n]+\.\d+)\s*"
+    )
+    image = str(dmg_out)
+    with stream:
+        for raw in stream:
+            line = raw.decode(errors="replace")
+            if image not in line and DMG_VOLUME not in line:
+                continue
+            match = event.fullmatch(line)
+            if not match:
+                continue
+            stamp, operation, path, process = match.groups()
+            if path == image:
+                target = image
+            elif path == DMG_VOLUME or path.startswith(DMG_VOLUME + "/"):
+                target = DMG_VOLUME
+            else:
+                continue
+            # No raw host trace or names of files inside the app enter the job log.
+            print(f"fs_usage {stamp} {operation} {target} {process}", flush=True)
+
+
+@contextmanager
+def _trace_image(dmg_out: Path, logger: ThreadPoolExecutor) -> Iterator[None]:
+    if not _image_job():
+        yield
+        return
+
+    try:
+        # Kernel events require root. Never prompt or copy unfiltered diagnostics to the job.
+        trace = subprocess.Popen(
+            ["/usr/bin/sudo", "-n", "/usr/bin/fs_usage", "-w", "-f", "filesys"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        print("Cannot start fs_usage", file=sys.stderr)
+        yield
+        return
+
+    with trace:
+        events = logger.submit(_log_image_events, trace.stdout, dmg_out)
+        try:
+            yield
+        finally:
+            # sudo(8) relays SIGTERM to its child. Signal only this invocation, then drain to EOF.
+            try:
+                if trace.poll() is None:
+                    _stop_trace(trace)
+                status = trace.wait()
+                if status not in (0, -signal.SIGTERM):
+                    print(f"fs_usage exited with status {status}", file=sys.stderr)
+                events.result()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                # Close the pipe on a failed stop. The writer then gets SIGPIPE.
+                # The process context still reaps the child and preserves the package result.
+                print("Cannot complete fs_usage trace", file=sys.stderr)
+
+
+def _stop_trace(trace: subprocess.Popen[bytes]) -> None:
+    try:
+        trace.terminate()
+    except PermissionError:
+        # If sudo executes fs_usage in place, the unreaped child now belongs to root.
+        subprocess.run(
+            ["/usr/bin/sudo", "-n", "/bin/kill", "-TERM", str(trace.pid)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+
+
+def _image_snapshot(dmg_out: Path, hdiutil: str) -> list[str]:
+    """Report the attached volume and processes with open files before cleanup."""
+    lines = []
+    scoped = _image_job()
+
+    def probe(*cmd: str) -> bytes:
+        lines.append(f"+ {shlex.join(cmd)}")
+        try:
+            result = subprocess.run(cmd, capture_output=True)
+        except OSError as exc:
+            lines.append("Probe unavailable" if scoped else str(exc))
+            return b""
+        if not scoped:
+            lines.extend(data.decode(errors="replace") for data in (result.stdout, result.stderr) if data)
+        lines.append(f"exit {result.returncode}")
+        return result.stdout
+
+    # The attached image can have a temporary path and a numbered mount point.
+    info = probe(hdiutil, "info", "-plist")
+    paths = set()
+    mount_name = re.compile(rf"{re.escape(DMG_VOLUME)}( [0-9]+)?")
+    try:
+        for image in plistlib.loads(info)["images"]:
+            backing = image.get("image-path")
+            for entity in image.get("system-entities", []):
+                mount = entity.get("mount-point")
+                if scoped:
+                    # The full plist includes other images and their owners.
+                    if backing != str(dmg_out) and mount != DMG_VOLUME:
+                        continue
+                    if mount and mount_name.fullmatch(mount):
+                        paths.add(mount)
+                        lines.append(f"mount {mount}")
+                    # A device can remain attached after the volume disappears.
+                    device = entity.get("dev-entry", "")
+                    if re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*", device):
+                        lines.append(f"device {device}")
+                elif mount and (backing == str(dmg_out) or mount_name.fullmatch(mount)):
+                    paths.add(mount)
+                    if backing:
+                        paths.add(backing)
+    except (AttributeError, ExpatError, KeyError, TypeError, ValueError) as exc:
+        lines.append("Cannot read image list" if scoped else f"Cannot read image list: {exc}")
+
+    # lsof treats a mount point as the entire file system and a file as one file.
+    if not paths:
+        paths.add(DMG_VOLUME)
+    paths.add(str(dmg_out))
+    if scoped:
+        # Ask for PID and full process name only, even for open files on the volume.
+        holders = probe("lsof", "-nP", "-Fpc", "--", *sorted(paths))
+        for field in holders.decode(errors="replace").splitlines():
+            if re.fullmatch(r"p[0-9]+|c[^/]+", field):
+                lines.append(field)
+    else:
+        probe("lsof", "-nP", "--", *sorted(paths))
+    return lines
+
+
 def _record_image_failure(
     failed: subprocess.CompletedProcess[bytes], dmg_out: Path, hdiutil: str
 ) -> None:
@@ -444,40 +587,7 @@ def _record_image_failure(
         f"+ {shlex.join(failed.args)} (exit {failed.returncode})",
         failed.stdout.decode(errors="replace"),
     ]
-
-    def probe(*cmd: str) -> bytes:
-        lines.append(f"+ {shlex.join(cmd)}")
-        try:
-            result = subprocess.run(cmd, capture_output=True)
-        except OSError as exc:
-            lines.append(str(exc))
-            return b""
-        lines.extend(data.decode(errors="replace") for data in (result.stdout, result.stderr) if data)
-        lines.append(f"exit {result.returncode}")
-        return result.stdout
-
-    # The attached image can have a temporary path and a numbered mount point.
-    info = probe(hdiutil, "info", "-plist")
-    paths = set()
-    volume = f"/Volumes/{DMG_VOLUME_NAME}"
-    mount_name = re.compile(rf"{re.escape(volume)}( [0-9]+)?")
-    try:
-        for image in plistlib.loads(info)["images"]:
-            backing = image.get("image-path")
-            for entity in image.get("system-entities", []):
-                mount = entity.get("mount-point")
-                if mount and (backing == str(dmg_out) or mount_name.fullmatch(mount)):
-                    paths.add(mount)
-                    if backing:
-                        paths.add(backing)
-    except (AttributeError, ExpatError, KeyError, TypeError, ValueError) as exc:
-        lines.append(f"Cannot read image list: {exc}")
-
-    # lsof treats a mount point as the entire file system and a file as one file.
-    if not paths:
-        paths.add(volume)
-    paths.add(str(dmg_out))
-    probe("lsof", "-nP", "--", *sorted(paths))
+    lines.extend(_image_snapshot(dmg_out, hdiutil))
     record = "\n".join(lines) + "\n"
     print(record, end="", file=sys.stderr)
     try:
@@ -518,12 +628,11 @@ def _create_and_sign_dmg(staged_app: Path, work_dir: Path, out_dir: Path) -> Pat
         print("+", shlex.join(cmd), flush=True)
         try:
             # Drain the shared pipe while the command runs, even if it never exits.
-            with ThreadPoolExecutor(max_workers=1) as logger:
-                reader, writer = os.pipe()
-                with os.fdopen(writer, "wb") as sink:
-                    output = logger.submit(log_output, reader)
-                    result = subprocess.run(cmd, stdout=sink, stderr=subprocess.STDOUT)
-                result.stdout = output.result()
+            reader, writer = os.pipe()
+            with os.fdopen(writer, "wb") as sink:
+                output = logger.submit(log_output, reader)
+                result = subprocess.run(cmd, stdout=sink, stderr=subprocess.STDOUT)
+            result.stdout = output.result()
         except OSError as exc:
             raise PackageError(f"failed to execute {cmd[0]}: {exc}") from exc
         if result.returncode:
@@ -533,16 +642,18 @@ def _create_and_sign_dmg(staged_app: Path, work_dir: Path, out_dir: Path) -> Pat
                 exit_code=result.returncode,
             )
 
-    run_image_command(
-        hdiutil, "create", "-verbose", "-volname", DMG_VOLUME_NAME,
-        "-srcfolder", str(dmg_stage), "-ov", "-format", "UDZO",
-    )
-    run_image_command("/usr/bin/xattr", "-cr")
-    run_image_command(
-        "/usr/bin/codesign", "--force", "--sign", "-", "--identifier", BUNDLE_IDENTIFIER
-    )
-    run_image_command("/usr/bin/codesign", "--verify", "--verbose=2")
-    run_image_command(hdiutil, "verify", "-verbose")
+    # One reader drains the command pipe and one drains the trace while the command runs.
+    with ThreadPoolExecutor(max_workers=2) as logger, _trace_image(dmg_out, logger):
+        run_image_command(
+            hdiutil, "create", "-verbose", "-volname", DMG_VOLUME_NAME,
+            "-srcfolder", str(dmg_stage), "-ov", "-format", "UDZO",
+        )
+        run_image_command("/usr/bin/xattr", "-cr")
+        run_image_command(
+            "/usr/bin/codesign", "--force", "--sign", "-", "--identifier", BUNDLE_IDENTIFIER
+        )
+        run_image_command("/usr/bin/codesign", "--verify", "--verbose=2")
+        run_image_command(hdiutil, "verify", "-verbose")
     return dmg_out
 
 

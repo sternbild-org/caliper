@@ -616,9 +616,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     out.scene_views_drawn = res.scene_views_drawn;
     out.frame_ms = elapsed_ms;
     out.anim_settled = res.anim_settled;
-    out.slow_frame =
-        res.slow_frame ||
-        (impl_->limits.quality_frame_ms > 0.0 && elapsed_ms > impl_->limits.quality_frame_ms);
+    out.slow_frame = res.slow_frame || limits::slow_frame(elapsed_ms, quality_frame_ms());
     out.guard_usage = std::move(res.guard_usage);
     out.missing_sources = std::move(res.missing_sources);
     out.empty_sources = std::move(res.empty_sources);
@@ -872,6 +870,10 @@ const UiDiagnostic& UiPanelHost::diagnostic() const {
 
 std::uint64_t UiPanelHost::frames_drawn() const {
     return impl_->publication.frame_count();
+}
+
+double UiPanelHost::quality_frame_ms() const {
+    return impl_->limits.quality_frame_ms;
 }
 
 std::size_t UiPanelHost::collect_garbage() {
