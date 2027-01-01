@@ -93,6 +93,17 @@ bool is_live_idle(const caliper_ui::UiPanelHost& host) {
     return !host.busy() && !host.has_ready_live_frame();
 }
 
+// These widgets make no renderer requests. Let each worker finish before the
+// display collects its result. A scene or texture would need display service here.
+void wait_for_widgets(ScopedLiveWaitClock& wait_clock, const std::vector<const caliper_ui::UiPanelHost*>& panels) {
+    wait_clock.clock.on_await = [panels](auto) {
+        for (const auto* panel : panels) {
+            while (panel->busy() && !panel->has_ready_live_frame()) std::this_thread::yield();
+        }
+        return true;
+    };
+}
+
 struct ClockScene final : caliper_ui::UiSceneProvider {
     ScopedLiveWaitClock* wait_clock = nullptr;
     int step_ms = 0;
@@ -528,11 +539,10 @@ TEST_CASE("ui_piece: mid-draw budget expiry across multiple renderer requests co
 
 TEST_CASE("ui_piece: same-frame refused live draw preserves input router batches without double consumption") {
     using namespace caliper_ui;
+    ScopedLiveWaitClock wait_clock;
     BudgetSurface surface;
     UiPanelHost host{UiPanelHost::Mode::Live};
-    UiFrameLimits limits;
-    // Generous budget so submit(true) finishes within the same display frame even under sanitizers.
-    limits.quality_frame_ms = 10000.0;
+    wait_for_widgets(wait_clock, {&host});
     host.set_piece("refused_input", "refused_input", R"luau(
 local clicks = 0
 local draws = 0
@@ -547,7 +557,7 @@ return { draw = function(_ctx: UiContext)
         ui.scan_progress(1, 2)
     end
 end }
-)luau", limits);
+)luau");
 
     UiFrameInput input;
     input.panel_id = "refused_input";
@@ -659,6 +669,7 @@ TEST_CASE("ui_piece: claimed wheel input defers kick_live and preserves wheel ro
     UiPanelHost host{UiPanelHost::Mode::Live};
     UiFrameLimits limits;
     limits.quality_frame_ms = limits::kQualityFrameMs;
+    wait_for_widgets(wait_clock, {&host});
     host.set_piece("wheel_kick", "wheel_kick", R"luau(
 return { draw = function(_ctx: UiContext)
     ui.scroll("WheelScroll", 220, 80, function()
@@ -744,6 +755,7 @@ TEST_CASE("ui_piece: keyboard navigation activation and non-character keys defer
     UiPanelHost host{UiPanelHost::Mode::Live};
     UiFrameLimits limits;
     limits.quality_frame_ms = limits::kQualityFrameMs;
+    wait_for_widgets(wait_clock, {&host});
     host.set_piece("nav_kick", "nav_kick", R"luau(
 local clicks = 0
 return { draw = function(_ctx: UiContext)
@@ -1286,6 +1298,7 @@ TEST_CASE("ui_piece: idle focused input_text reports no pending input and allows
 
     UiPanelHost p0{UiPanelHost::Mode::Live};
     UiPanelHost p1{UiPanelHost::Mode::Live};
+    wait_for_widgets(wait_clock, {&p0, &p1});
     p0.set_piece("idle_text_p0", "idle_text_p0", R"luau(
 return { draw = function(_ctx: UiContext)
     local value = state.get("note")
@@ -1439,6 +1452,7 @@ TEST_CASE("ui_piece: single-frame enter click leave defers kick_live before obse
 
     UiPanelHost p0{UiPanelHost::Mode::Live};
     UiPanelHost p1{UiPanelHost::Mode::Live};
+    wait_for_widgets(wait_clock, {&p0, &p1});
     p0.set_piece("click_leave_p0", "click_leave_p0", R"luau(
 local clicks = 0
 return { draw = function(_ctx: UiContext)
