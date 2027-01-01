@@ -614,6 +614,8 @@ The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bri
 
 The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_workspace_tests` target checks file operations, staging cleanup and the workspace lock. In the `protocol` layer, `caliper_machine_budget_tests` checks the budget rules of `base` and `caliper_system_tests` checks the RAM probe of `platform` on a POSIX host. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
+The feed test in `caliper_stores_tests` checks that a concurrent reader receives each sample once in sequence order. The writer signals each completed push. The reader checks the push count before each read. Thus, a push during a read causes another read.
+
 The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The interface engine checks compiler diagnostics.
 
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub scenes and memory pressure in the hub. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
