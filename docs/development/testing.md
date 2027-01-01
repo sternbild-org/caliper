@@ -1113,6 +1113,10 @@ On Linux, a context refusal report includes `MemAvailable`, `MemFree` and `Cache
 The test also requests the process IDs and memory use of compute clients from `nvidia-smi`.
 The test collects these values when it reports the refusal. They do not change the test result.
 
+The cadence tests in `sdk/python/tests/test_programs.py` and `sdk/python/tests/test_programs_pieces.py` wait for the pass count and the first cost or overhead sample. Completion marks can coincide. Then the cadence needs another cycle to measure the step time. The test for a split resource also waits for the last part before it checks the data.
+
+The slow pass test uses the reported costs from the [GPU Programs](../agents/gpu-programs.md) example. A median of 9 ms against a request of 4 ms reduces the rate. The GPU still runs the program and the test checks each publication.
+
 A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
