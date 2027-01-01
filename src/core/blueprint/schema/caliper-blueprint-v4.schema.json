@@ -20,6 +20,7 @@
     "x": { "$ref": "#/$defs/extension" }
   },
   "$defs": {
+    "piece_input_dtype": {"type": "string", "pattern": "^(?!(?:\\w+\\|){0,3}(\\w+)\\|(?:\\w+\\|){0,3}\\1\\b)(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"},
     "piece_derive_writes": {"type": "array", "maxItems": 8, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
     "piece_draw_writes": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
     "piece_draw_reads": {"type": "array", "maxItems": 4, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
@@ -1137,7 +1138,7 @@
       "properties": {
         "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
         "kind": {"type": "string", "enum": ["tensor", "buffer"]},
-        "dtype": {"type": "string", "pattern": "^(f32|i32|u32|u8|u16)(\\|(f32|i32|u32|u8|u16)){0,4}$"},
+        "dtype": {"$ref": "#/$defs/piece_input_dtype"},
         "rank_min": {"type": "integer", "minimum": 0, "maximum": 8},
         "rank_max": {"type": "integer", "minimum": 0, "maximum": 8},
         "element": {"type": "string", "enum": ["f32", "i32", "u32", "vec2<f32>", "vec4<f32>", "vec2<u32>", "vec4<u32>", "u8", "u16"]},

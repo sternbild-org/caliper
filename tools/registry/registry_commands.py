@@ -385,11 +385,12 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def render_piece_lists(data: dict[str, Any]) -> str:
-    """Use the command fragments for the three pass lists in the blueprint schema."""
+    """Use the command fragments for input types and pass lists in the blueprint schema."""
     fragments = fragment_schemas(data)
     derive = fragments["piece_derive"]["properties"]["passes"]["items"]["properties"]
     draw = fragments["piece_draw_pass"]["properties"]
-    lists = {"piece_derive_writes": derive["writes"], "piece_draw_writes": draw["writes"],
+    lists = {"piece_input_dtype": fragments["piece_input"]["properties"]["dtype"],
+             "piece_derive_writes": derive["writes"], "piece_draw_writes": draw["writes"],
              "piece_draw_reads": draw["reads"]}
     lines = []
     for name, spec in lists.items():

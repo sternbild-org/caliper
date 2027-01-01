@@ -85,7 +85,8 @@ def field_type(prop, definitions):
     if kind == "string":
         # A dtype is a list of choices with a literal pipe between adjacent names.
         pattern = prop.get("pattern", "")
-        choices = re.fullmatch(r"\^\(([\w|]+)\)\(\\\|\(\1\)\)\{0,(\d+)\}\$", pattern)
+        # The list follows the lookahead that excludes repeated names.
+        choices = re.search(r"\(([\w|]+)\)\(\\\|\(\1\)\)\{0,(\d+)\}\$$", pattern)
         if choices:
             return f"1 to {1 + int(choices[2])} of " + choices[1].replace("|", ", ")
         return "String" + bounds(prop, "minLength", "maxLength")
