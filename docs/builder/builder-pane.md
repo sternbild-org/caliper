@@ -73,6 +73,32 @@ A drop on a panel binds the source to one of that panel's slots instead. ⏎ Add
 
 Files that an import refused are listed under Refused, with the file's name and the loader's code, such as `pickle_refused` or `no_reader`. The reason is in the row's tooltip. The list stays until the next drop.
 
+### Model Weights in `safetensors` Files
+
+Use the `safetensors` package in the Python environment of your script. For a PyTorch model with contiguous tensors and separate storage for each tensor, save its state dictionary.
+
+<!-- fragment: Supply the PyTorch model and a path in the workspace. -->
+```python
+from safetensors.torch import save_file
+
+save_file(model.state_dict(), "weights.safetensors")
+```
+
+Drop `weights.safetensors` on the blueprint page in Caliper App. The loader adds one source for each supported tensor to **Sources** under **Tensors**. Drag a source onto the canvas to see its values.
+
+The loader keeps the original tensor name in the file reference. The catalog uses a separate name for the source. For example, the tensor `0.weight` in `weights.safetensors` has the source name `weights_0_weight`.
+
+The loader preserves the shape, type and bytes of the first group below. It converts `BF16` values to `F32` and records a warning on the source. For each unsupported type, it skips that tensor and gives a warning with its name and type. It still loads the other supported tensors in the file.
+
+<!-- by hand: The reader in src/core/loaders/safetensors.cpp selects the conversion and skip behavior for each safetensors type. -->
+| Loader Result | File Types |
+|---|---|
+| Original bytes | `BOOL`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F16`, `F32`, `F64` |
+| Conversion to `F32` | `BF16` |
+| Skipped tensor | `F4`, `F6_E2M3`, `F6_E3M2`, `F8_E4M3`, `F8_E5M2`, `F8_E8M0`, `F8_E4M3FNUZ`, `F8_E5M2FNUZ`, `C64` |
+
+The file contains the parameters and persistent buffers of the model. To resume a run with its optimizer state, step and controls, use a [Caliper checkpoint](../python/run-control.md#checkpoint-semantics).
+
 ### Piece Actions
 
 Open the menu at the right end of a piece row. **Show Source** displays the manifest and source files in read-only tabs.

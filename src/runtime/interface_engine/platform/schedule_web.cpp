@@ -8,7 +8,8 @@ const LiveSchedule live_schedule = LiveSchedule::Sliced;
 AnalysisLock::AnalysisLock() = default;
 AnalysisLock::~AnalysisLock() = default;
 bool fixed_clock_requested() {
-    return EM_ASM_INT({ return globalThis.__caliperTestUiClock === true; });
+    // The page sets this property outside the module. Quote its name to keep Closure from renaming it.
+    return EM_ASM_INT({ return globalThis["__caliperTestUiClock"] === true; });
 }
 double elapsed_ms() { return emscripten_get_now(); }
 double frame_tick_ms() {

@@ -308,6 +308,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_audio_wire_tests` | Native release |
 | `caliper_audio_wire_tests_gpu` | Native release |
 | `caliper_automatic_launch_acceptance` | Local real model (Linux) |
+| `caliper_background_tests` | Build / linux, Native release |
 | `caliper_blueprint_instrument_session` | Native release |
 | `caliper_blueprint_runtime` | Native release |
 | `caliper_blueprint_runtime_gpu` | Native release |
@@ -328,6 +329,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_cli_api` | Native release |
 | `caliper_cli_api_elsewhere` | Build / linux, Native release |
 | `caliper_cli_app_hidden` | Native release |
+| `caliper_cli_app_no_display` | Build / linux, Native release |
 | `caliper_cli_app_no_renderer` | Native release |
 | `caliper_cli_app_renderer_gl` | Native release |
 | `caliper_cli_bad_option` | Build / linux, Native release |
@@ -378,6 +380,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_dashboard_viewer_acceptance` | Local real model (Linux) |
 | `caliper_demo_run_again_acceptance` | Local real model (Linux) |
 | `caliper_demo_workspace_tests` | Native release |
+| `caliper_desktop_menu_tests` | Native release |
 | `caliper_device_cuda` | Build / sender, DGX Spark |
 | `caliper_device_cuda_tests` | Build / sender, DGX Spark |
 | `caliper_device_host` | Build / sender, DGX Spark |
@@ -397,7 +400,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_gfx_tests` | Native release |
 | `caliper_gfx_vulkan_tests` | DGX Spark |
 | `caliper_gpu_programs_acceptance` | Local real model (Linux) |
-| `caliper_gpu_skip_tests` | Native release |
+| `caliper_gpu_skip_tests` | Build / linux, Native release |
 | `caliper_held_locks` | Native release |
 | `caliper_host_names_no_instrument` | Native release |
 | `caliper_hosted_runs_acceptance` | Local real model (Linux) |
@@ -622,6 +625,8 @@ The runtime targets include `caliper_instrument_host_tests`, `caliper_tensor_bri
 
 The `caliper_jobs_tests`, `caliper_platform_tests` and `caliper_stores_tests` targets check the core services. The `caliper_workspace_tests` target checks file operations, staging cleanup and the workspace lock. In the `protocol` layer, `caliper_machine_budget_tests` checks the budget rules of `base` and `caliper_system_tests` checks the RAM probe of `platform` on a POSIX host. The `builder_subprocess` suite checks child processes. The `builder_command_server` suite uses the Caliper MCP client.
 
+The feed test in `caliper_stores_tests` checks that a concurrent reader receives each sample once in sequence order. The writer signals each completed push. The reader checks the push count before each read. Thus, a push during a read causes another read.
+
 The `caliper_instrument_tests` target checks Instrument ABI, the fixture host and the C++ wrappers. The `builder_programs` suite checks the sandbox without a host. The interface engine checks compiler diagnostics.
 
 The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub scenes and memory pressure in the hub. Run it with `ctest --preset release -R '^caliper_net_tests$'`.
@@ -733,6 +738,10 @@ The interaction rows compare hover, click, rectangle and lasso results between C
 They require a real pick and selection events, then compare the selected pictures.
 
 ### WebAssembly Views
+
+The `openBlueprint` helper sets `globalThis.__caliperTestUiClock` before the page loads the module. The module reads this name unchanged in the release build. The fixed clock prevents a slow frame mark during a test draw. Input, animation and the scheduler still use the browser clock.
+
+The finite slice tests in `web/test/ui_parity.spec.ts` control the browser clock separately. They advance it past the slice budget until the page reports Held. For a draw with an input, the test also waits for the bound source and the new snapshot. The clock then stays fixed within each frame until the piece publishes the result.
 
 Before browser acceptance tests, run `python3 tools/package/build_wasm.py` from the checkout under test. The command installs the module and its JavaScript files in `sdk/python/caliper/_web/`. The app in `cmake-build-release/` serves those files to the browser by default. The `--no-copy` option leaves the previous installation in place.
 
@@ -909,6 +918,8 @@ The `macos-release` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYT
 The ctest entry `caliper_hosted_runs_acceptance` (`tests/acceptance/hosted_runs/driver.py`) is the hosted runs acceptance test. It starts the hidden app with no script and `caliper-mcp` as a child. The driver copies `sdk/python/caliper/examples/mnist.py` and `tests/acceptance/hosted_runs/infer.py` into a throwaway workspace and sends `tests/acceptance/hosted_runs/transcript.jsonl` through Caliper MCP tools. The model runner of the app starts and stops the scripts as managed runs. The test also verifies that `run_fork` refuses with `run.fork_unavailable`.
 
 The test waits for events and published state. It uses the `hosted_runs` and `acceptance` labels. The training and inference scripts use the same device selector.
+
+The inference script runs until the driver sends `run_stop`. Each forward pass gives the managed run a checkpoint. The driver waits for the step to increase before it requests a stop. Then it checks that the process exits and leaves no child processes.
 
 ## GPU Programs Acceptance
 
@@ -1094,6 +1105,10 @@ A separate build adds one adapter folder and one registry row for a private devi
 
 ## GPU Tests
 
+On Linux, a context refusal report includes `MemAvailable`, `MemFree` and `Cached` from `/proc/meminfo`.
+The test also requests the process IDs and memory use of compute clients from `nvidia-smi`.
+The test collects these values when it reports the refusal. They do not change the test result.
+
 A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 
 A test case that finds no device skips, prints the reason, and increments the skip count. When the executable finishes, it prints a summary line:
@@ -1189,7 +1204,7 @@ Several test-only environment variables control scripted UI input, approval deci
 - `CALIPER_TEST_APPROVALS` reads decision lines (`approve`, `deny`, `session`, and `always`) defined in `src/app/builder/approval_cards.h`.
 - `CALIPER_TEST_OPEN_URL` intercepts browser opens in app tests (`src/app/application/api.cpp`), and `CALIPER_AGENT_TEST_SCRIPT` supplies scripted agent turns (`src/app/builder/agent_settings.h`).
 - Python suites read `CALIPER_TEST_NO_WINDOW`, `CALIPER_REQUIRE_WEB_VIEWS`, `CALIPER_PY_LIVE_APPLY`, and `CALIPER_THROWING_WHERE`.
-- `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset.
+- `CALIPER_FRAME_LOG=<file>` records per-frame telemetry from a visible or hidden app (`src/app/shell/frame_log.h`). It writes a header row and appends one tab-separated row per frame with frame number, timestamp, frame and work durations, waits, focus, input events, pointer state, and active scene camera drag state. Logging stops after 20,000 lines and performs zero work when unset. The `occluded` column uses 1 for a window with no visible part, 0 for a visible part and −1 for unknown coverage. Linux reports 1 when GLFW reports a hidden or iconified window. It leaves coverage unknown for a mapped window because GLFW supplies no cover state.
 - `tools/package/fetch_wasm.py` reads `GITHUB_TOKEN` or `GH_TOKEN` to download CI artifacts.
 
 The frame log includes a `sources` column with JSON for each UI panel. It reports the displayed step, scene resource step, cursor step, live mode, and the loading, empty, partial, and held-frame flags. The flag `held` is true when the panel kept its last body and published no new one. The flag `marked_other_step` is true when the panel marks its frame as one of another step than the step of the cursor. The cursor value follows the frame commit, thus a UI cursor write can advance it before the next displayed frame. These values distinguish an upload wait from a slow complete frame.

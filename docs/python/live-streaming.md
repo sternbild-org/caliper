@@ -60,7 +60,7 @@ A local MPS snapshot writes to shared memory on the PyTorch stream. CPU inputs c
 
 Both processes map the segment as one shared-storage `MTLBuffer`. As a result, the tensor slot in the trainer and the draw source in the viewer share the same physical pages.
 
-The GPU computes autoscale ranges with `torch.aminmax(src, out=...)` directly into the slot's metadata area. A points view also computes its bounding box on the device, and a histogram view bins values on the device. Caliper never calls `.item()`, `.cpu()`, or `synchronize()` on the hot path. Always pass device tensors such as `loss` directly to `caliper.series(loss, "loss")` instead of `loss.item()`, because `.item()` forces PyTorch to drain the GPU on every step.
+The GPU computes each automatic range from the finite values of the data, directly into the slot's metadata area. A points view also computes its bounding box on the device, and a histogram view bins values on the device. Caliper never calls `.item()`, `.cpu()`, or `synchronize()` on the hot path. Always pass device tensors such as `loss` directly to `caliper.series(loss, "loss")` instead of `loss.item()`, because `.item()` forces PyTorch to drain the GPU on every step.
 
 An MPS snapshot can use a local shared slot. A network route also queues a copy into pinned host memory. On Linux, a CUDA device with both pageable-memory attributes can write directly to the shared pages. PyTorch sees each slot as a DLPack `kDLCUDA` tensor. The writer uses `copy_` on the current CUDA stream to preserve the order of the model operations. It publishes the slot after the CUDA event completes.
 

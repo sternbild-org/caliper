@@ -90,6 +90,31 @@ std::vector<uint8_t> raw_frame_of(uint16_t type, const std::string& meta_json) {
 
 }  // namespace
 
+TEST_CASE("net/wire: a program declaration requires at least the minimum time_ms") {
+    const auto bytes = read_bytes(fixtures() / "v3_2/program_set_pixels.bin");
+    Frame frame;
+    FrameError error;
+    REQUIRE(decode_frame(bytes.data(), bytes.size(), &frame, &error));
+    frame.meta.erase("sections");
+    REQUIRE(frame.meta.has("declaration"));
+    Json declaration = *frame.meta.find("declaration");
+    std::vector<uint8_t> input;
+    auto receive = [&](double time_ms) {
+        declaration.set("limits", Json::object()).set("time_ms", time_ms);
+        frame.meta.set("declaration", declaration);
+        REQUIRE(encode_frame(frame.type, frame.meta, frame.sections, &input, &error, frame.minor));
+        Message message;
+        return decode_bytes(input, &message);
+    };
+
+    // Half the minimum in registry/limits.toml is positive but outside the declared range.
+    constexpr double minimum = 0.01;
+    CHECK(receive(minimum).ok());
+    const auto result = receive(minimum / 2);
+    CHECK(result.status == DecodeResult::Status::BadMessage);
+    CHECK(result.error_code == CALIPER_NET_ERR_BAD_REQUEST);
+}
+
 TEST_CASE("net/wire: control receivers ignore unknown sections and validate input") {
     const float value = 2.0f;
     Section extra;
@@ -633,6 +658,16 @@ TEST_CASE("net/wire: frame rules beyond the golden set") {
     huge.set("k", std::string(CALIPER_NET_MAX_META_BYTES, 'x'));
     CHECK_FALSE(encode_frame(0x7777, huge, {}, &out, &fe));
     CHECK(fe.close_code == CALIPER_NET_CLOSE_TOO_BIG);
+}
+
+TEST_CASE("net/wire: a refused value keeps complete UTF-8 characters before the dots") {
+    // The opening quote and 75 letters leave one byte before the dots in the 80-byte excerpt.
+    const std::string prefix(75, 'a');
+    const auto frame = frame_of(CALIPER_NET_MSG_HELLO, "{\"role\":\"" + prefix + "\xe2\x82\xacxyz\"}");
+    Message message;
+    const auto result = decode_bytes(frame, &message);
+    REQUIRE(result.status == DecodeResult::Status::BadMessage);
+    CHECK(result.message.ends_with("\"" + prefix + "..."));
 }
 
 TEST_CASE("net/wire: invalid messages are answered with bad_request, the frame being well formed") {

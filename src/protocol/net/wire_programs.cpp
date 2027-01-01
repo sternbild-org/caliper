@@ -19,6 +19,8 @@ constexpr size_t kParamsMax = 16;          // names in a params object
 constexpr size_t kParamNameMax = 63;       // bytes of a params name
 constexpr size_t kBuiltinMax = 32;         // bytes of a declaration's "builtin"
 constexpr uint64_t kTensorElementsMax = 1000000;
+// The command schema and sandbox require this minimum for a stated pass or derive time.
+constexpr double kProgramTimeMsMin = 0.01;
 
 bool lower(char c) { return c >= 'a' && c <= 'z'; }
 bool digit(char c) { return c >= '0' && c <= '9'; }
@@ -115,9 +117,7 @@ void check_declaration(const Json& d) {
         return true;
     }, "at most 8 inputs {var, source}");
     if (const Json* lim = opt(d, "limits", is_obj, "an object")) {
-        opt(*lim, "time_ms", [](const Json& v) {
-            return is_finite(v) && v.as_double() > 0 && v.as_double() <= CALIPER_NET_PROGRAM_TIME_MS_MAX;
-        }, "a number above 0 and at most 50");
+        opt(*lim, "time_ms", program_time_ms_ok, "a number from 0.01 to 50");
         opt(*lim, "memory_mb", [](const Json& v) { return int_in(v, 1, CALIPER_NET_PROGRAM_MEMORY_MB_MAX); },
             "an integer from 1 to 512");
         opt(*lim, "every", [](const Json& v) { return int_in(v, 1, CALIPER_NET_PROGRAM_EVERY_MAX); },
@@ -242,6 +242,11 @@ bool status_items(const Json& v) {
 }
 
 }  // namespace
+
+bool program_time_ms_ok(const Json& value) {
+    return detail::is_finite(value) && value.as_double() >= kProgramTimeMsMin &&
+           value.as_double() <= CALIPER_NET_PROGRAM_TIME_MS_MAX;
+}
 
 namespace detail {
 

@@ -8,11 +8,10 @@
 #include "runtime/renderer/platform/vulkan_frame_readback_linux.h"
 #include "runtime/renderer/platform/vulkan_frame_submission_linux.h"
 #include "runtime/renderer/platform/vulkan_ui_textures_linux.h"
+#include "runtime/renderer/platform/window_coverage_linux.h"
 
 #include <caliper/services/tensor_bridge_v1_2.h>
 
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui_internal.h>
@@ -248,7 +247,11 @@ public:
     }
 
     void new_frame() override { new_frame_with_input({}); }
-    FrameWaits frame_waits() const override { return waits_; }
+    FrameWaits frame_waits() const override {
+        auto waits = waits_;
+        waits.occluded = window_coverage(r_ ? r_->window : nullptr);
+        return waits;
+    }
 
     void new_frame_with_input(const std::function<void()>& input) override {
         begin_texture_frame();

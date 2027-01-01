@@ -55,6 +55,10 @@ controls.addEventListener('caliper-controls-change', (e) => {
 });
 ```
 
+The panel updates its fields before it sends `caliper-controls-change`.
+During a run, a parameter edit can appear as `pending` until the next checkpoint.
+Read the event data to see each change, even if the next checkpoint follows immediately.
+
 ## Run Control Replies
 
 Use `view.pause()`, `view.resume()` or `view.step(1)` to control the run. Use `controls.setParam(name, value)` for a parameter and `controls.runAction(name)` for an action.

@@ -1316,6 +1316,35 @@ def test_cuda_slots_do_not_need_the_network_module(cuda_session, cuda_device, cp
 
 
 @pytest.mark.gpu(device="cuda")
+def test_cuda_session_publishes_finite_ranges(cuda_device, demand, cpu_reader):
+    import caliper
+
+    # Only the session route tracks CUDA stream completion before a reader can claim the slot.
+    demand()
+    x = torch.tensor([[math.nan, -10], [20, 7]], device=cuda_device)
+    assert caliper.show(x, "whole", rate=0)
+    assert caliper.show(x, "zoom", rate=0, dims=("row", "col"), data_view={"index": {"row": [1, 2]}})
+    # Five planes leave one empty cell in a 2 by 3 mosaic. Infinity cannot replace a finite end.
+    empty = torch.full_like(x, math.inf)
+    planes = torch.stack([x, x, x, x, empty])
+    assert caliper.show(planes, "mosaic", rate=0)
+    assert caliper.show(empty, "empty", rate=0)
+    z = torch.tensor([[math.nan, math.inf], [1.0, 2.0], [3.0, 5.0]], device=cuda_device)
+    assert caliper.points(z, torch.tensor([4.0, -math.inf, 6.0], device=cuda_device), name="points", rate=0)
+    flush_all()
+
+    for name in ("whole", "zoom", "mosaic"):
+        _, (payload, _, stats) = cpu_reader(name)
+        np.testing.assert_array_equal(stats[:2], [-10, 20])
+        if name == "zoom":
+            np.testing.assert_array_equal(payload, [20, 7])
+    _, (_, _, stats) = cpu_reader("empty")
+    assert np.isnan(stats[:2]).all()
+    _, (_, _, stats) = cpu_reader("points")
+    np.testing.assert_array_equal(stats, [4, 6, 1, 3, 2, 5, 0, 0])
+
+
+@pytest.mark.gpu(device="cuda")
 def test_cuda_points_classes_fit_the_slot_metadata(cuda_session, cuda_device, cpu_reader):
     import caliper
 

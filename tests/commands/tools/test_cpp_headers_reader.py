@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from tools.docs.readers import interfaces
 from tools.docs.readers.cpp_headers import read
 
 
@@ -32,6 +33,24 @@ struct ChartOptions : ViewOptions {
             ("ChartOptions : ViewOptions", "scale", "int", "static_cast<int>(Scale::Linear)"),
             ("", "visible", "bool", "true"),
         ])
+
+    def test_core_options_cover_the_c_descriptor_inputs(self):
+        root = Path(__file__).resolve().parents[3]
+        header = interfaces.C.parse_header(str(root / "sdk/c/include/caliper/embed.h"))
+        desc = next(item for item in header.of("struct") if item.name == "CaliperCoreDesc")
+        fields = {name for member in desc.members for name in member.names}
+
+        # Core::try_create installs C callbacks for the two C++ functions.
+        callbacks = {"on_log": "log_fn", "on_crash": "crash_fn"}
+        options = set()
+        current = ""
+        for owner, name, _, _ in read("fields embed", root).rows:
+            if owner:
+                current = owner
+            if current == "CoreOptions":
+                options.add(callbacks.get(name, name))
+        # The wrapper supplies the descriptor size and the callback state pointer.
+        self.assertEqual(options, fields - {"struct_size", "userdata"})
 
     def test_named_struct_uses_current_initializers(self):
         path = "sdk/cpp/include/caliper/torch.hpp"

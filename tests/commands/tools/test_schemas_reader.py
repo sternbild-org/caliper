@@ -27,6 +27,14 @@ class SchemaTables(unittest.TestCase):
         self.assertNotIn("table", rows["annotation"])
         self.assertNotIn("text", rows["annotation"])
 
+    def test_frozen_panels_cover_the_schema_primitives_except_ui(self):
+        schema = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))
+        choices = schema["$defs"]["panel"]["oneOf"]
+        kinds = [item["$ref"].split("panel_")[-1] for item in choices]
+        # Custom UI panels use pinned pieces and have no stock panel piece.
+        kinds.remove("ui")
+        self.assertCountEqual([key for key, _ in schemas.read("frozen", ROOT).rows], kinds)
+
     def test_preset_address_changes_reach_both_tables(self):
         preset = dict(id="test", name="Test", local=False, base_url="https://example.org",
                       key="none", key_env=None)

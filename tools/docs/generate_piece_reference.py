@@ -3,10 +3,11 @@
 
 Reads:
   - src/runtime/interface_engine/ui_defs.d.luau
-  - src/runtime/interface_engine/ui_colormap.cpp
+  - tools/colors/shared_colors.json
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
   - src/compute/programs/piece_checks.cpp
+  - registry/limits.toml
   - src/core/blueprint/schema/caliper-blueprint-v4.schema.json
 
 In --check mode (the default), fails when any source cannot be parsed, when
@@ -20,30 +21,33 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import pathlib
 import re
 import sys
+import tomllib
 
 # A direct script call needs the checkout root to import the shared Markdown formatter.
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools.boundaries.native_source import strip_comments  # noqa: E402
-from tools.registry.registry_markdown import md_cell as text_cell, md_code  # noqa: E402
+from tools.colors import shared_colors  # noqa: E402
+from tools.registry.registry_markdown import md_cell as text_cell  # noqa: E402
+from tools.registry.registry_markdown import md_code  # noqa: E402
 
 PIECE_H_REL = "src/compute/programs/piece.h"
 PIECES_H_REL = "src/compute/programs/pieces.h"
 CODES_H_REL = "src/protocol/caliper_codes.gen.h"
 CHECKS_CPP_REL = "src/compute/programs/piece_checks.cpp"
+LIMITS_REL = "registry/limits.toml"
 SCHEMA_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 OUTPUT_REL = "docs/reference/piece-format.md"
 UI_DEFS_REL = "src/runtime/interface_engine/ui_defs.d.luau"
 CALL_CARD_REL = "docs/reference/ui-call-card.md"
-# The call card takes the colormap names from the same table as the Luau lookup.
-UI_VM_REL = "src/runtime/interface_engine/ui_colormap.cpp"
 
-LIMIT_RE = re.compile(
-    r"^\s*inline constexpr\s+[A-Za-z0-9_:]+\s+(k[A-Za-z0-9_]+)\s*=\s*([^;]+);(?:\s*//\s*(.*))?$"
+CONSTANT_RE = re.compile(
+    r"^\s*inline constexpr\s+[A-Za-z0-9_:]+\s+(k[A-Za-z0-9_]+)\s*=[^;]+;(?:\s*//\s*(.*))?$"
 )
 CODE_RE = re.compile(
     r'^\s*inline constexpr const char\*\s+(k[A-Za-z0-9_]+)\s*=\s*'
@@ -53,9 +57,6 @@ CODES_GEN_RE = re.compile(
     r'^\s*inline constexpr (?:const char\*|char)\s+(k[A-Za-z0-9_]+)(?:\[\])?\s*=\s*"([^"]+)";(?:\s*//.*)?$'
 )
 ENUM_RE = re.compile(r"^\s*enum\s+class\s+(\w+)\s*\{([^{}]*)\}\s*;", re.M)
-ARRAY_STR_RE = re.compile(
-    r'inline constexpr std::array<const char\*,\s*\d+>\s+(k[A-Za-z0-9_]+)\{([^}]+)\};'
-)
 FAIL_CALL_RE = re.compile(r"\bfail\(\s*(k[A-Za-z0-9_]+)\b")
 
 
@@ -80,8 +81,50 @@ def eval_cpp_expr(expr: str) -> str:
     return cleaned
 
 
-def parse_piece_h(text: str) -> tuple[list[tuple[str, str, str]], dict[str, list[str]], list[tuple[str, list[str]]]]:
-    limits: list[tuple[str, str, str]] = []
+def piece_limits(root: pathlib.Path, header: str, defs: dict) -> tuple[dict[str, str], str]:
+    """Use the fixed limits whose copy declarations name a piece constant."""
+    with (root / LIMITS_REL).open("rb") as source:
+        entries = tomllib.load(source)["limit"]
+    limits: dict[str, str] = {}
+    for key, entry in entries.items():
+        if entry["status"] != "active" or "derive" in entry:
+            continue
+        for copy in entry.get("copies", ()):
+            if copy["file"] not in (PIECE_H_REL, PIECES_H_REL):
+                continue
+            symbol = re.search(r"k[A-Z]\w+", copy["pattern"])
+            if not symbol:
+                raise ValueError(f"{LIMITS_REL}: missing constant for {key}")
+            if "value" not in entry:
+                raise ValueError(f"{LIMITS_REL}: missing value for {key}")
+            name, value = symbol[0], entry["value"]
+            # The page shows frame budgets in milliseconds and whole MiB beside byte counts.
+            display = f"{value:,}"
+            if name.startswith("kFrameMs"):
+                display = str(float(value))
+            elif name.endswith("BytesMax") or name == "kSampleBytes":
+                mib, remainder = divmod(value, 1 << 20)
+                if not remainder:
+                    display += f" ({mib} MiB)"
+            if name in limits and limits[name] != display:
+                raise ValueError(f"{LIMITS_REL}: {name} has both {limits[name]} and {display}")
+            limits[name] = display
+
+    limits["kDescriptionMax"] = str(defs["piece"]["properties"]["description"]["maxLength"])
+    # The history budget has a floor. Only the header sets the cap for one piece.
+    cap = re.search(r"^inline constexpr std::uint64_t kPublishedBytesMax = ([^;]+);", header, re.M)
+    if not cap:
+        raise ValueError(f"{PIECE_H_REL}: missing kPublishedBytesMax")
+    limits["kPublishedBytesMax"] = eval_cpp_expr(cap[1])
+    if "kMaxSelected" not in limits:
+        raise ValueError(f"{LIMITS_REL}: missing kMaxSelected")
+    selected = limits.pop("kMaxSelected")
+    return limits, selected
+
+
+def limit_rows(text: str, values: dict[str, str]) -> list[tuple[str, str, str]]:
+    """Keep the header order and purpose notes. The registry and schema supply the fixed values."""
+    notes: dict[str, str] = {}
     in_limits = False
     pending_comment: list[str] = []
     for line in text.splitlines():
@@ -97,29 +140,72 @@ def parse_piece_h(text: str) -> tuple[list[tuple[str, str, str]], dict[str, list
             if stripped.startswith("//"):
                 pending_comment.append(stripped[2:].strip())
                 continue
-            m = LIMIT_RE.match(line)
+            m = CONSTANT_RE.match(line)
             if m:
-                note = (m.group(3) or "").strip()
+                note = (m.group(2) or "").strip()
                 if not note and pending_comment:
                     note = " ".join(pending_comment)
-                limits.append((m.group(1), eval_cpp_expr(m.group(2)), note))
+                notes[m.group(1)] = note
                 pending_comment.clear()
             elif not stripped:
                 pending_comment.clear()
 
-    arrays: dict[str, list[str]] = {}
-    for m in ARRAY_STR_RE.finditer(text):
-        vals = re.findall(r'"([^"]+)"', m.group(2))
-        arrays[m.group(1)] = vals
+    if notes.keys() != values.keys():
+        raise ValueError(f"{PIECE_H_REL} and {LIMITS_REL} differ: {sorted(notes.keys() ^ values.keys())}")
+    return [(name, values[name], note) for name, note in notes.items()]
 
+
+def native_enums(header: str) -> list[tuple[str, list[str]]]:
     enums: list[tuple[str, list[str]]] = []
-    for m in ENUM_RE.finditer(strip_comments(text)):
+    for m in ENUM_RE.finditer(header):
         ename = m.group(1)
         members = [x.strip() for x in m.group(2).split(",") if x.strip()]
         members = ["inline" if x == "inline_piece" else x for x in members]
         enums.append((ename, members))
+    return enums
 
-    return limits, arrays, enums
+
+def manifest_types(
+    header: str, defs: dict, names: list[str],
+) -> tuple[dict[str, list[str]], list[tuple[str, list[str]]]]:
+    files = re.search(r"^inline constexpr std::array<const char\*,\s*\d+> kPieceFiles\{([^}]+)\};", header, re.M)
+    if not files:
+        raise ValueError(f"{PIECE_H_REL}: missing kPieceFiles")
+    dtype = defs["piece_input"]["properties"]["dtype"]["pattern"]
+    choices = re.match(r"\^\((\w+(?:\|\w+)*)\)", dtype)
+    if not choices:
+        raise ValueError(f"{SCHEMA_REL}: unsupported piece input dtype pattern {dtype}")
+    formats = defs["piece_resource"]["properties"]["format"].get("enum")
+    if not formats:
+        raise ValueError(f"{SCHEMA_REL}: missing choices for piece_resource.format")
+    arrays = {
+        "kPieceFiles": re.findall(r'"([^"]+)"', files[1]),
+        "kTensorDtypes": choices[1].split("|"),
+        "kTextureFormats": formats,
+    }
+
+    # The schema calls the pin field "from" and carries the manifest spelling of inline.
+    draw = defs["piece_draw"]["properties"]
+    draw_pass = defs["piece_draw_pass"]["properties"]
+    fields = {
+        "InputKind": defs["piece_input"]["properties"]["kind"],
+        "ParamType": defs["piece_param"]["properties"]["type"],
+        "PieceFrom": defs["program_instance"]["properties"]["piece"]["properties"]["from"],
+        "ResourceKind": defs["piece_resource"]["properties"]["kind"],
+        "PassKind": draw_pass["kind"],
+        "DrawTopology": draw_pass["topology"],
+        "DrawBlend": draw_pass["blend"],
+        "DrawDepth": draw_pass["depth"],
+        "CameraMode": draw["camera"],
+        "BufferReset": draw["buffers"]["items"]["properties"]["reset"],
+        "TextAlign": draw["text"]["properties"]["align"],
+    }
+    if len(names) != len(fields) or set(names) != fields.keys():
+        raise ValueError(f"{PIECE_H_REL} types {names} differ from {SCHEMA_REL} fields {list(fields)}")
+    for name, field in fields.items():
+        if not field.get("enum"):
+            raise ValueError(f"{SCHEMA_REL}: missing choices for {name}")
+    return arrays, [(name, fields[name]["enum"]) for name in names]
 
 
 def parse_codes_gen_h(text: str) -> dict[str, str]:
@@ -134,6 +220,8 @@ def parse_codes_gen_h(text: str) -> dict[str, str]:
 def parse_pieces_h(
     text: str,
     codes_map: dict[str, str] | None = None,
+    *,
+    selected: str | None = None,
 ) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
     codes: list[tuple[str, str, str]] = []
     bindings: list[tuple[str, str, str]] = []
@@ -178,10 +266,16 @@ def parse_pieces_h(
             pending_comment.clear()
             continue
         if in_bindings:
-            lm = LIMIT_RE.match(line)
+            lm = CONSTANT_RE.match(line)
             if lm:
-                note = (lm.group(3) or "").strip()
-                bindings.append((lm.group(1), eval_cpp_expr(lm.group(2)), note))
+                name, note = lm.group(1), (lm.group(2) or "").strip()
+                if name == "kMaxSelected":
+                    if selected is None:
+                        raise ValueError(f"{LIMITS_REL}: missing {name}")
+                    value = selected
+                else:
+                    value = eval_cpp_expr(line.split("=", 1)[1].split(";", 1)[0])
+                bindings.append((name, value, note))
                 pending_comment.clear()
                 continue
         if not stripped:
@@ -191,6 +285,8 @@ def parse_pieces_h(
             "unresolved code constant(s): %s (check %s)"
             % (", ".join(unresolved), CODES_H_REL)
         )
+    if selected is not None and not any(name == "kMaxSelected" for name, _, _ in bindings):
+        raise ValueError("missing kMaxSelected")
     return codes, bindings
 
 
@@ -312,7 +408,7 @@ def check_enums(defs: dict, enums: list[tuple[str, list[str]]]) -> list[str]:
 
 def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
     problems: list[str] = []
-    for rel in (PIECE_H_REL, PIECES_H_REL, CHECKS_CPP_REL, SCHEMA_REL):
+    for rel in (PIECE_H_REL, PIECES_H_REL, CHECKS_CPP_REL, LIMITS_REL, SCHEMA_REL):
         if not (root / rel).is_file():
             problems.append("%s: file does not exist" % rel)
     if problems:
@@ -328,14 +424,23 @@ def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
     if codes_h_path.is_file():
         codes_map = parse_codes_gen_h(codes_h_path.read_text(encoding="utf-8"))
 
-    limits, arrays, enums = parse_piece_h(piece_h)
+    defs = schema.get("$defs") or {}
+    header = strip_comments(piece_h)
+    native = native_enums(header)
+    problems.extend(check_enums(defs, native))
     try:
-        codes, bindings = parse_pieces_h(pieces_h, codes_map=codes_map)
+        values, selected = piece_limits(root, header, defs)
+        limits = limit_rows(piece_h, values)
+        arrays, enums = manifest_types(header, defs, [name for name, _ in native])
+    except KeyError as exc:
+        return {}, [*problems, f"{OUTPUT_REL}: missing piece declaration {exc}"]
+    except ValueError as exc:
+        return {}, [*problems, f"{OUTPUT_REL}: invalid piece declaration: {exc}"]
+    try:
+        codes, bindings = parse_pieces_h(pieces_h, codes_map=codes_map, selected=selected)
     except ValueError as exc:
         problems.append("%s: %s" % (PIECES_H_REL, exc))
         return {}, problems
-    if not limits:
-        problems.append("%s: no piece_limits constants parsed" % PIECE_H_REL)
     if not codes:
         problems.append("%s: no check/error codes parsed" % PIECES_H_REL)
 
@@ -348,8 +453,6 @@ def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
             % (CHECKS_CPP_REL, PIECES_H_REL, ", ".join(unknown_consts))
         )
 
-    defs = schema.get("$defs") or {}
-    problems.extend(check_enums(defs, enums))
     for def_key, _, _ in SCHEMA_SECTIONS:
         if def_key not in defs:
             problems.append("%s: missing $defs.%s" % (SCHEMA_REL, def_key))
@@ -513,13 +616,9 @@ def script_types(text: str) -> str:
     return re.sub(r"\breadonly<(\w+)>", r"\1", text)
 
 
-def render_call_card(text: str, colormap_source: str) -> str:
+def render_call_card(text: str, colormaps: list[str]) -> str:
     """Read public module fields, including overloads and named furniture types."""
     text = script_types(text)
-    match = re.search(r"constexpr std::string_view kUiColormapNames\[\] = \{(.*?)\};", colormap_source, re.S)
-    if not match:
-        raise ValueError("no public UI colormap names parsed")
-    colormaps = re.findall(r'"([^"\n]+)"', match.group(1))
     records = dict(re.findall(r"^export type (\w+) = \{\n(.*?)^\}", text, re.M | re.S))
     declarations = list(re.finditer(r"^declare (\w+): (?:\{\n(.*?)^\}|(\w+))", text, re.M | re.S))
     if not declarations:
@@ -565,8 +664,9 @@ def run(root: pathlib.Path, write: bool) -> tuple[list[str], str]:
         return problems, ""
     rendered = render_markdown(parsed)
     try:
+        entries = shared_colors.load_definitions(root)["colormaps"]["entries"]
         card = render_call_card((root / UI_DEFS_REL).read_text(encoding="utf-8"),
-                                (root / UI_VM_REL).read_text(encoding="utf-8"))
+                                [entry["name"] for entry in entries])
     except (OSError, ValueError) as exc:
         return ["%s: %s" % (UI_DEFS_REL, exc)], rendered
     for relative, contents in ((OUTPUT_REL, rendered), (CALL_CARD_REL, card)):
@@ -574,8 +674,12 @@ def run(root: pathlib.Path, write: bool) -> tuple[list[str], str]:
         if write:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(contents, encoding="utf-8")
-        elif not out_path.is_file() or out_path.read_text(encoding="utf-8") != contents:
-            problems.append("%s: out of date (run tools/docs/generate_piece_reference.py --write)" % relative)
+            continue
+        actual = out_path.read_text(encoding="utf-8") if out_path.is_file() else ""
+        if actual != contents:
+            diff = difflib.unified_diff(actual.splitlines(), contents.splitlines(), "page", "declarations", lineterm="", n=0)
+            problems.append(f"{relative}: out of date (run tools/docs/generate_piece_reference.py --write)\n"
+                            + "\n".join(diff))
     return problems, rendered
 
 

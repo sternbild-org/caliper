@@ -315,11 +315,15 @@ The queue numbers each command that it completes, except a command with the effe
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
 
+Each draw of Stroke Evidence services uploads and collects results from the panel workers. The linked panels can show the new step after the uploads and the worker results are ready.
+
 Caliper App and Caliper Web use the same draw order for the status strip, instrument and page cover. Each window checks the source phase of its visible panels in the frame. It also waits for its own GPU uploads and first draw. A panel in a hidden tab does not delay the cover.
 
 The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. After Detach, the page discards late evaluation replies from the previous attachment. The app and browser read notices from the same frame.
 
 A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
+
+The scene keeps a click pending until the GPU returns the requested entity and program picks. A drag can move the camera while the click waits for a result.
 
 Bound text and plot annotations read the cursor, values, picks and run parameters from the published frame. A series draws its cursor line at the same step. A click puts `annotation.pick` in the command queue after the draw. The next drain sends the pick event with the annotation id and plot coordinates. The panel keeps its selection.
 
@@ -365,9 +369,18 @@ Before publication, the service opens `_publication_scope` (`sdk/python/caliper/
 
 The frame loop in `src/app/application/frame_loop.cpp` runs on the desktop frame thread. The methods in each source file share one `CaliperApp` instance. The frame loop submits the frame and processes capture before it handles Home or Detach. The methods in `src/app/application/instruments.cpp` close instrument and blueprint pages. The methods in `src/app/application/live.cpp` close the live page or detach the live session.
 
+When a pen trace is active, the frame thread samples process CPU time before it supplies the scripted input.
+On macOS and Linux, `process_cpu_us()` adds the cumulative user and system CPU times from `getrusage(RUSAGE_SELF)` in microseconds.
+The service returns `-1` if the sample is unavailable.
+The pen trace stays inactive on Linux because the adapter supplies no trace directory.
+
 The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/application/application.h`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread.
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. It also keeps the scene images of each draw, because only this thread can release them to the renderer. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
+
+A native worker can finish a widget draw without help from the frame thread. A scene or texture request needs the frame thread to supply a result before the worker can continue. The frame thread can collect the completed draw in the same display frame if the budget permits it.
+
+When the frame thread publishes an earlier draw, the panel keeps new input in a batch for the next draw. The panel processes that batch even if the next display frame has no new input.
 
 Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` encodes raw PNG requests on its own thread. The snapshot encoder writes the results of `page.snapshot` and `capture.frame`. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
 

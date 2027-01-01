@@ -498,16 +498,14 @@ TEST_CASE("the newest update of an entity part waits until the subscription can 
     watched.point("dust", 1);
     watched.point("dust", 2);
     watched.point("dust", 3);
-    // The time between two pings is longer than the interval of the subscription. Thus the second ping ends a wait for
-    // an update that does not come.
-    double newest = 0.0;
-    for (int pings = 0; newest != 3.0 && pings < 2;) {
-        caliper_test::ReceivedFrame frame;
-        REQUIRE(watched.viewer.wait_for_any(&frame));
-        if (std::holds_alternative<wire::Ping>(frame.msg)) ++pings;
-        if (const auto* u = std::get_if<wire::SceneUpdate>(&frame.msg)) newest = u->params.find("radius")->as_double();
-    }
-    CHECK(newest == 3.0);
+    // Each point advances the scene sequence, even when the sender replaces a queued update.
+    wire::SceneUpdate newest;
+    REQUIRE(watched.viewer.wait_for<wire::SceneUpdate>(&newest, [](const auto& update) { return update.seq == 3; }));
+    CHECK(newest.path == "dust");
+    CHECK(newest.part == CALIPER_NET_PART_POINTS);
+    const Json* radius = newest.params.find("radius");
+    REQUIRE(radius);
+    CHECK(radius->as_double() == 3.0);
 }
 
 TEST_CASE("each of two subscriptions of a connection receives a batch of a scene as a whole") {
