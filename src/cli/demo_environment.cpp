@@ -1,6 +1,7 @@
 // The demo environment selects the interpreter and installs the packages for one demo.
 #include "cli/demo_environment.h"
 
+#include "cli/demo_install.h"
 #include "cli/demo_requirements.h"
 #include "cli/platform/tools.h"
 #include "protocol/base/app_paths.h"
@@ -92,7 +93,7 @@ bool DemoEnvironment::create(const DemoSpec& demo, const DemoInstallOptions& opt
     if (venv_rc != 0 || !fs::is_regular_file(demo_python, ec)) {
         if (demo_cancelled(opts)) return false;
         if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: uv venv failed for demo '" << demo.id << "'\n";
+        err << kDemoErrorPrefix << "uv venv failed for demo '" << demo.id << "'\n";
         return false;
     }
     return true;
@@ -101,7 +102,7 @@ bool DemoEnvironment::create(const DemoSpec& demo, const DemoInstallOptions& opt
 bool DemoEnvironment::install_packages(const DemoSpec& demo, const DemoInstallOptions& opts,
                                        std::ostream& out, std::ostream& err) const {
     if (demo_cancelled(opts)) {
-        err << "caliper: cancelled\n";
+        err << kDemoErrorPrefix << "cancelled\n";
         return false;
     }
     // uv does not compile bytecode by default; pip does. The app starts its agents with
@@ -135,7 +136,7 @@ bool DemoEnvironment::install_packages(const DemoSpec& demo, const DemoInstallOp
     if (rc != 0) {
         if (demo_cancelled(opts)) return false;
         if (opts.json_output && !captured.empty()) err << captured;
-        err << "caliper: uv pip install failed for demo '" << demo.id << "' with exit status " << rc << "\n";
+        err << kDemoErrorPrefix << "uv pip install failed for demo '" << demo.id << "' with exit status " << rc << "\n";
         return false;
     }
     return true;

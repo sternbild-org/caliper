@@ -37,6 +37,9 @@ private:
     std::vector<blueprint::Piece> pieces_;
 };
 
+// The message for a piece that the workspace lacks. It names the version only when `version` holds one.
+std::string missing_workspace_piece(const std::string& name, std::optional<std::uint32_t> version);
+
 // A piece that a source holds.
 struct FoundPiece {
     Error error;                                  // empty code: found

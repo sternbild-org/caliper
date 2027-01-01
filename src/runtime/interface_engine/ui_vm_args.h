@@ -8,6 +8,8 @@
 
 namespace caliper_ui {
 
+inline constexpr char kFiniteNumberElementFormat[] = "%s element %d must be a finite number";
+
 double check_finite_number(lua_State* state, int idx, const char* what);
 double opt_finite_number(lua_State* state, int idx, double def, const char* what);
 bool is_finite_float_double(double v);

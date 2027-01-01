@@ -18,6 +18,13 @@
 
 namespace caliper_builder {
 
+Error layout_locked_error(const char* what) {
+    return Error(caliper_codes::kLayoutLocked,
+                std::string("The instrument's layout is locked, so you cannot ") + what +
+                    "; unlock the layout with layout.lock first.",
+                "instrument.layout_locked");
+}
+
 namespace {
 
 using nlohmann::json;
@@ -38,13 +45,6 @@ Error fail(std::string code, std::string message, std::string where = {}) {
 }
 
 bool layout_is_locked(const blueprint::Blueprint& s) { return s.instrument.layout_locked.value_or(false); }
-
-Error layout_locked_error(const char* what) {
-    return fail(caliper_codes::kLayoutLocked,
-                std::string("The instrument's layout is locked, so you cannot ") + what +
-                    "; unlock the layout with layout.lock first.",
-                "instrument.layout_locked");
-}
 
 std::string binding_source(const std::string& binding) {
     const auto dot = binding.find('.');
@@ -365,7 +365,7 @@ BlueprintEdit layout_place(const LuauChecks& checks, const blueprint::Blueprint&
             fail(caliper_codes::kPanelNotFound, "The blueprint has no panel or control " + panel + ".", "args.panel"));
     if (panel == target)
         return refuse(
-            fail(caliper_codes::kLayoutSamePanel, "A panel cannot be placed next to itself.", "args.target"));
+            fail(caliper_codes::kLayoutSamePanel, kSamePanelPlacement, "args.target"));
     if (!s.find_panel(target) && !s.find_control(target))
         return refuse(fail(caliper_codes::kPanelNotFound, "The blueprint has no panel or control " + target + ".",
                            "args.target"));

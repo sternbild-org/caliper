@@ -2323,7 +2323,7 @@ UiDragOptions parse_drag_opts(lua_State* state, int idx) {
             lua_pop(state, 1);
             if (!isnum || !std::isfinite(sv)) {
                 lua_pop(state, 1);
-                luaL_error(state, "canvas DragOpts.snap_values element %d must be a finite number", i);
+                luaL_error(state, kFiniteNumberElementFormat, "canvas DragOpts.snap_values", i);
             }
             opts.snap_values.push_back(sv);
         }

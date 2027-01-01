@@ -57,7 +57,7 @@ import math
 import time
 import warnings
 
-from . import _net_programs, _programs
+from . import _controls, _net_programs, _programs
 from ._adapter import TORCH
 
 __all__ = ["RunHooks"]
@@ -112,7 +112,8 @@ class RunHooks:
         armed (bool): Whether the next forward pass records the scene's colors.
     """
 
-    def __init__(self, pkg, handle, optimizer, scene: bool, rate=None, managed=None, pace=0.0):
+    def __init__(self, pkg, handle, optimizer, scene: bool, rate=None, managed=None,
+                 pace=_controls._DEFAULT_WATCH_PACE):
         import torch
         if not (hasattr(optimizer, "register_step_pre_hook")
                 and hasattr(optimizer, "param_groups")):
