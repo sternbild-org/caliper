@@ -487,7 +487,9 @@ bool WebUiPieceController::feed_piece(const char* piece_json) {
         host_.set_refused(id, std::move(diag));
     } else {
         caliper_ui::UiFrameLimits limits{};
-        limits.quality_frame_ms = caliper_ui::limits::kQualityFrameMs;
+        if (const auto ms = j.find("frame_ms"); ms != j.end() && ms->is_number()) {
+            limits.quality_frame_ms = caliper_ui::limits::frame_ms_cap(ms->get<double>());
+        }
         host_.set_piece(id, hash, source, limits);
     }
 
@@ -1248,6 +1250,7 @@ void WebUiPieceController::rebuild_stats(const caliper_ui::UiPanelDrawOutput* ou
                     {"count", mask.snapshot->count}, {"convergenceFrames", mask.convergence_frames},
                     {"selectionVersion", mask.selection_version}};
     }
+    if (host_.frames_drawn()) s["frameBudgetMs"] = host_.quality_frame_ms();
     s["pickMasks"] = displayed_masks_;
     stats_json_ = s.dump();
 }
