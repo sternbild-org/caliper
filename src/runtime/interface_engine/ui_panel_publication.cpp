@@ -387,9 +387,10 @@ void UiPanelPublication::clear_scan() {
 }
 
 void UiPanelPublication::prepare_script(
-    UiPieceFrame& frame, const UiFrameInput& input, const caliper::SourceGate& gate, const UiFrameInput& source_input) {
-    if (active_scan.active() && (!active_scan.reads(ui_cursor_step(frame.script_input())) ||
-        staged_scan_stale(active_scan, make_dispatch_snapshot(input)))) {
+    UiPieceFrame& frame, const UiDispatchSnapshot& current_snapshot, const caliper::SourceGate& gate,
+    const UiFrameInput& source_input) {
+    if (!active_scan.live_sources && active_scan.active() &&
+        (!active_scan.reads(ui_cursor_step(frame.script_input())) || staged_scan_stale(active_scan, current_snapshot))) {
         clear_scan();
     }
     frame.prepare_script(scan_writes, gate, source_input);
@@ -397,16 +398,17 @@ void UiPanelPublication::prepare_script(
 
 bool UiPanelPublication::stage_scan(
     bool resuming, const UiDispatchSnapshot& dispatch_snapshot,
-    const UiDispatchSnapshot& current_snapshot, const UiFrameResult& res) {
+    const UiDispatchSnapshot& current_snapshot, const UiFrameResult& res,
+    UiPieceFrame& frame, UiSceneProvider* provider) {
     const bool stale = resuming && scan_stage_stale(dispatch_snapshot, current_snapshot,
             active_scan.active() ? &active_scan : nullptr,
             res.state_reads, res.param_reads, res.key_space_reads, res.state_writes);
     if (stale) {
         clear_scan();
     } else {
-        active_scan.record_stage(dispatch_snapshot,
-                                        res.state_reads, res.param_reads,
-                                        res.key_space_reads, res.state_writes);
+        active_scan.record_stage(dispatch_snapshot, res.state_reads, res.param_reads,
+                                 res.key_space_reads, res.state_writes);
+        frame.keep_scan_sources(active_scan, provider);
         for (const auto& write : res.state_writes) scan_writes[write.id] = write.value;
     }
     return stale;

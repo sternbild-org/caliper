@@ -209,6 +209,16 @@ void UiPieceFrame::use_shown_sources(const caliper::SourceGate& gate, const UiFr
     bound_sources = input->bound_sources;
 }
 
+void UiPieceFrame::use_scan_sources(const UiStagedScan& scan) {
+    input->bound_sources = std::move(bound_sources);
+    scan.live_sources->select(*input);
+    bound_sources = input->bound_sources;
+}
+
+void UiPieceFrame::keep_scan_sources(UiStagedScan& scan, UiSceneProvider* provider) {
+    scan.retain_live_sources(*input, provider, bound_sources);
+}
+
 void UiPieceFrame::prepare_script(const nlohmann::json& writes, const caliper::SourceGate& gate, const UiFrameInput& source_input) {
     if (!writes.empty()) {
         for (const auto& [id, value] : writes.items())
@@ -274,30 +284,8 @@ std::vector<UiWidgetRect> UiPieceFrame::take_widgets() {
 }
 
 void UiPieceFrame::retain_raw_sources() {
-    auto resolve = [&](const std::string& slot) {
-        UiRawSource raw;
-        if (!input->raw_sources.count(slot) && input->source_resolver(slot, &raw))
-            input->raw_sources.emplace(slot, std::move(raw));
-    };
-    if (input->source_resolver) {
-        for (const auto& source : bound_sources) resolve(source.slot);
-        for (const auto& entry : input->slot_to_source) resolve(entry.first);
-        for (const auto& entry : input->resources) resolve(entry.first);
-        input->source_resolver = {};
-    }
+    caliper_ui::retain_raw_sources(*input, bound_sources);
     source_read = {};
-    for (auto& [slot, raw] : input->raw_sources) {
-        if (raw.owner) continue;
-        if (raw.table_rows) {
-            auto rows = std::make_shared<nlohmann::json>(*raw.table_rows);
-            raw.table_rows = rows.get();
-            raw.owner = std::move(rows);
-        } else if (raw.data) {
-            auto bytes = std::make_shared<std::vector<std::uint8_t>>(raw.data, raw.data + raw.byte_len);
-            raw.data = bytes->data();
-            raw.owner = std::move(bytes);
-        }
-    }
 }
 
 void UiPieceFrame::select(PieceContext& context) {
@@ -317,7 +305,8 @@ void UiPieceFrame::begin(Host host, const UiPieceContextScope& parent, const ImG
     host.image_pool.begin_frame();
     if (host.scene_provider) {
         host.scene_provider->begin_panel_frame();
-        if (waiting_gate) host.scene_provider->use_source_snapshot(host.shown_scene_sources);
+        if (host.scan.live_sources) host.scene_provider->use_source_snapshot(host.scan.live_sources->scene);
+        else if (waiting_gate) host.scene_provider->use_source_snapshot(host.shown_scene_sources);
     }
     piece_look = look;
     piece_look.ui_font = context.fonts.remap(look.ui_font);
