@@ -1,6 +1,7 @@
-"""Bounded native launcher fixture with no model or network dependencies."""
+"""Native launcher fixture with no model or network dependencies."""
 
 import argparse
+from contextlib import suppress
 import hashlib
 import importlib.util
 import json
@@ -9,7 +10,6 @@ from pathlib import Path
 import shutil
 import sys
 import sysconfig
-import time
 import venv
 
 
@@ -90,11 +90,12 @@ def main(argv=None):
                   executable=sys.executable)
     print(json.dumps(values), flush=True)
     release = os.environ.get(CALIPER_TEST_INFERENCE_HOLD)
-    deadline = time.monotonic() + 60  # hang guard: stops a stuck probe, not a speed bar
-    while release and Path(release).exists():
-        if time.monotonic() >= deadline:
-            raise RuntimeError("the native test did not release its inference fixture")
-        time.sleep(0.01)
+    if release:
+        import fcntl
+
+        # The runner removes the file before it releases the lock.
+        with suppress(FileNotFoundError), open(release, "rb") as held:
+            fcntl.flock(held, fcntl.LOCK_SH)
 
 
 if __name__ == "__main__":
