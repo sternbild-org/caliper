@@ -1,5 +1,8 @@
 """Check the generated Caliper API document with the OpenAPI 3.1 validator."""
 
+import contextlib
+import copy
+import io
 import json
 import tempfile
 import unittest
@@ -33,6 +36,21 @@ class CaliperApiTest(unittest.TestCase):
             [item["post"]["operationId"] for item in self.spec["paths"].values()],
             [row["name"] for row in self.commands["commands"]],
         )
+
+    def test_the_check_refuses_an_absent_or_different_document(self):
+        with tempfile.TemporaryDirectory() as directory:
+            published = Path(directory) / "caliper-api.openapi.json"
+            check = ["--check", str(published)]
+            with contextlib.redirect_stderr(io.StringIO()) as output:
+                self.assertEqual(registry_openapi.main(check), 1)
+                published.write_text(registry_openapi.render(self.commands), encoding="utf-8")
+                self.assertEqual(registry_openapi.main(check), 0)
+                changed = copy.deepcopy(self.spec)
+                changed["paths"].popitem()
+                published.write_text(json.dumps(changed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                self.assertEqual(registry_openapi.main(check), 1)
+        self.assertIn("published no OpenAPI document", output.getvalue())
+        self.assertIn("differs from registry/commands.toml", output.getvalue())
 
     def test_command_document_conforms_to_openapi_3_1(self):
         OpenAPIV31SpecValidator(self.spec).validate()
