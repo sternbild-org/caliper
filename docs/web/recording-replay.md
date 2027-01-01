@@ -41,7 +41,12 @@ Without `views`, `<caliper-replay>` renders every supported view that the record
 
 ## Playback Controls and API
 
-When a recording holds more than one step, `<caliper-replay>` displays a transport bar. The bar provides Play or Pause, Reset, a step slider, and the current step label. Play advances one recorded step per display frame and stops at the final step. Reset pauses playback, returns to the first step, and resets each view's camera, axes, and selection.
+When a recording holds more than one step, `<caliper-replay>` displays a transport bar. The bar provides Play or Pause, Reset, a step slider, and the current step label.
+
+Play advances one recorded step per display frame and stops at the final step.
+At the final step, Play starts again at the first step.
+Pause holds the current step until you resume playback or select another step.
+Reset pauses playback, returns to the first step, and resets each view's camera, axes, and selection.
 
 You can also drive playback from JavaScript:
 
