@@ -1,5 +1,4 @@
 {
   "extends": "../tsconfig.base.json",
-  "references": [{ "path": "../sdk/js" }],
   "include": ["src", "test", "playwright.config.ts"]
 }

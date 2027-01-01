@@ -5,7 +5,7 @@ import math
 import time
 
 from . import _device, _wire
-from ._convert import _keep, _upload
+from ._convert import _keep, _upload, finite_range
 from ._scene_checks import _torch
 from ._scene_records import Batch, _Spec
 from ._scene_state import SceneState
@@ -160,14 +160,17 @@ def _snapshot(st: SceneState, path: str, spec: _Spec, static: bool) -> Batch:
     bounds = vrange = None
     if bounds_src and bounds_src[0].shape[0]:
         allp = torch.cat(bounds_src, 0) if len(bounds_src) > 1 else bounds_src[0]
-        bounds = torch.stack([allp.amin(0), allp.amax(0)], 1).reshape(-1)
-    if vals is not None and vals.shape[0]:
-        vrange = torch.stack(torch.aminmax(vals))
-    if spec.depth:                                   # the depths in scene units, zeros and
-        v = arrays["pixels"].to(f32) * params["scale"]          # non-finite values left out
-        ok = torch.isfinite(v) & (v != 0)
-        inf = torch.full((), math.inf, dtype=f32, device=v.device)   # a fill: no copy from the host
-        vrange = torch.stack([torch.where(ok, v, inf).amin(), torch.where(ok, v, -inf).amax()])
+        bounds = torch.empty((allp.shape[1], 2), dtype=f32, device=allp.device)
+        finite_range(allp, bounds[:, 0], bounds[:, 1], dim=0)
+        bounds = bounds.reshape(-1)
+    ranged = vals if vals is not None and vals.shape[0] else None
+    if spec.depth:                                   # the depths in scene units, without the zeros
+        ranged = arrays["pixels"].to(f32) * params["scale"]
+        ranged.masked_fill_(ranged == 0, math.nan)
+    if ranged is not None:
+        vrange = torch.empty(2, dtype=f32, device=ranged.device)
+        finite_range(ranged, vrange[0], vrange[1])
+    if spec.depth:
         stats = [None, None, 0]
     elif spec.part in (_wire.PART_IMAGE,):
         stats = None

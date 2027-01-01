@@ -431,8 +431,8 @@ def render_registries_index(
         if not generated_page_cell:
             generated_page_cell = "None (verified in place)"
 
-        # Keep the product bindings together and list build tools separately.
-        tools = [rel for rel in code_rels if rel.startswith(("cmake/", "tools/"))]
+        # Keep the product bindings together and list test and build tools separately.
+        tools = [rel for rel in code_rels if rel.startswith(("cmake/", "tools/", "web/"))]
         for paths in ([rel for rel in code_rels if rel not in tools], tools):
             if paths:
                 code_target_sentences.append(
