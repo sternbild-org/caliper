@@ -300,11 +300,15 @@ The queue numbers each command that it completes, except a command with the effe
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
 
+Each draw of Stroke Evidence services uploads and collects results from the panel workers. The linked panels can show the new step after the uploads and the worker results are ready.
+
 Caliper App and Caliper Web use the same draw order for the status strip, instrument and page cover. Each window checks the source phase of its visible panels in the frame. It also waits for its own GPU uploads and first draw. A panel in a hidden tab does not delay the cover.
 
 The session keeps the latest command refusal for each panel. A successful reply clears the notice. The notices expire when the document, run or script attachment changes. After Detach, the page discards late evaluation replies from the previous attachment. The app and browser read notices from the same frame.
 
 A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
+
+The scene keeps a click pending until the GPU returns the requested entity and program picks. A drag can move the camera while the click waits for a result.
 
 Bound text and plot annotations read the cursor, values, picks and run parameters from the published frame. A series draws its cursor line at the same step. A click puts `annotation.pick` in the command queue after the draw. The next drain sends the pick event with the annotation id and plot coordinates. The panel keeps its selection.
 
