@@ -453,7 +453,7 @@ void CaliperApp::open_project_now(const std::string& folder, const std::string& 
         landing_.log("project not opened", home_relative(folder), "the folder is not there");
         return;
     }
-    after_workspace_close([this, folder, from] {
+    after_workspace_close(WorkspaceChange::Target::project, [this, folder, from] {
         switch_workspace(folder, from);
         landing_.select_project(workspace_dir_);
         remember_project(workspace_dir_);
@@ -521,9 +521,9 @@ void CaliperApp::open_first_instrument() {
 
 // Keep the current workspace and its providers alive through the last
 // worker reply. Only the frame that observes the end can replace them.
-void CaliperApp::after_workspace_close(std::function<void()> open) {
+void CaliperApp::after_workspace_close(WorkspaceChange::Target target, std::function<void()> open) {
     if (next_workspace_ || glfwWindowShouldClose(window_)) return;
-    next_workspace_ = std::move(open);
+    next_workspace_ = {target, std::move(open)};
     session_->begin_close({caliper_builder::EndReason::normal, "The person changed the workspace."});
 }
 

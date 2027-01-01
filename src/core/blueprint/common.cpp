@@ -332,7 +332,7 @@ void Sink::warning(std::string code, std::string message, std::string path) {
 // ---- values ---------------------------------------------------------------
 
 bool check_values(const json& v, const std::string& path, int depth, std::size_t& count, Sink& sink,
-                  bool allow_null, std::size_t max_values) {
+                  bool allow_null, std::size_t max_values, ValueRole role) {
     const std::string where = path.empty() ? std::string("the document") : path;
     if (++count > max_values) {
         sink.error(caliper_codes::kBlueprintTooMany, "The document holds more than " + std::to_string(max_values) + " values.",
@@ -377,6 +377,13 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
                 sink.error(caliper_codes::kBlueprintBadValue, where + " is not valid UTF-8.", path);
                 return false;
             }
+            if (role == ValueRole::ui_source) {
+                // The piece manifest counts the bytes of ui.luau, also for inline source.
+                if (s.size() <= piece_limits::kUiFileBytes) return true;
+                sink.error(caliper_codes::kPieceBadPath,
+                           "ui.luau holds at most " + std::to_string(piece_limits::kUiFileBytes) + " bytes.", path);
+                return false;
+            }
             if (s.size() > limits::kStringChars && code_points(s) > limits::kStringChars) {
                 sink.error(caliper_codes::kBlueprintStringTooLong,
                            where + " is longer than " + std::to_string(limits::kStringChars) + " characters.", path);
@@ -391,8 +398,9 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
         case json::value_t::array: {
             bool ok = true;
             std::size_t i = 0;
+            const auto item = role == ValueRole::pieces ? ValueRole::piece : ValueRole::other;
             for (const json& e : v) {
-                if (!check_values(e, index_path(path, i++), depth + 1, count, sink, allow_null, max_values)) {
+                if (!check_values(e, index_path(path, i++), depth + 1, count, sink, allow_null, max_values, item)) {
                     ok = false;
                     if (count > max_values || sink.full()) return false;
                 }
@@ -414,7 +422,11 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
                     ok = false;
                     continue;
                 }
-                if (!check_values(it.value(), child, depth + 1, count, sink, allow_null, max_values)) {
+                auto field = ValueRole::other;
+                if (depth == 0 && key == kPiecesKey) field = ValueRole::pieces;
+                if (role == ValueRole::piece && key == "files") field = ValueRole::files;
+                if (role == ValueRole::files && key == "ui") field = ValueRole::ui_source;
+                if (!check_values(it.value(), child, depth + 1, count, sink, allow_null, max_values, field)) {
                     ok = false;
                     if (count > max_values || sink.full()) return false;
                 }

@@ -36,11 +36,7 @@ except ModuleNotFoundError:  # Python older than 3.11
 BEGIN_TITLE = re.compile(r'\bImGui::Begin\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
 
 
-# The remaining faults on the main branch. Each entry permits one title in one file.
-# Issue #245: the host holds the guide text of five MNIST instruments, thus the
-# instrument of another person cannot supply one. Remove the entries when it closes.
-BASELINE = Counter(("src/runtime/loading/workspace_loading.cpp", title) for title in (
-    "Class Separation", "Decision Boundary", "Digit Occlusion", "Spatial Robustness", "Stroke Evidence"))
+BASELINE = Counter()
 
 
 def manifest_names(path):

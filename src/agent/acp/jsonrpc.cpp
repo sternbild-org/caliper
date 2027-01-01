@@ -104,6 +104,8 @@ void JsonRpcPeer::on_notification(const std::string& method, NotificationHandler
 
 void JsonRpcPeer::on_fault(FaultHandler handler) { fault_handler_ = std::move(handler); }
 
+void JsonRpcPeer::on_disconnect(CloseHandler handler) { disconnect_handler_ = std::move(handler); }
+
 void JsonRpcPeer::on_close(CloseHandler handler) { close_handler_ = std::move(handler); }
 
 void JsonRpcPeer::start() {
@@ -111,6 +113,7 @@ void JsonRpcPeer::start() {
     const std::int64_t t = now_ns();
     last_receive_ns_ = t;
     last_progress_ns_ = t;
+    writer_ended_ = false;
     writer_ = std::thread([this] { writer_loop(); });
     reader_ = std::thread([this] { reader_loop(); });
     reader_id_ = reader_.get_id();
@@ -165,7 +168,7 @@ std::int64_t JsonRpcPeer::call_async(const std::string& method, const json& para
         r.error.where = method;
         if (callback) callback(std::move(r));
     };
-    if (closed_ || stop_) {
+    if (closed_) {
         fail({caliper_codes::kRpcClosed, "The connection is closed."});
         return -1;
     }
@@ -195,6 +198,8 @@ std::int64_t JsonRpcPeer::call_async(const std::string& method, const json& para
     json msg = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}};
     if (!params.is_null()) msg["params"] = params;
     Error e = enqueue(msg);
+    // The connection ends now. finish() fails the call when on_disconnect is done.
+    if (e.code == caliper_codes::kRpcClosed && !closed_) return id;
     if (e) {
         CallCallback cb;
         {
@@ -280,8 +285,18 @@ void JsonRpcPeer::finish(const Error& reason) {
         finished_ = true;
     }
     stop_ = true;
-    closed_ = true;
     out_cv_.notify_all();
+    {
+        std::unique_lock<std::mutex> lock(out_mutex_);
+        out_cv_.wait(lock, [&] { return writer_ended_; });
+    }
+    if (disconnect_handler_) {
+        try {
+            disconnect_handler_(reason);
+        } catch (...) {
+        }
+    }
+    closed_ = true;
     std::map<std::int64_t, Pending> pending;
     {
         std::lock_guard<std::mutex> lock(pending_mutex_);
@@ -382,6 +397,7 @@ void JsonRpcPeer::writer_loop() {
     }
     std::lock_guard<std::mutex> lock(out_mutex_);
     writing_ = false;
+    writer_ended_ = true;
     out_cv_.notify_all();
 }
 

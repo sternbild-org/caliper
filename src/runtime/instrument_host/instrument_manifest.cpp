@@ -1,8 +1,10 @@
 #include "runtime/instrument_host/instrument_manifest.h"
+#include "runtime/instrument_host/instrument_guide.h"
 #include <toml++/toml.hpp>
 #include <cctype>
 #include <cstdint>
 #include <sstream>
+#include <utility>
 
 namespace caliper_host {
 
@@ -79,6 +81,8 @@ ManifestResult parse_blueprint_kind(const toml::table& root, const toml::table& 
         return fail("instrument.blueprint is not a plain file name in the instrument's folder: " +
                     (file ? *file : std::string("(not a string)")));
     r.manifest.blueprint = *file;
+
+    r.manifest.guide = instrument_guide(root, r.manifest.name);
 
     if (auto compat_node = root["compat"]) {
         const toml::table* compat = compat_node.as_table();

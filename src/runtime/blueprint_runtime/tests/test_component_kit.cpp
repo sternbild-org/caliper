@@ -1,3 +1,4 @@
+#include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
@@ -65,6 +66,23 @@ struct HeadlessUi {
         ImGui::End();
         ImGui::PopStyleVar();
         ImGui::Render();
+        render_textures();
+    }
+
+    // The part of a renderer: serve the texture requests, then read the texture of each command.
+    void render_textures() {
+        for (ImTextureData* texture : ImGui::GetPlatformIO().Textures) {
+            if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates) {
+                texture->SetTexID(reinterpret_cast<ImTextureID>(texture));
+                texture->SetStatus(ImTextureStatus_OK);
+            } else if (texture->Status == ImTextureStatus_WantDestroy && texture->UnusedFrames > 0) {
+                texture->SetTexID(ImTextureID_Invalid);
+                texture->SetStatus(ImTextureStatus_Destroyed);
+            }
+        }
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const ImDrawCmd& command : list->CmdBuffer)
+                if (!command.UserCallback && command.ElemCount) CHECK(command.GetTexID() != ImTextureID_Invalid);
     }
 };
 
@@ -82,6 +100,13 @@ std::string read_text_file(const std::string& path) {
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();
+}
+
+caliper_host::BlueprintPanelView panel_view(std::string id, blueprint::Primitive kind) {
+    caliper_host::BlueprintPanelView view;
+    view.data.id = std::move(id);
+    view.data.primitive = kind;
+    return view;
 }
 
 }  // namespace
@@ -339,11 +364,9 @@ TEST_CASE("component kit: state-bound slider updates ValueStore live during mult
 
 TEST_CASE("component kit: stock 3-D points use the normalized box without a scene backend and refit new data") {
     HeadlessUi ui(400);
-    caliper_host::BlueprintPanelView view;
+    auto view = panel_view("points3d", blueprint::Primitive::points);
     caliper_host::BlueprintTextures textures;
     caliper_host::BlueprintLook look;
-    view.data.id = "points3d";
-    view.data.primitive = blueprint::Primitive::points;
     view.show_title = false;
     view.data.points.three_d = true;
     auto cloud = [&](float offset, float extent) {
@@ -428,13 +451,81 @@ TEST_CASE("component kit: stock 3-D points use the normalized box without a scen
     }
 }
 
+TEST_CASE("component kit: a heatmap at a memory limit draws the texture of its last good frame after new data") {
+    using namespace caliper_ui;
+    struct Sources final : UiSceneProvider {
+        std::size_t bytes = 0;
+        std::size_t source_texture_memory(std::string_view) const override { return bytes; }
+        BeginResult begin_viewport(std::string_view, std::string_view, ImVec2, ImVec2,
+                                   const UiSceneOpts&, const UiCanvasInput&, const UiLookColors&) override { return {}; }
+        void stage_points(std::string_view, const UiScenePoints&) override {}
+        void stage_lines(std::string_view, const UiSceneLines&) override {}
+        std::pair<float, float> world_to_pixels(double, double, double) const override { return {}; }
+        std::tuple<double, double, double> pixels_to_world(float, float, double) const override { return {}; }
+        UiSceneInput finish_viewport(ImDrawList*) override { return {}; }
+        void abort_viewport() override {}
+    } sources;
+    HeadlessUi ui;
+    caliper_host::BlueprintTextures textures;
+    auto view = panel_view("heat", blueprint::Primitive::heatmap);
+    view.scene_provider = &sources;
+    auto& grid = view.data.grid;
+    grid.rows = grid.cols = grid.source_rows = grid.source_cols = 1;
+    grid.rgba = {255, 0, 0, 255};
+    auto draw = [&] {
+        caliper_host::draw_blueprint_panel(view, ImRect(0, 0, 640, 200), {}, textures);
+        const auto output = caliper_host::last_drawn_component_output();
+        REQUIRE(output.has_value());
+        return *output;
+    };
+    auto drawn = [&](const ImTextureData* texture) {
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const ImDrawCmd& command : list->CmdBuffer)
+                if (command.TexRef._TexData == texture) return true;
+        return false;
+    };
+    // The panel is hidden until the renderer has destroyed a texture that was released after the earlier ones.
+    auto hide_until_released = [&] {
+        auto last = textures.create(1, 1, grid.rgba.data());
+        ImTextureData* const end = last.get();
+        ui.frame([] {});
+        textures.release(last);
+        while (ui.ctx->UserTextures.contains(end)) ui.frame([] {});
+    };
+
+    ui.frame([&] { REQUIRE(draw().error.ok()); });
+    REQUIRE(view.texture);
+    ImTextureData* const shown = view.texture.get();
+    REQUIRE(drawn(shown));
+
+    textures.release(view.texture);
+    grid.rgba = {0, 0, 255, 255};
+    ++view.version;
+    hide_until_released();
+
+    sources.bytes = limits::kMemoryBytesMax;
+    ui.frame([&] {
+        const auto held = draw();
+        REQUIRE(held.error.code == caliper_codes::kProgramUiOverMemory);
+        REQUIRE(held.kept_last_good_frame);
+    });
+    REQUIRE(drawn(shown));
+    REQUIRE(ui.ctx->UserTextures.contains(shown));
+    CHECK(shown->Pixels[0] == 255);
+
+    sources.bytes = 0;
+    ui.frame([&] { REQUIRE(draw().error.ok()); });
+    REQUIRE(drawn(view.texture.get()));
+    hide_until_released();
+    CHECK_FALSE(ui.ctx->UserTextures.contains(shown));
+    CHECK(textures.live() == 1);
+}
+
 TEST_CASE("component kit: stock series preserves sixty-four full-length lines") {
     HeadlessUi ui;
-    caliper_host::BlueprintPanelView view;
+    auto view = panel_view("full_series", blueprint::Primitive::series);
     caliper_host::BlueprintTextures textures;
     caliper_host::BlueprintLook look;
-    view.data.id = "full_series";
-    view.data.primitive = blueprint::Primitive::series;
     for (int i = 0; i < 64; ++i) {
         caliper_host::SeriesLine line;
         line.name = "line_" + std::to_string(i);
@@ -458,12 +549,10 @@ TEST_CASE("component kit: stock plots dispatch shift selections and clear clicks
         CAPTURE(static_cast<int>(primitive));
         CAPTURE(expand_on_click);
         HeadlessUi ui;
-        caliper_host::BlueprintPanelView view;
+        auto view = panel_view("selection", primitive);
         caliper_host::BlueprintSelection selection;
         caliper_host::BlueprintTextures textures;
         caliper_host::BlueprintLook look;
-        view.data.id = "selection";
-        view.data.primitive = primitive;
         view.show_title = false;
         view.selection = &selection;
         if (primitive == blueprint::Primitive::series) {

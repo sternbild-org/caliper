@@ -10,10 +10,13 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 using namespace caliper_builder::acp;
 using caliper_builder::Error;
@@ -483,6 +486,110 @@ TEST_CASE("an agent that exits in the middle of a turn is reported") {
     CHECK(exited->exit_status.code == 3);
     CHECK_FALSE(c.agent_running());
     CHECK(c.prompt("hello").code == "acp.agent_exited");
+}
+
+namespace {
+
+// An agent that closes its output and runs until the gate opens. It ignores SIGTERM, and the client has no limit
+// for its grace, thus only the gate ends it, with code 7.
+struct ClosedOutput {
+    std::string gate_path = workspace() + "/gate";
+    AcpClient client{options(gate_path)};
+    caliper_test::Gate gate{gate_path};
+
+    static AcpClientOptions options(const std::string& gate) {
+        AcpClientOptions o = stub_options({"--close-output", "--ignore-stop", "--gate", gate});
+        o.kill_grace_ms = std::numeric_limits<int>::max();
+        return o;
+    }
+
+    // The events up to `kind`, or up to the exit of the agent.
+    std::vector<AcpEvent> until(AcpEventKind kind) {
+        std::vector<AcpEvent> out;
+        AcpEvent ev;
+        while (client.wait(&ev, -1)) {
+            out.push_back(ev);
+            if (ev.kind == kind || ev.kind == AcpEventKind::agent_exited) break;
+        }
+        return out;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("an agent that closes its output and runs on is reported as exited only after its end") {
+    ClosedOutput agent;
+    AcpClient& c = agent.client;
+    open_session(c);
+    REQUIRE(c.prompt("hello").ok());
+    const std::vector<AcpEvent> before = agent.until(AcpEventKind::protocol_fault);
+    REQUIRE(before.back().kind == AcpEventKind::protocol_fault);
+    CHECK(before.back().error.code == "rpc.closed");
+    CHECK(before.back().error.message == "The other side closed its output.");
+    // The agent runs, thus its turn is open and no exit is in the queue.
+    CHECK(c.turn_active());
+    AcpEvent ev;
+    CHECK_FALSE(c.poll(&ev));
+
+    REQUIRE(agent.gate.open());
+    const std::vector<AcpEvent> after = agent.until(AcpEventKind::agent_exited);
+    REQUIRE(after.size() == 2);
+    CHECK(after[0].kind == AcpEventKind::turn_ended);
+    CHECK(after[0].error.message == "The agent stopped during the turn.");
+    REQUIRE(after[1].kind == AcpEventKind::agent_exited);
+    CHECK(after[1].has_exit_status);
+    CHECK(after[1].exit_status.code == 7);
+    CHECK(after[1].error.message == "The agent exited with exit code 7.");
+    CHECK(caliper_test::no_child());
+    c.shutdown();
+    CHECK_FALSE(c.poll(&ev));   // one exit, also after the shutdown
+}
+
+TEST_CASE("a shutdown while the client stops an agent waits for its exit") {
+    ClosedOutput agent;
+    open_session(agent.client);
+    REQUIRE(agent.client.prompt("hello").ok());
+    // The reader thread stops the process from this event on, and the shutdown starts at the same time.
+    REQUIRE(agent.until(AcpEventKind::protocol_fault).back().kind == AcpEventKind::protocol_fault);
+    REQUIRE(agent.gate.open());
+    agent.client.shutdown();
+    CHECK(caliper_test::no_child());
+    std::vector<AcpEvent> events;
+    AcpEvent ev;
+    while (agent.client.poll(&ev)) events.push_back(ev);
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].kind == AcpEventKind::turn_ended);
+    CHECK(events[1].kind == AcpEventKind::agent_exited);
+    CHECK(events[1].exit_status.code == 7);
+}
+
+TEST_CASE("an agent that closes its output and then ends by itself keeps its exit code") {
+    ClosedOutput agent;
+    open_session(agent.client);
+    REQUIRE(agent.gate.open());
+    REQUIRE(agent.client.prompt("hello").ok());
+    const std::vector<AcpEvent> events = agent.until(AcpEventKind::agent_exited);
+    REQUIRE(events.back().has_exit_status);
+    CHECK(events.back().exit_status.code == 7);
+}
+
+TEST_CASE("an agent that closes its input and runs on is stopped, and the reason names the input") {
+    AcpClient c(stub_options({"--close-input"}));
+    open_session(c);
+    REQUIRE(c.prompt("hello").ok());
+    // The client sees the closed input at its next write.
+    AcpEvent ev;
+    REQUIRE(c.wait(&ev, -1));
+    CHECK(ev.text == "Closed.");
+    REQUIRE(c.cancel().ok());
+    std::vector<AcpEvent> events;
+    while (!find(events, AcpEventKind::agent_exited) && c.wait(&ev, -1)) events.push_back(ev);
+    REQUIRE(events.size() == 3);
+    CHECK(events[0].error.message == "The other side stopped reading its input.");
+    CHECK(events[1].kind == AcpEventKind::turn_ended);
+    CHECK(events[2].has_exit_status);
+    CHECK(events[2].error.message == "The agent exited with signal 15.");
+    CHECK(caliper_test::no_child());
 }
 
 TEST_CASE("an agent that speaks another protocol version is refused") {

@@ -107,10 +107,6 @@ def read(name: str, root: Path) -> Table:
         return Table(("Agent", "Launch Command"), rows, [path], code={"Launch Command"})
     if name == "bundle bounds":
         return bundle_bounds(root)
-    if name == "mnist exemplars":
-        path = "src/runtime/loading/workspace_loading.cpp"
-        guides = initializer(source(root, path), r"constexpr DemoGuide\s+mnist_guides\[\]")
-        return Table(("Exemplar",), [(title,) for _, (title, _, _) in guides], [path])
     if name == "resource uris":
         path = "src/agent/mcp/resources.h"
         declarations = re.findall(

@@ -87,12 +87,17 @@ private:
 
 // ---- values ---------------------------------------------------------------
 
+// Follow the keys of a piece, because a diagnostic path can also contain
+// dots and brackets from a single user key.
+enum class ValueRole { other, pieces, piece, files, ui_source };
+
 // Checks the rules of "Values" over a JSON tree: no null (unless allowed), finite
 // numbers, safe integers, valid UTF-8, string lengths, nesting depth and the
 // total count of values, which `count` accumulates. Returns false when it
 // reported an error.
 bool check_values(const json& v, const std::string& path, int depth, std::size_t& count, Sink& sink,
-                  bool allow_null = false, std::size_t max_values = limits::kValues);
+                  bool allow_null = false, std::size_t max_values = limits::kValues,
+                  ValueRole role = ValueRole::other);
 
 // The decoders of format.cpp, shared with patch.cpp.
 Source decode_source(const json& item, const std::string& path, Sink& sink);

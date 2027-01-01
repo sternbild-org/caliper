@@ -7,6 +7,7 @@
 #include "app/api/command_gateway.h"
 #include "app/api/window_captures.h"
 #include "app/application/window_input.h"
+#include "app/application/workspace_change.h"
 #include "app/builder/app_providers.h"
 #include "app/builder/app_session.h"
 #include "app/builder/approval_cards.h"
@@ -132,7 +133,7 @@ private:
     void show_open_workspace();
     void resume_project_instrument();
     void open_first_instrument();
-    void after_workspace_close(std::function<void()> open);
+    void after_workspace_close(WorkspaceChange::Target target, std::function<void()> open);
     void switch_workspace(const std::string& new_workspace, const std::string& from);
     std::string workspace_relative(const std::string& path) const;
     static std::string home_relative(const std::string& path);
@@ -204,6 +205,7 @@ private:
     bool can_open_live_mnist();
     void launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument = {},
                                  const std::string& stream = {}, bool mnist_script = false);
+    void finish_demo_preparation();
     void open_demo_tab(const std::string& instrument, const std::string& stream, bool mnist_script);
 #else
     void launch_builtin_demo_now(const std::string&, const std::string&, const std::string&, bool);
@@ -293,6 +295,7 @@ private:
     caliper_live::AppProgramHost program_host_;    // the open blueprint's programs in the attached script
     caliper_live::AttachmentProgramLink program_link_{live_};
     std::vector<caliper_host::BuiltInDemo> external_demos_;
+    caliper_host::DemoPreparation demo_preparation_;
     std::optional<caliper_host::BuiltInDemo> active_demo_;
     caliper_builder::blueprint::Blueprint demo_capture_;
     std::set<std::string> demo_forks_attempted_;
@@ -334,7 +337,7 @@ private:
 #endif
     std::string pending_project_;
     std::string pending_project_from_;
-    std::function<void()> next_workspace_;
+    WorkspaceChange next_workspace_;
     bool demo_open_inflight_ = false;                       // demo instrument.open is queued or awaiting take_open()
     caliper_host::CommandLine cl_;          // for starting Caliper API later, for the chat
     bool api_started_here_ = false;         // the app started the API without --api (api_for())

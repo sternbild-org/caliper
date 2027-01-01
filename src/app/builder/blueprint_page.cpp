@@ -70,6 +70,20 @@ namespace cb = caliper_builder;
 
 namespace {
 
+// A workspace selects a folder ID. An installed blueprint opens from its file.
+const InstrumentGuide* selected_guide(std::string_view id, std::string_view file = {}) {
+    const auto* loader = LoadingRun::instruments();
+    if (!loader || (id.empty() && file.empty())) return nullptr;
+    for (int i = 0; i < loader->count(); ++i) {
+        const auto& entry = loader->at(i);
+        if (!entry.manifest.guide ||
+            (entry.status != InstrumentStatus::Ready && entry.status != InstrumentStatus::Active)) continue;
+        if (file.empty() ? loader->saved_id(entry) == id : entry.blueprint_path == file)
+            return &*entry.manifest.guide;
+    }
+    return nullptr;
+}
+
 // The label of Open in browser in the page bar, and what the page says of it while the
 // open blueprint has unsaved changes.
 constexpr const char* kBrowserLabel = "Open in browser";
@@ -256,6 +270,7 @@ struct BlueprintPage::Impl {
     ImRect launch_overlay_area;
     std::optional<LoadSurface> run_status;
     std::string opening_instrument;
+    std::string blueprint_file;
     std::optional<LoadProgress> opening_progress;
     bool layout_locked = false;
     std::string clicked_tab, tab_target;
@@ -1064,7 +1079,7 @@ struct BlueprintPage::Impl {
             // takes Enter on its card and polls its agent.
             const bool recovering = restore_loading && !building();
             const auto* readout = live_sources && !building() && ses ? LoadingRun::readout() : nullptr;
-            const auto* guide = !from_file && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
+            const auto* guide = from_file ? selected_guide({}, blueprint_file) : selected_guide(instrument_id);
             if (!from_file && load.replacing_run(readout)) {
                 // The runtime still owns the previous run's panels and controls until the stream changes.
                 run_status.reset();
@@ -1348,7 +1363,7 @@ void BlueprintPage::draw_opening(bool project, bool instrument, std::string_view
         project ? "Opening the project" : "Opening the instrument"});
     if (project) surface.title = impl_->project_name.empty() ? "Project" : impl_->project_name;
     if (instrument_id.empty()) instrument_id = impl_->opening_instrument;
-    const auto* guide = !project && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
+    const auto* guide = project ? nullptr : selected_guide(instrument_id);
     ImRect area = work_area();
     if (area.GetWidth() < 1.0f || area.GetHeight() < 1.0f) return;
     ImGui::SetNextWindowPos(area.Min);
@@ -1498,6 +1513,7 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
     im.restore_loading = false;
     im.dirty = false;
     im.show(*im.from_file, std::nullopt);
+    im.blueprint_file = blueprint_path;
     im.load.select({}, blueprint_path);
     return true;
 }

@@ -97,7 +97,7 @@ struct AcpClientOptions {
     int request_timeout_ms = default_acp_silence_ms();  // initialize, session/new silence limit
     int cancel_timeout_ms = 10000;    // from session/cancel to the end of the turn
     int stall_timeout_ms = default_acp_silence_ms();    // silence in a turn before a stalled event; <= 0: never
-    int kill_grace_ms = 3000;         // from SIGTERM to SIGKILL in shutdown()
+    int kill_grace_ms = 3000;         // from SIGTERM to SIGKILL when the client stops the agent
     std::size_t max_message_bytes = 8u << 20;
     std::size_t max_events = 20000;   // queued events; past it the oldest chunks are dropped
     std::size_t stderr_log_bytes = 64u << 10;
@@ -196,9 +196,10 @@ enum class AcpEventKind {
     permission_request,    // answer with respond_permission()
     permission_withdrawn,  // the agent cancelled it, or cancel() answered it
     turn_ended,            // stop_reason set; error set when the turn failed
-    protocol_fault,        // a malformed, oversized or refused message; the session goes on
+    protocol_fault,        // a malformed, oversized or refused message, and the session goes on;
+                           // or, with rpc.closed, the loss of the agent's input or output
     stalled,               // no message for stall_timeout_ms in a turn
-    agent_exited,          // the agent's process ended or closed its output
+    agent_exited,          // the agent's process ended; the last event of the agent, with exit_status
 };
 
 const char* event_kind_name(AcpEventKind kind);

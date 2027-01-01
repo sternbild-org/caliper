@@ -2841,7 +2841,7 @@ copies = [
 ]
 
 [limit.blueprint_max_string_chars]
-summary = "Maximum character length of any single string value inside a blueprint."
+summary = "Maximum length of a blueprint string in characters. The interface source in piece.files.ui uses piece_ui_source_max in bytes instead."
 source = "Blueprint format bound in src/core/blueprint/blueprint.h."
 status = "active"
 class = "input_safety"
