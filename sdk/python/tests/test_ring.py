@@ -199,6 +199,24 @@ def test_heatmap_payload_and_autoscale_stats(fake, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_ranges_cover_the_finite_values(fake, device):
+    x = torch.arange(32.0, device=device).reshape(4, 8)
+    x[0, 0], x[0, 1], x[3, 7] = math.nan, math.inf, -math.inf      # the other values are 2 to 30
+    caliper.show(x, "heatmap")
+    caliper.show(torch.stack([x] * 5), "mosaic")
+    caliper.show(x, "zoom", dims=("row", "col"), data_view={"index": {"row": [1, 2]}})
+    caliper.show(torch.full((4, 8), math.nan, device=device), "empty")
+    # The first point has no finite coordinate and the second one has no finite value.
+    z = torch.tensor([[math.nan, math.inf], [1.0, 2.0], [3.0, 5.0]], device=device)
+    caliper.points(z, torch.tensor([4.0, -math.inf, 6.0], device=device), name="points")
+    _flush()
+    stats = {name: s.tolist() for name, _, _, _, s, _ in fake.published}
+    assert stats["heatmap"][:2] == stats["mosaic"][:2] == stats["zoom"][:2] == [2, 30]
+    assert all(math.isnan(end) for end in stats["empty"][:2])
+    assert stats["points"] == [4, 6, 1, 3, 2, 5, 0, 0]
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_mosaic_and_rgb_payloads(fake, device):
     x = torch.randn(5, 3, 6, device=device)
     caliper.show(x, "mo")

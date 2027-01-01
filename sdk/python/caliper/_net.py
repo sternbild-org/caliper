@@ -1448,13 +1448,13 @@ class _Producer:
 
 
 def host_stats(kind: int, data, aux) -> list:
-    """The stats of a snapshot from its payload as sent (NaN left out, NaN when
-    nothing is left), as caliper._netio computes them: heatmap [min, max];
+    """The stats of a snapshot from the finite values of its payload as sent (NaN
+    when none is finite), as caliper._netio computes them: heatmap [min, max];
     points [aux min, aux max, x min, x max, y min, y max, z min, z max]."""
     import numpy as np
 
     def rng(a):
-        a = a[~np.isnan(a)] if a.size else a
+        a = a[np.isfinite(a)]
         return [float(a.min()), float(a.max())] if a.size else [float("nan")] * 2
     if kind == KIND_HEATMAP:
         return rng(data.reshape(-1))

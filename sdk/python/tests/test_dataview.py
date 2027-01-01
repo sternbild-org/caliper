@@ -18,6 +18,7 @@ import torch.nn.functional as F
 import caliper
 from caliper import _dataview as dv
 from caliper import _wire as w
+from caliper._convert import finite_range
 from caliper._dataview import DataViewError, Offer, SourceSpec
 from conftest import DEVICES, requires_mps
 
@@ -878,7 +879,7 @@ def test_import_does_not_import_torch():
 
 def test_a_data_call_hands_the_routes_no_tensor_that_requires_grad():
     # caliper.watch's grouped views carry module outputs and weights, which require grad. The
-    # range of a pooled heatmap is an aminmax(out=...), which autograd refuses: inside the forward
+    # range of a pooled heatmap goes into an out= tensor, which autograd refuses: inside the forward
     # hook it stopped training as soon as a viewer subscribed to such a view.
     w = torch.nn.Parameter(torch.randn(600, 4))
     reg = dv.Registry()
@@ -889,4 +890,4 @@ def test_a_data_call_hands_the_routes_no_tensor_that_requires_grad():
         t = call.tensor()
         assert t is not None and not t.requires_grad
         lo, hi = torch.zeros(()), torch.zeros(())
-        torch.aminmax(t, out=(lo, hi))            # what finish() does for a pooled heatmap
+        finite_range(t, lo, hi)                   # what finish() does for a pooled heatmap
