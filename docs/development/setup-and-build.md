@@ -317,7 +317,10 @@ Caliper JS assets and graphics-layer shaders use dedicated generator scripts so 
 After a dependency update in `tools/boundaries/web/`, run `node tools/boundaries/web/lock.mjs` from the repository root.
 This removes personal links from package metadata and keeps the integrity data for `npm ci`.
 
-The root npm workspace builds Caliper JS before Caliper Web because the viewer page needs the element bundle.
+The root npm workspace builds Caliper JS before Caliper Web.
+The pages use the [package entry points](caliper-js-package.md#entry-points) and the viewer loads the element bundle beside `index.html`.
+The registry supplies the environment names for the Web tests in `web/env.gen.ts`.
+Add `web` to the `bindings` list in `registry/env.toml` for each name that these tests need.
 Run `npm ci` at the repository root to install the shared tools from one lock file.
 Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.
 Use `npm run build -w web` to assemble the pages with those bundles.

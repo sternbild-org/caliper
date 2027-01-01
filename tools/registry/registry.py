@@ -72,6 +72,7 @@ if __package__:
         render_env_header,
         render_env_python,
         render_env_ts,
+        render_env_web,
     )
 else:
     from registry_env_binding import (
@@ -85,6 +86,7 @@ else:
         render_env_header,
         render_env_python,
         render_env_ts,
+        render_env_web,
     )
 
 if __package__:
@@ -918,7 +920,7 @@ def validate_env(data: dict[str, Any]) -> None:
 
         # Only names that standalone tools use need a binding outside the product libraries.
         bindings = entry.get("bindings", [])
-        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell") for item in bindings):
+        if not isinstance(bindings, list) or any(item not in ("cmake", "python", "shell", "web") for item in bindings):
             raise ValueError(f"{ctx}.bindings must be a list of supported tool bindings")
 
         if "config" in entry:
@@ -3199,6 +3201,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=ENV_HEADER_REL, render=render_env_header),
             FullTarget(rel=ENV_PYTHON_REL, render=render_env_python),
             FullTarget(rel=ENV_TS_REL, render=render_env_ts),
+            FullTarget(rel="web/env.gen.ts", render=render_env_web),
             FullTarget(rel="tools/sanitizers/env.gen.zsh", render=render_env_shell),
             FullTarget(rel="tools/registry/env_gen.py", render=render_env_tools),
             FullTarget(rel="cmake/caliper_env.gen.cmake", render=render_env_cmake),

@@ -18,8 +18,6 @@
       "ignoreFiles": ["devices.gen.ts"]
     },
     "web": {
-      // web/build.mjs copies the bundles of @caliper/view directly from the build directory.
-      "ignoreDependencies": ["@caliper/view"],
       "entry": ["src/page/main.ts", "src/blueprint/main.ts", "test/*.node.ts", "wasm/test/*.mjs", "check-results.mjs"],
       "project": ["src/**/*.ts", "test/**/*.ts", "wasm/test/*.mjs", "*.mjs", "*.ts"]
     }

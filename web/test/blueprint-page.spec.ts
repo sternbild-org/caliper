@@ -9,7 +9,7 @@ import {
 import { inUnits } from './page-units.js';
 import { instrumentList } from './command-results.js';
 import { REPO, shotPath } from '../../tests/support/browser/util.js';
-import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
+import { HOUSE_PIGMENTS, TOKENS } from '@caliper/view/colors';
 
 const DASHBOARD = {
   caliper_blueprint: 4,

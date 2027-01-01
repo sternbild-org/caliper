@@ -35,7 +35,7 @@ The layers of [System Architecture](system-architecture.md#layers) decide where 
 - **OS conditions.** New shared code adds no OS conditions, and every change builds on macOS and on Windows.
 - **C++ includes.** [Header and Source](source-file-structure.md#header-and-source) gives the include rules of a file: the order, the path of a project header, forward declarations and the headers that a layer allows.
 - **Python imports.** Only modules in `caliper.agent` can import that package or its modules. The interpretation package `caliper.interp` sits above the base modules of Caliper Py. It can import them, but they cannot import it. The base includes `caliper/__init__.py` and all modules outside these two packages. These rules keep optional dependencies out of base imports.
-- **TypeScript imports.** Caliper Web can import Caliper JS. The restriction applies to all of `sdk/js/` because the elements also run in notebooks and standalone pages. No module there can import from `web/`, even for types.
+- **TypeScript imports.** Caliper Web imports Caliper JS by the package name and an entry point in the `exports` map of `sdk/js/package.json`. A relative path can reach a private file, thus the check rejects it even for types. No file in `sdk/js/` can import from `web/` because the elements also run in notebooks and standalone pages.
 
 ### Current Build Boundaries
 
@@ -180,6 +180,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/env.toml` | `src/protocol/env_gen.h` |
 | `registry/env.toml` | `sdk/python/caliper/_env_gen.py` |
 | `registry/env.toml` | `sdk/js/env.gen.ts` |
+| `registry/env.toml` | `web/env.gen.ts` |
 | `registry/env.toml` | `cmake/caliper_env.gen.cmake` |
 | `registry/env.toml` | `tools/registry/env_gen.py` |
 | `registry/env.toml` | `tools/sanitizers/env.gen.zsh` |

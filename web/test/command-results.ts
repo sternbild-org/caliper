@@ -1,7 +1,7 @@
 // The command answers that the mock app gives. blueprint-commands.node.ts checks each one
 // against the result schema in the command table.
 
-import type { CommandEvent, Commands } from '../../sdk/js/commands.gen.js';
+import type { CommandEvent, Commands } from '@caliper/view/protocol';
 
 export type Json = Record<string, any>;
 

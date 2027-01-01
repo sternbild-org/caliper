@@ -5,7 +5,7 @@
 
 import { test as base, type Page, type WebSocketRoute } from '@playwright/test';
 import path from 'node:path';
-import { CLOSE, STREAM_PATH } from '../../sdk/js/protocol/messages.js';
+import { CLOSE, STREAM_PATH } from '@caliper/view/protocol';
 import { HAVE_PYTHON, startProducer, type Producer } from '../../tests/support/browser/producer.js';
 import { drawn, expect, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 
