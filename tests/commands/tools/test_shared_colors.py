@@ -1,16 +1,17 @@
 """Tests for tools/colors/shared_colors.py."""
 
+import re
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[3] / "tools"
-REPO = HERE.parent
-sys.path.insert(0, str(HERE / "colors"))
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
 
-import shared_colors  # noqa: E402
+from tools.boundaries import native_source  # noqa: E402
+from tools.colors import shared_colors  # noqa: E402
 
 
 def stage_managed_tree(dst_root: Path) -> None:
@@ -30,6 +31,18 @@ class SharedColorsTest(unittest.TestCase):
     def test_repository_matches_source(self):
         self.assertEqual(shared_colors.check_files(REPO), [])
         self.assertEqual(shared_colors.main(["--root", str(REPO), "--check"]), 0)
+
+    def test_ui_colormap_names_match_shared_ids(self):
+        source = REPO / "src/runtime/interface_engine/ui_colormap.cpp"
+        text = native_source.strip_comments(source.read_text(encoding="utf-8"))
+        names = re.search(r"\bkUiColormapNames\[\]\s*=\s*\{([^}]*)\}", text)
+        if names is None:
+            self.fail("Missing kUiColormapNames declaration")
+        entries = shared_colors.load_definitions(REPO)["colormaps"]["entries"]
+        self.assertEqual(
+            [(entry["id"], entry["name"]) for entry in entries],
+            list(enumerate(native_source.STRING_LITERAL.findall(names[1]))),
+        )
 
     def test_write_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
