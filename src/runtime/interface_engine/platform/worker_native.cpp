@@ -140,6 +140,7 @@ private:
     std::future<void> thread_;
     UiImageTexturePool images_;
     std::map<ImTextureData*, ImTextureData*> bindings_;
+    FrameTextures scene_textures_;
     std::string id_;
     UiFrameLimits limits_;
     UiClock::Clock::time_point start_;
@@ -339,6 +340,7 @@ void LiveWorker::cancel(std::exception_ptr failure) {
     candidate_ = {};
     uploads_ = {};
     bindings_.clear();
+    scene_textures_.clear();
     images_.discard_pending();
     images_.begin_frame();
     scan_.clear();
@@ -455,6 +457,7 @@ void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport
     }
     images_.begin_frame();
     bindings_.clear();
+    scene_textures_.clear();
     input_.begin(*parent.imgui, piece);
     dismissal_ = input_.dismissal();
     job.service.prepare(piece, images_.source_texture_bank(), provider_ ? provider_->key_mask_readback_bytes() : 0);
@@ -575,7 +578,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
                 auto it = bindings_.find(command.TexRef._TexData);
                 if (it != bindings_.end()) command.TexRef = it->second->GetTexRef();
             }
-        pixels.capture(job.body, job.min, &display);
+        pixels.capture(job.body, job.min, &display, scene_textures_);
     }
     if (!pixels.valid() || ((placement || new_source) && (!job.body_visible || !pixels.cacheable()))) {
         reject();
@@ -943,7 +946,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
             if (generation->phase != Generation::Idle) phase = Generation::Drawing;
         }
         if (phase == Generation::Drawing) {
-            UiPieceService::Renderer renderer{provider_, images_, display, bindings_};
+            UiPieceService::Renderer renderer{provider_, images_, display, bindings_, scene_textures_};
             // A draw posts one renderer request for each scene or texture
             // call. Serve them in this frame while the draw runs, and take a
             // finished draw in the same frame. The display time for one draw,
@@ -1019,6 +1022,8 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
                 waited = true;
                 if (!more) break;
             }
+            // A request can close its own piece. Its textures arrive after that close.
+            if (generation != worker_) scene_textures_.clear();
             const auto elapsed = std::max(Wait::duration::zero(), wait_now() - entered);
             const auto elapsed_ms = std::chrono::duration<double, std::milli>(elapsed);
             if (elapsed_ms.count() > 0.0) {

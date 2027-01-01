@@ -3,6 +3,7 @@
 
 #include "runtime/embed/embed_core.h"
 #include "runtime/embed/render_stats.h"
+#include "runtime/interface_engine/ui_panel_surface.h"
 #include "runtime/live/live_panel_chrome.h"
 #include "runtime/live/live_panel_events.h"
 #include "runtime/live/live_panel_gesture.h"
@@ -98,9 +99,8 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         sc->poll();
         char tel[160], line[320];
         telemetry(tel, sizeof tel, S, v);
-        const SceneCost& k = sc->cost();
-        std::snprintf(line, sizeof line, "scene %s  compile %.3f ms  submit %.3f ms  %s", tel, k.compile_ms,
-                      k.submit_ms, sc->camera_text().c_str());
+        std::snprintf(line, sizeof line, "scene %s  submit %.3f ms  %s", tel, sc->cost().submit_ms,
+                      sc->camera_text().c_str());
         debug_line(core, line);
     }
     if (!sc) {
@@ -167,6 +167,18 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         }
     }
 
+    // A right click that does not drag offers the scene's cameras to look through.
+    if (released && !g.moved && g.button == ImGuiMouseButton_Right && hovered) ImGui::OpenPopup("##caliper.scene.cameras");
+    if (ImGui::BeginPopup("##caliper.scene.cameras")) {
+        if (ImGui::MenuItem("Orbit", nullptr, sc->looking_through().empty())) sc->look_through("", nullptr);
+        const std::vector<std::string> cams = sc->cameras();
+        if (cams.empty()) ImGui::TextDisabled("No camera to look through");
+        for (const std::string& c : cams)
+            if (ImGui::MenuItem(("Look through " + c).c_str(), nullptr, sc->looking_through() == c))
+                sc->look_through(c, nullptr);
+        ImGui::EndPopup();
+    }
+
     // ---- GPU: compile and submit when something changed (S->paused freezes the view: the
     // source holds its messages, so nothing changes but the camera)
     const uint32_t clear = ImGui::GetColorU32(ImGuiCol_WindowBg) | 0xff000000u;
@@ -179,7 +191,13 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
     v.set_target_size((int)sc->width(), (int)sc->height());
     v.set_target_count(sc->target_creates());
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    draw_scene_image(*sc, *dl, p0, ImVec2(p0.x + avail.x, p0.y + avail.y));
+    const ImVec2 end(p0.x + avail.x, p0.y + avail.y);
+    if (sc->waiting_for_frame()) {
+        caliper_ui::draw_scene_wait(dl, p0, end, {}, sc->compiling());
+        ImGui::End();
+        return;
+    }
+    draw_scene_image(*sc, *dl, p0, end);
     std::string bar_text;   // where the bar is, for the UI driver's `where` and the module's geometry
     v.set_scale_bar({}, {});
     std::vector<caliper_host::LabelRect> keep_clear;   // the view's own texts, which no label covers
@@ -289,18 +307,6 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         dl->PushClipRect(p0, ImVec2(p0.x + avail.x, p0.y + avail.y), true);
         caliper_live_views::draw_scene_overlays(in);
         dl->PopClipRect();
-    }
-
-    // A right click that does not drag offers the scene's cameras to look through.
-    if (released && !g.moved && g.button == ImGuiMouseButton_Right && hovered) ImGui::OpenPopup("##caliper.scene.cameras");
-    if (ImGui::BeginPopup("##caliper.scene.cameras")) {
-        if (ImGui::MenuItem("Orbit", nullptr, sc->looking_through().empty())) sc->look_through("", nullptr);
-        const std::vector<std::string> cams = sc->cameras();
-        if (cams.empty()) ImGui::TextDisabled("No camera to look through");
-        for (const std::string& c : cams)
-            if (ImGui::MenuItem(("Look through " + c).c_str(), nullptr, sc->looking_through() == c))
-                sc->look_through(c, nullptr);
-        ImGui::EndPopup();
     }
 
     v.report_scene(p0, avail, sc->camera_text() + bar_text);

@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -395,6 +396,23 @@ TEST_CASE("LatestWins") {
     const auto trace = b.calls.trace();
     CHECK(trace.translations == expected);
     CHECK(trace.programs == expected);
+}
+
+TEST_CASE("A compiler exception refuses one request and leaves the worker ready") {
+    cd::SceneCompiler compiler({});
+    auto bad = compiler.request("bad", [](const auto&) -> cd::SceneResult {
+        throw std::runtime_error("Invalid entry point.");
+    });
+    REQUIRE(bad);
+    bad->wait();
+    REQUIRE(bad->result());
+    CHECK(bad->result()->error.code == cb::programs::kProgramLayerRefused);
+    CHECK(bad->result()->error.message == "Invalid entry point.");
+    auto good = compiler.request("good", [](const auto&) { return cd::SceneResult{}; });
+    REQUIRE(good);
+    good->wait();
+    REQUIRE(good->result());
+    CHECK(good->result()->error.ok());
 }
 
 TEST_CASE("LossAndJoin") {

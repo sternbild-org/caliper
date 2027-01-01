@@ -434,6 +434,7 @@ struct UiSceneSourceLines {
 };
 
 struct UiSceneInput {
+    bool waiting = false;
     UiCanvasInput canvas;
     std::optional<UiPickData> pick;
     std::optional<UiPickData> hover_pick;

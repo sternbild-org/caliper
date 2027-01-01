@@ -466,7 +466,11 @@ public:
     // The frame owns the service and each handle. Backends of one device can share a service.
     virtual const void* compile_device() const { return nullptr; }
     virtual std::shared_ptr<ProgramFactory> program_factory() const { return {}; }
-    std::shared_ptr<CompileService> compiler;
+    struct SceneDevice {
+        std::shared_ptr<CompileService> compiler;
+        bool interactive = false;
+    };
+    std::shared_ptr<SceneDevice> scenes = std::make_shared<SceneDevice>();
     Program adopt(const PreparedProgram&);
     Pipeline adopt(Program, const PreparedPipeline&);
 

@@ -185,6 +185,7 @@ struct PointsScene::Pieces {
     };
     std::unique_ptr<Wait> wait;
     float size = 0.0f;     // logical pixels of a point's side
+    bool compiling = false;
     bool failed = false;   // the last frame could not draw
 };
 
@@ -305,9 +306,17 @@ bool PointsScene::drew_pieces() const {
 #endif
 }
 
+bool PointsScene::compiling() const {
+#if defined(CALIPER_POINTS_PIECES)
+    return pieces_ && pieces_->compiling;
+#else
+    return false;
+#endif
+}
+
 bool PointsScene::pending() const {
 #if defined(CALIPER_POINTS_PIECES)
-    return pieces_ && pieces_->wait != nullptr;
+    return pieces_ && (pieces_->wait != nullptr || pieces_->compiling);
 #else
     return false;
 #endif
@@ -434,7 +443,7 @@ void PointsScene::add_rows(const PointsArrays& a, bool selection, bool dimmed, c
     P.size = look.size_px > 0 ? look.size_px : default_point_size(a.count);
 }
 
-bool PointsScene::render_pieces(float pixel_scale, uint32_t clear_rgba, gfx::Serial* serial, std::string* why) {
+bool PointsScene::prepare_pieces(std::string* why) {
     if (!pieces_) set_pieces(PointsArrays{}, nullptr, PointsLook{});
     Pieces& P = *pieces_;
     if (!P.piece) {
@@ -458,6 +467,7 @@ bool PointsScene::render_pieces(float pixel_scale, uint32_t clear_rgba, gfx::Ser
         }
     }
     if (P.failed) return false;
+    P.compiling = false;
     // A frame requires every piece runtime to be ready.
     const bool webgpu = std::strcmp(gfx_.caps().backend, "webgpu") == 0 || std::strcmp(gfx_.caps().backend, "dawn") == 0;
     for (size_t i = 0; i < P.active; ++i) {
@@ -471,7 +481,11 @@ bool PointsScene::render_pieces(float pixel_scale, uint32_t clear_rgba, gfx::Ser
             const cd::Verdict v = pr.runtime->install(*P.piece, inst, (1u << 24) + uint32_t(i));
             if (!v.ok() && why) *why = "points@1: " + v.code + " " + v.message;
         }
-        if (!pr.given) {
+        if (!pr.runtime->poll_install()) {
+            P.compiling = true;
+            continue;
+        }
+        if (!pr.given && pr.runtime->status().state != cd::DrawState::refused) {
             cd::ResourceVersion version;
             version.resource = "points";
             version.step = int64_t(P.generation);
@@ -494,6 +508,11 @@ bool PointsScene::render_pieces(float pixel_scale, uint32_t clear_rgba, gfx::Ser
             return false;
         }
     }
+    return true;
+}
+
+bool PointsScene::render_pieces(float pixel_scale, uint32_t clear_rgba, gfx::Serial* serial, std::string* why) {
+    Pieces& P = *pieces_;
     tree_.update();
     // The frame: the clear, then each program's passes in their own submits.
     gfx::RenderTarget target;
@@ -652,6 +671,13 @@ bool PointsScene::render(uint32_t width, uint32_t height, float pixel_scale, uin
                          std::string* why) {
     if (serial) *serial = 0;
     if (width == 0 || height == 0) return true;
+#if defined(CALIPER_POINTS_PIECES)
+    if (!prepare_pieces(why)) {
+        if (why && why->empty()) *why = "scene.piece_input: " + error_ + " " + error_detail_;
+        return false;
+    }
+    if (pending()) return true;
+#endif
     const bool depth = dims_ == 3;
     if (!color_ || width != width_ || height != height_ || bool(depth_) != depth) {
         if (color_) gfx_.release(color_);
@@ -694,6 +720,10 @@ bool PointsScene::render(uint32_t width, uint32_t height, float pixel_scale, uin
 uint64_t PointsScene::imgui_texture() const { return color_ ? gfx_.imgui_texture_id(color_) : 0; }
 
 bool PointsScene::read_pixels(std::vector<uint8_t>* rgba, std::string* why) {
+    if (compiling()) {
+        if (why) *why = "Compiling shaders";
+        return false;
+    }
     if (!color_) {
         if (why) *why = "no render target yet";
         return false;

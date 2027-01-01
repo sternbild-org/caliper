@@ -2003,6 +2003,8 @@ struct ProgramHost {
 std::vector<caliper_builder::ProgramStatus> drawn_items(const caliper_draw::DrawHost& host) {
     std::vector<caliper_builder::ProgramStatus> out;
     for (const auto& [id, s] : host.status()) {
+        // A release from review has no draw report yet. The pin supplies the limits.
+        if (s.state == caliper_draw::DrawState::waiting) continue;
         caliper_builder::ProgramStatus st;
         st.id = id;
         st.kind = "piece";
@@ -5048,7 +5050,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     has_programs = true;
                     const auto ds = draw_statuses.find(p.id);
                     if (ds == draw_statuses.end()) continue;
-                    if (ds->second.frames > 0) scene_drawn = true;
+                    if (ds->second.frames > 0 || ds->second.state == caliper_draw::DrawState::stopped ||
+                        ds->second.resource_step >= 0) scene_drawn = true;
                     if (ds->second.state == caliper_draw::DrawState::compiled ||
                         ds->second.state == caliper_draw::DrawState::running)
                         scene_compiled = true;
@@ -5067,7 +5070,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 PanelProgress p = panel_progress_from_json(run_prog, run_elapsed, !empty_or_placeholder);
                 if (p.active) e.view.progress = std::move(p);
             }
-            if (!e.view.progress && waiting_first_frame) {
+            // The scene draws its own wait until the first revision has all its results.
+            const auto* view = has_programs ? scene_view_of(lp.id) : nullptr;
+            if (view && view->compiling()) e.view.progress.reset();
+            else if (!e.view.progress && waiting_first_frame) {
                 PanelProgress p;
                 p.active = true;
                 if (!refused_msg.empty()) {

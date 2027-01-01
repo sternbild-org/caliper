@@ -458,7 +458,7 @@ public:
     }
 
     ~VulkanBackend() override {
-        compiler.reset();
+        scenes.reset();
         const auto& d = *objects_->device;
         const VkResult result = d.vk.vkDeviceWaitIdle(d.device);
         if (result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST) {
@@ -790,7 +790,7 @@ private:
 
     void record_failure(VkResult result, const char* operation) {
         if (failure_ == VK_ERROR_DEVICE_LOST) return;
-        if (result == VK_ERROR_DEVICE_LOST && compiler) compiler->device_lost();
+        if (result == VK_ERROR_DEVICE_LOST && scenes && scenes->compiler) scenes->compiler->device_lost();
         failure_ = result;
         failure_message_ = result_message(operation, result);
         if (result == VK_ERROR_DEVICE_LOST)

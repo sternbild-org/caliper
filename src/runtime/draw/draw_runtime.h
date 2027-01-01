@@ -100,6 +100,11 @@ struct Instance {
     // has no time-based stop; a workspace or inline piece warns, and stops on the hang guard. A
     // caller that does not know the origin keeps the default, and thus the guards.
     caliper_builder::blueprint::PieceFrom from = caliper_builder::blueprint::PieceFrom::workspace;
+    // The panel and its installed slots share parameter references for this revision only.
+    std::shared_ptr<struct PanelInputs> inputs;
+
+    struct BufferSource { std::string program, resource; };
+    std::optional<BufferSource> buffer_source(const std::string& input) const;
 };
 
 // One version of a published resource: the bytes of a RESOURCE message, or
@@ -267,6 +272,13 @@ public:
     // target, which the scene view gives out. A program that is installed
     // again replaces this one and starts with zeroed buffers.
     Verdict install(const caliper_builder::blueprint::Piece& piece, const Instance& instance, std::uint32_t pick_id);
+#if defined(CALIPER_SCENE_COMPILER)
+    // Prepare the private result without a slot or the resources of a view.
+    static std::shared_ptr<class SceneCompile> request_shape(caliper_gfx::Backend& backend,
+                                                             const caliper_builder::blueprint::Piece& piece);
+#endif
+    // Interactive installs return to the frame until the complete set of passes is available.
+    bool poll_install();
     // Releases every object of the program.
     void remove();
 
@@ -279,6 +291,9 @@ public:
     std::uint64_t resource_uploads() const;
     // Uploads needed by the displayed version, excluding background history uploads.
     std::uint64_t presentation_uploads() const;
+
+    // A version or a refusal ends the wait for that slot. A stopped or refused program needs no input.
+    bool waiting_for_resources() const;
 
     // Records the program's passes of one frame into frames that it appends to
     // `frames`: one frame, or one for each pass while it measures its passes.
@@ -361,6 +376,10 @@ public:
     const Impl& internals() const { return *impl_; }
 
 private:
+    Verdict begin_install(const caliper_builder::blueprint::Piece&, const Instance&, std::uint32_t pick_id,
+                          bool prepare_only);
+    Verdict install_resources();
+    Verdict refuse_install(Verdict);
     std::unique_ptr<Impl> impl_;
 };
 

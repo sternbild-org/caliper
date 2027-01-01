@@ -10,6 +10,7 @@
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
 #include "runtime/interface_engine/ui_vm.h"
+#include "runtime/ui/frame_textures.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
@@ -490,7 +491,7 @@ bool UiPieceFrame::finish(ImGuiContext* destination, UiPieceReplay* frame) {
     ImGui::End();
     if (frame) {
         ImGui::Render();
-        frame->capture(child_win, content_min, destination);
+        frame->capture(child_win, content_min, destination, frame_textures());
         return frame->cacheable() && content.visible(*ImGui::GetDrawData());
     }
     ImGui::EndFrame();

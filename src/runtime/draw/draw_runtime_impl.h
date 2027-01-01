@@ -26,6 +26,8 @@ struct DrawRuntime::Impl {
 
     // ---- the installed program
     bool installed = false;
+    std::shared_ptr<class SceneCompile> compile;
+    bool compiling = false;
     caliper_builder::blueprint::Piece piece;
     Instance instance;
     std::uint32_t pick_id = 0;
@@ -51,7 +53,8 @@ struct DrawRuntime::Impl {
         caliper_gfx::Buffer buffer;                  // buffers: grown up to declared_bytes
         std::uint64_t capacity = 0;
         caliper_gfx::Texture tex;                    // textures
-        bool has_version = false;
+        bool awaiting_version = true;               // no answer yet from the source
+        bool has_version = false;                    // only an accepted version can draw
         std::int64_t step = -1;                      // the version that the next frame shows
         std::uint32_t count = 0;
         // The number of that version among all that set_resource() took, which differs for a

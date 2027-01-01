@@ -440,7 +440,7 @@ public:
     // after that submit on the same queue completes when the driver ends the work, and its
     // handler releases them. The GPU cannot be stopped; the destroying thread only stops waiting.
     ~MetalBackend() override {
-        compiler.reset();
+        scenes.reset();
         if (!reap_) {
             if (!inflight_.empty()) [inflight_.back().cb waitUntilCompleted];
             return;

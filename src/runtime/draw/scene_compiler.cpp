@@ -2,11 +2,14 @@
 #include "runtime/draw/scene_compiler.h"
 
 #include "compute/programs/sandbox.h"
+#include "gpu/shaders/generated/programs.h"
 #include "protocol/base/load_log.h"
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
+#include <exception>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -33,10 +36,14 @@ struct SceneCompile::State {
     std::mutex mutex;
     std::condition_variable changed;
     std::shared_ptr<const SceneResult> ready;
+    std::vector<std::weak_ptr<std::atomic_bool>> checks;
 
     void publish(std::shared_ptr<const SceneResult> result) {
         std::lock_guard lock(mutex);
         ready = std::move(result);
+        for (const auto& check : checks)
+            if (auto signal = check.lock()) signal->store(true);
+        checks.clear();
         changed.notify_all();
     }
 };
@@ -51,6 +58,32 @@ void SceneCompile::wait() const {
     state_->changed.wait(lock, [&] { return bool(state_->ready); });
 }
 
+thread_local SceneCheck* SceneCheck::current_ = nullptr;
+
+SceneCheck::Scope::Scope(SceneCheck& check) : previous_(current_) {
+    current_ = &check;
+    check.waiting_ = false;
+}
+
+SceneCheck::Scope::~Scope() { current_ = previous_; }
+
+bool SceneCheck::pending() { return current_ && current_->waiting_; }
+
+void SceneCheck::prepare(const SceneTicket& ticket, bool interactive) {
+    if (!current_) {
+        if (!interactive) ticket->wait();
+        return;
+    }
+    current_->pins_.insert(ticket);
+    // A single completion wakes the read. The next turn checks every required program again.
+    if (current_->waiting_) return;
+    auto& state = *ticket->state_;
+    std::lock_guard lock(state.mutex);
+    if (state.ready) return;
+    current_->waiting_ = true;
+    state.checks.push_back(current_->ready_);
+}
+
 struct SceneCompiler::Impl {
     SceneFactory factory;
     std::function<void()> notify;
@@ -63,6 +96,8 @@ struct SceneCompiler::Impl {
     };
     std::deque<Work> queue;
     std::map<std::string, std::weak_ptr<SceneCompile>> requests;
+    std::once_flag start_shapes, start_selection;
+    std::vector<SceneTicket> shapes, selection;
     std::thread worker;
 
     void run() {
@@ -76,7 +111,14 @@ struct SceneCompiler::Impl {
                 queue.pop_front();
             }
             if (work.ticket.expired()) continue;
-            auto result = std::make_shared<SceneResult>(work.build(factory));
+            auto result = std::make_shared<SceneResult>();
+            try {
+                *result = work.build(factory);
+            } catch (const std::exception& e) {
+                result->error = {caliper_builder::programs::kProgramLayerRefused, e.what(), {}};
+            } catch (...) {
+                result->error = {caliper_builder::programs::kProgramLayerRefused, "The scene compiler failed.", {}};
+            }
             {
                 std::lock_guard lock(mutex);
                 if (stopped) return;
@@ -136,6 +178,51 @@ SceneTicket SceneCompiler::generated(const gfx::ProgramDesc& program) {
     });
 }
 
+bool SceneCompiler::prepare_scene(const std::function<std::vector<SceneTicket>()>& shapes,
+                                  const gfx::ProgramDesc* programs, bool interactive) {
+    auto& m = *impl_;
+    std::call_once(m.start_shapes, [&] { m.shapes = shapes(); });
+    // A view without a generated table needs only the library pieces.
+    if (programs) {
+        std::call_once(m.start_selection, [&] {
+            using gfx::shaders::ProgramId;
+            for (auto id : {ProgramId::key_mask, ProgramId::colormap_texture})
+                m.selection.push_back(generated(programs[std::size_t(id)]));
+        });
+    }
+    auto ready = [interactive](const auto& requests) {
+        for (const auto& ticket : requests) {
+            if (!ticket) continue;
+            SceneCheck::prepare(ticket, interactive);
+            if (!ticket->result()) return false;
+        }
+        return true;
+    };
+    return ready(m.shapes) && (!programs || ready(m.selection));
+}
+
+bool SceneCompute::prepare(gfx::Backend& backend, const gfx::ProgramDesc& desc,
+                           gfx::Program& program, gfx::Pipeline& pipeline) {
+    if (pipeline || !error.empty()) return bool(pipeline);
+    if (!ticket) ticket = scene_compiler(backend)->generated(desc);
+    if (!ticket) {
+        error = "The graphics device closed.";
+        return false;
+    }
+    SceneCheck::prepare(ticket, backend.scenes->interactive);
+    const auto result = ticket->result();
+    if (!result) return false;
+    if (!result->error.ok()) {
+        error = result->error.message.empty() ? result->error.code : result->error.message;
+        return false;
+    }
+    const auto& pass = result->passes.front();
+    program = backend.adopt(pass.program);
+    if (program) pipeline = backend.adopt(program, pass.pipelines[0]);
+    if (!pipeline) error = backend.last_error();
+    return bool(pipeline);
+}
+
 void SceneCompiler::device_lost() {
     auto& m = *impl_;
     std::lock_guard lock(m.mutex);
@@ -154,8 +241,13 @@ void SceneCompiler::join() {
     if (impl_->worker.joinable()) impl_->worker.join();
 }
 
+SceneCompiler* draw_compiler(gfx::Backend& backend) {
+    if (!backend.scenes->compiler && std::strcmp(backend.caps().backend, "recording") == 0) return nullptr;
+    return scene_compiler(backend);
+}
+
 SceneCompiler* scene_compiler(gfx::Backend& backend) {
-    if (backend.compiler) return static_cast<SceneCompiler*>(backend.compiler.get());
+    if (backend.scenes->compiler) return static_cast<SceneCompiler*>(backend.scenes->compiler.get());
     const auto device = backend.compile_device();
     if (!device) return nullptr;
     static std::mutex mutex;
@@ -171,7 +263,7 @@ SceneCompiler* scene_compiler(gfx::Backend& backend) {
         service = std::make_shared<SceneCompiler>(scene_compile_factory(backend));
         weak = service;
     }
-    backend.compiler = service;
+    backend.scenes->compiler = service;
     return service.get();
 }
 
