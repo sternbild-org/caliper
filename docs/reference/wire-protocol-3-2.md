@@ -740,7 +740,7 @@ PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_op
 
 RESOURCE examples include buffers, structures, an empty counted buffer and textures. The files `resource_texture_r8`, `resource_texture_r32` and `resource_texture_wide` cover other formats and an 8,192-texel row. The files `resource_narrow_u8` and `resource_narrow_u16` show narrow elements. The frames `resource_split_0` through `resource_split_2` carry one version. The frames `resource_split_orphan`, `resource_split_short` and `resource_split_differs` are valid alone but fail the sequence rules.
 
-Each codec decodes each frame to the values in its `.json` file and encodes it back to the same bytes. The exception is `scene_update_points_future`, which carries an unknown section. The file `v3_2/invalid/expect.json` gives the reason and close code for each malformed frame and the ERROR code for each invalid message.
+Each codec decodes each frame to the values in its `.json` file and encodes it back to the same bytes. The exception is `scene_update_points_future`, which carries an unknown section. The file `v3_2/invalid/expect.json` gives the reason and close code for each malformed frame and the ERROR code for each invalid message. The file `v3_2/scene_budget.json` lists scene batches with the items that the default budget keeps. Caliper Py and Caliper C++ both send these batches in their tests.
 
 This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four vertices, colored by their values through viridis on the fixed range −4 to 2.
 

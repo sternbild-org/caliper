@@ -52,6 +52,7 @@ struct SceneBatch {
     uint64_t step = 0;
     bool is_static = false;
     caliper_net::Json params = caliper_net::Json::object();
+    caliper_net::Json axes;                    // the payload axis of the items that the budget kept, or null
     std::vector<std::string> names;            // PART_SECTIONS subset present in batch
     std::vector<PackedResource> resources;     // packed piece resources (empty for camera)
 };
