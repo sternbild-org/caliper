@@ -21,7 +21,8 @@ std::string lines(int from, int to, const std::string& prefix = "line ") {
 
 }  // namespace
 
-TEST_CASE("the sidecar applies the blueprint preview format") {
+// test_units.py of the sidecar applies the same cases.
+TEST_CASE("each shared blueprint preview case has the emitted diff") {
     std::ifstream input(CALIPER_TEST_SOURCE_ROOT "/src/core/session/tests/unified_diff.json");
     REQUIRE(input.is_open());
     const auto cases = nlohmann::json::parse(input);
