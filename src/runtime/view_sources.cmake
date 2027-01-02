@@ -151,6 +151,7 @@ set(CALIPER_PANEL_SOURCES
     ${_engine}/ui_imgui_table.cpp
     ${_engine}/ui_imgui_area.cpp
     ${_engine}/ui_imgui_sliders.cpp
+    ${_engine}/ui_slider_drag.cpp
     ${_engine}/ui_imgui_field_row.cpp
     ${_engine}/ui_imgui_flow.cpp
     ${_engine}/ui_text_regions.cpp

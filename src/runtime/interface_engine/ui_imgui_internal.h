@@ -4,6 +4,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_draw_surface.h"
+#include "runtime/interface_engine/ui_frame.h"
 #include "runtime/interface_engine/ui_image_texture_pool.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_area.h"
@@ -17,6 +18,7 @@
 #include "runtime/interface_engine/ui_imgui_table.h"
 #include "runtime/interface_engine/ui_piece_body.h"
 #include "runtime/interface_engine/ui_piece_context_scope.h"
+#include "runtime/interface_engine/ui_slider_drag.h"
 #include "runtime/interface_engine/ui_text_layout.h"
 #include "runtime/interface_engine/ui_text_regions.h"
 #include "runtime/interface_engine/ui_vector.h"
@@ -25,6 +27,7 @@
 #include <imgui_internal.h>
 #include <implot.h>
 #include <implot3d.h>
+#include <nlohmann/json.hpp>
 
 #include <array>
 #include <cstddef>
@@ -32,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -42,24 +46,40 @@ struct ImGuiWindow;
 
 namespace caliper_ui {
 
-// The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
-// cursor. The script passes the value of the shown step until then, and a slider draws and returns the value of the
-// person.
+// Keep the logical edit until the page receives the data for its cursor.
+// The live track draws the number from the complete snapshot throughout.
 class UiSliderEdits {
 public:
-    // Draws a slider at the value of the person while the reply for its cursor is on its way.
+    std::optional<UiSliderFrame> live;
+
     template <class Value, class Draw>
     bool draw_track(ImGuiID id, Value& value, Draw draw) {
         if (const auto edit = edits.find(id); edit != edits.end()) value = static_cast<Value>(edit->second.value);
         const bool changed = draw();
-        if (changed) edits[id] = {static_cast<double>(value)};
+        // A live drag can still be refused or adjusted after this call.
+        if (changed && !(live && live->request.id == id && live->request.sequence))
+            edits[id] = {static_cast<double>(value)};
         return changed;
     }
     void publish() {
         for (auto& [id, edit] : edits) edit.published = true;
     }
+    // The display thread borrows the draw inputs and filtered writes until present returns.
+    struct PageState {
+        const nlohmann::json& input;
+        const std::set<std::string>& reads;
+        const std::vector<UiStateWrite>& writes;
+
+        bool accepts(double shown, double requested) const;
+    };
+    void present(UiSliderDrag& drag, const std::vector<UiCursorWrite>& cursors, const PageState& state);
+    void discard(UiSliderDrag& drag) {
+        if (live) drag.discard(*live);
+        live.reset();
+    }
     // An edit ends with the reply for its cursor, and when something else moves the cursor.
     void next_frame(std::optional<std::int64_t> page_step) {
+        if (live) live->tracks.clear();
         for (auto it = edits.begin(); it != edits.end();) {
             auto& edit = it->second;
             if (!edit.page_step) edit.page_step = page_step;

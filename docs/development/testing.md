@@ -872,6 +872,8 @@ With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also co
 
 The `builder_session` suite checks that `instrument.save` keeps the [guide](../instruments/manifest.md#instrument-guides) of the target manifest after an overwrite. It also checks that a new instrument does not inherit the guide. On macOS and Linux, `caliper_blueprint_instrument_session` checks that the loader reads the guide after a manifest rewrite.
 
+The live scene tests in `caliper_blueprint_runtime_gpu` use the canvas renderer for captures. Its GPU queue orders each scene draw before the canvas reads the texture. A program can report `running` while the draw is still on the queue.
+
 Two environment variables control the entries that need outside tools:
 
 - `CALIPER_BUILDER_TEST_PYTHON` names an interpreter with numpy, pyarrow and the test dependencies of `caliper-agent`. Without it, the cases that run Python are skipped and say so.

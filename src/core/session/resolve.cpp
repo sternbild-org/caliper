@@ -180,6 +180,23 @@ std::uint64_t mix_generation(std::uint64_t h, std::uint64_t g) {
     return z ^ (z >> 31);
 }
 
+// A live tensor and its window use the same retained root. A named run keeps
+// history after detach, but only the provider can say if the view is still live.
+std::optional<StepHistory::Root> frame_root(const blueprint::Blueprint& bp, const Chain& chain,
+                                             const DataSources& sources, std::uint64_t provider) {
+    const auto* history = sources.frame_history();
+    if (!history || !provider || chain.kind != RootKind::served_tensor || chain.catalog_kind != CatalogKind::live ||
+        reads_newest_evaluation(bp, *chain.path.back())) return {};
+    return history->retained_root(chain.catalog);
+}
+
+std::uint64_t root_generation(const blueprint::Blueprint& bp, const Chain& chain, const DataSources& sources) {
+    // The generation probe also registers demand with a live provider.
+    const auto provider = sources.generation(chain.catalog);
+    const auto root = frame_root(bp, chain, sources, provider);
+    return root ? mix_generation(0, root->revision) : provider;
+}
+
 // One step of a chain: its source and its index in the source's transforms,
 // from the root's first step to the bound source's last.
 struct ChainStep {
@@ -466,7 +483,7 @@ public:
             const Chain c = chain_of(data.source);
             bool slot_served = false;
             Error err = fill(*panel, data, &slot_served);
-            if (err && slot_served) data.generation = sources_->generation(c.catalog);
+            if (err && slot_served) data.generation = root_generation(blueprint_, c, *sources_);
             const bool absent = source_absent(err);
             const bool on_demand = optional_unavailable && !c.error && caliper::is_on_demand_catalog(c.catalog) &&
                                    (!err || absent);
@@ -807,7 +824,7 @@ private:
 
     std::uint64_t served_generation(const Chain& chain) const {
         if (!sources_ || chain.kind != RootKind::served_tensor) return 0;
-        return sources_->generation(chain.catalog);
+        return root_generation(blueprint_, chain, *sources_);
     }
 
     // The error of a served root as its panel states it.
@@ -839,8 +856,15 @@ private:
         // A cache entry is used only when it was computed from the generation of the data that this
         // read sees: inside a drawn frame, the frame's set of copies or the read the frame keeps.
         std::optional<ServedData> read;
-        if (sources_->frame_keeps_reads(chain.catalog)) read = sources_->read(chain.catalog, request);
-        const std::uint64_t now = read ? (read->error ? 0 : read->generation) : sources_->generation(chain.catalog);
+        const auto provider = sources_->generation(chain.catalog);
+        const auto retained = frame_root(blueprint_, chain, *sources_, provider);
+        if (retained) {
+            read.emplace();
+            read->tensor = retained->value;
+            read->step = retained->step;
+            read->generation = mix_generation(0, retained->revision);
+        } else if (sources_->frame_keeps_reads(chain.catalog)) read = sources_->read(chain.catalog, request);
+        const std::uint64_t now = read ? (read->error ? 0 : read->generation) : provider;
         if (cached_form && now != 0 &&
             sources_->find_cached(key, now, &out->tensor, &out->snapshot_step, &out->evaluation_id,
                                   &out->parent_evaluation)) {
@@ -849,6 +873,9 @@ private:
         }
         ServedData data = read ? std::move(*read) : sources_->read(chain.catalog, request);
         if (data.error) return source_error(chain, std::move(data.error));
+        if (!retained && data.step && chain.catalog_kind == CatalogKind::live && sources_->frame_history() &&
+            !keeps_no_history(blueprint_, *chain.path.back()) && sources_->frame_history()->arrived_after_read(chain.catalog))
+            return Error(caliper_codes::kResolveWaiting, "The first sample belongs to the next frame.", root.id);
         if (data.tabular || !data.tensor.valid())
             return Error(caliper_codes::kResolveNotATensor,
                          blueprint_.with_own_ids("The served source " + chain.catalog + " gave no tensor."), root.id);
@@ -922,9 +949,13 @@ private:
             // its window keeps the steps of the history.
             ChainContext end = chain_;
             if (chain_.cursor_live && chain.kind == RootKind::served_tensor && sources_ && sources_->get(chain.catalog_kind)) {
-                ServedData copy = sources_->read(chain.catalog, {});
-                if (copy.error.code == caliper_codes::kResolveWaiting) return source_error(chain, std::move(copy.error));
-                if (!copy.error && copy.step) end.cursor_step = *copy.step;
+                if (auto root = frame_root(blueprint_, chain, *sources_, sources_->generation(chain.catalog))) {
+                    end.cursor_step = root->step;
+                } else {
+                    ServedData copy = sources_->read(chain.catalog, {});
+                    if (copy.error.code == caliper_codes::kResolveWaiting) return source_error(chain, std::move(copy.error));
+                    if (!copy.error && copy.step) end.cursor_step = *copy.step;
+                }
             }
             std::vector<TensorTransform> after;
             for (std::size_t i = *window + 1; i < steps.size(); ++i) {
@@ -1309,7 +1340,7 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
         if (!is_served(c.kind)) continue;
         served = true;
         if (panel->primitive == blueprint::Primitive::ui) held.matches(c, chain);
-        generation = mix_generation(generation, sources.generation(c.catalog));
+        generation = mix_generation(generation, root_generation(s, c, sources));
     }
     return panel_mix(served, held.generation(generation), history, chain,
                      reference_versions(s, *panel, bindings, chain, &sources), has_columns);
@@ -1320,7 +1351,14 @@ PanelData resolve_panel(const blueprint::Blueprint& s, std::string_view panel_id
                         const PanelInputReader* reader) {
     try {
         PanelResolver r(s, store, limits, sources, chain, reader);
-        return r.run(panel_id);
+        auto result = r.run(panel_id);
+        if (sources && sources->frame_history() && std::any_of(result.sources.begin(), result.sources.end(),
+            [](const auto& input) { return !input.on_demand && input.state == caliper::SourceState::pending; })) {
+            // The source gate keeps the earlier complete display or shows the loading surface.
+            result.slots.clear();
+            result.entities.clear();
+        }
+        return result;
     } catch (const std::exception& e) {
         PanelData out;
         out.panel = std::string(panel_id);
