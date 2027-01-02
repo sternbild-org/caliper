@@ -103,7 +103,7 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
     caliper_host::AppSession::Options so = caliper_host::app_session_options(cl, hidden_, &refused);
     so.workspace = workspace_dir_;
     if (!refused.empty()) {
-        caliper_host::StderrLine() << "[session] " << refused;
+        caliper_host::StderrLine() << caliper_host::kSessionLogPrefix << refused;
         landing_.log("command script refused", caliper_env::kCommandScript, "needs --hidden");
     }
     // Every page's status bar shows the API's address while it runs.

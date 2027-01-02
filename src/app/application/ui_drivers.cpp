@@ -6,6 +6,7 @@
 #include "app/shell/stderr_line.h"
 #include "protocol/env_gen.h"
 #include "runtime/live/live_ui_driver.h"
+#include "runtime/ui/ui_log.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <backends/imgui_impl_glfw.h>
@@ -23,6 +24,9 @@
 
 namespace caliper_app {
 
+using caliper_host::kUiLogPrefix;
+using caliper_host::StderrLine;
+
 void CaliperApp::start_ui_drivers() {
     // Testing aid: CALIPER_TEST_UI=<script> plays scripted mouse and key
     // input into the live page (live/live_ui_driver.h), only while the
@@ -33,14 +37,14 @@ void CaliperApp::start_ui_drivers() {
             ui_driver_ = std::make_unique<caliper_live::UiDriver>(ui);
             give_ui_driver_blueprint_hooks();
         }
-        else if (*ui) caliper_host::StderrLine() << "[ui] " << caliper_env::kTestUi << " needs --hidden; ignored";
+        else if (*ui) StderrLine() << kUiLogPrefix << caliper_env::kTestUi << " needs --hidden; ignored";
     }
     // The same for the blueprint page (builder/blueprint_ui_driver.h), whose shots
     // go to CALIPER_TEST_BLUEPRINT_UI_SHOTS.
     if (const char* su = std::getenv(caliper_env::kTestBlueprintUi)) {
         const char* dir = std::getenv(caliper_env::kTestBlueprintUiShots);
         if (hidden_ && *su) blueprint_ui_ = std::make_unique<caliper_host::BlueprintUiDriver>(su, dir ? dir : ".");
-        else if (*su) caliper_host::StderrLine() << "[ui] " << caliper_env::kTestBlueprintUi << " needs --hidden; ignored";
+        else if (*su) StderrLine() << kUiLogPrefix << caliper_env::kTestBlueprintUi << " needs --hidden; ignored";
     }
 }
 
@@ -107,10 +111,10 @@ void CaliperApp::feed_blueprint_ui() {
     blueprint_ui_->set_close([this] { request_window_close(); });
     blueprint_ui_->feed(*blueprint_page_, chat_.get());
     if (blueprint_ui_->take_shot_request()) captures_.add(caliper_host::BlueprintUiDriver::kShotTicket, caliper_api::CaptureContent::window);
-    for (const std::string& line : blueprint_ui_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
+    for (const std::string& line : blueprint_ui_->take_log()) StderrLine() << kUiLogPrefix << line;
     if (blueprint_ui_->quit()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
     if (blueprint_ui_->done() && blueprint_ui_->released()) {   // a last click is released first
-        caliper_host::StderrLine() << "[ui] " << (blueprint_ui_->error().empty() ? "done" : "stopped: " + blueprint_ui_->error());
+        StderrLine() << kUiLogPrefix << (blueprint_ui_->error().empty() ? "done" : "stopped: " + blueprint_ui_->error());
         blueprint_ui_.reset();
     }
 }
@@ -161,9 +165,9 @@ bool CaliperApp::scene_panel_ready(const std::string& id) {
 
 void CaliperApp::feed_ui_driver() {
     ui_driver_->feed();
-    for (const std::string& line : ui_driver_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
+    for (const std::string& line : ui_driver_->take_log()) StderrLine() << kUiLogPrefix << line;
     if (ui_driver_->done()) {
-        caliper_host::StderrLine() << "[ui] " << (ui_driver_->error().empty() ? "done" : "stopped");
+        StderrLine() << kUiLogPrefix << (ui_driver_->error().empty() ? "done" : "stopped");
         ui_driver_.reset();
     }
 }

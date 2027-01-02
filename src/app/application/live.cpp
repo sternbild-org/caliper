@@ -673,7 +673,7 @@ void CaliperApp::frame_runner() {
         caliper_builder::Session* s = session_->session();
         if (s) {
             const caliper_builder::Error e = s->catalog().add_provider("runs", runner_->catalog_provider());
-            if (!e.ok()) caliper_host::StderrLine() << "[session] run sources: " << e.message;
+            if (!e.ok()) caliper_host::StderrLine() << caliper_host::kSessionLogPrefix << "run sources: " << e.message;
             s->data_sources().set(caliper_builder::CatalogKind::run, runner_->data_source());
             runner_->set_event_sink(&s->events());
             runner_session_ = s;

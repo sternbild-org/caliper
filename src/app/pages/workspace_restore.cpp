@@ -69,7 +69,7 @@ LastDemo last_demo(const std::string& demo_root) {
 #if CALIPER_WITH_BUILDER
 void remember_demo_workspace(const std::string& id) {
     if (auto ec = caliper_workspace::write_regular(caliper::demo_workspaces_root(), "last-demo", id))
-        caliper_host::StderrLine() << "[session] Could not remember the demo workspace: " << ec.message();
+        StderrLine() << kSessionLogPrefix << "Could not remember the demo workspace: " << ec.message();
 }
 
 #endif
