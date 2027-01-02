@@ -814,7 +814,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         }
     }
     const bool starting = snapshot.displayed && frame && frame->load_state == "starting";
-    const bool restart_failed = frame && frame->load_state == "restart_failed";
+    const bool restart_failed = frame && frame->restart_failed();
     const bool old_run = !frame || (frame->run == accepted.mirror.history().run() &&
         (frame->workspace_generation.empty() || frame->workspace_generation == accepted.mirror.workspace_generation()));
     if (accepted.mirror.blueprint() && (starting ||

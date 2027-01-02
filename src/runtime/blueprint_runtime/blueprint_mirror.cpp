@@ -422,7 +422,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     notices_ = f.notices;
     load_reason_ = f.load_reason;
     // The requested run ended before the app attached to it. Without a reason it ended with no error.
-    load_state_ = f.load_state != "restart_failed" ? f.load_state : load_reason_.empty() ? "exited" : "failed";
+    load_state_ = !f.restart_failed() ? f.load_state : load_reason_.empty() ? "exited" : "failed";
     load_shaders_ = f.load_shaders;
     readout_ = f.readout;
     // Preserve the local values of a viewer. Apply a pick first, because its `select`

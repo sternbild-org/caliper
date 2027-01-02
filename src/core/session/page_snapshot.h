@@ -130,6 +130,11 @@ struct PageFrame {
     // person's windows get it, because it names the script's process.
     std::string run_attachment;
     nlohmann::json progress;             // RunControl::progress_state(), null when none
+    // A requested run can end before attachment. This marker releases the
+    // previous run in both page hosts, even when no failure reason exists.
+    static constexpr char kRestartFailed[] = "restart_failed";
+    bool restart_failed() const { return load_state == kRestartFailed; }
+
     // What the loading surfaces of the app's page read besides run_state (src/runtime/loading/workspace_loading.h):
     // the state of the run that the page waits for (awaited_run(), or the state that Session::set_page_run_transition()
     // gives), why that run failed (RunFailure::shared, else empty), and while the attached script compiles the
