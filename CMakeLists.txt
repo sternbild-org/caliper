@@ -155,6 +155,7 @@ endforeach()
 if(NOT CALIPER_BUILD_core)
     set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
 endif()
+include(cmake/CaliperPackageInputs.cmake)
 include(cmake/Dependencies.cmake)
 # A sender build on Linux can also build the Vulkan backend. It needs no desktop shaders.
 if(CALIPER_BUILD_compute AND NOT CALIPER_BUILD_core)
@@ -675,14 +676,14 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     set_source_files_properties(src/runtime/live/viewer_main.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk caliper_signal_handler
-        "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+        ${CALIPER_VIEWER_FRAMEWORKS})
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
 
     if(BUILD_TESTS)
         caliper_module_tests(viewer_stop KEEP_MAC SOURCES src/runtime/live/tests/test_viewer_stop.mm
-            LIBS libcaliper caliper::sdk caliper_signal_handler "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+            LIBS libcaliper caliper::sdk caliper_signal_handler ${CALIPER_VIEWER_FRAMEWORKS})
         set_source_files_properties(src/runtime/live/tests/test_viewer_stop.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         set_target_properties(caliper_viewer_stop_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     endif()
