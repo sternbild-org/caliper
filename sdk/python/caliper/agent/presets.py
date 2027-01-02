@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 
 from .._env_gen import CALIPER_MODEL_API_KEY
 from .offline import is_loopback_host
+from .provider import ModelInfo
 
 _PRESETS_VERSION = 0  # Supported table format in presets.json.
 PRESETS_FILE = Path(__file__).resolve().with_name("presets.json")
@@ -94,6 +95,8 @@ class Preset:
     # for each role ("widget", "general"), unless the person sets another;
     # None leaves it to the server.
     context_length: dict | None = None
+    models: tuple[ModelInfo, ...] = ()
+    efforts: tuple[str, ...] = ()
 
 
 def _read_table(path: str | Path | None) -> dict:
@@ -123,7 +126,9 @@ def load_presets(path: str | Path | None = None) -> dict[str, Preset]:
         try:
             preset = Preset(id=raw["id"], name=raw["name"], api=raw["api"], base_url=raw["base_url"],
                             key=raw["key"], key_env=raw["key_env"], local=raw["local"],
-                            chat_api=raw.get("chat_api", "openai"), context_length=raw.get("context_length"))
+                            chat_api=raw.get("chat_api", "openai"), context_length=raw.get("context_length"),
+                            models=tuple(ModelInfo(**model) for model in raw.get("models", ())),
+                            efforts=tuple(raw.get("efforts", ())))
         except (KeyError, TypeError, AttributeError):
             raise PresetError("A preset of the presets file lacks a field.") from None
         context = preset.context_length
@@ -140,6 +145,7 @@ def load_presets(path: str | Path | None = None) -> dict[str, Preset]:
 
 
 PRESETS = load_presets()
+EFFORTS = PRESETS["anthropic"].efforts
 OVERRIDE_ENV = load_override_env()
 
 
