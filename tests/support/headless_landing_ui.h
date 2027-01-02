@@ -1,15 +1,17 @@
 #pragma once
 // A headless ImGui context for the start screen's tests (pages/landing_screen.h):
 // the house fonts and style, no renderer (textures are marked created at the
-// end of each frame), and clicks, right clicks and typing fed through ImGui's
-// event queue as the platform backend feeds a person's input.
+// end of each frame), named controls and ImGui input events.
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <doctest/doctest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include <functional>
+#include <string>
 
 struct HeadlessLandingUi {
     ImGuiContext* ctx = nullptr;
@@ -51,6 +53,37 @@ struct HeadlessLandingUi {
                 tex->SetStatus(ImTextureStatus_Destroyed);
             }
         }
+    }
+
+    // The draw offers the controls. Keep one request until the driver reports
+    // acceptance or refusal, including when a popup opens or an edit ends.
+    caliper_ui::ControlPress::Answer request(const std::string& name, const std::function<void()>& draw_fn) {
+        caliper_ui::ControlPress control;
+        for (;;) {
+            control.offer(name);
+            frame(draw_fn);
+            auto answer = control.answer("landing", {});
+            if (answer.pressed || !answer.error.empty()) return answer;
+        }
+    }
+
+    void press(const std::string& name, const std::function<void()>& draw_fn) {
+        const auto answer = request(name, draw_fn);
+        REQUIRE_MESSAGE(answer.pressed, answer.error);
+    }
+
+    void require_disabled(const std::string& name, const std::function<void()>& draw_fn) {
+        const auto answer = request(name, draw_fn);
+        REQUIRE_FALSE(answer.pressed);
+        // ControlPress also refuses absent and hidden controls.
+        REQUIRE_MESSAGE(answer.error.find("is disabled") != std::string::npos, answer.error);
+    }
+
+    void enter(const std::function<void()>& draw_fn) {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+        frame(draw_fn);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+        frame(draw_fn);
     }
 
     void click_center(const float rect[4], const std::function<void()>& draw_fn) {

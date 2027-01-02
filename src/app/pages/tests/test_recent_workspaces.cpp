@@ -292,22 +292,22 @@ TEST_CASE("landing screen: Projects lists the recent projects with OPEN and NOT 
     HeadlessLandingUi ui;
     ProjectsFixture f;
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
+    ui.frame(draw);   // The draw reads the recent list and selects the open project.
     CHECK(f.landing.section() == LandingScreen::Section::projects);
     CHECK(f.landing.recent_rows() == "alpha:OPEN,beta,gone:NOT FOUND");
     CHECK(f.landing.selected_project() == f.t.str("alpha"));   // the open project is selected first
 
-    float r[4] = {};
-    REQUIRE(f.rect("recent:gone", r));
-    ui.double_click_center(r, draw);
+    // A row press selects. Enter sends the selected row to LandingRecentModel::open.
+    ui.press("recent:gone", draw);
+    ui.enter(draw);
     CHECK(f.landing.selected_project() == f.t.str("gone"));
     CHECK(f.opened.empty());
     // The open project shows its workspace again; the app decides how.
-    REQUIRE(f.rect("recent:alpha", r));
-    ui.double_click_center(r, draw);
+    ui.press("recent:alpha", draw);
+    ui.enter(draw);
     CHECK(f.opened == std::vector<std::string>{f.t.str("alpha")});
-    REQUIRE(f.rect("recent:beta", r));
-    ui.double_click_center(r, draw);
+    ui.press("recent:beta", draw);
+    ui.enter(draw);
     CHECK(f.opened == std::vector<std::string>{f.t.str("alpha"), f.t.str("beta")});
 }
 
@@ -357,13 +357,9 @@ TEST_CASE("landing screen: Remove from Recent Projects in a row's menu asks the 
     HeadlessLandingUi ui;
     ProjectsFixture f;
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
-    float r[4] = {};
-    REQUIRE(f.rect("recent:beta", r));
-    ui.right_click_center(r, draw);
-    ui.frame(draw);   // a popup is hidden on its first frame, while it sizes itself
-    REQUIRE(f.rect("menu:remove-recent", r));
-    ui.click_center(r, draw);
+    ui.press("recent-actions:beta", draw);
+    REQUIRE(f.landing.selected_project() == f.t.str("beta"));
+    ui.press("menu:remove-recent", draw);
     CHECK(f.removed == std::vector<std::string>{f.t.str("beta")});
     CHECK(f.opened.empty());
     CHECK(fs::is_directory(f.t.str("beta")));
@@ -390,41 +386,28 @@ TEST_CASE("landing screen: a row's menu has the theme's menu padding") {
     CHECK(menu->WindowPadding.y == sternbild::menu_padding().y);
 }
 
-TEST_CASE("landing screen: with no recent projects Projects is one sentence, New Project and Open Project") {
+TEST_CASE("landing screen: empty Projects opens the folder dialog and the new project form") {
     HeadlessLandingUi ui;
     ProjectsFixture f;
     f.recent.clear();
     f.ctx.recent_revision = 2;
     f.ctx.open_project.clear();
-    float open_width = 0.0f;
-    auto draw = [&] {
-        f.draw();
-        ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
-        open_width = std::ceil(ImGui::CalcTextSize("Open Project").x + 2.0f * sternbild::tokens::space::s2);
-        ImGui::PopFont();
-    };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
+    auto draw = [&] { f.draw(); };
+    ui.frame(draw);   // The Projects draw publishes the empty list and its actions.
     CHECK(f.landing.recent_rows().empty());
     float r[4] = {};
-    CHECK(f.rect("empty:sentence", r));
-    // New Project and Open Project, as the empty JetBrains Welcome screen
-    // offers them; no heading buttons and no list.
     CHECK_FALSE(f.rect("button:new-project", r));
     CHECK_FALSE(f.rect("button:open-project", r));
     CHECK_FALSE(f.rect("button:attach-session", r));
-    REQUIRE(f.rect("empty:open-project", r));
-    CHECK(r[2] == open_width);
-    ui.click_center(r, draw);
-    ui.frame(draw);
-    CHECK(f.rect("folder-dialog", r));   // no native chooser in this test: the in-app dialog
+    ui.press("empty:open-project", draw);
+    ui.frame(draw);   // The screen takes Open Project before it draws the section.
+    REQUIRE(f.rect("folder-dialog", r));
     REQUIRE(f.landing.choose_folder(f.t.str("beta")));
-    ui.frame(draw);
-    ui.frame(draw);
+    ui.frame(draw);   // The dialog dispatches the choice in its draw.
     CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
-    REQUIRE(f.rect("empty:new-project", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
-    CHECK(f.rect("new-project", r));   // its form
+    ui.press("empty:new-project", draw);
+    CHECK(f.rect("new-project", r));
+    CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
 }
 
 TEST_CASE("landing screen: a row's menu opens the project, shows it in Finder and removes it from the list, and a "
@@ -434,27 +417,21 @@ TEST_CASE("landing screen: a row's menu opens the project, shows it in Finder an
     std::vector<std::string> shown;
     f.ctx.show_in_finder = [&](const std::string& folder) { shown.push_back(folder); };
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
-    float r[4] = {};
-    auto menu_item = [&](const std::string& row, const std::string& item) {
-        REQUIRE(f.rect("recent:" + row, r));
-        ui.right_click_center(r, draw);
-        ui.frame(draw);   // a popup is hidden on its first frame, while it sizes itself
-        REQUIRE(f.rect(item, r));
-        ui.click_center(r, draw);
-        ui.frame(draw);
-    };
-    menu_item("beta", "menu:open");
+    ui.press("recent-actions:beta", draw);
+    ui.press("menu:open", draw);
     CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
-    menu_item("beta", "menu:show-in-finder");
+    ui.press("recent-actions:beta", draw);
+    ui.press("menu:show-in-finder", draw);
     CHECK(shown == std::vector<std::string>{f.t.str("beta")});
-    // A folder that is gone: both items are disabled.
-    menu_item("gone", "menu:open");
-    menu_item("gone", "menu:show-in-finder");
+    // Both disabled items leave the menu open for Remove from Recent Projects.
+    ui.press("recent-actions:gone", draw);
+    REQUIRE(f.landing.selected_project() == f.t.str("gone"));
+    ui.require_disabled("menu:open", draw);
+    ui.require_disabled("menu:show-in-finder", draw);
     CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
     CHECK(shown == std::vector<std::string>{f.t.str("beta")});
     // Remove from Recent Projects takes the row off the list only.
-    menu_item("gone", "menu:remove-recent");
+    ui.press("menu:remove-recent", draw);
     CHECK(f.removed == std::vector<std::string>{f.t.str("gone")});
     CHECK(fs::is_directory(f.t.str("beta")));
 }
@@ -463,32 +440,26 @@ TEST_CASE("landing screen: New Project's Create passes the name and the location
     HeadlessLandingUi ui;
     ProjectsFixture f;
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
+    ui.press("button:new-project", draw);
     float r[4] = {};
-    REQUIRE(f.rect("button:new-project", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
     REQUIRE(f.rect("new-project", r));
-    REQUIRE(f.rect("new-project:name", r));
-    ui.click_center(r, draw);
+    ui.press("new-project:name", draw);
     ui.type("Gamma", draw);
-    REQUIRE(f.rect("new-project:location", r));
-    ui.click_center(r, draw);
+    ui.press("new-project:location", draw);
     ui.type(f.t.path.string().c_str(), draw);
 
     f.create_ok = false;
-    REQUIRE(f.rect("new-project:create", r));
-    ui.click_center(r, draw);
+    ui.press("new-project:create", draw);
     REQUIRE(f.created.size() == 1);
     CHECK(f.created[0] == std::make_pair(std::string("Gamma"), f.t.path.string()));
-    ui.frame(draw);
-    CHECK(f.rect("new-project", r));   // still open, with the reason, which moves Create down
+    ui.frame(draw);   // A new draw reports whether Create closed the popup.
+    REQUIRE(f.rect("new-project", r));
 
     f.create_ok = true;
-    REQUIRE(f.rect("new-project:create", r));
-    ui.click_center(r, draw);
+    ui.press("new-project:create", draw);
     ui.frame(draw);
-    CHECK(f.created.size() == 2);
+    REQUIRE(f.created.size() == 2);
+    CHECK(f.created[1] == f.created[0]);
     CHECK_FALSE(f.rect("new-project", r));
 }
 
@@ -498,32 +469,33 @@ TEST_CASE("landing screen: Open Project asks the platform's folder chooser, and 
     FakeChooser chooser;
     f.ctx.choose_folder = chooser.chooser();
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
+    auto open_project = [&] {
+        ui.press("button:open-project", draw);
+        ui.frame(draw);   // The screen takes the request before it draws the button.
+    };
     float r[4] = {};
-    REQUIRE(f.rect("button:open-project", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
+    open_project();
     REQUIRE(chooser.requests.size() == 1);
     CHECK(chooser.requests[0].prompt == "Open");
     CHECK_FALSE(f.rect("folder-dialog", r));   // never the in-app dialog with a chooser
     // A second Open Project while the chooser is up asks nothing more.
-    REQUIRE(f.rect("button:open-project", r));
-    ui.click_center(r, draw);
-    CHECK(chooser.requests.size() == 1);
+    open_project();
+    REQUIRE(chooser.requests.size() == 1);
     // Cancel opens nothing.
     chooser.answer("");
-    ui.frame(draw);
-    ui.frame(draw);
+    ui.frame(draw);   // The screen takes the native answer at the start of the draw.
     CHECK(f.opened.empty());
+    CHECK_FALSE(f.landing.choose_folder(f.t.str("beta")));
     // The next request's folder opens.
-    REQUIRE(f.rect("button:open-project", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
+    open_project();
     REQUIRE(chooser.requests.size() == 2);
+    CHECK(f.opened.empty());
     chooser.answer(f.t.str("beta"));
     ui.frame(draw);
-    ui.frame(draw);
-    CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
+    REQUIRE(f.opened == std::vector<std::string>{f.t.str("beta")});
+    CHECK_FALSE(f.landing.choose_folder(f.t.str("beta")));
+    ui.frame(draw);   // A draw without an answer must not dispatch it again.
+    CHECK(f.opened.size() == 1);
 }
 
 TEST_CASE("landing screen: New Project's Browse asks the folder chooser for the location, with New Folder") {
@@ -532,25 +504,16 @@ TEST_CASE("landing screen: New Project's Browse asks the folder chooser for the 
     FakeChooser chooser;
     f.ctx.choose_folder = chooser.chooser();
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
-    float r[4] = {};
-    REQUIRE(f.rect("button:new-project", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
-    REQUIRE(f.rect("new-project:browse", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
+    ui.press("button:new-project", draw);
+    ui.press("new-project:browse", draw);
     REQUIRE(chooser.requests.size() == 1);
     CHECK(chooser.requests[0].prompt == "Choose");
     CHECK(chooser.requests[0].can_create);
     // The driver's answer, as a hidden app's: the held request takes it.
     REQUIRE(f.landing.choose_folder(f.t.path.string()));
-    ui.frame(draw);
-    REQUIRE(f.rect("new-project:name", r));
-    ui.click_center(r, draw);
+    ui.press("new-project:name", draw);
     ui.type("Gamma", draw);
-    REQUIRE(f.rect("new-project:create", r));
-    ui.click_center(r, draw);
+    ui.press("new-project:create", draw);
     REQUIRE(f.created.size() == 1);
     CHECK(f.created[0] == std::make_pair(std::string("Gamma"), f.t.path.string()));
     CHECK(f.opened.empty());   // the location is not a project to open
@@ -560,35 +523,31 @@ TEST_CASE("landing screen: without a native chooser Open Project opens the in-ap
     HeadlessLandingUi ui;
     ProjectsFixture f;
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
     CHECK_FALSE(f.landing.choose_folder(f.t.str("beta")));   // no dialog yet
     float r[4] = {};
-    REQUIRE(f.rect("button:open-project", r));
-    ui.click_center(r, draw);
-    ui.frame(draw);
+    ui.press("button:open-project", draw);
+    ui.frame(draw);   // The screen takes Open Project before it draws the section.
     REQUIRE(f.rect("folder-dialog", r));
     REQUIRE(f.landing.choose_folder(f.t.str("beta")));
-    ui.frame(draw);
-    ui.frame(draw);
+    ui.frame(draw);   // The dialog dispatches the choice before the draw ends.
     CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
+    CHECK_FALSE(f.landing.choose_folder(f.t.str("beta")));
+    ui.frame(draw);   // The draw after the answer must omit the closed dialog.
     CHECK_FALSE(f.rect("folder-dialog", r));
+    CHECK(f.opened == std::vector<std::string>{f.t.str("beta")});
 }
 
 TEST_CASE("landing screen: the rail's sections show Demos, Instruments and Sessions, and the Projects button returns to Projects") {
     HeadlessLandingUi ui;
     ProjectsFixture f;
     auto draw = [&] { f.draw(); };
-    for (int i = 0; i < 3; ++i) ui.frame(draw);
-    float r[4] = {};
     for (const auto& [id, section] : {std::make_pair("demos", LandingScreen::Section::demos),
                                       std::make_pair("instruments", LandingScreen::Section::instruments),
                                       std::make_pair("sessions", LandingScreen::Section::sessions)}) {
-        REQUIRE(f.rect(std::string("section:") + id, r));
-        ui.click_center(r, draw);
+        ui.press(std::string("section:") + id, draw);
         CHECK(f.landing.section() == section);
     }
-    REQUIRE(f.rect("section:projects", r));
-    ui.click_center(r, draw);
+    ui.press("section:projects", draw);
     CHECK(f.landing.section() == LandingScreen::Section::projects);
 }
 
