@@ -30,6 +30,9 @@
     "sdk/instrument/tests/platform/test_adapter_cuda.cpp": [
       "caliper_torch_tests"
     ],
+    "sdk/instrument/tests/platform/test_pool_fallback_linux.cpp": [
+      "caliper_pool_fallback_tests"
+    ],
     "sdk/instrument/tests/test_torch_adapter.cpp": [
       "caliper_torch_tests"
     ],
@@ -320,6 +323,9 @@
     ],
     "caliper_platform_tests": [],
     "caliper_platform_tests_gpu": [],
+    "caliper_pool_fallback_tests": [
+      "spark"
+    ],
     "caliper_producer_tests": [
       "spark"
     ],
