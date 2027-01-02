@@ -179,6 +179,8 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `tests/commands/wgsl_host/expected_f32.py` | `python3 tests/commands/wgsl_host/expected_f32.py` and `python3 -m unittest tests/commands/tools/test_wgsl_devices.py` | The `f32` results of `defined.functions`, `defined.vectors` and `row_norms.measure` in `tests/commands/wgsl_host/expected.json` |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
 
+The color generator also writes the colormap names inside five source files: `sdk/cpp/include/caliper/caliper.hpp`, `sdk/cpp/src/tensor_ops.cpp`, `src/runtime/interface_engine/ui_colormap.cpp`, and the modules `colorbar.luau` and `tensor_view.luau` in `src/runtime/interface_engine/host_modules/`. These lines have no generator comment. Change `tools/colors/shared_colors.json` and run the generator.
+
 Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registry](../reference/registry.md) index lists the registry files and their outputs.
 
 <!-- by hand: HANDLERS in tools/registry/registry.py constructs output lists with RegistryHandler calls. -->
