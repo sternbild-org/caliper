@@ -116,6 +116,14 @@ public:
     virtual void show_refusal(const std::string&, const std::string&, const std::string&, bool) {}
 };
 
+// Home and the live picker arrange the same fields in different orders.
+inline constexpr char kScriptColumn[] = "Script";
+inline constexpr char kPidColumn[] = "PID";
+inline constexpr char kStartedColumn[] = "Started";
+inline constexpr char kStateColumn[] = "State";
+inline constexpr char kViewsColumn[] = "Views";
+inline constexpr char kAttachLabel[] = "Attach";
+
 // The state column of a session row: "running", "viewed by <pid>",
 // "protocol v<n>", and "stream" for a caliper.serve() stream.
 std::string state_text(const SessionEntry& e);

@@ -798,11 +798,11 @@ void draw_picker(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
                                "it appears here while it runs.");
         } else if (ImGui::BeginTable("##sessions", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                                            ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("Script", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-            ImGui::TableSetupColumn("PID", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-            ImGui::TableSetupColumn("Started", ImGuiTableColumnFlags_WidthStretch, 2.0f);
-            ImGui::TableSetupColumn("Views", ImGuiTableColumnFlags_WidthStretch, 0.8f);
-            ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+            ImGui::TableSetupColumn(caliper_live::kScriptColumn, ImGuiTableColumnFlags_WidthStretch, 3.0f);
+            ImGui::TableSetupColumn(caliper_live::kPidColumn, ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn(caliper_live::kStartedColumn, ImGuiTableColumnFlags_WidthStretch, 2.0f);
+            ImGui::TableSetupColumn(caliper_live::kViewsColumn, ImGuiTableColumnFlags_WidthStretch, 0.8f);
+            ImGui::TableSetupColumn(caliper_live::kStateColumn, ImGuiTableColumnFlags_WidthStretch, 2.0f);
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.2f);
             ImGui::TableHeadersRow();
             for (const auto& e : L->sessions) {
@@ -825,7 +825,7 @@ void draw_picker(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
                 const bool can = caliper_live::can_attach(e);
                 ImGui::BeginDisabled(!can);
                 ImGui::PushID(e.session.c_str());
-                if (ImGui::SmallButton("Attach")) L->attach_request = e.session;
+                if (ImGui::SmallButton(caliper_live::kAttachLabel)) L->attach_request = e.session;
                 ImGui::PopID();
                 ImGui::EndDisabled();
             }

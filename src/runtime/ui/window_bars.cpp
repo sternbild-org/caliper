@@ -136,9 +136,7 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
         for (const auto& tab : in.tabs) {
             const bool selected = tab.id == in.current;
             const bool enabled = tab.opens() && !in.busy;
-            std::string marks = tab.original ? "Original" : "";
-            if (tab.unsaved) marks += marks.empty() ? "unsaved" : " \xc2\xb7 unsaved";
-            marks_[tab.id] = marks;
+            append_instrument_marks(marks_[tab.id], tab.original, tab.unsaved);
             // The data of the current tab is on the page, also in the browser while the app window shows Home.
             const TabMarks shown{tab.unread && !selected, !tab.loss.empty()};
             // The marks draw over spaces after the name. ImGui measures the name with them.
@@ -416,7 +414,7 @@ void add_instrument_items(std::vector<StatusItem>& items, const InstrumentFacts&
     items.push_back({StatusFact::panels, count(facts.shown->panels, "panel")});
     items.push_back({StatusFact::sources, count(facts.shown->sources, "source")});
     if (facts.shown->layout_locked) items.push_back({StatusFact::layout, "layout locked"});
-    if (facts.shown->unsaved) items.push_back({StatusFact::unsaved, "unsaved"});
+    if (facts.shown->unsaved) items.push_back({StatusFact::unsaved, kUnsavedMark});
 }
 
 void draw_status_items(const std::vector<StatusItem>& items, BarItems& drawn) {
