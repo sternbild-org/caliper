@@ -1,6 +1,7 @@
 """Handle process signals and close the active run at interpreter exit."""
 
 import os
+import signal
 import sys
 
 import caliper
@@ -51,10 +52,11 @@ def _close_details() -> None:
 
 
 def _exit() -> None:
-    # An uncaught exception unwinds the stack before atexit runs.
     server = getattr(sys.modules.get(__package__ + "._net"), "_producer", None)
-    if server is not None:
-        server.mark_exiting()
+    # _terminate also sets _interrupted during this hook. Only a signal
+    # that unwound the script before the hook already set its status.
+    unwound = getattr(server, "_interrupted", False)
+    status = None
     # Python runs a signal handler only after a native call returns (documentation of the module
     # signal, "Execution of Python signal handlers"). Thus Ctrl-C does not end a compile on this
     # thread, and here it does not end the wait for the compile on the program thread. Without that
@@ -62,6 +64,8 @@ def _exit() -> None:
     interrupt = None
     while True:
         try:
+            if server is not None:
+                server.mark_exiting()
             try:
                 caliper.close()
             finally:
@@ -75,12 +79,23 @@ def _exit() -> None:
             break
         except KeyboardInterrupt as e:
             interrupt = e
-    # Python ignores SystemExit from atexit. If the script already unwound
-    # for SIGTERM its status is set and the remaining exit hooks can run.
-    status = getattr(server, "_term_status", None)
-    if status is not None and not getattr(server, "_interrupted", False):
+        except SystemExit as e:
+            if e.code != 128 + signal.SIGTERM:
+                raise
+            status = e.code
+    # Python ignores SystemExit from atexit. The drain records SIGTERM
+    # itself, but outside the drain _terminate raises SystemExit.
+    if status is None:
+        status = getattr(server, "_term_status", None)
+    if status is not None and not unwound:
         _close_details()
         _ROUTES.publisher().stop()
+        # Like multiprocessing, flush output from earlier hooks before _exit.
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except (AttributeError, ValueError, OSError):
+                pass  # A stream can be absent, closed or disconnected.
         os._exit(status)
     if interrupt is not None:
         raise interrupt                # Python reports it and keeps the status of the script

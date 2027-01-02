@@ -566,11 +566,61 @@ def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops,
     assert ("KeyboardInterrupt" in out.stderr) == ("SIGINT" in stops), out.stderr
 
 
+EXIT_SIGNAL = r"""
+import contextlib, io, os, signal, sys
+import caliper
+from caliper import _platform
+
+order, = sys.argv[1:]
+if order == "local":
+    route = caliper._attach_transport(object())
+    target = caliper
+else:
+    with contextlib.redirect_stdout(io.StringIO()):
+        route = caliper.serve(port=0)
+    target = route
+
+if order == "restored":
+    @contextlib.contextmanager
+    def drain(*args, original=_platform.drain_signals):
+        with original(*args):
+            yield
+        _platform.drain_signals = original
+        signal.raise_signal(signal.SIGTERM)
+    _platform.drain_signals = drain
+else:
+    def stop(original=target.close):
+        target.close = original
+        signal.raise_signal(signal.SIGTERM)
+        original()
+    target.close = stop
+
+publisher = caliper._ROUTES.publisher()
+
+def finish(original=publisher.stop):
+    original()
+    if route.closed and not caliper._ROUTES.current() and caliper._ROUTES.server() is None:
+        os.write(1, b"closed\n")
+
+publisher.stop = finish
+"""
+
+
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
+@pytest.mark.parametrize("order", ["before", "restored", "local"])
+def test_sigterm_at_exit_finishes_cleanup_and_sets_the_status(mode, tmp_path, order):
+    out = subprocess.run(
+        [sys.executable, "-c", EXIT_SIGNAL, order], text=True, capture_output=True,
+        env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent)),
+    )
+    assert (out.returncode, out.stdout) == (128 + signal.SIGTERM, "closed\n"), out.stderr
+
+
 # Hold the last handoff until the network thread sees an abort. Both senders
 # use this handoff before they finish a close. A normal end cannot wake the
 # main thread in place of the signal.
 DRAIN = r"""
-import contextlib, io, os, select, signal, sys, threading
+import atexit, contextlib, io, os, select, signal, sys, threading
 import caliper
 
 where, name, order = sys.argv[1:]
@@ -578,6 +628,12 @@ stop = getattr(signal, name)
 with contextlib.redirect_stdout(io.StringIO()):
     server = caliper.serve(port=0)
 assert hasattr(server, "nio") == (os.environ["CALIPER_NETIO"] == "1")
+
+if where == "output":
+    @atexit.register
+    def report():
+        print("exit hook")
+        sys.stderr.write("diagnostic")
 
 release = threading.Event()
 pending = []
@@ -652,6 +708,18 @@ def test_signal_wakes_the_drain_before_the_sender_ends(mode, tmp_path, where, st
     expected = "abort\nclosed\n" if where == "close" else "abort\n"
     assert (out.returncode, out.stdout) == (status, expected), out.stderr
     assert ("KeyboardInterrupt" in out.stderr) == (stop == "SIGINT"), out.stderr
+
+
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
+def test_sigterm_at_exit_flushes_the_output_of_an_earlier_hook(mode, tmp_path):
+    env = dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent))
+    env.pop("PYTHONUNBUFFERED", None)
+    out = subprocess.run(
+        [sys.executable, "-c", DRAIN, "output", "SIGTERM", "first"], text=True, capture_output=True, env=env,
+    )
+    assert out.returncode == 128 + signal.SIGTERM, out.stderr
+    assert out.stdout == "abort\nexit hook\n"
+    assert out.stderr.endswith("diagnostic")
 
 
 # A fresh interpreter owns its signal table. A test runner can have a

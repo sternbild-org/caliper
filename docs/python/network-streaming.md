@@ -48,7 +48,9 @@ Caliper Py handles SIGTERM if the main thread opens the route and the script kee
 
 When Caliper Py handles SIGTERM, the signal ends the drain and closes the routes. The process exits with status 143, also after a second SIGTERM or during interpreter exit. The call to `caliper.close()` does not return normally. With the Python default handler, SIGINT ends the drain and raises `KeyboardInterrupt`.
 
-For the drain, Caliper Py replaces the wakeup descriptor and passes each signal byte to the previous descriptor, if present. It restores the descriptor even after an error. A signal on another thread during the exchange can send its byte to the other descriptor. Thus the host can lose a byte. Python does not report the previous `warn_on_full_buffer` value, and Caliper Py restores the descriptor with the Python default.
+If SIGTERM first arrives in the exit hook of Caliper Py, Caliper Py completes cleanup and flushes `sys.stdout` and `sys.stderr`. It then calls `os._exit` because Python ignores `SystemExit` in an exit hook. Exit hooks that the script registered before `import caliper` do not run. This includes the hook that stops daemon child processes if the script imported `multiprocessing` before Caliper Py. Other open files lose buffered data.
+
+For this wait, Caliper Py replaces the wakeup descriptor and passes each signal byte to the previous descriptor, if present. It restores the descriptor even after an error. A signal on another thread during the exchange can send its byte to the other descriptor. Thus the host can lose a byte. Python does not report the previous `warn_on_full_buffer` value, and Caliper Py restores the descriptor with the Python default.
 
 ## Device-Side Reduction
 
