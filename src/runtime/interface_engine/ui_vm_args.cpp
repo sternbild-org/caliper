@@ -1,6 +1,7 @@
 // Check the destination range before a cast from a Luau number.
 #include "runtime/interface_engine/ui_vm_args.h"
 
+#include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include "lualib.h"
@@ -10,6 +11,35 @@
 #include <limits>
 
 namespace caliper_ui {
+
+void input_text_too_long(lua_State* state, const char* what) {
+    luaL_error(state, "%s exceeds maximum byte length (%zu)", what, limits::kInputTextBytesMax);
+}
+
+const char* input_key_range(lua_State* state, const char* name, const char* field) {
+    return lua_pushfstring(state, "%s %s must be 1..%zu bytes", name, field, limits::kInputTextBytesMax);
+}
+
+int check_positive_dimension(lua_State* state, double value, const char* function, const char* field) {
+    if (!std::isfinite(value) || std::floor(value) != value || value < 1 || value > std::numeric_limits<int>::max())
+        luaL_error(state, "%s %s must be a positive integer", function, field);
+    return static_cast<int>(value);
+}
+
+void read_shape_dimensions(lua_State* state, int shape, int count, int* dims,
+                           const char* function, const char* field) {
+    for (int i = 0; i < count; ++i) {
+        lua_rawgeti(state, shape, i + 1);
+        int is_number = 0;
+        const double value = lua_tonumberx(state, -1, &is_number);
+        lua_pop(state, 1);
+        if (!is_number) {
+            lua_pop(state, 1);
+            luaL_error(state, "%s tensor shape dimension %d must be a positive integer", function, i + 1);
+        }
+        dims[i] = check_positive_dimension(state, value, function, field);
+    }
+}
 
 double check_finite_number(lua_State* state, int idx, const char* what) {
     const double v = luaL_checknumber(state, idx);

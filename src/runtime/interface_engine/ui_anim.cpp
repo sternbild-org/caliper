@@ -1,4 +1,5 @@
 #include "runtime/interface_engine/ui_anim.h"
+#include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include <algorithm>
@@ -123,7 +124,7 @@ std::string_view check_anim_id(lua_State* state, int idx) {
     std::size_t len = 0;
     const char* s = luaL_checklstring(state, idx, &len);
     if (len == 0 || len > limits::kInputTextBytesMax)
-        luaL_argerror(state, idx, "anim id must be a non-empty string within byte limit");
+        luaL_argerror(state, idx, input_key_range(state, "anim", "id"));
     return std::string_view(s, len);
 }
 

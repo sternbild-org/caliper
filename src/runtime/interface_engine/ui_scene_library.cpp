@@ -114,7 +114,7 @@ UiSceneOpts parse_scene_opts(lua_State* state, int idx) {
             const char* s = lua_tolstring(state, -1, &slen);
             if (slen > limits::kInputTextBytesMax) {
                 lua_pop(state, 1);
-                luaL_error(state, "scene.begin option '%s' exceeds maximum length", key);
+                input_text_too_long(state, lua_pushfstring(state, "scene.begin option '%s'", key));
             }
             target.assign(s, slen);
         }
@@ -232,7 +232,7 @@ int l_scene_begin(lua_State* state) {
     std::size_t id_len = 0;
     const char* id_raw = luaL_checklstring(state, 1, &id_len);
     if (id_len > limits::kInputTextBytesMax)
-        luaL_error(state, "scene.begin id exceeds maximum length");
+        input_text_too_long(state, "scene.begin id");
     const float w = static_cast<float>(check_finite_number(state, 2, "scene width"));
     const float h = static_cast<float>(check_finite_number(state, 3, "scene height"));
     UiSceneOpts opts = parse_scene_opts(state, 4);
