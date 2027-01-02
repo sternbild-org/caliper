@@ -51,12 +51,9 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)). The series and histogram use linear axes unless the blueprint selects a log scale, and the session and the app read this default from `kPanelLogDefault` in `src/core/session/panel_data.h`. The heatmap example uses the grid dimensions of the stock image example, and each axis shows cell indices.
 
-Caliper App and `panel.data` use the same [sampling rules](../reference/limits.md) in `src/core/session/panel_sampling.h`.
-A heatmap uses a separate stride for each axis. An image uses the larger stride for both axes to keep its aspect ratio.
-A point plot uses one stride for all coordinates and attributes of a point.
+Caliper App and `panel.data` use the same [sampling rules](../reference/limits.md) in `src/core/session/panel_sampling.h`. A heatmap uses a separate stride for each axis. An image uses the larger stride for both axes to keep its aspect ratio. A point plot uses one stride for all coordinates and attributes of a point.
 
-Each histogram bin includes its lower edge. The last bin also includes the upper edge of the range.
-The histogram excludes nonfinite values and reports a separate count of finite values outside the range.
+Each histogram bin includes its lower edge. The last bin also includes the upper edge of the range. The histogram excludes nonfinite values and reports a separate count of finite values outside the range.
 
 ## Scene Panel
 
@@ -99,10 +96,6 @@ The app and the browser use the defaults for labels and the scale bar in `SceneR
 
 ## Controls
 
-The component kit reads names from the built-in `piece.toml` manifests.
-The text after `control_` identifies the control kind, and the text after `panel_` identifies the panel primitive.
-The kit selects the newest version with a UI script.
-
 The array `control` holds the controls of the blueprint. A control acts on one target. A question mark identifies an optional key in a nested table.
 
 <!-- BEGIN checked schemas fields control -->
@@ -130,7 +123,9 @@ The `bind` string has one of these forms:
 
 Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
-The stock scripts declare the properties that each control reads. The host supplies these properties through the functions in `src/runtime/blueprint_runtime/control_props.h`. The button and transport also carry the control ID for the host. The slider uses the unit interval and a linear scale when no bounds or scale apply. Its initial display value is the lower bound when no value exists. The transport uses the title width rule of the stock slider.
+The component kit reads the names of the built-in pieces from their `piece.toml` manifests. The text after `control_` identifies the control kind, and the text after `panel_` identifies the panel primitive. The kit selects the newest version with a UI script.
+
+The stock scripts declare the properties that each control reads. The blueprint runtime supplies these properties through the functions in `src/runtime/blueprint_runtime/control_props.h`. The button and transport also carry the control ID for the runtime. The slider uses the unit interval and a linear scale when no bounds or scale apply. Its initial display value is the lower bound when no value exists. The transport uses the title width rule of the stock slider.
 
 The control scripts supply commands to the readers in `control_props.h`. A slider supplies its value and the state of the edit. The blueprint determines the target of the slider or button. The run state determines whether a click pauses or resumes the run. The transport supplies a cursor action or a positive speed.
 
@@ -160,13 +155,13 @@ The top-level array `piece` holds inline pieces. Each one has the keys of a `pie
 
 ### Stock Panel Inputs
 
-The function `stock_panel_input` in `blueprint_runtime.cpp` declares the properties and source slots for these scripts. A script can also run without a blueprint. An unnamed series then uses `x` in the tooltip. The session uses `step` for an unbound sample index. A points host can supply depth bounds, but the script uses the source for depth. The table host limits the columns to the capacity of `panel_table` to keep row and header indices equal.
+The function `stock_panel_input` in `blueprint_runtime.cpp` declares the properties and source slots of the stock panel scripts. A script can also run without a blueprint. An unnamed series then uses `x` in the tooltip. The session uses `step` for an unbound sample index. A points host can supply depth bounds, but the script uses the source for depth. The runtime limits the columns to the capacity of `panel_table` to keep row and header indices equal.
 
 The function `apply_panel_selection` reads the commands from `panel_series` and `panel_points`. Each command gives a range or a rectangle in plot coordinates, or clears the selection of the current panel.
 
 The panel host in `ui_piece_frame.cpp` supplies the Shift key, hover, click and button states for both plots. The series and points scripts read those states on the same frame.
 
-The table uses the column widths from `stock_panel_input` when available. The host measures the small header and up to 200 rows of values. It rounds the cell padding separately. If a width is absent or invalid, `panel_table` uses the regular header font and rounds the sum once.
+The table uses the column widths from `stock_panel_input` when available. The runtime measures the small header and up to 200 rows of values. It rounds the cell padding separately. If a width is absent or invalid, `panel_table` uses the regular header font and rounds the sum once.
 
 ## Old Stage Tables
 

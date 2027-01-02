@@ -22,9 +22,6 @@
 #include <implot.h>
 #include <implot3d.h>
 
-#include "runtime/interface_engine/ui_vm.h"
-#include "support/interface_engine/test_backend.h"
-
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -399,7 +396,7 @@ TEST_CASE("component kit: stock scripts read the properties of each control") {
     draw_stock(blueprint::ControlKind::transport, transport, 480, Probe::properties);
 }
 
-TEST_CASE("component kit: an omitted slider property has the host default") {
+TEST_CASE("component kit: an omitted slider property has the default of the blueprint runtime") {
     for (const auto& props : {json::object(), json{{"min", 3}}, json{{"min", -2}}}) {
         const auto backend = draw_stock(blueprint::ControlKind::slider, props, 480, Probe::defaults);
         const auto expected = props.empty() ? stock::SliderValues{} : stock::SliderValues{props.at("min").get<double>()};
@@ -438,7 +435,7 @@ TEST_CASE("component kit: the transport reads each stock button and speed comman
     CHECK(speeds == std::vector<double>{1});
 }
 
-TEST_CASE("component kit: a slider supplies an edit and the host supplies its target") {
+TEST_CASE("component kit: a slider supplies an edit and the blueprint supplies its target") {
     for (bool parameter : {true, false}) {
         const auto props = stock::slider_props({}, "Gain", parameter ? "param" : "state", "gain", {}, false, "");
         auto calls = draw_stock(blueprint::ControlKind::slider, props, 480, Probe::commands).commands;
@@ -950,7 +947,7 @@ TEST_CASE("stock table swatches and row source share the visible column indices"
     });
 }
 
-TEST_CASE("stock text and scene scripts use the host properties") {
+TEST_CASE("stock text and scene scripts read each property of their panel") {
     blueprint::Panel panel;
     panel.options.bound_text.emplace().format = "Label";
     auto text = panel_view("label", blueprint::Primitive::text);

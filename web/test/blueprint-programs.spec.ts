@@ -368,7 +368,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
   }
 }
 
-test('a panel view_camera starts the scene camera with its angles, target and distance, as in the app', async ({ page }) => {
+test('the camera option of a panel starts the scene camera with its angles, target and distance, as in the app', async ({ page }) => {
   await openRecorded(page, (blueprint) => {
     const digits = blueprint.panel.find((p: Json) => p.id === 'digits');
     digits.options.view_camera = { azimuth: 40, elevation: 25, target: [0.5, 1, -0.5], distance: 7 };

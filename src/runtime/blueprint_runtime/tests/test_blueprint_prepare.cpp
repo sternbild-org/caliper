@@ -3,15 +3,14 @@
 // and the bounds with the record of each that applied.
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/component_kit.h"
-#include "runtime/interface_engine/ui_vm.h"
+#include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_source_image_rgba.h"
-#include <core/blueprint/colormaps.h>
+#include "runtime/interface_engine/ui_vm.h"
 #include "support/interface_engine/test_backend.h"
-#include <core/session/panel_data.h>
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
-#include "runtime/interface_engine/ui_limits.h"
 
+#include <core/blueprint/colormaps.h>
 #include <core/session/panel_data.h>
 
 #include <doctest/doctest.h>
@@ -21,8 +20,6 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
-
-#include "support/interface_engine/test_backend.h"
 
 using namespace caliper_host;
 using namespace blueprint_test;
@@ -52,9 +49,12 @@ void check_noun_phrase(const std::string& label) {
 
 const char* kMetrics = "[[source]]\nid = \"m\"\ncatalog = \"table:run\"";
 const char* kTensor = "[[source]]\nid = \"w\"\ncatalog = \"tensor:w\"";
-// One panel over the tensor, with no options.
+// One panel over the tensor, with no options. A case adds its options on the next line.
 const char* kSeriesPanel = "primitive = \"series\"\nbind = { y = \"w\" }";
 const char* kHistogramPanel = "primitive = \"histogram\"\nbind = { values = \"w\" }";
+const char* kHeatmapPanel = "primitive = \"heatmap\"\nbind = { values = \"w\" }";
+const char* kPointsPanel = "primitive = \"points\"\nbind = { positions = \"w\" }";
+const char* kUiPanel = "primitive = \"ui\"\nbind = { value = \"w\" }";
 
 struct AxisBackend : caliper_ui::test::Backend {
     std::optional<caliper_ui::UiPlotOptions> axes;
@@ -193,8 +193,8 @@ TEST_CASE("prepare: a long series is decimated to an envelope that keeps its spi
 }
 
 TEST_CASE("prepare: a heatmap's colours are the colormap's, over the range") {
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"heatmap\"\nbind = { values = \"w\" }\n"
-                                            "options = { colormap = \"magma\", x_label = \"Key\" }");
+    const blueprint::Blueprint s = one_panel(kTensor, std::string(kHeatmapPanel) +
+                                            "\noptions = { colormap = \"magma\", x_label = \"Key\" }");
     const PreparedPanel p = prep(s, data({f32("values", "w", {2, 3}, {0, 1, 2, 3, 4, 5})}, blueprint::Primitive::heatmap));
     REQUIRE(p.state.ready());
     const PreparedGrid& g = p.grid;
@@ -213,7 +213,7 @@ TEST_CASE("prepare: a heatmap's colours are the colormap's, over the range") {
     CHECK(p.x_label == "Key");
 
     // A fixed range clamps, and a flat tensor widens by a half each way.
-    const blueprint::Blueprint r = one_panel(kTensor, "primitive = \"heatmap\"\nbind = { values = \"w\" }\noptions = { range = [0.0, 1.0] }");
+    const blueprint::Blueprint r = one_panel(kTensor, std::string(kHeatmapPanel) + "\noptions = { range = [0.0, 1.0] }");
     const PreparedPanel q = prep(r, data({f32("values", "w", {1, 2}, {-3, 7})}, blueprint::Primitive::heatmap));
     CHECK(q.grid.vmin == 0.0f);
     CHECK(q.grid.vmax == 1.0f);
@@ -223,7 +223,7 @@ TEST_CASE("prepare: a heatmap's colours are the colormap's, over the range") {
 }
 
 TEST_CASE("prepare: a heatmap past the texture side is sampled at a stride") {
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"heatmap\"\nbind = { values = \"w\" }");
+    const blueprint::Blueprint s = one_panel(kTensor, kHeatmapPanel);
     PrepareLimits lim;
     lim.max_texture_side = 4;
     const PreparedPanel p = prep(s, data({f32("values", "w", {10, 3}, std::vector<float>(30, 1.0f))}, blueprint::Primitive::heatmap), lim);
@@ -400,7 +400,7 @@ TEST_CASE("prepare: integer class labels take the categorical palette, other col
 }
 
 TEST_CASE("prepare: a cloud past max_points is sampled at a stride") {
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"points\"\nbind = { positions = \"w\" }");
+    const blueprint::Blueprint s = one_panel(kTensor, kPointsPanel);
     std::vector<float> pos(250000 * 2, 0.5f);
     const PreparedPanel p = prep(s, data({f32("positions", "w", {250000, 2}, pos)}, blueprint::Primitive::points));
     CHECK(p.points.total == 250000);
@@ -410,8 +410,8 @@ TEST_CASE("prepare: a cloud past max_points is sampled at a stride") {
 }
 
 TEST_CASE("prepare: a histogram counts in its bins and range") {
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"histogram\"\nbind = { values = \"w\" }\n"
-                                            "options = { bins = 4, range = [0.0, 4.0] }");
+    const blueprint::Blueprint s = one_panel(kTensor, std::string(kHistogramPanel) +
+                                            "\noptions = { bins = 4, range = [0.0, 4.0] }");
     const PreparedPanel p = prep(s, data({f32("values", "w", {2, 4}, {0.0f, 0.5f, 1.0f, 2.5f, 3.9f, 4.0f, 9.0f, NAN})},
                                          blueprint::Primitive::histogram));
     REQUIRE(p.state.ready());
@@ -445,7 +445,7 @@ TEST_CASE("panel.data and the native grid sample the same rows and columns") {
 }
 
 TEST_CASE("panel.data and the native plot sample the same point indices") {
-    const auto bp = one_panel(kTensor, "primitive = \"points\"\nbind = { positions = \"w\" }");
+    const auto bp = one_panel(kTensor, kPointsPanel);
     const auto input = data({f32("positions", "w", {7, 2}, std::vector<float>(14))}, blueprint::Primitive::points);
     // A partial last interval distinguishes ceiling division from truncation.
     PrepareLimits limits;
@@ -459,8 +459,8 @@ TEST_CASE("panel.data and the native plot sample the same point indices") {
 }
 
 TEST_CASE("panel.data and the native histogram assign edge values to the same bins") {
-    const auto bp = one_panel(kTensor, "primitive = \"histogram\"\nbind = { values = \"w\" }\n"
-                                      "options = { bins = 2, range = [0.0, 2.0] }");
+    const auto bp = one_panel(kTensor, std::string(kHistogramPanel) +
+                                      "\noptions = { bins = 2, range = [0.0, 2.0] }");
     const auto input = data({f32("values", "w", {6}, {-1, 0, 1, 2, 3, NAN})}, blueprint::Primitive::histogram);
     const auto native = prep(bp, input);
     REQUIRE(native.state.ready());
@@ -589,8 +589,7 @@ TEST_CASE("prepare: a new raw source sequence starts at one and each draw gets a
     CHECK(serials.next() == 2);
     CHECK(RawSourceSerials{}.next() == 1);
 
-    const auto bp = one_panel(kTensor, R"(primitive = "ui"
-bind = { value = "w" })");
+    const auto bp = one_panel(kTensor, kUiPanel);
     const auto input = data({f32("value", "w", {2}, {1, 2})}, blueprint::Primitive::ui);
     const auto first = prep(bp, input);
     const auto second = prep(bp, input);
@@ -629,7 +628,7 @@ TEST_CASE("prepare: the Luau raw tensor fallback gives the name from the session
 }
 
 TEST_CASE("prepare: scalar history snapshots remain readable as UI series") {
-    const auto bp = one_panel(kTensor, "primitive = \"ui\"\nbind = { value = \"w\" }");
+    const auto bp = one_panel(kTensor, kUiPanel);
     auto slot = f32("value", "w", {}, {0.25f});
     slot.snapshot_step = 88;
     const auto prepared = prep(bp, data({slot}, blueprint::Primitive::ui));

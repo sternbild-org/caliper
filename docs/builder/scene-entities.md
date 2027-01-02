@@ -98,13 +98,13 @@ A scene panel applies `view_camera` when it opens. The value is an orbit table, 
 
 The option `views` holds at most 16 saved views. Each view is `{ name, target, distance, azimuth, elevation }`, with the angles in degrees. A name is unique in the panel. The header of the panel has a menu of its views. The command `camera.save` writes the current camera into `views` as an edit, and `camera.set` moves the camera to a view or an orbit. [Scene and State Tools](../agents/scene-and-state-tools.md) lists the camera commands.
 
-The app and the browser use `blueprint_starting_camera` to find a camera by name. A saved view has priority over a camera path with the same name. The defaults in `EntityScene` put height on the positive z-axis and fit the camera to the data box.
+The app and the browser use `blueprint_starting_camera` to find a camera by name. A camera that `views` holds has priority over a camera path with the same name. The defaults in `EntityScene` put height on the positive z-axis and fit the camera to the data box.
 
 ## Colormaps
 
-A single-channel image without a colormap uses `greys` for intensity. The widgets and the stock image follow `kCmapGreys` in `blueprint_prepare.h`. The raster stage uses `viridis` if it receives an empty name or cannot find the colormap.
-
 Sixteen colormaps are available for panels and entities: `viridis`, `magma`, `rdbu`, `greys`, `cividis`, `inferno`, `plasma`, `turbo`, `twilight`, `coolwarm`, `batlow`, `vik`, `roma`, `oslo`, `lajolla` and `berlin`. A colormap option may read a text state whose choices are colormap names. In a panel option, the command schema accepts only the literal names.
+
+A single-channel image without a colormap uses `greys` for intensity. The widgets and the stock image follow `kCmapGreys` in `blueprint_prepare.h`. The raster stage uses `viridis` if it receives an empty name or cannot find the colormap.
 
 ## Label Placement
 

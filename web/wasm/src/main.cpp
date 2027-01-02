@@ -766,7 +766,7 @@ void pump_programs() {
     }
 }
 
-// The panel's starting camera from its options `view_camera` and `views`, as the app's blueprint runtime
+// The panel's starting camera from its camera option and its `views`, as the app's blueprint runtime
 // reads them (blueprint_entities.cpp, blueprint_starting_camera): an object is an orbit with the keys it
 // gives, a string names a saved view or else a camera entity, and anything else is the fit. A
 // camera that the checks of scenes.md refuse (not finite, a distance not above 0, an elevation

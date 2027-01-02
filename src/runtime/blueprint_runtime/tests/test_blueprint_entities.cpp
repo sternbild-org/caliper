@@ -5,7 +5,7 @@
 // points, from resolved arrays given by hand, into the scene view that the panel owns on the
 // offscreen canvas's device. The tests check what the entities build, that the wide flat box
 // fills the panel's width, that a pick at the pixel of a known cell gives its row and column,
-// and that the starting camera of view_camera and of a saved view applies.
+// and that the starting camera of the panel options applies.
 // CALIPER_BLUEPRINT_TEST_DUMP=<folder> keeps each picture.
 #include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
@@ -208,7 +208,7 @@ TEST_CASE("entities: the default axis and box fit apply to a panel without scene
     CHECK(caliper_host::build_entity_scene(panel, {}).up == "+y");
 }
 
-TEST_CASE("entities: a saved view takes precedence over a camera path with the same name") {
+TEST_CASE("entities: a saved camera takes precedence over a camera path with the same name") {
     using Form = caliper_scene::StartingCamera::Form;
     blueprint::Panel panel;
     panel.options.scene.view_camera = "side";

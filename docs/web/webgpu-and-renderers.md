@@ -64,7 +64,7 @@ Each WebAssembly mount starts with a 16 MiB linear heap and grows on demand up t
 
 The graphics layer reuses released power-of-two GPU buffers across snapshots and destroys replaced textures after the last submit finishes. Pointer, wheel, keyboard, and focus listeners attach to each mount's canvas and scale its pixel store by device pixel ratio. Clipboard, multi-touch, and screen-reader hooks do not connect to the WebAssembly canvas.
 
-The session and the WebAssembly reader use the UI piece and source fields in `src/core/session/panel_feed.h`. The raw tensor limit in [Limits](../reference/limits.md) sets the base64 limit. Each group of three bytes needs four characters, with padding for a short last group.
+The session and the WebAssembly reader use the piece and source fields in `src/core/session/panel_feed.h`. The raw tensor limit in [Limits](../reference/limits.md) sets the base64 limit. Each group of three bytes needs four characters, with padding for a short last group.
 
 The app and browser use `PieceSources` in `src/runtime/blueprint_runtime/piece_sources.h`. The app keeps the tensor and gets resources from history. The standalone controller keeps the decoded bytes and receives resources with the feed. A raw source serial starts at one in each sequence. Zero identifies a source without a serial.
 
