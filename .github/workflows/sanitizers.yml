@@ -67,7 +67,9 @@ jobs:
       - uses: ./.github/actions/macos-dependencies
         with:
           python: 'true'
-      - uses: ./.github/actions/main-cache
+      # Build declares this archive in macos-release. The jobs share the same native library.
+      - id: libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}

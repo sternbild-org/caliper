@@ -29,11 +29,14 @@ jobs:
       - uses: actions/checkout@v7
       # Call main-cache directly because nested post-job saves lose the path.
       # The dataset is platform independent. The toolchain and LibTorch archives are not.
-      - uses: ./.github/actions/main-cache
+      # Use the library and dataset archives of macos-release in build.yml.
+      - id: libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
-      - uses: ./.github/actions/main-cache
+      - id: mnist
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
           key: mnist-dataset

@@ -481,6 +481,10 @@ Layout starts the transfer once because it runs on every push to `main`. The tra
 
 ## Caches
 
+The `macos-release` job in `.github/workflows/build.yml` declares the LibTorch and MNIST archives for Mac jobs. It also declares the Cargo registry paths. Each build adds its own object directory because different configurations produce different objects. The native cache keys use the same lock file.
+
+The `save-cache` action declares the transfer name, folder and retention period. The queue tests read the name from the action and pass sample artifact names to the queue reader. The browser transfer uses the same retention period because both transfers serve the next job.
+
 **LibTorch.** `actions/cache` stores `~/.cache/caliper/libtorch` under a key with `LIBTORCH_VERSION` from `build.yml`. Both `LIBTORCH_VERSION` and `PYTORCH_VERSION` in `cmake/Dependencies.cmake` track the `libtorch` entry in `registry/versions.toml`, and `tools/registry/registry.py` checks both copies.
 
 **Dependency archives.** Jobs across workflows share a source cache for each runner operating system and architecture. Each restore counts as a use when GitHub selects caches for eviction. [Run Failures](#run-failures) describes cache selection and downloads.

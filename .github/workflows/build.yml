@@ -260,7 +260,7 @@ jobs:
       - if: &python-ready ${{ !cancelled() && steps.pymods.outcome == 'success' }}
         id: mnist
         uses: ./.github/actions/main-cache
-        with:
+        with: &mnist-cache
           path: ~/.cache/caliper/mnist
           key: mnist-dataset
       # Both the asset tests and browser fixtures need npm. Node 26 built the bundles in run 50759850306.
@@ -570,10 +570,7 @@ jobs:
         with:
           mode: restore
       - uses: ./.github/actions/macos-dependencies
-      - uses: ./.github/actions/main-cache
-        with:
-          path: ~/.cache/caliper/libtorch
-          key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
+      - *mac-libtorch
       - id: sccache
         uses: ./.github/actions/compiler-cache
       # Each build directory has its own Cargo target. The lock file fixes the crate set.
@@ -842,10 +839,9 @@ jobs:
       # The dataset is platform independent. The toolchain and LibTorch archives are not.
       - *mac-libtorch
       - &package-mnist
+        id: mnist
         uses: ./.github/actions/main-cache
-        with:
-          path: ~/.cache/caliper/mnist
-          key: mnist-dataset
+        with: *mnist-cache
       - &package-emsdk
         uses: ./.github/actions/main-cache
         with:
