@@ -27,14 +27,15 @@ endif()
 if(EMSCRIPTEN)
     target_sources(caliper_system PRIVATE ${_platform}/process_web.cpp)
 else()
+    target_sources(caliper_system PRIVATE ${_platform}/whole_file.cpp)
     # Native processes can open a host log, even without a graphics device.
     target_sources(caliper_system PRIVATE ${_platform}/load_log_native.cpp)
     # Both the hub and the command server publish a local discovery token.
     target_sources(caliper_system PRIVATE ${_platform}/random_${CALIPER_OS}.cpp)
     if(WIN32)
-        target_sources(caliper_system PRIVATE ${_platform}/process_win.cpp)
+        target_sources(caliper_system PRIVATE ${_platform}/process_win.cpp ${_platform}/whole_file_win.cpp)
     else()
-        target_sources(caliper_system PRIVATE ${_platform}/process_posix.cpp)
+        target_sources(caliper_system PRIVATE ${_platform}/process_posix.cpp ${_platform}/whole_file_posix.cpp)
         # Both child launchers need a copy of the native environment.
         target_sources(caliper_system PRIVATE ${_platform}/environment_${CALIPER_OS}.cpp)
     endif()

@@ -8,7 +8,6 @@
 #include "core/jobs/job_system.h"
 #include <toml++/toml.hpp>
 #include <algorithm>
-#include <atomic>
 #include <mutex>
 #include <cctype>
 #include <cstddef>
@@ -150,12 +149,7 @@ bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema, uint3
         "# Written by the Caliper host. The highest data schema that has\n"
         "# opened this folder; an instrument with a lower schema is refused.\n"
         "schema = " + std::to_string(schema) + "\n";
-    static std::atomic<unsigned> counter{0};
-    const fs::path tmp =
-        dir / (std::string(kDataStampName) + "." +
-               std::to_string(caliper::platform::process_id()) + "." +
-               std::to_string(counter.fetch_add(1)) + ".tmp");
-    if (!write_and_replace_stamp(tmp, stamp, body)) return false;
+    if (!write_and_replace_stamp(stamp, body)) return false;
     if (recorded) *recorded = schema;
     return true;
 }

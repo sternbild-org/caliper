@@ -1,5 +1,5 @@
 #include "runtime/instrument_host/platform/loader.h"
-#include <fstream>
+#include "protocol/platform/whole_file.h"
 #include <dlfcn.h>
 #include <cerrno>
 #include <fcntl.h>
@@ -56,27 +56,8 @@ toml::table read_stamp(const fs::path& stamp) {
     return toml::parse_file(stamp.string());
 }
 
-// Writes `body` to `tmp`, flushes it, and atomically replaces `stamp` with it.
-// Removes `tmp` on failure.
-bool write_and_replace_stamp(const fs::path& tmp, const fs::path& stamp,
-                             const std::string& body) {
-    std::error_code ec;
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out.write(body.data(), (std::streamsize)body.size());
-        out.flush();
-        if (!out) {
-            out.close();
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    fs::rename(tmp, stamp, ec);   // replaces the old stamp in one step
-    if (ec) {
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
+bool write_and_replace_stamp(const fs::path& stamp, const std::string& body) {
+    caliper::WholeFile file(stamp, body);
+    return !file.publish();
 }
 }  // namespace caliper_host

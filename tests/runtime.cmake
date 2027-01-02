@@ -43,7 +43,8 @@ add_dependencies(caliper_instrument_host_tests caliper_stamp_writer)
 if(WIN32)
     target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_win.cpp)
 else()
-    target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_posix.cpp)
+    target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_posix.cpp
+        src/runtime/instrument_host/tests/platform/test_stamp_publication_posix.cpp)
 endif()
 caliper_instrument_fixture(caliper_instrument_host_tests hello_world)
 
