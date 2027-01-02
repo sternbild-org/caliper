@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 
+from caliper.interp import _index_build as layout
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, LiveFeatureIndex, _TopTable, build_index, resolve_index_dir
 from caliper._machine_budget import CleanStop
@@ -61,7 +62,7 @@ def test_example_window_caching_and_stage_checks(indexed):
 
 
 def test_document_windows_promoted_labels_and_cache(indexed):
-    index, documents, _backend = indexed
+    index, documents, backend = indexed
     feature = int(np.argmax(index.counts[0]))
     info = index.show(0, feature)
     weight = index.model.W_U.T.detach()
@@ -78,6 +79,13 @@ def test_document_windows_promoted_labels_and_cache(indexed):
         assert all(len(row[k]) == 33 for k in ("token_ids", "tokens", "activations", "valid", "positions"))
         assert row["positions"][16] == row["position"]
         toks = source[row["document_id"]]
+        # Live and saved windows use the same alignment, including at document boundaries.
+        live = backend._pack_id_window(row["example_id"], row["document_id"], toks,
+                                       [row["activation"]] * len(toks), row["position"])
+        assert live.keys() == row.keys()
+        for name in ("position", "window_start", "center", "token_ids", "tokens", "positions", "valid"):
+            assert live[name] == row[name]
+        assert not live["document_truncated"]
         for slot, pos in enumerate(row["positions"]):
             if pos is None:
                 assert row["token_ids"][slot] is None and row["activations"][slot] is None
@@ -146,6 +154,20 @@ def test_live_feature_index_and_cli_query(tmp_path, capsys):
     assert rc == 0
     out = capsys.readouterr().out.strip().splitlines()[-1]
     assert '"show"' in out and '"examples"' in out
+
+
+def test_reader_uses_the_writer_layout(tmp_path, monkeypatch):
+    backend = make_tiny_backend()
+    # Move each file and shared key. Both paths must follow the declaration.
+    files = ("TABLE_FILE", "COUNTS_FILE", "TOKENS_FILE", "DOCUMENTS_FILE")
+    for key in (*files, "INDEX_FOLDER", "MANIFEST", "LAYERS", "LATENTS", "INDEX_HASH"):
+        monkeypatch.setattr(layout, key, key)
+    resources = dict(model=backend.model, tokenizer=backend.tokenizer, dictionary=backend.dictionary)
+    build_index(tmp_path, [("doc", [2, 37])], provenance={"partition": "fixture-examples"}, **resources)
+    manifest = json.loads((tmp_path / layout.INDEX_FOLDER / layout.MANIFEST).read_text())
+    assert set(manifest["files"]) == set(files)
+    with FeatureIndex(tmp_path, **resources) as reopened:
+        assert reopened.label_identity[-1] == manifest[layout.INDEX_HASH]
 
 
 def test_features_manifest_key_and_index_resolution(tmp_path, monkeypatch):

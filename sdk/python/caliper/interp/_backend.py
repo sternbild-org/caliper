@@ -30,7 +30,9 @@ from .._trace_defaults_gen import (
     TRACE_MAX_TARGETS,
     TRACE_UPDATE_INTERVAL,
 )
-from ._features import DEFAULT_ALLOW_ONLINE, DictionaryView, _FeatureHook, _FeatureLayerGroup
+from ._features import (
+    DEFAULT_ALLOW_ONLINE, DictionaryView, _FeatureHook, _FeatureLayerGroup, feature_window, window_bounds,
+)
 from ._graph import (
     _INVALID_PROMPT_TOKENS,
     DEFAULT_TRACE_ID,
@@ -788,30 +790,11 @@ class Backend:
         ]
 
     def _pack_id_window(self, rank: int, doc_id: str, tok_ids: list[int], vals: list[float], position: int) -> dict:
-        begin, end = max(0, position - 16), min(len(tok_ids), position + 17)
-        left = 16 - (position - begin)
+        begin, end = window_bounds(position, len(tok_ids), WINDOW_TOKENS)
         sub_ids = tok_ids[begin:end]
-        sub_vals = vals[begin:end]
-        slots: list[int | None] = [None] * WINDOW_TOKENS
-        slots[left:left + len(sub_ids)] = sub_ids
-        act_slots: list[float | None] = [None] * WINDOW_TOKENS
-        act_slots[left:left + len(sub_vals)] = [float(v) for v in sub_vals]
-        pos_slots: list[int | None] = [None] * WINDOW_TOKENS
-        pos_slots[left:left + len(sub_ids)] = list(range(begin, end))
-        return {
-            "example_id": rank,
-            "document_id": doc_id,
-            "position": position,
-            "activation": float(vals[position]),
-            "window_start": begin,
-            "center": 16,
-            "token_ids": slots,
-            "tokens": [token_label(self.tokenizer, i) if i is not None else None for i in slots],
-            "positions": pos_slots,
-            "valid": [i is not None for i in slots],
-            "activations": act_slots,
-            "document_truncated": False,
-        }
+        labels = [token_label(self.tokenizer, i) if i is not None else None for i in sub_ids]
+        return feature_window(rank, doc_id, position, float(vals[position]), begin, WINDOW_TOKENS,
+                              sub_ids, labels, values=vals[begin:end])
 
     @staticmethod
     def _str_token_id(tokenizer, tok: str) -> int | None:
@@ -840,32 +823,11 @@ class Backend:
     @classmethod
     def _pack_str_window(cls, rank: int, doc_id: str, toks: list[str], vals: list[float], position: int,
                          tokenizer=None) -> dict:
-        begin, end = max(0, position - 16), min(len(toks), position + 17)
-        left = 16 - (position - begin)
+        begin, end = window_bounds(position, len(toks), WINDOW_TOKENS)
         sub_toks = toks[begin:end]
-        sub_vals = vals[begin:end]
-        id_slots: list[int | None] = [None] * WINDOW_TOKENS
-        id_slots[left:left + len(sub_toks)] = [cls._str_token_id(tokenizer, tok) for tok in sub_toks]
-        tok_slots: list[str | None] = [None] * WINDOW_TOKENS
-        tok_slots[left:left + len(sub_toks)] = sub_toks
-        act_slots: list[float | None] = [None] * WINDOW_TOKENS
-        act_slots[left:left + len(sub_vals)] = [float(v) for v in sub_vals]
-        pos_slots: list[int | None] = [None] * WINDOW_TOKENS
-        pos_slots[left:left + len(sub_toks)] = list(range(begin, end))
-        return {
-            "example_id": rank,
-            "document_id": doc_id,
-            "position": position,
-            "activation": float(vals[position]),
-            "window_start": begin,
-            "center": 16,
-            "token_ids": id_slots,
-            "tokens": tok_slots,
-            "positions": pos_slots,
-            "valid": [t is not None for t in tok_slots],
-            "activations": act_slots,
-            "document_truncated": False,
-        }
+        ids = [cls._str_token_id(tokenizer, tok) for tok in sub_toks]
+        return feature_window(rank, doc_id, position, float(vals[position]), begin, WINDOW_TOKENS,
+                              ids, sub_toks, values=vals[begin:end], from_text=True)
 
     def attribute_and_prune(
         self,

@@ -22,6 +22,44 @@ DEFAULT_ALLOW_ONLINE = False
 _MISSING_DICTIONARY_LAYER = "dictionary has no layer {layer}"
 
 
+def window_bounds(position: int, length: int, width: int) -> tuple[int, int]:
+    """Center the Neuronpedia window on the feature without crossing a document boundary."""
+    start = position - width // 2
+    return max(0, start), min(length, start + width)
+
+
+def feature_window(rank, document, position, activation, begin, width, ids, tokens, *,
+                   values=None, truncated=False, from_text=False):
+    """Align a live or saved example. The disk index computes activations on demand."""
+    center = width // 2
+    left = center - (position - begin)
+
+    def padded(items):
+        slots = [None] * width
+        slots[left:left + len(items)] = items
+        return slots
+
+    # A text example can contain a valid token with no single vocabulary ID.
+    id_slots, token_slots = padded(ids), padded(tokens)
+    source = token_slots if from_text else id_slots
+    row = {
+        "example_id": rank,
+        "document_id": document,
+        "position": position,
+        "activation": activation,
+        "window_start": begin,
+        "center": center,
+        "token_ids": id_slots,
+        "tokens": token_slots,
+        "positions": padded(range(begin, begin + len(tokens))),
+        "valid": [item is not None for item in source],
+    }
+    if values is not None:
+        row["activations"] = padded([float(value) for value in values])
+    row["document_truncated"] = truncated
+    return row
+
+
 class _LayerWeightsShim:
     """Expose per-layer dimensions and lazy decoder slice lookup."""
 
