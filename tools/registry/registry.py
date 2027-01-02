@@ -197,6 +197,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "events",
     "commands",
     "cli",
+    "system_differences",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -3116,6 +3117,55 @@ def validate_devices(data: dict[str, Any]) -> None:
     registry_devices.validate(data)
 
 
+def validate_system_differences(data: dict[str, Any]) -> None:
+    validate_schema_version("system_differences", data)
+    fields = {"behavior", "mac", "linux", "reason", "detail"}
+    if extra := data.keys() - {"schema_version", "difference"}:
+        raise ValueError(f"system_differences: unknown fields {sorted(extra)}")
+    rows = data.get("difference", [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("system_differences: expected an array of tables")
+    behaviors = set()
+    declared = set()
+    for index, row in enumerate(rows):
+        context = f"system_differences.difference[{index}]"
+        if extra := row.keys() - fields - {"mac_tests", "linux_tests", "shared", "channels", "steps"}:
+            raise ValueError(f"{context}: unknown fields {sorted(extra)}")
+        if row.get("reason") not in ("package-form", "gpu-interface", "os-service"):
+            raise ValueError(f"{context}: unknown reason {row.get('reason')!r}")
+        # A system call can differ only below a shared check of its result.
+        required = fields.copy()
+        if row["reason"] != "package-form" or "shared" in row:
+            required.add("shared")
+        for field in sorted(required):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                raise ValueError(f"{context}.{field}: expected a nonempty string")
+        if row["behavior"] in behaviors:
+            raise ValueError(f"{context}: duplicate behavior {row['behavior']!r}")
+        behaviors.add(row["behavior"])
+        for table in ("channels", "steps"):
+            if table not in row:
+                continue
+            items = row[table]
+            if not isinstance(items, dict) or not items:
+                raise ValueError(f"{context}: expected a table of {table}")
+            for key, cells in items.items():
+                if (not isinstance(cells, dict) or not cells or cells.keys() - {"mac", "linux"}
+                        or any(not isinstance(value, str) or not value.strip() for value in cells.values())):
+                    raise ValueError(f"{context}.{table}: invalid system values for {key}")
+        for key in ("mac_tests", "linux_tests"):
+            if key not in row:
+                continue
+            if not isinstance(row[key], list) or not row[key]:
+                raise ValueError(f"{context}.{key}: expected a nonempty list")
+            for name in row[key]:
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError(f"{context}.{key}: expected a nonempty test name")
+                if name in declared:
+                    raise ValueError(f"{context}: duplicate test {name!r}")
+                declared.add(name)
+
+
 HANDLERS: dict[str, RegistryHandler] = {
     "devices": RegistryHandler(
         name="devices",
@@ -3323,6 +3373,10 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="offerings",
         validate=validate_offerings,
         validate_paths=validate_offerings_paths,
+    ),
+    "system_differences": RegistryHandler(
+        name="system_differences",
+        validate=validate_system_differences,
     ),
 }
 

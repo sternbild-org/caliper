@@ -366,7 +366,17 @@ def inventory(build, profile, write, cpu_build=None):
     listing = json.loads(listing)
     tests = registrations(listing)
     saved = None if write else json.loads(path.read_text())
-    if profile == "release":
+    if profile == "macos":
+        # The Mac job configures the release before it stages the app.
+        data = {
+            "tests": sorted(tests),
+            "packaged": sorted(name for name, labels in tests.items() if "packaged" in labels),
+        }
+    elif profile == "clang":
+        # Keep only registrations that the full GNU release does not supply.
+        release = json.loads(Path("tools/ci/ctest-release.gen.json").read_text())
+        data = {"additional": sorted(tests.keys() - release["tests"].keys())}
+    elif profile == "release":
         # Only the device and model gates depend on labels.
         gates = {"spark", "device", "acceptance"}
         data = {"tests": {name: sorted(gates.intersection(labels)) for name, labels in tests.items()}}
@@ -418,6 +428,10 @@ def inventory(build, profile, write, cpu_build=None):
                 changed = sorted(k for k in entries.keys() | expected.keys() if entries.get(k) != expected.get(k))
             if changed:
                 raise SystemExit(f"{path}: stale {section}: {', '.join(changed)}")
+        if profile in ("macos", "release", "clang"):
+            from tools.ci.system_differences import check
+
+            check(Path("."))
     print(f"{path}: {len(tests)} CTest entries")
 
 
@@ -460,15 +474,26 @@ def record(build):
             raise SystemExit(f"{name} skipped without a hardware reason: {reason}")
     data = dict(tests=registered, scripts=scripts, native=native, results={n: r[0] for n, r in results.items()})
     if job == COLLECTOR:
+        # The required Mac job sees the native registrations before package staging.
+        # A stale list must fail here even when the later reach report is optional.
+        mac = json.loads(Path("tools/ci/ctest-macos.gen.json").read_text())
+        changed = (set(mac["tests"]) - set(mac["packaged"])) ^ registered.keys()
+        if changed:
+            raise SystemExit("Stale Mac inventory: " + ", ".join(sorted(changed)))
         data["suites"] = other_suites(sidecar)
     (temp / f"{job}.json").write_text(json.dumps(data))
 
 
 def report(folder):
+    from tools.ci.system_differences import full_inventories, system_issues
     from tools.docs import bound_tables
     from tools.docs.readers import reach
 
+    mac, release, linux = full_inventories()
+    issues = list(system_issues(mac["tests"], linux))
     rows = defaultdict(set)
+    for name in mac["packaged"]:
+        rows[name].add("Packaged Mac")
     # A truncated collector file cannot erase a declared preset.
     for name, _ in presets(json.loads(Path("CMakePresets.json").read_text()), []):
         rows[name]
@@ -509,7 +534,6 @@ def report(folder):
 
     # The hosted builds omit sources that need the local CUDA toolkit.
     # A local selection never substitutes for a hosted result of the same entry.
-    release = json.loads(Path("tools/ci/ctest-release.gen.json").read_text())
     for name, labels in release["tests"].items():
         if name not in rows or {"spark", "device", "acceptance"}.intersection(labels):
             rows[name].update(reach.release_gates(labels))
@@ -548,7 +572,9 @@ def report(folder):
     print(bound_tables.render(reach.table("Preset or Test", rows, sorted(folder.glob("*.json")))), end="")
     missing = [name for name in rows if not rows[name]]
     if missing:
-        raise SystemExit("No check reaches:\n" + "\n".join(sorted(missing)))
+        issues.append("No check reaches:\n" + "\n".join(sorted(missing)))
+    if issues:
+        raise SystemExit("\n".join(issues))
 
 
 if __name__ == "__main__":
@@ -556,7 +582,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["record", "report", "inventory"])
-    parser.add_argument("--profile", choices=["release", "linux", "sender"])
+    parser.add_argument("--profile", choices=["release", "macos", "clang", "linux", "sender"])
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--cpu-build", type=Path, help="Linux CPU tree for the local release comparison")
     parser.add_argument("folder", type=Path)

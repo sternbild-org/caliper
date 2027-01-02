@@ -24,6 +24,12 @@ Instruments written in C++ render only through ImGui and ImPlot and never issue 
 
 ## Backends
 
+<!-- BEGIN generated systems behavior Tensor texture update -->
+| Behavior | macOS | Linux | Reason |
+|---|---|---|---|
+| Tensor texture update | Metal reads the MPS buffer in a compute pass or a blit. | A CUDA kernel writes the Vulkan image. The caller receives any failure. | Metal can read the buffer directly. CUDA uses an image that Vulkan exports. |
+<!-- END generated systems behavior Tensor texture update -->
+
 <!-- by hand: CMakeLists.txt, src/runtime/renderer/CMakeLists.txt and web/wasm/CMakeLists.txt select renderer sources in build rules. -->
 | Backend | Renderer Sources | Update Path | Notes |
 |---|---|---|---|
@@ -43,13 +49,13 @@ A window can draw another frame and answer commands while a program compiles. Th
 
 A headless shot waits for the requested programs before it reads the pixels. A viewer dump uses the scene on the screen. While a replacement compiles, that scene follows the camera, the panel size and the data step.
 
-<!-- by hand: The renderer hooks and the region program select the scene path for each system. -->
-| System | Difference | Reason |
-|---|---|---|
-| Linux Vulkan | A separate pass writes the region mask. | This path uses checked atomic operations. |
-| Windows Vulkan | The renderer has no scene programs. | It supplies the app interface and tensor textures. |
-| Browser WebGPU | The browser creates the program on the main thread. | The native device worker runs only in the desktop app. |
-| CUDA | The producer creates its own kernels. | CUDA supplies data for the renderer. |
+<!-- BEGIN generated systems behavior Region selection -->
+| Behavior | macOS | Linux | Reason |
+|---|---|---|---|
+| Region selection | Set the mask in the region pass. | Compute the keys first. Use a separate Vulkan pass to set the mask. | The Vulkan shader needs checked atomic operations that Naga cannot emit for indexed access in SPIR-V. |
+<!-- END generated systems behavior Region selection -->
+
+On Windows, the Vulkan renderer supplies the app interface and tensor textures. It has no scene programs. WebGPU creates the program on the main thread because the native worker runs only in the desktop app. The CUDA producer creates its own kernels to supply data for the renderer.
 
 ## No Fallback Renderer
 
@@ -121,7 +127,7 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 | Route | Copies per Update | Bytes |
 |---|---|---|
 | MPS tensor, imported allocation, shared-memory slot, in-process window slot | 0 | 0 |
-| CUDA tensor on Linux, and on the direct rung on Windows | 0 | 0 |
+| CUDA tensor on the direct path | 0 | 0 |
 | Points from an `MTLBuffer` (across repeated redraws) | 0 | 0 |
 | CPU tensor to a heatmap or image view (`caliper_core_view_tensor` or bridge texture) | 1 | `width * height * 4` |
 | CPU points payload (layer copy at import, native or browser) | 1 per buffer | `N * 12`, plus `N * 4` for values |

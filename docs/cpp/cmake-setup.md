@@ -25,10 +25,16 @@ cmake --install cmake-build-notorch --prefix <prefix> --component cpp
 
 Both `caliper_producer_shared` and `caliper_embed` install optionally when built, so a headless build of `caliper_cpp` alone also installs cleanly. On Apple Silicon macOS, release archives also distribute the prebuilt prefix as `Caliper-cpp-macos-arm64.tar.gz`. Extracting that archive into `<dir>` creates a top-level `caliper-cpp/` prefix folder, so pass `-DCMAKE_PREFIX_PATH=<dir>/caliper-cpp` to CMake. The `cpp` component places these files under `<prefix>`:
 
+<!-- BEGIN generated systems behavior Caliper C++ sender library -->
+| Behavior | macOS | Linux | Reason |
+|---|---|---|---|
+| Caliper C++ sender library | libcaliper_cpp.dylib | libcaliper_cpp.so | The native loader uses a Mach-O dynamic library on macOS and an ELF shared object on Linux. |
+<!-- END generated systems behavior Caliper C++ sender library -->
+
 <!-- by hand: The install() rules in cmake/CaliperPackage.cmake select files and target outputs. -->
 | Destination | Install Rule | Output Name or Files | Contents |
 |---|---|---|---|
-| `lib/` | `LIBRARY` | `caliper_cpp` | Headless C++17 sender, `libcaliper_cpp.dylib` on macOS or `libcaliper_cpp.so` on Linux |
+| `lib/` | `LIBRARY` | `caliper_cpp` | Headless C++17 sender |
 | `lib/` | `ARCHIVE` | `caliper_cpp` | Windows import library `caliper_cpp.lib` |
 | `bin/` | `RUNTIME` | `caliper_cpp` | Windows sender `caliper_cpp.dll` |
 | `lib/` | `LIBRARY OPTIONAL` | `caliper_producer` | On macOS, the sender loads `libcaliper_producer.dylib` with `dlopen` when it needs the Metal producer. |
