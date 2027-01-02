@@ -12,6 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+# The turn loop owns retries and reports them. A probe measures one attempt.
+CLIENT_RETRIES = 0
+# The client must not send a separate telemetry stream.
+CLIENT_TELEMETRY = False
+# A normal run uses the delay from the turn loop without a scale change.
+BACKOFF_SCALE = 1.0
+
 
 @dataclass(frozen=True)
 class ModelInfo:

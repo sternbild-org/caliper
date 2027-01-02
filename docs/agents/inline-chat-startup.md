@@ -46,6 +46,11 @@ The Claude key reaches the agent in `ANTHROPIC_API_KEY`. The key for an OpenAI-c
 
 ### Presets
 
+The provider catalog in `sdk/python/caliper/agent/presets.json` supplies the model IDs, names, descriptions and effort choices to Caliper AI.
+The command line and the session use the same effort choices.
+The turn loop controls retries and uses the full delay unless a test script changes the scale.
+Each probe makes one attempt per request. The client sends no separate telemetry stream.
+
 Caliper AI and the key store share one preset table:
 
 <!-- BEGIN generated schemas presets -->

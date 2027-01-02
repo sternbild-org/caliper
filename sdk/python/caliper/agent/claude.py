@@ -44,19 +44,14 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 
 from .keyguard import Secret
 from .offline import check_provider, trust_env
-from .provider import Capabilities, ModelInfo, Settings
+from .presets import EFFORTS as EFFORTS, PRESETS
+from .provider import BACKOFF_SCALE, CLIENT_RETRIES, CLIENT_TELEMETRY, Capabilities, Settings
 
 API_BASE_URL = "https://api.anthropic.com"
 API_HOST = "api.anthropic.com"
 
-MODELS: tuple[ModelInfo, ...] = (
-    ModelInfo("claude-opus-5-5", "Claude Opus 5.5", "The default: strong at building and checking visuals."),
-    ModelInfo("claude-sonnet-5-5", "Claude Sonnet 5.5", "Faster and cheaper, for everyday edits."),
-    ModelInfo("claude-haiku-5-5", "Claude Haiku 5.5", "The fastest and cheapest, for small changes."),
-    ModelInfo("claude-fable-5-2", "Claude Fable 5.2", "The most capable, and the most expensive."),
-)
+MODELS = PRESETS["anthropic"].models
 DEFAULT_MODEL = "claude-opus-5-5"
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "high"
 
 # Server-side refusal fallbacks. Off: Pydantic AI drops the reply's `fallback`
@@ -101,7 +96,7 @@ class ClaudeProvider:
     default_model = DEFAULT_MODEL
 
     def __init__(self, key: Secret, *, facts: Callable[[str], Capabilities], transport: Any = None,
-                 compaction: bool = True, backoff_scale: float = 1.0) -> None:
+                 compaction: bool = True, backoff_scale: float = BACKOFF_SCALE) -> None:
         # With CALIPER_AGENT_OFFLINE set, only the project's stub transport may stand in for the API.
         check_provider("claude", transport=transport)
         # Offline, the client ignores the environment's proxy settings (offline.trust_env).
@@ -110,9 +105,9 @@ class ClaudeProvider:
         self._client = AsyncAnthropic(
             api_key=key.reveal(),
             base_url=API_BASE_URL,
-            max_retries=0,
+            max_retries=CLIENT_RETRIES,
             timeout=anthropic.Timeout(600.0, connect=10.0),
-            open_telemetry=False,
+            open_telemetry=CLIENT_TELEMETRY,
             http_client=http_client,
         )
         self._provider = AnthropicProvider(anthropic_client=self._client)
