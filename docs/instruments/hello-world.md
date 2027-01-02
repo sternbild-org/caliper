@@ -163,11 +163,11 @@ CALIPER_AUTOLAUNCH=dev.example.my-viewer "$CALIPER" dev build/instruments
 
 Set `CALIPER_EXIT_AFTER=<sec>` for timed automated exits. In CLion, open the instrument folder as its own project and add `-DCMAKE_PREFIX_PATH=<sdk prefix>` to CMake options. Put downloads, caches, and scratch files inside `host.data_dir()`, which `CALIPER_DATA_DIR` relocates ([Folders and Environment](../reference/folders-and-environment.md)).
 
-Inside the Caliper repository, the core build compiles no instruments unless `CALIPER_BUILD_INSTRUMENTS=ON`, except the `examples/hello_world` and `examples/mnist` test fixtures. `tools/package/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]` installs Caliper SDK and builds repository instruments standalone against it.
+Inside the Caliper repository, the core build compiles no instruments when both `BUILD_TESTS` and `CALIPER_BUILD_INSTRUMENTS` are `OFF`. When either option is `ON`, as in the native presets, it compiles `examples/hello_world` and, with LibTorch, the MNIST instrument. `tools/package/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]` installs Caliper SDK and builds repository instruments standalone against it.
 
 ## Instrument Loading
 
-Run `caliper check` first to validate the manifest and library without a window:
+Run `caliper check` first to check the manifest and library file presence without a window:
 
 <!-- recipe -->
 ```bash
@@ -187,7 +187,7 @@ Then start the app with the build folder searched first:
 "$CALIPER" dev build/instruments
 ```
 
-On Windows the executable is `cmake-build-release\caliper.exe`. `caliper dev` searches the given folder before every other instrument folder, ahead of `--instruments <dir>` and `CALIPER_INSTRUMENT_PATH`. At equal versions, Caliper App loads the first copy and marks duplicates `SHADOWED`. On macOS, return Home and launch again after each rebuild. The new instrument host loads the rebuilt library. On Windows, the app keeps a library mapped until exit, so quit and run `caliper dev` again.
+On Windows the executable is `cmake-build-release\caliper.exe`. `caliper dev` searches the given folder before every other instrument folder, ahead of `--instruments <dir>` and `CALIPER_INSTRUMENT_PATH`. At equal versions, Caliper App loads the first copy and marks duplicates `SHADOWED`. On macOS and Linux with Vulkan, return Home and launch again after each rebuild. The new instrument host loads the rebuilt library. On Windows, the app keeps a library mapped until exit, so quit and run `caliper dev` again.
 
 To install the instrument for regular use, run `"$CALIPER" install build/instruments`. That command checks and copies the library and manifest into the user instruments folder ([Caliper CLI](../reference/cli.md)).
 
@@ -210,7 +210,7 @@ The rail shows the Caliper icon, the CALIPER wordmark, and the version. Below th
 |---|---|
 | Projects | The recent projects, with `New Project`, **Open Project**, and **Attach Session**. |
 | Demos | The built-in demos with their parts and status, and the inspector of the selected demo with its **Launch** button. |
-| Instruments | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. The instruments of the open project are in its workspace, not in this list. |
+| Instruments | Every installed instrument with name, id, version, tag, and status (`READY`, `ACTIVE`, `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED`, or `SHADOWED`). Only `READY` rows launch. Click a header to sort. The Inspector shows the selected manifest and **Launch**, or the refusal reason beside a disabled button. Non-demo blueprint instruments of the open project appear in its workspace, not in this list, while demo instruments stay in this list. |
 | Sessions | The live sessions and streams on this machine ([Training Script Attachment](#training-script-attachment)). |
 <!-- END checked native_tables sections -->
 
@@ -218,13 +218,13 @@ The rail shows the Caliper icon, the CALIPER wordmark, and the version. Below th
 
 A project is a folder that Caliper App opens as its workspace, and any folder opens. The list shows the recent projects, newest first. Each row shows the folder name, and under it the full path of the folder. **Open** at the right of a row marks the open project, which stays open while the landing screen shows. A row whose folder is missing is muted, shows **Not found**, and does not open.
 
-Double-click a row, or select it and press Enter, to open its project. The project opens in its workspace, on the instrument that was open in it ([Project Tabs](../builder/workspace.md#project-tabs)). The open project shows its workspace again. Right-click a row for **Open**, **Show in Finder**, and **Remove from Recent Projects**. **Show in Finder** shows the folder in a Finder window. Removal takes the project off the list and keeps its files. For a missing folder, **Open** and **Show in Finder** are disabled.
+Double-click a row, or select it and press Enter, to open its project. The project opens in its workspace, on the instrument that was open in it ([Project Tabs](../builder/workspace.md#project-tabs)). The open project shows its workspace again. Right-click a row for **Open** and **Remove from Recent Projects**, plus **Show in Finder** on macOS. **Show in Finder** shows the folder in a Finder window. Removal takes the project off the list and keeps its files. For a missing folder, **Open** and **Show in Finder** are disabled.
 
 Type in the command bar to search the projects as you type. Every space-separated term must match the folder name or the path, in any case. During a search, the heading gives the number of rows that match, such as "2 of 8 projects". When no row matches, the list says so.
 
 With no recent project, the section shows "No recent projects." and the **New Project** and **Open Project** buttons.
 
-`New Project` asks for a name and a location. **Browse** opens the folder panel of macOS for the location, where you can also make a folder. **Create** makes the folder `<Location>/<Name>`, adds it to the list, and opens it. **Create** refuses a name that is already a folder in the location. Click **Open Project** and choose a folder. On macOS, the app uses the system folder panel. On Windows and Linux, the app uses its own folder dialog. When the open instrument has unsaved changes, the app asks to save them before it opens another project. For `New Project`, the app asks before it makes the folder, so **Cancel** makes no folder.
+`New Project` asks for a name and a location. **Browse** opens the folder chooser for the location, and the macOS panel can also create folders. **Create** makes the folder `<Location>/<Name>`, adds it to the list, and opens it. **Create** refuses a name that is already a folder in the location. Click **Open Project** and choose a folder. On macOS, the app uses the system folder panel. On Windows and Linux, the app uses its own folder dialog. When the open instrument has unsaved changes, the app asks to save them before it opens another project. For `New Project`, the app asks before it makes the folder, so **Cancel** makes no folder.
 
 The list is the file `recent-projects.json` in the app-data folder, with the path and the last time that the app opened each project. The app adds a project when it opens the project from the landing screen, from `--workspace`, or at start. It also adds the default workspace when it first opens that folder. A demo keeps its own workspace and does not go on the list.
 
@@ -246,7 +246,7 @@ On macOS, the File menu has **Open Project** (F2) and **Attach Session** (F4). T
 
 ### Training Script Attachment
 
-A script that calls `caliper.show()` in Caliper Py opens a live session on macOS Metal. Click **Attach Session** to list sessions in `~/Library/Application Support/Caliper/live/` and `caliper.serve()` streams, newest first ([Caliper Viewer Attachment](../python/script-attachment.md)).
+A script that calls `caliper.show()` in Caliper Py opens a local session on macOS and Linux. Click **Attach Session** to list local sessions and `caliper.serve()` streams, newest first ([Caliper Viewer Attachment](../python/script-attachment.md)). Local session files live in `live/` under the [app-data folder](../reference/folders-and-environment.md).
 
 <!-- by hand: LandingSessionsView::draw_sessions in src/app/pages/landing_sessions_view.cpp selects the columns and formats the fields of each session entry. -->
 | Column | Contents |
@@ -254,13 +254,13 @@ A script that calls `caliper.show()` in Caliper Py opens a live session on macOS
 | **Script** | Script name |
 | **Pid** | Process identifier |
 | **Started** | Session start time |
-| **State** | `running`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
+| **State** | `running`, `viewed`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
 | **Views** | Names of views the script published |
 
 Only `running` and `stream` rows attach. Caliper App removes stale session files from killed scripts on the next listing. Attachment opens the live page while the script runs. Click **Detach** to detach while training continues. When the script exits, views retain their last frames and the bar shows `SESSION ENDED`, or `SESSION LOST` after a crash or a kill. `CALIPER_AUTOATTACH=<pid>` and `CALIPER_HOME_AFTER=<seconds>` automate attachment and Home return for screenshots and headless tests.
 
 ### Jobs and Window Layout
 
-The **Jobs** tray sits above the status bar while a job runs or a failure stays visible. It shows progress with a `cancel` button and lists failed jobs with reasons. When a job fails, the tray stays open until you click `clear finished`.
+The **Jobs** tray sits above the status bar while a job runs or a failure stays visible. It shows progress with a `cancel` button and lists failed jobs with reasons. When a reported job fails, the tray stays open until you click `clear finished`. If an instrument process exits before it reports a job failure, the tray shows `instrument process disconnected` or omits unannounced jobs ([Instrument Debugging](instrument-debugging.md#host-logging)).
 
 The app saves window layout in `imgui.ini` inside the app-data folder. Delete `imgui.ini` to restore defaults. The window opens at 95% of the screen work area unless `CALIPER_WINDOW_SIZE=<W>x<H>` (for example `1440x900`) sets a valid size.

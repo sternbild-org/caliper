@@ -188,9 +188,11 @@ def audio(name: str, samples, sample_rate: int, *, rate: float | None = None) ->
         bool: ``True`` when an active network route accepted the clip, else ``False``.
 
     Raises:
-        TypeError: When ``sample_rate`` is not an ``int`` or ``samples`` is not floating-point.
-        ValueError: When ``name``, ``sample_rate``, ``rate``, shape, payload size, or finiteness
-            breaks the audio contract.
+        TypeError: When ``sample_rate`` is a ``bool`` or not an ``int``, ``rate`` is a ``bool``,
+            or ``samples`` is not floating-point.
+        ValueError: When ``name``, shape, payload size, or sample finiteness breaks the audio
+            contract. This call also raises ``ValueError`` when ``sample_rate`` is outside 8,000 to
+            192,000 Hz, or when ``rate`` is negative, NaN, or infinite.
     """
     from . import _audio
     return _audio.audio(name, samples, sample_rate, rate=rate)

@@ -170,7 +170,7 @@ In the piece form, the arrays of the batch travel as the RESOURCE versions of a 
 | `resources` | object | Each resource id of the piece, with the count of the version that came before the update |
 <!-- END checked wire_protocol piece-form -->
 
-The update in the piece form carries every key of its part as before, and `axes` and `items`, but no array section and no `split`. A decoder checks, after `items`, the keys `program`, `piece` (whose name must fit the part), `resources` and `arrays`, then refuses `split`, then checks the part's keys, then that an image's `form` fits its piece, then that no section of the part's arrays is present, and last the stamp.
+The update in the piece form carries every key of its part as before, and `axes` and `items`, but no array section and no `split`. After `items`, the C++ decoder validates `split` as an optional object before it dispatches on `program`. A decoder requires valid `program`, `piece` (whose name must fit the part), `resources`, and `arrays` keys, and refuses any non-null `split`. It also checks the part's keys, image `form` compatibility with `piece`, absence of array sections, and the stamp.
 
 The resources hold the bytes that the piece's derive half writes, and the producer writes them from its arrays without a derive pass:
 

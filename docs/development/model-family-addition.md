@@ -88,7 +88,7 @@ The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` f
 `_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.
 `HostedInference.start()` registers `HostedService` from `_hosted_service.py` before the weights load.
 Thus viewers receive progress through `output.status` and `output.progress`.
-The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
+The service exposes writable parameters (`prompt`, `selected_node`, `clamp`, `retrace`), read-only output parameters (`clamp.status`, `output.baseline`, `output.steered`), and actions (`run`, `generate`, `reset`, `apply_clamp`). It also registers `dallas.cell<n>` preset actions when `CALIPER_PRESET_MANIFEST` names a manifest file on a 26-layer transcoder with at least 16,384 latents.
 
 Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.

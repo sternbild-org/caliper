@@ -37,8 +37,9 @@ An instrument chooses one of two routes from a CUDA tensor to a Vulkan image for
 - **An arbitrary tensor.** Any contiguous CUDA tensor from the default allocator of torch goes through
   `Bridge::texture_from_tensor_mapped` and `update_texture`. Caliper App loads a CUDA kernel into the context of torch.
   The kernel reads the tensor in place and writes the Vulkan image, so nothing is copied and the instrument does not change.
-  If the kernel path refuses the tensor on Windows, the app copies it inside VRAM. Linux has no such second path. When no
-  path takes the tensor, the bridge rejects the update and does not copy the tensor to the CPU. See the sections of
+  If the kernel path refuses the tensor on Windows, the app copies it inside VRAM. Linux has no such second path. When Vulkan and CUDA
+  pair and no device path takes the tensor, the bridge rejects the update without a CPU copy. When Vulkan and CUDA
+  cannot share resources, the bridge copies a stream-free CUDA tensor through host memory. See the sections of
   [Platform and Memory](../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability) for Windows and for
   [Linux](../development/platform-and-memory.md#linux-vulkan-and-cuda-interoperability).
 - **The exportable pool.** Tensors from an `ExportablePool` live in `cuMemCreate` blocks with shareable handles. The
@@ -47,19 +48,19 @@ An instrument chooses one of two routes from a CUDA tensor to a Vulkan image for
 On macOS, neither route needs an allocator change because the storage of an MPS tensor is already an `MTLBuffer`.
 `ExportablePool` on MPS imports the own buffer of the tensor in the same process.
 
-`alloc_shared` also differs between the platforms. On Windows and Linux a successful device allocation lets CUDA kernels write the shared input buffer. Otherwise the bridge returns a CPU buffer. On macOS it returns a CPU vector in unified memory. CPU writers use it without a
-copy, but a device writer goes through the normal update path. See
+`alloc_shared` also differs between the platforms. On Windows and Linux a successful device allocation lets CUDA kernels write the shared input buffer. Otherwise the bridge returns a CPU buffer. On macOS, it returns a CPU vector in unified memory. CPU writers fill it directly
+before `update_texture` stages a Metal copy, and device writers use the normal path. See
 [caliper.tensor_bridge.v1](services/caliper-tensor-bridge-v1.md#alloc_shared).
 
 ## Linux CUDA Streaming
 
 Linux supports headless streams for CUDA training in Caliper Py and Caliper C++. The Python 3.12 wheel for Linux `aarch64` includes `caliper._netio`, `caliper._live`, and `caliper._producer`. CMake builds the headless shared library `libcaliper_cpp.so` and resolves `CALIPER_WITH_TORCH` through `CALIPER_TORCH_DIR`. Linux builds use the prefix of the installed PyTorch wheel with no hardcoded SM pins. NVIDIA GB10 verification covers Python 3.12 with PyTorch `2.15.0+cu132` and `torchvision` `0.29.1+cu132` ([Linux Training Build](../development/setup-and-build.md#linux-training-build)).
 
-For network streams, Caliper Py and Caliper C++ copy CUDA data to host buffers. Local Python sessions can use [shared CUDA slots](../python/zero-copy-tensors.md). For [GPU programs](../agents/gpu-programs.md#linux-cuda-inputs), `caliper._producer` reads compatible CUDA tensors in place on Vulkan.
+For network streams, Caliper Py and Caliper C++ copy CUDA data to host buffers. Local Python sessions can use [shared CUDA slots](../python/zero-copy-tensors.md). For [GPU programs](../agents/gpu-programs.md#linux-cuda-inputs), `caliper._producer` translates WGSL to CUDA, compiles it with NVRTC, and reads compatible CUDA tensors in place.
 
-The Linux wheel has no desktop viewer. Attach from Caliper App on macOS or a browser over SSH port forwarding ([Network Streaming](../python/network-streaming.md)).
+The Linux wheel has no desktop viewer. Attach locally or over SSH from Caliper App on Linux with Vulkan and CUDA. A browser also attaches locally or over SSH. Over SSH, attach from Caliper App on macOS ([Network Streaming](../python/network-streaming.md)).
 
-Linux queries CUDA devices without a CUDA context through `libcuda.so.1` (`src/compute/device/cuda/cuda_driver.h`). The probe reads `integrated`, `pageable_memory_access`, and `uses_host_page_tables` to distinguish unified memory from discrete VRAM. On an integrated GPU such as NVIDIA GB10, `MemoryGuard` and `MachineBudget` enforce one shared RAM budget. That budget caps combined process and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`. [Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets) gives the rules.
+Linux queries CUDA devices without a CUDA context through `libcuda.so.1` (`src/compute/device/cuda/cuda_driver.h`). The probe uses only `integrated` to detect shared physical memory. It checks both `pageable_memory_access` and `uses_host_page_tables` for ATS access. On an integrated GPU such as NVIDIA GB10, `MemoryGuard` and `MachineBudget` enforce one shared RAM budget. That budget caps combined process and CUDA allocations at 80 percent of physical RAM after cgroup `memory.max`. [Interpretability Memory Budgets](../development/platform-and-memory.md#interpretability-memory-budgets) gives the rules.
 
 ## `ExportablePool` Opt-In
 

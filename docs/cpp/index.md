@@ -24,13 +24,15 @@ flowchart LR
     embed -->|loads| inst["Instrument"]
 ```
 
-With no viewer attached, a view call skips network snapshot work and returns without a wait. Optional headers add LibTorch support (`<caliper/torch.hpp>`) and C++17 RAII wrappers for embedded canvases (`<caliper/embed.hpp>`). On macOS, `libcaliper_cpp` loads `libcaliper_producer.dylib` on demand only when a viewer sends a GPU program.
+With no network subscriber, a view call skips network snapshot work. On a host route, unthrottled `show()`, `points()`, `histogram()`, and enabled `Session::audio()` calls still prepare host data and publish to open local sessions. Every `series()`, scene geometry, and enabled LibTorch `audio()` call also copies device tensors to host memory even with `rate_hz`. Any GPU copy to CPU waits on the device. Both `update_source()` and `trigger_source()` skip unselected sources, and local CUDA slots on Linux enqueue supported views without a wait.
 
-On Linux, CMake builds `libcaliper_cpp.so` for headless network sessions (`caliper::Session::serve()` and `connect()`) and CUDA tensor sends. Remote Linux sessions bridge to Caliper App on macOS (`caliper --url`) or Caliper Web through SSH port forwarding (`ssh -L`). `Caliper::Embed` builds on macOS and Windows, while `libcaliper_producer.dylib` builds on macOS only. Neither target runs on Linux.
+Optional headers add LibTorch support (`<caliper/torch.hpp>`) and C++17 RAII wrappers for embedded canvases (`<caliper/embed.hpp>`). On macOS, `libcaliper_cpp` loads `libcaliper_producer.dylib` on demand only when a viewer sends a GPU program.
+
+On Linux, CMake builds `libcaliper_cpp.so` for local POSIX sessions (`open_local()`), stream-ordered CUDA slots, and headless network sessions (`caliper::Session::serve()` and `connect()`) with CUDA tensors. Caliper App also builds and runs natively on Linux with Vulkan and CUDA for local POSIX sessions and `caliper --url`. Remote Linux sessions bridge to Caliper App on macOS or Linux (`caliper --url`) or to Caliper Web through SSH port forwarding (`ssh -L`). `Caliper::Embed` builds on macOS and Windows, while `libcaliper_producer.dylib` builds on macOS only. Neither target runs on Linux.
 
 ## View Part Runtime Boundary
 
-The Caliper C++ view part packages the runtime core (`libcaliper`) as one shared library (`libcaliper_embed.dylib` on macOS or `caliper_embed.dll` on Windows). It bundles `HostRenderer`, Dear ImGui, ImPlot, DuckDB, GLFW, the instrument loader, and the tensor bridge behind exported C symbols only. Metal runs on macOS and Vulkan runs on Windows. Linux omits `Caliper::Embed` and `libcaliper_embed` and supports headless network streaming through `libcaliper_cpp.so`.
+The Caliper C++ view part packages the runtime core (`libcaliper`) as one shared library (`libcaliper_embed.dylib` on macOS or `caliper_embed.dll` on Windows). It bundles `HostRenderer`, Dear ImGui, ImPlot, DuckDB, GLFW, the instrument loader, and the tensor bridge behind exported C symbols only. Metal runs on macOS, and Vulkan runs on Windows and with CUDA inside `libcaliper` on Linux for Caliper App. Linux omits `Caliper::Embed` and `libcaliper_embed`, but `libcaliper_cpp.so` supports local POSIX sessions, stream-ordered CUDA slots, and headless network streams.
 
 An embedding program owns the process event loop and native window handle (`NSView*` or `HWND`), and it drives one frame per tick. The view part owns the instrument canvas, ImGui context, crash guard, and host services (metrics, jobs, data, and artifacts). One process holds at most one live `CaliperCore` at a time, and one core holds one attached canvas.
 
@@ -42,7 +44,7 @@ The concept pages explain the target layout, transports, zero-copy tensor views,
 
 - [Package Components](package-components.md): Boundaries between `Caliper::Caliper`, `Caliper::Embed`, `caliper::embed`, `<caliper/torch.hpp>`, and Caliper SDK.
 - [Live Sessions](live-streaming.md): `Session` and `default_session()`, POSIX shared memory on macOS and Linux, slot rings, and non-wait writes.
-- [Zero-Copy Tensors](zero-copy-tensors.md): `TensorView` factories for CPU and Metal buffers, `caliper::from_torch`, and lazy GPU derive programs.
+- [Zero-Copy Tensors](zero-copy-tensors.md): `TensorView` factories for CPU and Metal buffers, `caliper::from_torch`, and lazy GPU programs.
 - [Network Streaming](network-streaming.md): Caliper Net wire protocol 3.2 over WebSocket, direct servers, hub links, latest-wins snapshots, and series history.
 - [Run Control](run-control.md): `step()` checkpoints, `pause()` and `resume()`, `ParamHandle<T>`, `ActionHandle`, `ItemSpace`, and pause route lifetime.
 - [Embedded Views](embedded-views.md): In-process canvases through `caliper::embed::Core`, native windows, offscreen targets, and PNG export.
@@ -68,7 +70,7 @@ Each guide shows one focused task with verified C++17, C, and CMake examples:
 The reference pages document every public C++17 and C header, class, option struct, and function in Caliper C++:
 
 - [Caliper C++ Reference](caliper-cpp-api.md): Constants, dtypes, `Device`, `TensorView`, colormaps, and thread rules.
-- [View and Data Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `offer`, `update_source`, `set_data_view`, and `publish`.
+- [View and Data Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `audio`, `offer`, `update_source`, `set_data_view`, and `publish`.
 - [Session and Transport Calls](transport-calls.md): `Session`, `default_session`, `open_local`, `serve`, `connect`, and status queries.
 - [Run Control Calls](run-control-calls.md): `step`, `pause`, `resume`, `param`, `action`, `items`, and handle types.
 - [Scene Calls](scene-calls.md): `Scene` geometry primitives, cameras, transforms, class tables, and clears.

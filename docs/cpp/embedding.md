@@ -124,11 +124,16 @@ The core looks for instruments in `instruments_dir`, then in the folders of
 bundled instruments. A macOS app bundle uses `Contents/PlugIns` when that folder
 exists, and other binaries use an `instruments` folder beside the executable.
 
-An instrument loads when its Instrument ABI epoch and UI-stack hash match the
-core, and the core provides the required services
-([Compatibility and Epochs](../development/compatibility-and-epochs.md)). This
-holds for instruments built against Caliper SDK (`caliper-sdk`) from the same
-core build.
+Before an instrument loads, the core checks compatibility
+([Compatibility and Epochs](../development/compatibility-and-epochs.md)). The
+Instrument ABI epoch must match the core. The core must have a host compatibility
+version that is not lower than any minimum in the manifest. The UI-stack hash must
+match when both sides provide one, and any LibTorch version in the manifest must
+match the core. A torch-free core refuses every instrument that declares a
+LibTorch version. The core must provide every required service, and any data
+schema in the manifest must not be lower than the stored schema. An instrument
+built against Caliper SDK (`caliper-sdk`) from the same core build matches the
+epoch, UI-stack hash, and LibTorch version.
 
 Without `data_dir`, the core keeps its stores in the app-data folder. This is
 the folder that `CALIPER_DATA_DIR` names when it is set. Otherwise it is the

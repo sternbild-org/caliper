@@ -26,6 +26,7 @@ Follow these steps to add a Track 2 parameter type or `CONTROL` operation:
 4. Update registration and dispatch in `sdk/python/caliper/_controls.py` and parameter types in `sdk/python/caliper/_controls_types.py`. For selection or intervention changes, update `sdk/python/caliper/_controls_selection.py` or `sdk/python/caliper/_controls_interventions.py`.
 5. Update Caliper App controls in `src/runtime/live/live_controls.cpp`, submission in `src/app/builder/app_session.cpp` and validation in `src/core/session/run_commands.cpp`. Map new operations in `src/app/api/api_server.cpp` and update the command schemas in `registry/commands.toml`.
 6. Update the Caliper JS `<caliper-controls>` element in `sdk/js/controls.ts` and `sdk/js/controls/run.ts`. For a new request, check `ControlRequest` in `sdk/js/client/stream.ts` and the sender in `sdk/js/client/socket.ts`.
+7. Update Caliper C++ controls in `sdk/cpp/src/controls_state.cpp`, `sdk/cpp/include/caliper/caliper.hpp`, and `sdk/cpp/tests/test_cpp_controls.cpp`.
 
 In `src/runtime/live/live_controls.cpp`, update `draw_param()` and the width calculation in `draw_run_bar()`. The bar uses the width to decide which controls fit before `+N more`.
 

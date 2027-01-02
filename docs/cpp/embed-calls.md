@@ -17,7 +17,7 @@ bool write_png(const std::string& path, const uint8_t* rgba, int width, int heig
                int stride_bytes = 0);
 ```
 
-`api_version()` and `colormap_lut()` run on any thread without a live `Core`. `encode_png()` and `write_png()` encode tightly packed or strided 8-bit RGBA pixels into standard PNG bytes with zero external libraries.
+`api_version()`, `colormap_lut()`, `encode_png()`, `write_png()`, and `RgbaImage::save_png()` run on any thread without a live `Core`. `encode_png()` and `write_png()` encode tightly packed or strided 8-bit RGBA pixels into standard PNG bytes with zero external libraries.
 
 The header `<caliper/rgba_image.hpp>` defines `RgbaImage`. The header `<caliper/embed.hpp>` includes it.
 

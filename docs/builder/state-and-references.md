@@ -81,12 +81,14 @@ Exactly one of the keys `control`, `selection` and `state` names the input.
 <!-- BEGIN checked schemas forms -->
 | Form | Reads |
 |---|---|
-| `control` | The current value of a control. For a parameter control, the session reads the last value from the script. A blueprint annotation uses the pending value first if one exists. |
+| `control` | The current value of a control. For a parameter control, the session reads the last value from the script. Bound text, annotations, and `panel.data` control reads use the pending value first when one exists. |
 | `selection` | One field of the last pick in the panel, as [Pick Fields](scene-entities.md#pick-fields) lists them. With `entity`, only a pick on that entity counts. |
 | `state` | The current value of a state variable. A range state takes `field` with `lo` or `hi`. The built-in state `cursor` takes the fields of the [time cursor](time-cursor.md#cursor). |
 <!-- END checked schemas forms -->
 
-A reference without a value, such as a selection before the first pick, gives its `default`. Without a `default`, a step waits and its panel shows "Waiting for input". An option keeps its own default, and a bound text shows a dash. A `default` is a literal of the type that the place takes, and a reference never holds another reference.
+A reference without a value, such as a selection before the first pick, gives its `default`. Without a `default`, a step waits with `resolve.waiting`. The panel draws its loading surface before its first complete frame, or keeps its prior complete frame. When a transform step waits, `panel.data` reports `pending` in the `bound_sources` field of `data` for `scene` and `ui` panels. For other panels, it reports `resolve.waiting` in `error`.
+
+An option keeps its own default, and a bound text shows a dash. A `default` is a literal of the type that the place takes, and a reference never holds another reference.
 
 ## Reference Places
 
@@ -122,7 +124,7 @@ A slot reference reads a state whose choices are source IDs.
 The slot names depend on the panel primitive. A UI panel or an entity can use a map of slots.
 
 Entity options take numbers for `vmin` and `vmax`, an item for `highlight` and a Boolean for `visible`.
-An annotation can refer to a number, a range or a position. It can also refer to one endpoint, coordinate or entity index.
+An annotation can refer to a number, a range or a scene pick. It can also refer to one endpoint, one coordinate or an entity index.
 Each entry of `fields` in bound text or an annotation can refer to a value of any type.
 The slider options `min` and `max` and each entry of program `params` take numbers.
 
@@ -130,7 +132,7 @@ Every other key takes a literal: ids, kinds, `from`, `catalog`, the axes of a st
 
 ## Re-Evaluation
 
-Each control, each state variable, the last pick of each panel, the cursor and each source has a version. A change gives it a new version. At each frame, Caliper compares the versions of the inputs that a panel reads. When one of them changed, the panel evaluates again, at most once in a frame. A slider drag thus costs one evaluation for each frame, and the last value wins. The steps of a chain before the first step that reads the changed input keep their cached results.
+Each control, each state variable, the last pick of each panel, the cursor and each source has a version. A change gives it a new version. At each frame, Caliper compares the versions of the inputs that a panel reads. When one of them changed, the panel evaluates again, at most once in a frame. A slider drag thus costs one evaluation for each frame, and the last value wins. Caliper caches a chain as a whole, and a changed input runs it again from step 0 or from kept history.
 
 A changed program parameter goes to the script in the message `PROGRAM` with the op `params`, and it applies at the next pass.
 

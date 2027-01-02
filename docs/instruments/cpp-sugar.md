@@ -14,7 +14,7 @@ You write a class that derives from `caliper::Instrument` and invoke the macro o
 
 The fields are C++20 designated initializers on `caliper::InstrumentMeta`. **The order is fixed.** The compiler initializes the aggregate by position, so the names document the fields and do not allow reordering. The order is:
 
-1. `.id`: the reverse-DNS identifier, which must match `caliper.toml`.
+1. `.id`: the reverse-DNS identifier, which must match `<stem>.caliper.toml`.
 2. `.version`: the instrument semver, which must match the manifest.
 3. `.name`: the human-facing title.
 4. `.summary`: a one-line description.
@@ -42,7 +42,7 @@ The macro defines the `caliper_instrument_gen` namespace and the exported `calip
 
 `caliper::ui::connect(const CaliperHost*)` hands the ImGui context and allocator to the instrument, as [`caliper.ui.v1`](services/caliper-ui-v1.md) describes. It uses the one order that authors get wrong when they do the handoff by hand:
 
-1. It fetches `caliper.ui.v1` with `get_service`. If Caliper App does not vend the service (a headless host), `connect` returns `false` and does nothing. Thus headless drivers work without a GL context.
+1. It fetches `caliper.ui.v1` with `get_service`. If Caliper App does not vend the service (a headless host), `connect` returns `false` and does nothing. Thus headless drivers work without a UI context.
 2. It installs the allocator pair of Caliper App with `ImGui::SetAllocatorFunctions`. Every allocation in the instrument copy of ImGui then lands on the **app** heap, which makes context sharing across a library boundary sound.
 3. It calls `ImGui::SetCurrentContext`, `ImPlot::SetCurrentContext` and `ImPlot3D::SetCurrentContext` with the host-owned contexts.
 
@@ -56,7 +56,7 @@ The macro calls `connect` inside `initialize`, so most instruments never call it
 | Wrapper | Service | Operations |
 |---|---|---|
 | `Jobs` | `caliper.jobs.v1` | [`submit`](services/caliper-jobs-v1.md), `request_cancel`, `is_running` and `progress_of` for background jobs. |
-| `Metrics` | `caliper.metrics.v1` | [`begin_run`](services/caliper-metrics-v1.md), `end_run`, `scalar`, `histogram`, `image` and `hparams_json`. It does not wrap the `v1_1` query call. |
+| `Metrics` | `caliper.metrics.v1` | [`begin_run`](services/caliper-metrics-v1.md), `end_run`, `scalar`, `histogram`, `image` and `hparams_json`. It does not wrap the `v1_1` `query` or `last_error` calls. |
 | `Artifacts` | `caliper.artifacts.v1` | [`put`](services/caliper-artifacts-v1.md) returns the digest as a `std::string` (empty on failure), plus `path_of` and `exists`. |
 | `Data` | `caliper.data.v1` | [`query`](services/caliper-data-v1.md), `register_dataset`, `open_dataset` and `last_error`, plus the static helper `drain_numeric`, which reads an all-numeric Arrow stream into column-major doubles. |
 | `Bridge` | `caliper.tensor_bridge.v1` | [Texture creation and update](services/caliper-tensor-bridge-v1.md), `alloc_shared` and `free_shared`, `caps()` from `v1_1`, and the imported-allocation calls from `v1_2`. `imtex` casts a texture id to an `ImTextureID`. Frame thread only. |

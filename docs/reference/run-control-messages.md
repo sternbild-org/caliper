@@ -35,7 +35,7 @@ A waiting checkpoint stays interruptible, so the person who runs the script can 
 | `stepping` | The loop runs `steps_left` more steps and then pauses |
 <!-- END checked messages states -->
 
-`pause` makes a running or stepping run `pausing`, and `paused` at its next checkpoint. `resume` makes the run `running` and releases a waiting checkpoint. `step` with `count` n lets the loop run n steps. The loop pauses at the n-th checkpoint after the one it waits in, or, from `running`, after n more checkpoints. A `pause` of a run that is already pausing or paused changes nothing, and neither does a `resume` of a running one. The producer answers all three `ok` at once, and the new state reaches every viewer in CONTROLS.
+`pause` makes a running or stepping run `pausing`, and `paused` at its next checkpoint. `resume` makes the run `running` and releases a waiting checkpoint. `step` with `count` n lets the loop run n steps. The loop pauses at the n-th checkpoint after the one it waits in, or, from `running`, `pausing`, or `stepping`, after n more checkpoints. A `pause` of a run that is already pausing or paused changes nothing, and neither does a `resume` of a running one. The producer answers all three `ok` at once, and the new state reaches every viewer in CONTROLS.
 
 #### What a viewer may rely on when a run pauses
 
@@ -47,14 +47,14 @@ The C++ checkpoint runs the step's due GPU programs after the pause returns. The
 
 The viewer shows “Waiting for data before pause.” in its status line while the run reads `pausing`. Its button **Resume** sends `resume`, which cancels the pause. The viewer shows “Resume requested.” until the producer confirms the result, then “Resumed.” Device copies stay owned by the ring until they complete, even after cancellation.
 
-The producer reports “Waiting for device copies.” or “Waiting for a controller.” on its terminal status stream when that wait starts. Each terminal notice includes “Press CTRL+C to quit”. These notices do not use the protocol output stream.
+Caliper Py and Caliper C++ report “Waiting for data before pause.” or “Waiting for a controller.” on stderr when that wait starts. Caliper Py also reports “Waiting for device copies.” when earlier device copies wait. Each terminal notice includes “Press CTRL+C to quit.” and does not use the protocol output stream.
 
 A hub sends a run state to each viewer after the data it received before that state for that viewer. The hub has no time limit for this wait. If a newer snapshot replaces a pending snapshot, the hub sends the newer snapshot before the run state. A snapshot too large for a custom queue stays pending until a replacement or cancellation. Later series values do not extend the wait. This order does not apply to resources or scene updates. The hub can send a CONTROL_REPLY, a SELECTION or a VIEWS message while the run state waits.
 
 - A series view then holds every value up to that step. A snapshot view holds the snapshot of that step, because the step that ends in a hold takes one snapshot of each view at any rate. The view can hold an earlier snapshot in two cases. The script did not call the view in that step, or the pause arrived after the call.
 - Caliper Py corrects these two cases for a view that `caliper.offer` registered. When the run pauses, finishes or stops, it reads each subscribed source one more time if the viewer does not hold its newest state. A callable source goes out with the step of the run, and a tensor source goes out with the step of its last `caliper.update`. A tensor that the script passed to a view call stays at its newest snapshot, at most N − 1 steps behind the run, where N is the number of steps between two [passes](../agents/gpu-programs.md#views-in-the-cadence). [Views of a Held Run](../python/tensor-views.md#views-of-a-held-run) gives the reason.
 - Separate connections have no order between them. A viewer may draw a view from one connection and show the run state from another, as the WebAssembly views of the element do. It can read `paused` a moment before that view has drawn its last data, and it holds the same data after that data arrives.
-- A view that a viewer subscribes to while the run is paused receives the retained series values at once. The snapshot of another kind of view comes only when the run takes one again, after it resumes. The producer computes snapshots in the view calls of the script, which do not run while it waits.
+- A viewer that subscribes while a run waits in a pause receives retained series values at once. For another view, `caliper.serve()` and a hub send the retained snapshot of that resolved data view at once. Caliper C++ publishes a snapshot at once from its cached audio, tensor, histogram or getter. A subscription with no retained snapshot or cached source receives a snapshot only after the run resumes and calls the view again.
 
 ### Parameters
 
@@ -129,7 +129,7 @@ The producer sends CONTROLS right after the VIEWS that confirms an attachment. I
 | `run` key | Type | Meaning |
 |---|---|---|
 | `state` | string | `none`, `running`, `pausing`, `paused`, `stepping` or `finished`, as [Pause, Resume and Step](#pause-resume-and-step) describes |
-| `step` | integer, optional | The step number of the script at its latest checkpoint, which is the step of the data that the script sent before it. A run that counts its updates is at step 0 before the first one. While the run runs, the producer sends CONTROLS again at most one time each second, so this number can be up to one second old. Paused and finished runs report their current step |
+| `step` | integer, optional | The step number of the script at its latest checkpoint, which is the step of the data that the script sent before it. A run that counts its updates is at step 0 before the first one. While the run runs, each producer paces periodic CONTROLS updates on its own interval, thus this number can trail the newest step. Caliper C++ uses a 100 ms interval, and Caliper Py uses a 1 s interval. Paused and finished runs report their current step |
 | `steps_left` | integer, optional | While `stepping`, the steps the loop still runs before it pauses |
 
 <!-- by hand: No common schema declares the parameter fields and which values qualify as integers. -->
@@ -176,7 +176,7 @@ A producer or a hub answers a CONTROL from a peer that did not announce `control
 
 ## Interventions
 
-An intervention changes a module of the model at a step boundary while the run trains. It belongs to the 3.2 draft and its capability `interventions` ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). The script announces the capability only under `caliper.watch(model, optimizer)`, and a viewer or a hub sends the op `intervene` and the key `interventions` only to a peer that announced it. A hub answers an `intervene` to a producer without the capability with CONTROL_REPLY error `unsupported`.
+An intervention changes a module of the model at a step boundary while the run trains. It belongs to the 3.2 draft and its capability `interventions` ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). Caliper Py announces the capability under `caliper.watch(model)` with or without an optimizer, and while hosted inference loads. Caliper C++ announces it after `Session::enable_interventions(true)`. A viewer or a hub sends the op `intervene` and the key `interventions` only to a peer that announced it. A hub answers an `intervene` to a producer without the capability with CONTROL_REPLY error `unsupported`.
 
 CONTROLS then carries the key `interventions`, an object with these keys:
 
@@ -188,7 +188,7 @@ CONTROLS then carries the key `interventions`, an object with these keys:
 
 The producer includes `points` when a peer attaches and when the point table or tensor shapes change. The producer omits `points` on later CONTROLS messages while the table stays unchanged. When `points` is absent, a receiver keeps the last `points` table of the current session. When `points` is present, its value must be an array, and null or any other type is invalid. A hub puts the latest `points` table into its stored CONTROLS frame for late viewers.
 
-In CONTROL, `set.point` holds 1 to 255 bytes, `set.op` 1 to 63 bytes, and `from_step` and `until_step` are integers from 0 to 2^53 − 1 or null. The op `ablate` is the only one built; the script refuses another op, and a range or a point it does not know, in its CONTROL_REPLY. CONTROL_REPLY answers an `intervene` as it answers the other ops.
+In CONTROL, `intervene.set` takes a point name, a declared `op` or `kind`, optional `from_step` and `until_step` bounds, and the op parameters ([Model Intervention Commands](mcp-commands.md#model-intervention-commands)). If a request sets both bounds, `until_step` must exceed `from_step`. The script implements every declared op except the reserved op. In CONTROL_REPLY, the script refuses a reserved op, an invalid range or an unknown point. CONTROL_REPLY answers an `intervene` as it answers the other ops.
 
 ## `control_reply`
 

@@ -40,6 +40,10 @@ A CUDA tensor maps to `CALIPER_DEV_CUDA`, with `data` set to the device pointer.
 
 The adapter includes `caliper/adapters/detail/queue.hpp` for producer-stream lookup. At configure time, `sdk/instrument/adapters.cmake` copies `queue_cuda.hpp` on non-macOS builds with CUDA LibTorch, `queue_mac.hpp` on macOS, and `queue_cpu.hpp` otherwise to that header.
 
+### Linux CUDA Tensors
+
+On Linux, a CUDA tensor maps to `CALIPER_DEV_CUDA` with `data` set to the device pointer. With paired CUDA interop, `update_texture` uses only the direct CUDA kernel path (`direct-cmap` and `direct-blit`). `update_texture_from_alloc` draws from an imported allocation (`compute-imported` and `blit-imported`).
+
 ### `synced_to_tensor` Cost
 
 `synced_to_tensor` is `to_tensor` preceded by a device drain. Thus the texture that Caliper App uploads this frame reflects every kernel that the instrument enqueued.
@@ -54,7 +58,7 @@ const uint32_t caps = bridge.caps();          // tensor_bridge.v1_1, additive
 auto ct = caliper::adapters::stream_to_tensor(t, caps);
 ```
 
-When Caliper App grants `CALIPER_BRIDGE_CAP_STREAM_ORDERED` (caps bit 0), the adapter skips the drain. It publishes the queue of the producer in `CaliperTensor.stream` instead. This value is an `MTLCommandQueue*` on MPS and a `cudaStream_t` on CUDA. The renderer orders its copy on the GPU after the queued work of the producer, so no CPU thread waits. Without the caps bit, `stream_to_tensor(t, 0)` is the same as `synced_to_tensor`, with byte-identical v1 behavior.
+When Caliper App grants `CALIPER_BRIDGE_CAP_STREAM_ORDERED` (caps bit 0) and the build supplies a producer stream for the device, the adapter skips the drain. It publishes that stream in `CaliperTensor.stream`, which is an `MTLCommandQueue*` on MPS and a `cudaStream_t` on CUDA. On macOS, it commits the current MPS command buffer when a queue is available and drains the device otherwise. The renderer orders its copy on the GPU after the queued work of the producer, so no CPU thread waits. Without the caps bit, `stream_to_tensor(t, 0)` is the same as `synced_to_tensor`, with byte-identical v1 behavior.
 
 On CUDA, a NULL `stream` can be an honored handoff. The default stream of torch has the handle `nullptr` (the legacy default stream), and the NULL rung of the renderer uses that same stream. Only a producer on a non-default stream carries a non-NULL handle. Do not write assertions that assume otherwise.
 
@@ -95,7 +99,7 @@ The members an instrument uses:
 | `use()` | Returns a `Scope`. On CUDA, the pool receives allocations while the scope is active. You cannot copy or move the CUDA scope. The MPS and CPU implementations return an empty scope. |
 | `to_bridge(bridge, t)` | Finds the block of tensor `t` and imports it into the bridge once. The pool caches each result by base address, including refusals. The call returns a `BridgeRef` of `{alloc, offset}`. It returns nothing when the tensor is outside the pool or the app declines the import. |
 
-The returned `BridgeRef` goes to the `*_from_alloc` calls of [`caliper.tensor_bridge.v1_2`](services/caliper-tensor-bridge-v1.md). Release and import calls belong to the frame thread, and the destructor of the pool releases the imports it made. Torch may free a block from any thread. Thus the pool queues the release of the import of that block and drains the queue on the frame thread, in `to_bridge` and in the destructor.
+The returned `BridgeRef` goes to `update_texture_from_alloc` in [`caliper.tensor_bridge.v1_2`](services/caliper-tensor-bridge-v1.md). Release and import calls belong to the frame thread, and the destructor of the pool releases the imports it made. Torch may free a block from any thread. Thus the pool queues the release of the import of that block and drains the queue on the frame thread, in `to_bridge` and in the destructor.
 
 With PyTorch 2.11 or later, a tensor can live longer than its pool. The end of the pool releases the imports, and the block of the tensor stays mapped. PyTorch releases the block when it empties its cache after the last tensor on the block is gone. The release has this order:
 

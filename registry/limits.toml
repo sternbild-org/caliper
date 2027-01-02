@@ -2006,8 +2006,8 @@ copies = [
 ]
 
 [limit.program_memory_mb_max]
-summary = "Maximum configurable memory limit in megabytes for one GPU program or draw half."
-source = "512 MB cap shared by sdk/c/include/caliper/live_net.h, blueprint/program.h, piece.h, and producer_runtime.inc."
+summary = "Maximum configurable memory limit in MiB for one GPU program or draw half."
+source = "512 MiB cap shared by sdk/c/include/caliper/live_net.h, src/compute/programs/program.h, src/compute/programs/piece.h, and src/compute/producer/producer_runtime.inc."
 status = "active"
 class = "input_safety"
 value = 512
@@ -4688,8 +4688,8 @@ copies = [
 ]
 
 [limit.program_default_memory_mb]
-summary = "Default GPU memory limit in megabytes for one derive program or draw half."
-source = "64 MB default budget in blueprint/program.h and blueprint/piece.h."
+summary = "Default GPU memory limit in MiB for one derive program or draw half."
+source = "64 MiB default budget in src/compute/programs/program.h and src/compute/programs/piece.h."
 status = "active"
 class = "tuning"
 value = 64

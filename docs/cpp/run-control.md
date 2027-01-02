@@ -24,7 +24,7 @@ When `step()` runs, it executes three phases in deterministic order:
 
 1. Move every queued parameter value into its active value and increment each changed parameter version.
 2. Execute queued actions in FIFO order on the worker thread. Send each return text or error back to viewers that wait.
-3. If the run state is `RUN_PAUSING`, wait for earlier snapshots and series data to leave the producer, then enter `RUN_PAUSED`. After pause exits, run due GPU derive programs.
+3. If the run state is `RUN_PAUSING`, wait for earlier snapshots and series data to leave the producer, then enter `RUN_PAUSED`. After pause exits, compile and run due GPU programs, both one-pass programs and piece derive passes. Pieces without a derive half do not run.
 
 While paused inside `step()`, the checkpoint continues to apply new parameter edits and execute newly queued actions as soon as they arrive.
 
@@ -35,12 +35,17 @@ The control layer tracks five run states from startup to shutdown:
 ```mermaid
 flowchart TD
     none["RUN_NONE (Before First step)"] -->|first step| run["RUN_RUNNING"]
-    run -->|pause or Pause| pausing["RUN_PAUSING"]
-    pausing -->|resume| run
+    none -->|session.pause with transport| pausing["RUN_PAUSING"]
+    run -->|session.pause or viewer PAUSE| pausing
+    run -->|viewer STEP N| stepping["RUN_STEPPING"]
     pausing -->|checkpoint waits| paused["RUN_PAUSED"]
-    paused -->|resume or last route loss| run
-    paused -->|Step N| stepping["RUN_STEPPING"]
-    stepping -->|N reaches 0| pausing
+    pausing -->|resume, close, last route loss, or grace expiry| run
+    pausing -->|viewer STEP N| stepping
+    paused -->|resume, close, last route loss, or grace expiry| run
+    paused -->|viewer STEP N| stepping
+    stepping -->|N reaches 0, session.pause, or viewer PAUSE| pausing
+    stepping -->|resume or close| run
+    stepping -->|viewer STEP N| stepping
 ```
 
 Before the first `step()` call, the session sits in `RUN_NONE`. In that initial state, viewer `PAUSE` and `STEP` requests return `unsupported`, while viewer parameter edits take effect immediately with no queue stage.
@@ -51,7 +56,7 @@ Program code can also trigger a halt with `session.pause()`, which returns `true
 
 By default, a route holds a pause when no controller is attached. A controller can reconnect and resume the run. The pause ends on explicit resume or removal of the last route. A call to `session.close()` also ends the pause.
 
-While data waits, the viewer shows “Waiting for data before pause.” and the button **Resume**. A press sends `resume`, which cancels the pause. The viewer shows “Resume requested.” until its reply, then “Resumed.” The terminal reports “Waiting for a controller.” during controller absence and includes “Press CTRL+C to quit”.
+While data waits, the viewer shows "Waiting for data before pause." and the **Resume** button. A press sends `resume` to cancel the pause. The viewer shows "Resume requested." until the reply arrives, and it shows "Resumed." after the reply. On `stderr`, the producer prints "Waiting for data before pause." when data waits and "Waiting for a controller." during controller absence. Each notice appends "Press CTRL+C to quit." on the same line.
 
 By default, controller absence has no elapsed release limit. An explicit `session.set_release_grace_ms(ms)` call sets the grace for controller absence. Negative values become zero. A controller reconnection starts a new grace interval at the next absence. If the interval expires, the producer resumes and cancels any pending pause announcement.
 

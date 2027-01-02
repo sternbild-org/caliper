@@ -20,7 +20,7 @@ Before a first change, read the first four pages below, then the Plan and the Gl
 4. [Development Practices](development-practices.md) states the practices of the work, the scope of a change, the method for parallel work and the response to a returned fault.
 5. [UI Principles](ui-principles.md) states the structure rules for the text, layout and behavior of the interface.
 
-[Source File Structure](source-file-structure.md) states what one file holds and how its content is ordered. Read it before you add or split a file. The [Glossary](../reference/glossary.md) gives the one name of each concept. The [Plan](../roadmap/plan.md) gives the order of the work.
+[Source File Structure](source-file-structure.md) states what one file holds and how its content is ordered. Read it before you add or split a file. [Project Tools](project-tools.md) lists the tools and formats of the project and their decisions. The [Glossary](../reference/glossary.md) gives the one name of each concept. The [Plan](../roadmap/plan.md) gives the order of the work.
 
 ## Setup
 
@@ -38,4 +38,4 @@ The remaining three guides cover panel primitives, data ingestion, and interpret
 
 ## CI and Platforms
 
-[CI](ci.md) details every GitHub Actions workflow, its triggers, the required checks, the merge queue, caches, and failure artifacts. [Platform and Memory](platform-and-memory.md) covers Metal unified memory, Windows Vulkan and CUDA interoperability, live shared-memory sessions, DuckDB sizing, and interpretability memory budgets. [Compatibility and Epochs](compatibility-and-epochs.md) explains independent version rules for Instrument ABI, host services, Caliper SDK, instruments, and stored data.
+[CI](ci.md) details every GitHub Actions workflow, its triggers, the required checks, the merge queue, caches, and failure artifacts. [Platform and Memory](platform-and-memory.md) covers telemetry interfaces, Metal unified memory, Vulkan and CUDA interoperability on Windows and Linux, shared-memory sessions, DuckDB sizing, and interpretability memory budgets. [Compatibility and Epochs](compatibility-and-epochs.md) explains independent version rules for Instrument ABI, host services, Caliper SDK, instruments, and stored data.

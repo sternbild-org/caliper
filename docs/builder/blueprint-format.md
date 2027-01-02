@@ -18,7 +18,7 @@ The root keys describe the instrument and its parts. The Type column gives the t
 | `layout` | `layout_node` | No | The [shares of a split and the minimum size of a leaf](#layout-shares). |
 | `control` | `Array (up to 64) of control` | No | [Controls](controls.md) and their targets, such as `state:<id>` and `cursor`. |
 | `state` | `Array (up to 64) of state_var` | No | [State variables](state-and-references.md). |
-| `program` | `Array (up to 16) of program` | No | GPU programs with [parameters](operators.md#program-parameters) and [tensor outputs](operators.md#tensor-output), or piece instances with pins, bindings and scene panels. |
+| `program` | `Array (up to 16) of program` | No | GPU programs with [parameters](operators.md#program-parameters) and [tensor outputs](operators.md#tensor-output), or piece instances with pins, bindings, and `scene` or `ui` panels. |
 | `piece` | `Array (up to 64) of piece` | No | [Inline pieces](#pieces). |
 | `provenance` | `provenance` | No | The origin of the blueprint. |
 | `x` | `extension` | No | Extensions. |
@@ -135,7 +135,7 @@ The array `program` holds at most 16 GPU programs. The script takes 16 programs 
 
 ## Pieces
 
-A program is either a one-pass program or an instance of a piece. An instance holds the keys `id`, `title`, `piece`, `bind`, `panel` and `params`. It holds none of the keys `wgsl`, `entry`, `inputs`, `output`, `limits` and `workgroups`, and a mix of the two forms is `program.form_mixed`. The key `piece` is a pin with `name`, `version`, `hash` and `from`. The key `from` is `library` (the default), `workspace` or `inline`. The key `bind` maps each input of the piece to `live:<tensor>` or to `program:<id>/<resource>`. The key `panel` names a scene panel, and a program of a piece that draws needs it. The key `params` gives each parameter a number or a binding reference, at most 16 names.
+A program is either a one-pass program or an instance of a piece. An instance holds the keys `id`, `title`, `piece`, `bind`, `panel` and `params`. It holds none of the keys `wgsl`, `entry`, `inputs`, `output`, `limits` and `workgroups`, and a mix of the two forms is `program.form_mixed`. The key `piece` is a pin with `name`, `version`, `hash` and `from`. The key `from` is `library` (the default), `workspace` or `inline`. The key `bind` maps each input of the piece to `live:<tensor>` or to `program:<id>/<resource>`. The key `panel` names a `scene` or `ui` panel, and a program of a piece with a draw or UI half needs it. The key `params` gives each parameter a number or a binding reference, at most 16 names.
 
 The top-level array `piece` holds inline pieces. Each one has the keys of a `piece.toml` manifest. Its `files` table can hold WGSL under `common`, `derive` and `draw` and Luau under `ui`. Two inline pieces may not share a name and a version. The validator checks each inline piece on its own, and a program that pins an inline piece draws only when the piece is whole. A pin that names a piece that its source lacks, or a hash that differs, does not make the blueprint invalid. The blueprint opens, and the state of the program is `refused` with `piece.missing` or `piece.hash_mismatch`. [Pieces](../agents/pieces.md) describes the manifest, the halves, the hash and the commands.
 

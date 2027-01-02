@@ -26,7 +26,7 @@ The target `Caliper::Caliper` links the shared library `libcaliper_cpp` and expo
 
 ### Lazy GPU Producer
 
-On macOS, Caliper also installs `libcaliper_producer.dylib` (`caliper_producer_shared`) beside `libcaliper_cpp.dylib`. That second shared library links Metal and Foundation privately to execute sandboxed GPU derive programs.
+On macOS, Caliper also installs `libcaliper_producer.dylib` (`caliper_producer_shared`) beside `libcaliper_cpp.dylib`. That second shared library links Metal and Foundation privately to execute sandboxed GPU programs.
 
 `libcaliper_cpp` loads `libcaliper_producer.dylib` with `dlopen` only when a viewer sends a `PROGRAM` wire message. A program that only streams tensors never loads Metal into its address space, and `Session::producer_loaded()` stays `false`.
 
@@ -51,15 +51,17 @@ Caliper provides four C and C++ targets for different roles. Include each header
 <!-- by hand: The install() rules in cmake/CaliperPackage.cmake and cmake/CaliperEmbed.cmake associate targets with headers. -->
 | Component | CMake Target | Public Headers | Primary Role |
 |---|---|---|---|
-| Caliper C++ sending | `Caliper::Caliper` | `caliper.hpp, torch.hpp` | Headless view export, scenes, run control, and model watch |
+| Caliper C++ sending | `Caliper::Caliper` | `caliper.hpp, torch.hpp, live_net.h` | Headless view export, scenes, run control, and model watch |
 | Caliper C++ views (C++17) | `Caliper::Embed` | `embed.hpp`, `rgba_image.hpp` | Native window and offscreen views in C++17 through the C view headers |
 | Caliper C++ view part (C ABI) | `caliper::embed` | `embed.h, live.h, live_views.h` | Stable C interface for C, C++, Swift, Rust, and other FFI hosts |
-| Caliper SDK | `caliper::sdk` | `abi.h, arrow_c.h, tensor.h` | Library instruments in Caliper App also use the headers in `caliper/services/`. |
+| Caliper SDK | `caliper::sdk` | `abi.h, arrow_c.h, tensor.h, caliper.hpp, adapters/, services/` | Library instruments in Caliper App, with C++20 sugar, service tables, and adapters |
 
 Use `Caliper::Caliper`, `Caliper::Embed`, or `caliper::embed` when you build an external program that sends or displays live data. Use [Caliper SDK](../instruments/sdk-package.md) (`caliper-sdk`) when you build a loadable instrument plugin for Caliper App.
 
 ## Header Isolation
 
-The `Caliper` package (`--component cpp`) installs `<caliper/caliper.hpp>` and `<caliper/torch.hpp>` under `<prefix>/include/caliper-cpp/caliper/`. On macOS and Windows, the optional Embed component adds `<caliper/embed.hpp>`, `<caliper/rgba_image.hpp>` and the C ABI headers. The standalone `caliper-embed` package (`--component embed`) installs `embed.h`, `live.h`, `live_views.h`, `live_net.h`, `tensor.h`, `arrow_c.h`, and `services/` under `<prefix>/include/caliper-embed/caliper/`. Because `caliper-sdk` installs into `<prefix>/include/caliper/`, all three packages coexist in one prefix with no header collision.
+The `Caliper` package (`--component cpp`) installs `caliper.hpp`, `torch.hpp`, `live_net.h`, and internal `detail/` headers under `<prefix>/include/caliper-cpp/caliper/`. The `detail/` folder holds `torch_device.hpp`, `run_link.hpp`, and `torch_tensor.hpp`, plus `torch_submit.hpp` on native Apple builds and `local_stream.hpp` and `torch_stream.hpp` on Linux. When the build defines `caliper_embed` on macOS or Windows, `--component cpp` also installs `embed.hpp`, `rgba_image.hpp`, `embed.h`, `live.h`, `live_views.h`, `tensor.h`, `arrow_c.h`, `services/`, and `detail/png.hpp`.
+
+The standalone `caliper-embed` package (`--component embed`) installs `embed.h`, `live.h`, `live_views.h`, `live_net.h`, `tensor.h`, `arrow_c.h`, and `services/` under `<prefix>/include/caliper-embed/caliper/`. Because `caliper-sdk` installs into `<prefix>/include/caliper/`, all three packages coexist in one prefix with no header collision.
 
 Because `Caliper::Caliper` exports symbols through `CALIPER_CPP_API` and hides internal classes, patch upgrades keep binary compatibility when the ABI stays unchanged. See [CMake Setup](cmake-setup.md) to install `--component cpp` and configure `find_package(Caliper 0.1.0 CONFIG REQUIRED)`, and [Package Linking](linking.md) for the standalone `caliper-embed` package.
