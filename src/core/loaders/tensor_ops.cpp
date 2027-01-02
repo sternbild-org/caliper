@@ -1,6 +1,7 @@
 // The CPU reference implementation of the tensor transforms and statistics.
 #include <core/loaders/tensor_ops.h>
 
+#include "core/transform_checks.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <algorithm>
@@ -48,7 +49,7 @@ Error resolve_axes(const std::vector<int64_t>& axes, int rank, std::vector<int>*
                        "axis");
         }
         if (std::find(out->begin(), out->end(), static_cast<int>(r)) != out->end()) {
-            return bad(caliper_codes::kTransformDuplicateAxis, "Axis " + std::to_string(a) + " is listed twice.", "axis");
+            return bad(caliper_codes::kTransformDuplicateAxis, transform_checks::duplicate_axis(a), "axis");
         }
         out->push_back(static_cast<int>(r));
     }
@@ -369,7 +370,8 @@ Error transform_from_json(const json& record, TensorTransform* out) {
         } else if (axis_it->is_array() && t.op != TransformOp::slice) {
             if (axis_it->empty()) return bad(caliper_codes::kTransformBadValue, "`axis` lists at least one axis.", "axis");
             if (axis_it->size() > static_cast<std::size_t>(kMaxTensorRank)) {
-                return bad(caliper_codes::kTransformBadValue, "`axis` lists at most 8 axes.", "axis");
+                return bad(caliper_codes::kTransformBadValue,
+                           transform_checks::axis_limit("`axis`", kMaxTensorRank), "axis");
             }
             for (const json& v : *axis_it) {
                 if (!json_int(v, &a)) return bad(caliper_codes::kTransformBadValue, "`axis` lists integers.", "axis");
@@ -397,8 +399,8 @@ Error transform_from_json(const json& record, TensorTransform* out) {
         if (Error e = get("start", &t.start)) return e;
         if (Error e = get("stop", &t.stop)) return e;
         if (Error e = get("step", &t.step)) return e;
-        if (t.index && (t.start || t.stop || t.step)) {
-            return bad(caliper_codes::kTransformBadValue, "A slice takes either `index` or `start`, `stop` and `step`, not both.", "index");
+        if (transform_checks::mixed_slice(t)) {
+            return bad(caliper_codes::kTransformBadValue, transform_checks::kMixedSlice, "index");
         }
         if (t.step && *t.step < 1) return bad(caliper_codes::kTransformBadValue, "`step` is at least 1.", "step");
     } else if (t.op == TransformOp::reduce) {
@@ -493,8 +495,7 @@ Error transform_result_shape(const std::vector<int64_t>& shape, DType dtype, con
                 const int64_t i = *t.index < 0 ? *t.index + n : *t.index;
                 if (i < 0 || i >= n) {
                     return bad(caliper_codes::kTransformIndexOutOfRange,
-                               "Index " + std::to_string(*t.index) + " is outside an axis of size " + std::to_string(n) +
-                                   ".",
+                               transform_checks::index_out_of_range(*t.index, n),
                                "index");
                 }
                 s.erase(s.begin() + a);

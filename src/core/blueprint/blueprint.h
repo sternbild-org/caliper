@@ -53,7 +53,6 @@ inline constexpr std::size_t kPanels = 64;
 inline constexpr std::size_t kTransforms = 16;
 inline constexpr std::size_t kYBindings = 16;
 inline constexpr std::size_t kColumns = 256;
-inline constexpr std::size_t kReduceAxes = 8;
 inline constexpr int kLayoutDepth = 8;
 inline constexpr std::size_t kLayoutNodes = 256;
 inline constexpr std::size_t kLayoutChildren = 64;
