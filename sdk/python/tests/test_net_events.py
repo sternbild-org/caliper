@@ -904,7 +904,7 @@ if case != "error":
     if case in ("take", "register"):
         expected = signal.SIGUSR1
     if case == "restore":
-        # The host receives the new signal directly before the final forward.
+        # The script receives the new signal directly before the final forward.
         assert os.read(read, 1) == bytes([signal.SIGUSR1])
     assert os.read(read, 1) == bytes([expected])
 assert os.read(read, 1) == b""

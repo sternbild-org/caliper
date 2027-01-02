@@ -122,8 +122,8 @@ def close() -> None:
     On POSIX, Caliper Py installs its SIGTERM handler if the main thread
     opens a route with the default SIGTERM action. During a network drain
     on that thread, SIGTERM closes the routes and gives status 143.
-    A host handler for SIGTERM or SIGINT or an active event loop prevents
-    the wait for stop signals. Handlers for other signals can still run.
+    A handler of the script for SIGTERM or SIGINT, or an active event loop,
+    prevents the wait for stop signals. Handlers for other signals can still run.
     """
     with LOCK:
         w, s, extras = _ROUTES.release()

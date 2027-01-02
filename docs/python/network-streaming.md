@@ -52,7 +52,7 @@ When the main thread waits for a stop signal, SIGTERM ends the drain and closes 
 
 If SIGTERM first arrives in the exit hook of Caliper Py, Caliper Py completes cleanup and flushes `sys.stdout` and `sys.stderr`. It then calls `os._exit` because Python ignores `SystemExit` in an exit hook. Exit hooks that the script registered before `import caliper` do not run. This includes the hook that stops daemon child processes if the script imported `multiprocessing` before Caliper Py. Other open files lose buffered data.
 
-For this wait, Caliper Py replaces the wakeup descriptor and passes each signal byte to the previous descriptor, if present. It restores the descriptor even after an error. If the host closed that descriptor, Caliper Py disables signal writes before it closes the temporary descriptor. A signal on another thread during the exchange can send its byte to the other descriptor. Thus the host can lose a byte. Python does not report the previous `warn_on_full_buffer` value, and Caliper Py restores the descriptor with the Python default.
+For this wait, Caliper Py replaces the wakeup descriptor and passes each signal byte to the previous descriptor, if present. It restores the descriptor even after an error. If the script closed that descriptor, Caliper Py disables signal writes before it closes the temporary descriptor. A signal on another thread during the exchange can send its byte to the other descriptor. Thus the script can lose a byte. Python does not report the previous `warn_on_full_buffer` value, and Caliper Py restores the descriptor with the Python default.
 
 ## Device-Side Reduction
 

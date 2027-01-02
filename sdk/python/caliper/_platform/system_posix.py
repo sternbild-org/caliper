@@ -38,7 +38,7 @@ def update_sigterm(active, terminate, *, install) -> None:
 
 
 def _forward(reader, host):
-    # Python writes one byte per signal. The host descriptor is nonblocking.
+    # Python writes one byte per signal. The descriptor of the script is nonblocking.
     while True:
         try:
             byte = reader.recv(1)
@@ -60,7 +60,7 @@ def _wakeup_fd(reader, writer):
         # Keep the exchange and the store in C. A Python signal handler
         # can raise as soon as control returns to the interpreter.
         hosts.extend(map(signal.set_wakeup_fd, (sockets[1],)))
-        # A socket can reuse a number that the host closed. Never forward
+        # A socket can reuse a number that the script closed. Never forward
         # to our own socket or leave it registered after the drain.
         yield -1 if hosts[0] in sockets else hosts[0]
     finally:
@@ -153,7 +153,7 @@ class DrainEvent(threading.Event):
             with _wakeup_fd(reader, writer) as host:
                 self._signals = reader, host, server._request_abort, stopped
                 try:
-                    if stopped():  # A signal before the exchange wrote to the host.
+                    if stopped():  # A signal before the exchange wrote to the earlier descriptor.
                         server._request_abort()
                     yield
                 finally:
