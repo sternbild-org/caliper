@@ -11,11 +11,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
+import { appOutDir, browserOptions, sdk } from '../tools/package/browser.mjs';
+import web from './package.json' with { type: 'json' };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const at = (...p) => path.join(here, ...p);
-const js = (...p) => at('..', 'build', 'js', 'dist', ...p);
-const dist = at('dist');
+const { outDir, pages, replay } = web.browserBuild;
+const dist = at(outDir);
 fs.mkdirSync(dist, { recursive: true });
 const docsEmbed = at('docs-embed');
 fs.mkdirSync(docsEmbed, { recursive: true });
@@ -72,17 +74,16 @@ function checkDesignTokens() {
 }
 checkDesignTokens();
 
-for (const file of ['caliper-view.js', 'caliper-widget.js', 'caliper-controls-widget.js']) {
-  fs.copyFileSync(js(file), path.join(dist, file));
+const outputs = [];
+if (!Object.hasOwn(sdk.appEntryPoints, replay)) {
+  throw new Error('web/package.json replay must name a bundle in sdk/js/package.json appEntryPoints');
 }
-fs.copyFileSync(js('caliper-replay.js'), path.join(docsEmbed, 'caliper-replay.js'));
-
-const common = { bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', logLevel: 'warning' };
-
-const page = await esbuild.build({
-  ...common, entryPoints: [at('src/page/main.ts')], write: false, external: ['./caliper-view.js'],
-});
-const script = page.outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1').trim();
+for (const stem of Object.keys(sdk.appEntryPoints)) {
+  const file = stem + '.js';
+  const full = path.join(stem === replay ? docsEmbed : dist, file);
+  fs.copyFileSync(path.join(appOutDir, file), full);
+  outputs.push(full);
+}
 const font = (family, file) => {
   const b64 = fs.readFileSync(at('fonts', file)).toString('base64');
   return `  @font-face { font-family: "${family}"; src: url("data:font/woff;base64,${b64}") format("woff"); font-display: swap; }`;
@@ -92,21 +93,25 @@ const fonts = [
   font('Plex Condensed', 'IBMPlexSansCondensed-Regular.woff'),
   font('Source Code Pro', 'SourceCodePro-Regular.woff'),
 ].join('\n');
-const template = fs.readFileSync(at('src/page/index.html'), 'utf8');
-const html = template.replace('/*@FONTS@*/', () => fonts).replace('/*@SCRIPT@*/', () => script);
-fs.writeFileSync(path.join(dist, 'index.html'), html);
 
-// The blueprint page needs no element module: everything it runs is in the page.
-const blueprintPage = await esbuild.build({ ...common, entryPoints: [at('src/blueprint/main.ts')], write: false });
-const blueprintScript = blueprintPage.outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1').trim();
-const blueprintTemplate = fs.readFileSync(at('src/blueprint/index.html'), 'utf8');
-fs.writeFileSync(path.join(dist, 'blueprint.html'),
-  blueprintTemplate.replace('/*@FONTS@*/', () => fonts).replace('/*@SCRIPT@*/', () => blueprintScript));
+for (const { entry, file, external } of Object.values(pages)) {
+  const page = await esbuild.build(browserOptions({ entryPoints: [at(entry)], write: false, external }));
+  const script = page.outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1').trim();
+  const template = at(path.dirname(entry), 'index.html');
+  let html = fs.readFileSync(template, 'utf8');
+  // Each page embeds its fonts and its module exactly once.
+  for (const [token, value] of Object.entries({ '/*@FONTS@*/': fonts, '/*@SCRIPT@*/': script })) {
+    const parts = html.split(token);
+    if (parts.length !== 2) throw new Error(`${template}: expected one ${token} from web/build.mjs`);
+    html = parts.join(value);
+  }
+  const full = path.join(dist, file);
+  fs.writeFileSync(full, html);
+  outputs.push(full);
+}
 
-const sizes = [
-  ...['caliper-view.js', 'caliper-widget.js', 'caliper-controls-widget.js', 'index.html', 'blueprint.html'].map((f) => [f, path.join(dist, f)]),
-  ['docs-embed/caliper-replay.js', path.join(docsEmbed, 'caliper-replay.js')],
-].map(([label, full]) => {
+const sizes = outputs.map(full => {
+  const label = path.relative(path.dirname(full) === dist ? dist : here, full);
   const buf = fs.readFileSync(full);
   return `${label.padEnd(30)} ${String(buf.length).padStart(8)} bytes  ${String(zlib.gzipSync(buf, { level: 9 }).length).padStart(7)} gzipped`;
 });

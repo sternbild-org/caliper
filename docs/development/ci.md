@@ -308,6 +308,9 @@ A missing constant or a stale reason fails the check. A new report of an unused 
 
 Knip reads the root workspace and both packages.
 It starts at the Caliper JS bundles, the Caliper Web pages and the tests of both packages.
+`knip.ts` reads the entry points from the two package manifests.
+The asset tests compare the compiler versions and Node test commands with `sdk/js/package.json`.
+They also compare both Playwright drivers with `@playwright/test` in the root `package.json`.
 The shell expands the Node test patterns for esbuild. Knip reads the same patterns as entry points because they are not module names.
 Caliper Web copies the bundles of `@caliper/view` in `web/build.mjs`. Knip cannot see this dependency in an import.
 The workflows also load the Playwright reporter by name.

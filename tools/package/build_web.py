@@ -20,6 +20,7 @@ they are missing.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WEB = ROOT / "web"
 DEFAULT_OUT = ROOT / "sdk" / "python" / "caliper" / "_web"
-REQUIRED = ("caliper-view.js", "caliper-widget.js", "caliper-controls-widget.js", "index.html")
+WEB = json.loads((DEFAULT_WEB / "package.json").read_text(encoding="utf-8"))["browserBuild"]
+BUNDLES = json.loads((ROOT / "sdk/js/package.json").read_text(encoding="utf-8"))["appEntryPoints"]
+# A standalone viewer needs the widgets and index. The app embeds the blueprint separately.
+REQUIRED = (*(f"{stem}.js" for stem in BUNDLES if stem != WEB["replay"]), WEB["pages"]["viewer"]["file"])
 # Not this script's to build, copy, remove or compare (build_wasm.py, fetch_wasm.py).
 WASM_FILES = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")
 # Compared with line endings normalised, so a checkout that converts them
@@ -60,7 +64,7 @@ def build(web: Path, install: bool) -> Path:
         verb = "ci" if (project / "package-lock.json").is_file() else "install"
         run([npm, verb, "--no-audit", "--no-fund"], project)
     run([npm, "run", "build"], project)
-    dist = web / "dist"
+    dist = web / WEB["outDir"]
     missing = [n for n in REQUIRED if not (dist / n).is_file()]
     if missing:
         fail(f"the build did not write {', '.join(missing)} into {dist}")

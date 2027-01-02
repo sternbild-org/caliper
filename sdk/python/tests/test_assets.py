@@ -1,6 +1,7 @@
 """The packaged browser assets (caliper._assets) and tools/package/build_web.py.
 
 Runs without torch or the native extensions."""
+import json
 import os
 import re
 import shutil
@@ -59,6 +60,36 @@ def test_asset_names_match_the_build_inventory(tmp_path, monkeypatch):
     monkeypatch.setenv(CALIPER_WEB_DIR, str(tmp_path))
     # tools/package/build_web.py selects which paths the package ships.
     assert _assets.asset_names() == sorted(build_web.files(tmp_path))
+
+
+def test_the_viewer_requires_the_app_bundles_except_replay():
+    from tools.package import build_web
+
+    assert _assets.REQUIRED == build_web.REQUIRED, "sdk/js/package.json appEntryPoints and web/package.json browserBuild"
+    blueprint = build_web.WEB["pages"]["blueprint"]["file"]
+    assert (PACKAGE_WEB / blueprint).is_file(), "web/package.json browserBuild.pages.blueprint"
+
+
+def test_browser_tools_match_their_workspace_pins():
+    def pins(folder):
+        return json.loads((REPO / folder / "package.json").read_text())["devDependencies"]
+
+    sdk, web = pins("sdk/js"), pins("web")
+    for name in ("esbuild", "typescript"):
+        assert web[name] == sdk[name], f"web/package.json must match sdk/js/package.json {name}"
+    # Playwright and its standalone driver must select the same Chromium revision.
+    root = pins(".")
+    for tools in (root, pins("web/wasm/test")):
+        assert tools["playwright-core"] == root["@playwright/test"], "package.json @playwright/test"
+
+
+def test_node_suites_use_the_same_bundle_and_run_steps():
+    sdk = json.loads((REPO / "sdk/js/package.json").read_text())
+    web = json.loads((REPO / "web/package.json").read_text())
+    # Only the SDK suite exercises the installed package through Node's own resolver.
+    recipe = sdk["scripts"]["test"].replace(f" --external:{sdk['name']}", "")
+    recipe = recipe.replace("../../build/js/tests", "test-dist").replace("tests/", "test/")
+    assert web["scripts"]["test"] == recipe, "web/package.json must match sdk/js/package.json scripts.test"
 
 
 def test_the_package_ships_the_wasm_views(monkeypatch):
