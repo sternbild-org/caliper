@@ -46,10 +46,20 @@ struct LoadStage {
     }
 };
 
+inline std::string compiling_pieces(std::int64_t remaining) {
+    return "compiling " + std::to_string(remaining) + (remaining == 1 ? " piece" : " pieces");
+}
+
+inline std::string waiting_for_step_label(std::int64_t target) {
+    return "Waiting for step " + std::to_string(target);
+}
+
+inline constexpr char kRenderingFirstFrame[] = "Rendering first frame";
+
 // A target step is usable only when the producer supplies it. Count from the
 // start of this wait because a run can already have thousands of steps.
 inline LoadStage waiting_for_step(std::int64_t first, std::int64_t now, std::int64_t target) {
-    LoadStage stage{LoadStageId::cadence, "Waiting for step " + std::to_string(target)};
+    LoadStage stage{LoadStageId::cadence, waiting_for_step_label(target)};
     stage.detail = stage.label + ", now at step " + std::to_string(now);
     if (first >= 0 && target > first && now >= first)
         stage.units = LoadUnits{std::min(now, target) - first, target - first};
