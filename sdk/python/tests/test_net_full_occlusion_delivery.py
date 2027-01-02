@@ -1,6 +1,9 @@
 """Focused delivery outcomes for the negotiated, single-image evaluation view."""
 
 from dataclasses import replace
+import json
+from pathlib import Path
+import re
 import threading
 from types import SimpleNamespace
 import weakref
@@ -10,8 +13,8 @@ import torch
 
 from caliper import _wire as w
 from caliper._convert import plan_show
-from caliper._eval_frame import pack_evaluation
-from caliper._net import CLOSE_OVERFLOW, Link, NetTransport, _DeliveryRing, _Fatal, _Producer
+from caliper._eval_frame import FRAME_FORMAT, FRAME_RANK, pack_evaluation
+from caliper._net import CLOSE_OVERFLOW, Link, NetTransport, _DeliveryRing, _Fatal, _Producer, _full_occlusion_id
 from caliper._net_controls import ControlsPort, _EvaluationCommand
 from caliper._net_native import _NativeLink, _NativeProducer
 from caliper._net_ring import STAGE_SETS
@@ -39,6 +42,25 @@ def new_link(producer):
     link.attached = True
     producer.links.add(link)
     return link
+
+
+def test_evaluation_frame_matches_the_native_reader():
+    # The declarations in caliper/_eval_frame.py also supply the Python sender.
+    header = Path(__file__).resolve().parents[3] / "src/core/session/evaluation_scope.h"
+    source = header.read_text(encoding="utf-8")
+    assert re.findall(r'^inline constexpr int kEvaluationFrameRank = (\d+);$', source, re.M) == [str(FRAME_RANK)]
+    assert re.findall(r'^inline constexpr char kEvaluationFrameFormat\[\] = "([^"]+)";$', source, re.M) == [FRAME_FORMAT]
+    frame = pack_evaluation(EVAL_ID, 7, [("occlusion", torch.tensor([[1.0, 2.0]]))], single=True)
+    assert frame.ndim == FRAME_RANK and frame.dtype == torch.float32
+    flat = frame.flatten()
+    start = 1 + int(flat[0])
+    metadata = json.loads(bytes(map(int, flat[1:start])))
+    assert metadata == {"format": FRAME_FORMAT, "id": EVAL_ID, "step": 7, "single": True,
+                        "views": [["occlusion", [1, 2]]]}
+    assert flat[start:start + 2].tolist() == [1.0, 2.0]
+    assert _full_occlusion_id(VIEW, (frame,)) == EVAL_ID
+    assert _full_occlusion_id(VIEW, (flat,)) is None
+    assert _full_occlusion_id(VIEW, (frame.unsqueeze(0),)) is None
 
 
 def publish(ring, eval_id=EVAL_ID, role="occlusion"):

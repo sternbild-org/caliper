@@ -13,6 +13,10 @@
 
 namespace caliper_builder {
 
+// The SDK packer in caliper/_eval_frame.py declares the evaluation frame.
+inline constexpr int kEvaluationFrameRank = 2;
+inline constexpr char kEvaluationFrameFormat[] = "instrument_eval/1";
+
 inline constexpr std::string_view kOwnedEvalPrefix = "live:eval.owned.";
 inline constexpr std::string_view kOwnedSingleEvalPrefix = "live:eval.own1.";
 

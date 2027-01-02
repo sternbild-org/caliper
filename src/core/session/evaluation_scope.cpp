@@ -36,8 +36,9 @@ namespace {
 
 // The producer encodes the header as byte values in the float32 transport.
 nlohmann::json read_header(const TensorData& frame, std::uint64_t& offset) {
+    if (frame.dtype() != DType::f32 || frame.rank() != kEvaluationFrameRank) return {};
     const auto header_length = frame.element_at(0);
-    if (frame.dtype() != DType::f32 || !header_length || !std::isfinite(*header_length) ||
+    if (!header_length || !std::isfinite(*header_length) ||
         *header_length < 1 || *header_length > CALIPER_NET_MAX_META_BYTES ||
         *header_length >= double(frame.numel()) || *header_length != std::floor(*header_length))
         return {};
@@ -50,7 +51,7 @@ nlohmann::json read_header(const TensorData& frame, std::uint64_t& offset) {
         bytes[i] = static_cast<char>(static_cast<unsigned char>(value));
     }
     auto header = nlohmann::json::parse(bytes, nullptr, false);
-    if (!header.is_object() || header["format"] != "instrument_eval/1" ||
+    if (!header.is_object() || header["format"] != kEvaluationFrameFormat ||
         !header["id"].is_string() || !valid_id(header["id"].get_ref<const std::string&>()) ||
         !header["step"].is_number_integer() || !header["views"].is_array()) return {};
     offset = length + 1;

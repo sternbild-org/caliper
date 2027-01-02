@@ -650,6 +650,28 @@ TEST_CASE("served source gate keeps step stamps through transforms and cache hit
     CHECK(f.s->history().cursor().live);
 }
 
+TEST_CASE("an evaluation needs a matrix even when all bytes of the reply are present") {
+    const auto packed = packed_evaluation('a', 7, 1, 2);
+    const auto count = static_cast<std::int64_t>(packed.size());
+    const auto make = [&](std::vector<std::int64_t> shape) {
+        std::vector<std::uint8_t> bytes(packed.size() * sizeof(float));
+        std::memcpy(bytes.data(), packed.data(), bytes.size());
+        auto made = TensorData::from_bytes(DType::f32, std::move(shape), std::move(bytes));
+        REQUIRE(made.error.ok());
+        return made.tensor;
+    };
+    const auto frame = make({1, count});
+    CHECK(evaluation_frame_step(frame) == 7);
+    CHECK(evaluation_frame_id(frame) == std::string(32, 'a'));
+    CHECK(read_evaluation_tensor(frame, "input").tensor.valid());
+    for (const auto& shape : std::vector<std::vector<std::int64_t>>{{count}, {1, 1, count}}) {
+        const auto other = make(shape);
+        CHECK_FALSE(evaluation_frame_step(other).has_value());
+        CHECK(evaluation_frame_id(other).empty());
+        CHECK_FALSE(read_evaluation_tensor(other, "input").tensor.valid());
+    }
+}
+
 TEST_CASE("owned evaluations isolate tabs and retain one complete reply at a repeated step") {
     Fixture f("owned-evaluations");
     REQUIRE(f.s->data_sources().set(CatalogKind::live, f.live));

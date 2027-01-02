@@ -868,6 +868,10 @@ A key names a requester, not a request. Each panel keeps one fixed key, and the 
 
 An external scores request with a key publishes `live:eval.reply.<key>`. The score table has the same columns as `live:eval.reply`. Its tag and step belong to this request. The app assigns a separate key to a request from an instrument. For that request, the run packs the table into an evaluation frame. The `sources` list gives the assigned view name.
 
+The evaluation frame is a rank-two float32 tensor. The first element gives the byte count of the JSON header.
+Each subsequent element holds one header byte until the header ends. The tensor values follow in the order of the views.
+The header gives the original shape of each tensor. The receiver refuses a flat frame, even if it contains all the values.
+
 A newer request replaces only the waiting request of its own key. It leaves the other keys' requests and their order intact. An external scores request without a key shares the requester of an unowned full request. Panels that use different keys can send scores requests independently.
 
 At a checkpoint, the run serves every key that waits, with one evaluation each, in the order in which the keys began to wait. All of these evaluations use the same model state, thus their replies carry the same step, and the panels of one instrument agree on the step. The run publishes the reply views of the checkpoint in one batch after the last forward pass, and it sends the replies after that batch. Serving two keys at one checkpoint costs the two forward passes that two checkpoints cost. At most `256` requests wait in the run (`eval_waiters_max`). At most `64` keys, the requester without a key included, wait in the run or have a request in flight in `RunControls` (`live_interpretations_max`). `RunControls` keeps `64` interpretation requests with their replies, and the other interpretation methods share them. A request past these bounds gets `interpret.busy`.

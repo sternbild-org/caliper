@@ -7,6 +7,11 @@ from ._wire_dataview import MAX_PAYLOAD_BYTES
 from ._wire_frame import LIMIT_MAX_EXTENT, MAX_META_BYTES
 
 
+# The frame is a two-dimensional float32 image. The serialized tensors keep their own shapes.
+FRAME_RANK = 2
+FRAME_FORMAT = "instrument_eval/1"
+
+
 def pack_evaluation(eval_id, step, tensors, *, single=False, parent=None):
     """Return an identified frame with the original shapes and exact float32 values.
 
@@ -17,7 +22,7 @@ def pack_evaluation(eval_id, step, tensors, *, single=False, parent=None):
     import torch
 
     header = {
-        "format": "instrument_eval/1",
+        "format": FRAME_FORMAT,
         "id": eval_id,
         "step": -1 if step is None else step,
         "single": single,
