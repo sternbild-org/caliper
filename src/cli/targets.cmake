@@ -1,10 +1,11 @@
-# Keep the download helper in the executable for both the CLI and the app.
+# Setup can run without a checkout. Keep the wheel manifest and download helper in both executables.
+set(_setup_manifest "${CMAKE_SOURCE_DIR}/pyproject.toml")
 set(_download_script "${CMAKE_SOURCE_DIR}/src/cli/demo_download.py")
-set(_download_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/demo_download.cpp")
-add_custom_command(OUTPUT "${_download_cpp}"
-    COMMAND ${CMAKE_COMMAND} "-DOUT=${_download_cpp}" -DHEADERS=cli/demo_downloads.h -DNAMESPACE=caliper_host
-            "-DTEXTS=kDemoDownloadCode=${_download_script}" -P "${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake"
-    DEPENDS "${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake" "${_download_script}"
+set(_setup_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/setup_inputs.cpp")
+add_custom_command(OUTPUT "${_setup_cpp}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${_setup_cpp}" "-DHEADERS=cli/demo_downloads.h;cli/cli_setup.h" -DNAMESPACE=caliper_host
+            "-DTEXTS=kDemoDownloadCode=${_download_script};kSetupManifest=${_setup_manifest}" -P "${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake"
+    DEPENDS "${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake" "${_download_script}" "${_setup_manifest}"
     VERBATIM)
 
 # Managed Python runtime discovery, optional feature catalog, and Demo Manager
@@ -18,7 +19,7 @@ add_library(caliper_cli_setup STATIC
     src/cli/demo_checkout.cpp
     src/cli/demo_environment.cpp
     src/cli/demo_downloads.cpp
-    "${_download_cpp}"
+    "${_setup_cpp}"
     src/cli/demo_status.cpp
     src/cli/demo_report.cpp
     src/cli/demo_install.cpp
@@ -26,7 +27,8 @@ add_library(caliper_cli_setup STATIC
     src/cli/cli_setup.cpp
     src/cli/cli_demo.cpp)
 target_include_directories(caliper_cli_setup PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net PRIVATE caliper_workspace_files)
+target_link_libraries(caliper_cli_setup PUBLIC caliper_host_lib caliper_app_paths caliper_net
+    PRIVATE caliper_workspace_files tomlplusplus::tomlplusplus)
 target_compile_definitions(caliper_cli_setup PRIVATE CALIPER_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}")
 if(WIN32)
     target_sources(caliper_cli_setup PRIVATE src/cli/platform/tools_win.cpp)
@@ -85,7 +87,7 @@ if(BUILD_TESTS)
         src/cli/tests/test_demo_downloads.cpp
         src/cli/tests/test_demo_status.cpp
         src/cli/tests/test_demo_report.cpp
-        LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker)
+        LIBS caliper_cli caliper::sdk_testing caliper_test_run_marker tomlplusplus::tomlplusplus)
     target_include_directories(caliper_cli_tests PRIVATE tests)
     if(TARGET caliper_builder_mcp)
         target_link_libraries(caliper_cli_tests PRIVATE caliper_builder_commands)
