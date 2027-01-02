@@ -12,7 +12,8 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from referencing import Resource
 
-from caliper import _net_ring, _programs, _wire as wire
+from caliper import _net_ring, _programs
+from caliper import _wire as wire
 
 FIXTURES = Path(__file__).resolve().parents[3] / "tests/support/fixtures/wire_v3"
 
