@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from conftest import COMMAND_TABLE, FAKE_KEY, FakeCaliper, general_tool_count, tiny_png
+from conftest import COMMAND_TABLE, FAKE_KEY, ROOT, FakeCaliper, general_tool_count, tiny_png
 
 from caliper.agent import keyguard
 from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
@@ -520,6 +520,15 @@ def test_the_args_validator_takes_json_objects_only():
 # ---- applying a unified diff ------------------------------------------------------------------
 
 
+def test_sidecar_applies_native_blueprint_previews():
+    # The native emitter checks the same cases in test_line_diff.cpp.
+    path = ROOT / "src/core/session/tests/unified_diff.json"
+    for case in json.loads(path.read_text(encoding="utf-8")):
+        assert apply_unified_diff(case["old"], case["diff"]) == case["new"]
+    # The sidecar also accepts omitted file headers, explicit counts and hunk labels.
+    assert apply_unified_diff("a\n", "@@ -1,1 +1,1 @@ title\n-a\n+b\n") == "b\n"
+
+
 def test_unified_diffs_apply_and_mismatches_are_refused():
     import difflib
     old = "".join(f"line {i}\n" for i in range(30))
@@ -528,10 +537,6 @@ def test_unified_diffs_apply_and_mismatches_are_refused():
     diff = "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "before", "after"))
     assert apply_unified_diff(old, diff) == new
     assert apply_unified_diff(old, "") == old
-    assert apply_unified_diff("", "--- before\n+++ after\n@@ -0,0 +1,2 @@\n+a\n+b\n") == "a\nb\n"
-    # The marker of a last line without a line feed, as `diff -u` writes it.
-    assert apply_unified_diff("a\nb", "--- before\n+++ after\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n"
-                              "+c\n\\ No newline at end of file\n") == "a\nc"
     assert apply_unified_diff("x\n" + old, diff) is None          # the context no longer matches
     assert apply_unified_diff(old, "--- before\n+++ after\n@@ the diff could not be computed @@\n") is None
     assert apply_unified_diff(old, "--- before\n+++ after\n") is None
