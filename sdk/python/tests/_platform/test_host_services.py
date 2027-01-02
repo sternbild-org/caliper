@@ -36,6 +36,14 @@ class HostServices(unittest.TestCase):
             else:
                 install.assert_not_called()
 
+    def test_an_action_outside_python_keeps_the_host_signal_policy(self):
+        def action(number):
+            return None if number == signal.SIGINT else signal.SIG_DFL
+
+        with patch.object(signal, "getsignal", action), patch.object(signal, "signal") as install:
+            _platform.update_sigterm(lambda: True, Mock())
+            install.assert_not_called()
+
     def test_peak_resident_memory_in_bytes(self):
         peak_resident_bytes = _platform.peak_resident_reader()
         if sys.platform == "win32":

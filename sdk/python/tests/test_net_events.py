@@ -652,3 +652,89 @@ def test_signal_wakes_the_drain_before_the_sender_ends(mode, tmp_path, where, st
     expected = "abort\nclosed\n" if where == "close" else "abort\n"
     assert (out.returncode, out.stdout) == (status, expected), out.stderr
     assert ("KeyboardInterrupt" in out.stderr) == (stop == "SIGINT"), out.stderr
+
+
+# A fresh interpreter owns its signal table. A test runner can have a
+# handler or an event loop of its own.
+HOST = r"""
+import contextlib, io, os, signal, sys
+import caliper
+
+case, = sys.argv[1:]
+read, write = os.pipe()
+os.set_blocking(read, False)
+os.set_blocking(write, False)
+exchange = signal.set_wakeup_fd
+previous = exchange(write)
+calls = []
+
+def replace(fd):
+    host = exchange(fd)
+    calls.append(fd)
+    if case == "exchange" and host == write:
+        # The descriptor changed but the caller has no copy of the old one.
+        signal.raise_signal(signal.SIGINT)
+    return host
+
+def handler(signum, frame):
+    pass
+
+def check_host():
+    assert signal.getsignal(signal.SIGUSR1) is handler
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    assert exchange(write) == write
+    assert not calls
+
+if case == "handler":
+    signal.signal(signal.SIGUSR1, handler)
+    check_host()
+signal.set_wakeup_fd = replace
+with contextlib.redirect_stdout(io.StringIO()):
+    server = caliper.serve(port=0)
+
+def wait(original=server._ended.wait):
+    if case == "handler":
+        check_host()
+        signal.raise_signal(signal.SIGUSR1)
+    original()
+    if case == "tail":
+        # No further select can read this byte.
+        signal.raise_signal(signal.SIGINT)
+    if case == "error":
+        raise RuntimeError("after the network thread ended")
+
+server._ended.wait = wait
+try:
+    caliper.close()
+except KeyboardInterrupt:
+    assert case in ("exchange", "tail")
+except RuntimeError as exc:
+    assert case == "error" and str(exc) == "after the network thread ended"
+else:
+    assert case == "handler"
+finally:
+    signal.set_wakeup_fd = exchange
+    assert exchange(previous) == write
+    os.close(write)
+assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+if case == "handler":
+    assert not calls and signal.getsignal(signal.SIGUSR1) is handler
+    assert os.read(read, 1) == bytes([signal.SIGUSR1])
+else:
+    assert calls and calls[0] != write and calls[-1] == write
+    if case != "error":
+        assert os.read(read, 1) == bytes([signal.SIGINT])
+assert os.read(read, 1) == b""
+os.close(read)
+"""
+
+
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
+@pytest.mark.parametrize("case", ["handler", "tail", "exchange", "error"])
+def test_drain_preserves_the_host_signal_state(mode, tmp_path, case):
+    out = subprocess.run(
+        [sys.executable, "-c", HOST, case], text=True, capture_output=True, check=False,
+        env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent)),
+    )
+    assert out.returncode == 0, out.stderr
