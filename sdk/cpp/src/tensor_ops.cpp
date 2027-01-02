@@ -341,8 +341,8 @@ std::vector<uint8_t> pool_2d_rgba(const std::vector<uint8_t>& in, int64_t in_h, 
         for (int64_t ox = 0; ox < out_w; ++ox) {
             const int64_t x0 = (ox * in_w) / out_w;
             const int64_t x1 = std::min(in_w, ((ox + 1) * in_w + out_w - 1) / out_w);
-            double sum[4] = {0, 0, 0, 0};
-            int64_t cnt = 0;
+            uint64_t sum[4] = {};
+            uint64_t cnt = 0;
             for (int64_t y = y0; y < y1; ++y) {
                 for (int64_t x = x0; x < x1; ++x) {
                     const uint8_t* p = in.data() + static_cast<size_t>((y * in_w + x) * 4);
@@ -352,8 +352,14 @@ std::vector<uint8_t> pool_2d_rgba(const std::vector<uint8_t>& in, int64_t in_h, 
             }
             uint8_t* dst = out.data() + static_cast<size_t>((oy * out_w + ox) * 4);
             if (cnt > 0) {
-                for (int ch = 0; ch < 4; ++ch)
-                    dst[ch] = static_cast<uint8_t>(std::min(255.0, sum[ch] / cnt + 0.5));
+                // Match round_ in caliper/_dataview.py. Integer remainders keep a tie exact
+                // even when the caller changes the floating-point rounding mode.
+                for (int ch = 0; ch < 4; ++ch) {
+                    const auto whole = sum[ch] / cnt;
+                    const auto remainder = sum[ch] % cnt;
+                    const bool up = remainder > cnt - remainder || (remainder == cnt - remainder && whole % 2 != 0);
+                    dst[ch] = static_cast<uint8_t>(whole + up);
+                }
             }
         }
     }

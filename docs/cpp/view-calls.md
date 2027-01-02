@@ -99,6 +99,8 @@ std::string Session::data_view(const std::string& view_name) const;
 void remove(const std::string& name);
 ```
 
+When an image exceeds the view budget, each output channel uses the mean of its input bytes. A mean halfway between two bytes rounds to the even byte.
+
 `offer()` registers a multi-source view. Viewers then switch sources on demand. `update_source()` and `trigger_source()` exist on `Session` and skip copy work when no network subscription selects `source_name` and no open local session selects it. `set_data_view()` updates the default JSON data view and validates it before broadcast. `data_view()` returns the active default JSON string or an empty string when absent. `remove()` deletes any view, series, offer, or scene from local and network transports.
 
 <!-- BEGIN generated interfaces group OfferSource OfferOptions -->

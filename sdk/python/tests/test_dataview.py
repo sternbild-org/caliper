@@ -4,6 +4,7 @@ MPS against numpy implementations of the same rules; the registry under
 concurrent requests; show/points/histogram with dims, offer/update and
 watch through a fake transport, and device access with a busy MPS queue."""
 import math
+from pathlib import Path
 import random
 import subprocess
 import sys
@@ -454,6 +455,17 @@ def test_apply_matches_numpy(case, device):
     # Float16 uses 2e-3 relative and 1e-3 absolute, about 2 ULP of IEEE 754 float16 epsilon (9.77e-4).
     np.testing.assert_allclose(npy(out).astype(np.float64), ref, rtol=2e-3 if dt == "f16" else 1e-5,
                                atol=1e-3 if dt == "f16" else 1e-5, equal_nan=True)
+
+
+def test_image_pool_rounds_channel_ties_to_even():
+    # The C++ sender reads the same four RGBA pixels and the result of _dataview.apply.
+    path = Path(__file__).resolve().parents[3] / "tests/support/fixtures/wire_v3/image_pool.txt"
+    rgba = np.loadtxt(path, dtype=np.uint8)
+    x = torch.from_numpy(rgba[:4].reshape(2, 2, 4))
+    off = offer("image", s=(("height", "width"), (2, 2)))
+    resolved = dv.resolve(off, {"budget": {"max_extent": 1}})
+    out = dv.apply(x, dv.compile_view(off, resolved))
+    np.testing.assert_array_equal(npy(out), rgba[4].reshape(1, 1, 4))
 
 
 @pytest.mark.parametrize("device", DEVICES)
