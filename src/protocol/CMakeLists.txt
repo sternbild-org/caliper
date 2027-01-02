@@ -1,6 +1,12 @@
 # Shared libraries use the same paths and digest as the executables.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(platform/services.cmake)
+target_sources(caliper_system PRIVATE platform/whole_file.cpp)
+if(WIN32)
+    target_sources(caliper_system PRIVATE platform/whole_file_win.cpp)
+else()
+    target_sources(caliper_system PRIVATE platform/whole_file_posix.cpp)
+endif()
 add_library(caliper_app_paths STATIC base/app_paths.cpp platform/paths_${CALIPER_OS}.cpp)
 target_link_libraries(caliper_app_paths PUBLIC caliper_system)
 add_library(caliper_sha256 STATIC base/sha256.cpp)
@@ -19,6 +25,7 @@ if(BUILD_TESTS)
     target_include_directories(caliper_machine_budget_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
     if(UNIX)
         caliper_module_tests(system KEEP_MAC SOURCES platform/tests/test_physical_ram_posix.cpp
+            platform/tests/test_whole_file.cpp
             LIBS caliper_system)
         target_include_directories(caliper_system_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
     endif()

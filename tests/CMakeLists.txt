@@ -1564,6 +1564,10 @@ add_executable(caliper_pages_tests
     ../src/app/pages/tests/test_recent_workspaces.cpp
     ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp)
+if(UNIX)
+    target_include_directories(caliper_pages_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+    target_sources(caliper_pages_tests PRIVATE ../src/app/pages/tests/platform/test_recent_publication_posix.cpp)
+endif()
 
 foreach(target IN ITEMS caliper_demo_workspace_tests caliper_pages_tests)
     target_link_libraries(${target} PRIVATE caliper_landing_test_support caliper_test_run_marker)
