@@ -436,6 +436,36 @@ def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         if (steps != [window[0], {"$ref": "#/$defs/reference"}] or window[1:] != [fragments["reference"]]
                 or defs["transform_window"]["properties"]["steps"] != {"$ref": "#/$defs/steps_or_reference"}):
             issues.append(f"{BLUEPRINT_REL}: window steps differ from {SOURCE_REL} fragments.transform.steps")
+
+        piece = defs["piece"]["properties"]
+        resource = defs["piece_resource"]["properties"]
+        draw = defs["piece_draw"]["properties"]
+        render = defs["piece_draw_pass"]["properties"]
+        derive = defs["piece_derive"]["properties"]["passes"]["items"]["properties"]
+        limit("piece_max_imports", piece["imports"]["maxItems"])
+        limit("piece_max_depends", piece["depends"]["maxItems"])
+        limit("piece_keep_versions_max", resource["keep"]["maximum"])
+        limit("piece_max_draw_passes", draw["passes"]["maxItems"])
+        limit("piece_max_draw_buffers", draw["buffers"]["maxItems"], defs["piece_draw_writes"]["maxItems"])
+        limit("piece_max_targets", draw["targets"]["maxItems"], defs["piece_draw_reads"]["maxItems"])
+        limit("piece_max_vertices", render["vertices"]["maximum"])
+        limit("piece_max_pick_fields", draw["pick"]["properties"]["fields"]["maxItems"])
+        limit("piece_max_strings", draw["text"]["properties"]["strings"]["maxItems"])
+
+        # A literal here would bypass the generated pass list even if its current bound matched.
+        for name, field in (("piece_derive_writes", derive["writes"]), ("piece_draw_writes", render["writes"]),
+                            ("piece_draw_reads", render["reads"])):
+            if field != {"$ref": f"#/$defs/{name}"}:
+                issues.append(f"{BLUEPRINT_REL}: use {name} from {SOURCE_REL}")
+
+        names = {"piece.name": piece["name"], "piece_resource.id": resource["id"],
+                 "piece_param.name": defs["piece_param"]["properties"]["name"],
+                 "piece_pin.name": defs["program_instance"]["properties"]["piece"]["properties"]["name"]}
+        for name, saved in names.items():
+            fragment, field = name.split(".")
+            command = fragments[fragment]["properties"][field]
+            if saved != fragments["piece_name"] or saved != {k: v for k, v in command.items() if k != "description"}:
+                issues.append(f"{BLUEPRINT_REL}: {name} differs from {SOURCE_REL} fragments.piece_name")
     except (KeyError, IndexError, TypeError) as error:
         issues.append(f"{BLUEPRINT_REL}: missing or invalid field for {SOURCE_REL}: {error}")
     return issues
