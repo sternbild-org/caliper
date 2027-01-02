@@ -3313,8 +3313,9 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="commands",
         validate=validate_commands,
         attach=registry_commands.attach,
+        check_copies=registry_commands.check_blueprint,
         block_targets=(
-            BlockTarget("src/core/blueprint/schema/caliper-blueprint-v4.schema.json",
+            BlockTarget(registry_commands.BLUEPRINT_REL,
                         '  "$defs": {', '    "id": { "type": "string", "pattern":',
                         registry_commands.render_piece_lists),
         ),

@@ -59,6 +59,11 @@ import warnings
 
 from . import _controls, _net_programs, _programs
 from ._adapter import TORCH
+from ._limits_gen import (
+    WATCH_LR_DIVISOR as LR_DOWN,
+    WATCH_LR_MULTIPLIER as LR_UP,
+    WATCH_LR_UPPER_FLOOR,
+)
 
 __all__ = ["RunHooks"]
 
@@ -68,10 +73,6 @@ ENTITY = "modules"
 """The entity of the scene that holds one box per watched module."""
 SCENE_RATE_HZ = 10.0
 """How often the scene's colors are computed and sent while a viewer watches it."""
-LR_DOWN = 1000.0
-"""The range of ``lr`` goes down to the start value divided by this."""
-LR_UP = 10.0
-"""The range of ``lr`` goes up to the start value multiplied by this."""
 _PITCH = 1.25              # distance between two boxes along +y
 _SIDE_MIN, _SIDE_MAX = 0.25, 1.0
 _GREY = (0.55, 0.55, 0.6)
@@ -151,7 +152,8 @@ class RunHooks:
         self.start = start
         self.lr = None
         if _positive(start):
-            self.lr = pkg.param("lr", start, min=start / LR_DOWN, max=start * LR_UP, log=True,
+            upper = max(start * LR_UP, WATCH_LR_UPPER_FLOOR)
+            self.lr = pkg.param("lr", start, min=start / LR_DOWN, max=upper, log=True,
                                 help="The learning rate of parameter group 0. A new value applies "
                                      "at the next step and moves every group by the same factor.")
             # a value that the model runner set at registration applies at the first step

@@ -205,6 +205,8 @@ def render_trace_defaults(data: dict[str, Any]) -> str:
     # The command arguments supply the model defaults. The node and edge limits apply to the whole trace.
     for key in ("max_n_logits", "desired_logit_prob", "batch_size", "update_interval"):
         lines.append(f"TRACE_{key.upper()} = {props[key]['default']!r}")
+    # With no caller cap, attribution can use the full feature budget of the trace command.
+    lines.append(f"TRACE_MAX_TARGETS = {props['max_targets']['maximum']!r}")
     for key in ("trace_node_limit", "trace_edge_limit"):
         lines.append(f"{key.upper()} = {data['defaults'][key]!r}")
     return "\n".join([*lines, ""])

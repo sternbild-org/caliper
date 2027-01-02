@@ -10,6 +10,7 @@ from .._trace_defaults_gen import (
     TRACE_EDGE_LIMIT,
     TRACE_EDGE_THRESHOLD,
     TRACE_MAX_N_LOGITS,
+    TRACE_MAX_TARGETS,
     TRACE_NODE_LIMIT,
     TRACE_NODE_THRESHOLD,
     TRACE_UPDATE_INTERVAL,
@@ -24,6 +25,8 @@ import torch
 from ._labels import display_text, pack_labels, token_label
 
 
+# A direct call has no sequence counter. Give it the first ID of a fresh Tracer.
+DEFAULT_TRACE_ID = "trace-1"
 NODE_CAP = 512
 EDGE_CAP = 8192
 LARGE_NODE_CAP = 8192
@@ -77,6 +80,21 @@ def feature_node(nodes: list[dict], row: int) -> dict:
     if record["kind"] != "feature":
         raise Refused(INTERPRET_NOT_FEATURE, "The selected node is not a feature.")
     return record
+
+
+def graph_completeness(*, full_nodes, kept_nodes, replacement=0.0, score=0.0, features=0, edges=0):
+    """Report counts before display pruning. A logit-only graph has no feature attribution."""
+    # JSON numbers must be finite. Unavailable scores carry no credit.
+    score = float(score) if math.isfinite(score) else 0.0
+    return {
+        "replacement_score": float(replacement) if math.isfinite(replacement) else 0.0,
+        "completeness_score": score,
+        "explained_fraction": score,
+        "full_nodes": full_nodes,
+        "kept_nodes": kept_nodes,
+        "kept_features": features,
+        "kept_nonzero_edges": edges,
+    }
 
 
 @dataclass
@@ -146,7 +164,7 @@ class Graph:
         node_influence: torch.Tensor | None = None,
         tokenizer=None,
         device=_device.HOST,
-        trace_id: str = "trace-1",
+        trace_id: str = DEFAULT_TRACE_ID,
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
         node_threshold: float | None = None,
@@ -346,17 +364,10 @@ class Graph:
         feature_share = feat_infl / total_infl if total_infl > 0 else 0.0
         error_share = err_infl / total_infl if total_infl > 0 else 0.0
 
-        rep_f = float(replacement_score) if math.isfinite(replacement_score) else 0.0
-        comp_f = float(completeness_score) if math.isfinite(completeness_score) else 0.0
-        completeness = {
-            "replacement_score": rep_f,
-            "completeness_score": comp_f,
-            "explained_fraction": comp_f,
-            "full_nodes": full_nodes,
-            "kept_nodes": raw_kept_nodes,
-            "kept_features": raw_kept_features,
-            "kept_nonzero_edges": raw_kept_edges,
-        }
+        completeness = graph_completeness(
+            replacement=replacement_score, score=completeness_score, full_nodes=full_nodes,
+            kept_nodes=raw_kept_nodes, features=raw_kept_features, edges=raw_kept_edges,
+        )
         return cls.build(
             nodes=nodes,
             edges=edges,
@@ -515,7 +526,7 @@ class Tracer:
         self,
         prompt: str,
         *,
-        max_targets: int = 5000,
+        max_targets: int = TRACE_MAX_TARGETS,
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
         max_n_logits: int = TRACE_MAX_N_LOGITS,

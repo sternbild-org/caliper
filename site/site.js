@@ -43,6 +43,7 @@ function bindCopyButtons() {
   document.querySelectorAll('[data-copy]').forEach((button) => {
     if (button.dataset.copyBound) return;
     button.dataset.copyBound = '1';
+    const label = button.textContent;
     let timer = 0;
     button.addEventListener('click', async () => {
       const code = button.parentElement && button.parentElement.querySelector('code');
@@ -61,7 +62,7 @@ function bindCopyButtons() {
         button.textContent = 'Selected';
       }
       clearTimeout(timer);
-      timer = setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+      timer = setTimeout(() => { button.textContent = label; }, 1600);
     });
   });
 }

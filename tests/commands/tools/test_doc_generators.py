@@ -387,6 +387,14 @@ inline constexpr std::uint32_t kPreludeVersion = 1; // prelude version
 
 
 class PackagesGeneratorTest(unittest.TestCase):
+    WHEEL_TARGETS = """
+[tool.scikit-build]
+build.targets = ["_desktop", "_both", "caliper-viewer"]
+
+[[tool.scikit-build.overrides]]
+if.platform-system = "^linux$"
+build.targets = ["_linux", "_both"]
+"""
     GLFW_SHA = "3d89365fdb7449487993515156cf81011dc6121c"
     DUCKDB_SHA = "069cc9f9b5be802405797faecc284961b07c70ef"
     TOKENS_SHA = "2ee7639ff8fb3cd0e0d7a846826f92e58e90fb99"
@@ -417,7 +425,7 @@ docs = ["mkdocs==1.6.1"]
 
 [project.scripts]
 caliper-agent = "caliper.agent.cli:main"
-""",
+""" + self.WHEEL_TARGETS,
         )
         self._write(
             gen_pkgs.GITMODULES_REL,
@@ -536,6 +544,9 @@ value = "0.1.0"
             rendered,
         )
         self.assertIn("## Shipped Packages", rendered)
+        self.assertIn("The Linux wheel includes `caliper._linux` and `caliper._both`.", rendered)
+        self.assertIn("The macOS wheel includes `caliper._desktop`, `caliper._both`, and `caliper/bin/caliper-viewer`.", rendered)
+        self.assertIn("Linux (`caliper._linux`, `caliper._both`), macOS (`caliper._desktop`, `caliper._both`, `caliper-viewer`)", rendered)
         self.assertIn("## External Dependencies", rendered)
         self.assertIn("`caliper[examples]` | Users", rendered)
         self.assertIn("`caliper[test]` | **Contributors only**", rendered)
@@ -700,7 +711,7 @@ caliper-agent = "caliper_agent.cli:main"
 provider = "scikit_build_core.metadata.regex"
 input = "sdk/python/caliper/_versions_gen.py"
 regex = '^PYTHON_PACKAGE = "(?P<value>[^"]+)"$'
-""",
+""" + self.WHEEL_TARGETS,
         )
 
         # Missing input file fails cleanly.

@@ -110,6 +110,10 @@ def test_tiny_replacement_backend_trace_intervene_generate_and_patch(device):
     assert len(graph.nodes) == 20
     assert set(graph.tensors) == {"trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f"}
     assert 0.0 <= graph.completeness["completeness_score"] <= 1.0
+    logits = backend.attribute_and_prune("AB", max_feature_nodes=0)
+    assert logits.completeness.keys() == graph.completeness.keys()
+    assert logits.completeness["kept_nodes"] == len(logits.nodes)
+    assert logits.completeness["kept_features"] == logits.completeness["kept_nonzero_edges"] == 0
 
 
 def test_standalone_sae_backend_delta_identity_and_live_executor_hooks():

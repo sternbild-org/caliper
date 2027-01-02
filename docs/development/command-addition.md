@@ -6,6 +6,8 @@ The session registers the commands from `registry/commands.toml` and binds their
 
 The command table in `registry/commands.toml` has one `[[commands]]` row per registered command. The table stores shared schema fragments in `[fragments]`. The comment at the top of the file explains each key of a row.
 
+Use `${limits.<entry>}` for a fixed blueprint limit in a command schema or its description. The registry check compares the corresponding bounds in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` with `registry/limits.toml`. This check also covers records that differ in form, such as a layout edit and a saved layout.
+
 MkDocs generates the OpenAPI document for [Caliper API](../agents/http-api.md#post-v0commandsname) from the same expanded schemas as the command layer.
 
 Follow these steps to add a minimal read or session command:
