@@ -94,6 +94,8 @@ These rules hold for each thing that a second thread, process or test can see:
 
 ## Error Handling and Refusal Codes
 
+Each failure of a command, a load or a file operation reaches its caller. It arrives as an error result or an error event with a registered code. No path reports success, keeps an old value or stays silent after a failure.
+
 No C++ exception crosses a public header. Public functions in `src/core/` and `src/runtime/draw/` never throw C++ exceptions. Functions return plain value structs whose empty `code` field denotes success, thus callers handle failures uniformly across C++, Caliper MCP, Caliper API, and WebAssembly.
 
 General builder interfaces return `caliper_builder::Error` (`src/core/error.h`) with `code`, `message` and `where`. An error can also include a `job` ID or the current `session` for a stale cursor. `code` is a stable lowercase dotted identifier, `message` is one plain English sentence, and `where` locates the fault (`panel[2].bind.y`, `line:column`, or filename). Piece validation, WGSL compilation, and draw-runtime calls return `caliper_builder::programs::Verdict` (`src/compute/programs/reflection.h`), which adds 1-based `line` and `column` fields (0 when absent). Across Instrument ABI, `sdk/instrument/include/caliper/caliper.hpp` catches every C++ exception at the boundary and reports it through `caliper.log.v1`.
@@ -123,6 +125,15 @@ Every limit, threshold, default and rule in the repository has a stated reason. 
 A limit, a default, a timeout or a visible behavior in the product copies a named production reference, such as a platform guideline or a well-known application. The `source` field of each entry in `registry/limits.toml` names that reference or the measurement behind the value. Code invents no number, folder or timeout.
 
 Protocol and interface code has no time threshold. A wait ends on the event that it waits for, and a slow computer gives a slow result, not a failure. A new protocol message or interface element adds no deadline, countdown or expiry. Older code still has some of these waits, and a change to such code removes them.
+
+These rules decide the form of each duration in the product:
+
+- **Own work.** A wait for something that the product does itself becomes a wait for that event.
+- **Speed.** A time that judges the speed of a GPU program decides no outcome. The product shows the measured time as a number.
+- **Notice.** A notice goes away by itself only where a named product does the same. A notice with an error or an action stays until a person closes it or the next action replaces it.
+- **List entry.** An entry stays until a person removes it or a stated condition holds. No entry leaves a list by the clock.
+
+A registered time can release a resource that nobody uses, such as an open recording with no viewer.
 
 Only a person grants a lasting permission. No command, Caliper API route, agent tool or agent file write sets a permanent permission rule. A person sets one on an approval card, in the settings of the app, or in `agent-permissions.json`.
 

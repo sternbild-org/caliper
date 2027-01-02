@@ -7,6 +7,7 @@ static bool cuda_ok() {
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAStream.h>
 #include <memory>
+#include <utility>
 #include <vector>
 TEST_CASE("stream_to_tensor: cuda tensor carries the producer stream when honored; drains when not") {
     if (!cuda_ok()) CALIPER_SKIP_NO_CUDA();
@@ -128,15 +129,75 @@ TEST_CASE("stream_to_tensor: cuda handoff survives a concurrently-training threa
     torch::cuda::synchronize();                  // leave the device quiet for other cases
 }
 
+namespace {
+// The cases run one at a time. Restore the process table even if a Torch call throws.
+struct PoolDriver {
+    using Api = caliper::adapters::detail::CuVmmApi;
+    Api& api = const_cast<Api&>(*caliper::adapters::detail::load_cu_vmm());
+    const Api real = api;
+    ~PoolDriver() { api = real; }
+};
+
+namespace driver = caliper::adapters::detail;
+
+struct ExportRefusal : PoolDriver {
+    using Handle = driver::CUmemGenericAllocationHandle;
+    using Range = std::pair<driver::CUdeviceptr, size_t>;
+    static inline ExportRefusal* active;
+    std::vector<Handle> refused, released;
+    std::vector<Range> unmapped, freed;
+
+    ExportRefusal() {
+        active = this;
+        api.cuMemExportToShareableHandle = [](void*, Handle mem, driver::CUmemAllocationHandleType,
+                                              unsigned long long) {
+            active->refused.push_back(mem);
+            return static_cast<int>(cudaErrorNotSupported);
+        };
+        api.cuMemUnmap = [](driver::CUdeviceptr address, size_t bytes) {
+            const auto result = active->real.cuMemUnmap(address, bytes);
+            if (result == driver::kCudaSuccess) active->unmapped.emplace_back(address, bytes);
+            return result;
+        };
+        api.cuMemAddressFree = [](driver::CUdeviceptr address, size_t bytes) {
+            const auto result = active->real.cuMemAddressFree(address, bytes);
+            if (result == driver::kCudaSuccess) active->freed.emplace_back(address, bytes);
+            return result;
+        };
+        api.cuMemRelease = [](Handle mem) {
+            const auto result = active->real.cuMemRelease(mem);
+            if (result == driver::kCudaSuccess) active->released.push_back(mem);
+            return result;
+        };
+    }
+    ~ExportRefusal() { active = nullptr; }
+};
+}  // namespace
+
+TEST_CASE("exportable pool: a failed export releases the mapping, address and allocation before return") {
+    if (!cuda_ok()) CALIPER_SKIP_NO_CUDA();
+    caliper::adapters::ExportablePool pool(0);
+    REQUIRE(pool.ok());
+    ExportRefusal record;
+    auto scope = pool.use();
+    const auto options = torch::TensorOptions().device(torch::Device(torch::kCUDA, 0));
+    CHECK_THROWS_AS(torch::empty({1}, options), c10::Error);
+
+    // Torch can request more than one block for one allocation. Each refusal owns its own cleanup.
+    REQUIRE_FALSE(record.refused.empty());
+    CHECK(record.released == record.refused);
+    CHECK(record.unmapped.size() == record.refused.size());
+    CHECK(record.freed == record.unmapped);
+    for (const auto& range : record.unmapped)
+        CHECK_FALSE(pool.registry().find(reinterpret_cast<void*>(range.first), 1).has_value());
+}
+
 #if CALIPER_EXPORTABLE_POOL_ATEN
 namespace {
 // Records the state of the stream at each unmap of the pool. Then it waits for the stream,
 // thus no operation can write to an unmapped block when the pool itself does not wait.
-struct UnmapRecord {
-    using Api = caliper::adapters::detail::CuVmmApi;
+struct UnmapRecord : PoolDriver {
     static UnmapRecord* active;
-    Api& api = const_cast<Api&>(*caliper::adapters::detail::load_cu_vmm());
-    const Api real = api;
     const cudaStream_t stream = c10::cuda::getCurrentCUDAStream(0).stream();
     std::vector<int> states;
 
@@ -148,7 +209,7 @@ struct UnmapRecord {
             return active->real.cuMemUnmap(address, size);
         };
     }
-    ~UnmapRecord() { api = real; }
+    ~UnmapRecord() { active = nullptr; }
 };
 UnmapRecord* UnmapRecord::active = nullptr;
 
