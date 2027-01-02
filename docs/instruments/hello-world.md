@@ -252,7 +252,7 @@ A script that calls `caliper.show()` in Caliper Py opens a live session on macOS
 | Column | Contents |
 |---|---|
 | **Script** | Script name |
-| **Pid** | Process identifier |
+| **PID** | Process identifier |
 | **Started** | Session start time |
 | **State** | `running`, `viewed by <pid>`, `protocol v<N>`, `stream`, or `attached` |
 | **Views** | Names of views the script published |
