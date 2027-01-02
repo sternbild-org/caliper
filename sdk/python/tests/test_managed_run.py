@@ -466,8 +466,17 @@ def test_values_that_do_not_fit_warn_or_clamp(tmp_path, monkeypatch):
     monkeypatch.setenv("CALIPER_RUN_DIR", str(tmp_path))
     monkeypatch.setenv("CALIPER_RUN_PARAMS", json.dumps({"a": "high", "b": 99, "c": 0.25}))
     ctl = C.Controls()
-    with pytest.warns(RuntimeWarning, match="'a'"):
-        assert ctl.param("a", 1.0).value == 1.0
+    monkeypatch.setattr(M, "PARAMETER_WARNING", "Override: " + M.PARAMETER_WARNING)
+    with pytest.warns(RuntimeWarning, match="'a'") as registered:
+        param = ctl.param("a", 1.0)
+    assert param.value == 1.0
+    with pytest.warns(RuntimeWarning) as restored:
+        M._set(param, M.value(param.name))
+    with pytest.raises(ValueError) as invalid:
+        param.set(M.value(param.name))
+    expected = M.PARAMETER_WARNING.format(name=param.name, reason=invalid.value)
+    assert str(registered[0].message) == str(restored[0].message) == expected
+    assert param.value == 1.0
     assert ctl.param("b", 2, min=0, max=10).value == 10
     assert ctl.param("c", 0.5).value == 0.25
     assert ctl.param("d", True).value is True

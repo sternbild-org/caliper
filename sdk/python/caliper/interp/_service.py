@@ -5,7 +5,7 @@ from copy import deepcopy
 import threading
 import time
 
-from .. import _device, _interpret_protocol as protocol
+from .. import _controls, _device, _interpret_protocol as protocol
 from .._codes_gen import (
     INTERPRET_BAD_REQUEST,
     INTERPRET_BASELINE_REQUIRED,
@@ -110,7 +110,7 @@ class InterpretationService:
             if method == "trace.status":
                 return "ok", deepcopy(self.status)
             if self.failure is not None:
-                raise Refused(INTERPRET_STOPPED, "The interpretation run stopped.")
+                raise Refused(INTERPRET_STOPPED, _controls.INTERPRET_STOPPED_MESSAGE)
             if len(self.queue) >= 32:
                 raise Refused(INTERPRET_BUSY, "At most 32 requests can wait for a step.")
             if method == "trace.run":

@@ -30,7 +30,6 @@ from pydantic_ai import Agent, UsageLimitExceeded, UsageLimits
 from pydantic_ai.exceptions import (
     ModelAPIError,
     RunCancelled,
-    ToolFailed,
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -41,10 +40,11 @@ from ._agent_graph import TurnDeps, build_agent
 from ._context_estimate import RequestSize, estimate_prompt_tokens, request_size
 from ._inline_turn import InlineTurn
 from ._model_request import ModelRequest, NoTools
-from ._pane_events import CANCELLED, AcpSink, text_content, title
+from ._pane_events import CANCELLED, AcpSink, title
 from ._provider_errors import classify
 from ._request_context import CONTEXT_RESERVE_MAX, ContextFull
 from ._session_state import SessionState
+from ._tool_result import invalid_arguments
 from ._tool_review import ToolReview
 from ._turn_history import close_tool_calls, unrun_commands, without_unfinished_reply
 from ._turn_usage import TurnUsage
@@ -54,7 +54,6 @@ from .keyguard import scrub
 from .provider import AgentError, Provider
 from .schema import drop_null_optionals, validate
 from .tools import ToolSpec, acp_tool_kind
-from .toolset import invalid_json
 
 MAX_REQUESTS_PER_TURN = 50
 # What the pane shows when the model declines a request. A refusal can be a
@@ -254,9 +253,7 @@ class TurnRunner:
         sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id,
                      "title": title(command.name, args), "kind": acp_tool_kind(command), "rawInput": args})
         if problem:
-            # Treated like invalid JSON: not run, and the model sees what it sent.
-            sink.finish(call_id, "failed", [text_content(f"Not run: {problem}")])
-            raise ToolFailed(invalid_json(args, problem))
+            invalid_arguments(sink, call_id, args, problem)
         if self.session.widget is not None:
             return await self.inline.run_tool(self.session.widget, spec, args, call_id, group)
 
