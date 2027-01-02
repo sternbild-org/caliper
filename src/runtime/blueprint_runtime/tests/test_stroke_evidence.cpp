@@ -1805,7 +1805,8 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     sink.evaluation({Signal::Connection, 9, {}, 0, 0, true});
 
     Surface surface;
-    ImGui::GetIO().DisplaySize = {2400, 1300};
+    // The pad has 26 percent of the page. Leave room for the full refusal beside its menu.
+    ImGui::GetIO().DisplaySize = {2800, 1300};
     caliper_host::SessionPanelSource source(session);
     caliper_host::BlueprintTextures textures;
     caliper_host::BlueprintRuntime runtime(textures, true);

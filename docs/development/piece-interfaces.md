@@ -90,17 +90,21 @@ Each refused revision sends one `refused` event, even when the previous revision
 
 ### Panel Controls
 
-When a script runs across display frames, the panel shows **Held**, the elapsed time for the current load or draw, and **Stop**. Elapsed time includes the time between browser slices. Select **Stop** to cancel the current load or draw. The panel discards unfinished results, keeps the last complete body, and shows **Stopped** with **Restart**. Select **Restart** to run the same source in a fresh Luau VM. The new VM starts with fresh script state.
+Each scripted panel has a **more** button at the right end of its title strip or tab bar. The step stays to the left of the button. A load or draw that continues across display frames keeps the title and step in place.
+
+The button changes color only while the script is held. Open **more** to see **Held** and the elapsed time for that load or draw. The time includes the intervals between browser slices. **Stop** is disabled when no script is held.
+
+Select **Stop** to cancel the load or draw. You can do this before the first complete frame or while a popup is open. The panel discards incomplete results and keeps the last complete frame. The menu then shows **Stopped** and **Restart**. Select **Restart** to run the same source with fresh script state in a new Luau VM.
 
 ### Native Stop and Restart
 
 In Caliper App, a separate thread runs each live UI piece. Luau checks for a Stop request at safe points. The app frame thread owns the window and renderer. It replays complete output and applies accepted writes and commands once.
 
-The controls appear in the panel title strip or on the panel body if the strip is hidden. **Stop** is available before the first complete frame and while a popup is open. Offscreen tools such as `panel.render` and `blueprint.check` use bounded synchronous execution.
+Offscreen tools such as `panel.render` and `blueprint.check` use bounded synchronous execution.
 
 ### Browser Stop and Restart
 
-Caliper Web runs the Luau module and draw in slices on the page's main thread. When a browser frame is due, Luau pauses at an eligible safe point and resumes in a later browser frame. The private context keeps the piece frame open between slices. The page can process input between slices. It draws the controls above the panel content, even before the first complete frame.
+Caliper Web runs the Luau module and draw in slices on the page's main thread. When a browser frame is due, Luau pauses at an eligible safe point and resumes in a later browser frame. The private context keeps the piece frame open between slices. The page accepts menu input between slices.
 
 Luau cannot pause a callback that a non-yieldable C function invokes, such as a `table.sort` comparator. If the callback returns, Luau can pause at the next eligible safe point. If it loops forever, the page cannot process **Stop**. Only the browser's unresponsive-page prompt can stop the page in this case.
 
@@ -893,9 +897,9 @@ cmd.run("run.eval", {
 
 The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instruments in `examples/mnist/instruments/` backed by versioned pieces in `examples/mnist/pieces/`:
 
-1. **Class Separation** uses `mnist_class_axes@9` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@5` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
+1. **Class Separation** uses `mnist_class_axes@9` for the GPU scene, class handles, and cursor controls. The scene uses `points@1` and `lines@1`. The `mnist_digit_inspector@6` piece shows each digit, its class scores, the confusion matrix, and the metric curves. [MNIST](../examples/mnist.md#class-separation)
 2. **Stroke Evidence** uses `digit_draw_pad@10` for the digit and prediction. It uses `conv_layer_maps@5`, `pool_and_channel_detail@6`, and `dense_layer_response@6` for the activations. The evidence map uses `stroke_evidence@6`. The five pieces share one complete `run.eval` result. A saved workspace keeps its pins and its own copies of the pieces. Thus the instrument also accepts an earlier version of a piece that has the same bindings. `Bindings::from` in `src/runtime/blueprint_runtime/stroke_evidence.cpp` names these versions. The blueprint uses `history = 400` for each evaluation source, including the legacy scores source. [MNIST](../examples/mnist.md#stroke-evidence)
-3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@4` and `morph_boundary_stage@7` to trace class flips across probe digits.
+3. **Decision Boundary** (`examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml`, [MNIST](../examples/mnist.md#decision-boundary)): Combines two WGSL programs (`probe_digit_bank` and `probe_digit_meta`) with `morph_digit_selector@4` and `morph_boundary_stage@8` to trace class flips across probe digits.
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
 

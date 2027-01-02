@@ -169,9 +169,10 @@ void label(const char* text, ImU32 colour);
 
 // An outlined action button with a name on its plate and a shortcut in its
 // tooltip. An empty action draws key as an icon, as used for the arrow buttons.
-// The detail can explain a disabled action. Returns true when clicked.
+// The detail can explain a disabled action. An active action keeps the
+// pressed colors even after the pointer leaves. Returns true when clicked.
 bool key_button(const char* key, const char* action, bool enabled = true,
-                const char* detail = nullptr);
+                const char* detail = nullptr, bool active = false);
 float key_button_width(const char* label, bool icon = false);
 
 // Show the shortcut and an optional message for the last item.

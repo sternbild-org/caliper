@@ -1,5 +1,4 @@
-// The pieces of the demo with a row of controls, drawn at their panel sizes in an app window of 800 by 600 points. Each
-// control must end inside its panel, and a press on it must work.
+// Demo pieces at their panel sizes. Each control must fit and respond to a press. Text must not overlap.
 #include "runtime/interface_engine/ui_frame.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_imgui_look.h"
@@ -75,6 +74,14 @@ struct Panel {
         REQUIRE_MESSAGE(out.error.ok(), out.error.message);
         REQUIRE_MESSAGE(out.missing_sources.empty(), out.source_gate.missing);
         for (const auto& write : out.state_writes) input.states[write.id] = write.value;
+    }
+
+    std::string draw_text() {
+        draw();
+        CHECK(out.overlapping_text.empty());
+        // The overlap report does not include the labels that ImPlot draws.
+        caliper_ui::UiPieceContextScope piece(host);
+        return caliper_test::drawn_words(body);
     }
 
     ImRect control(std::string_view label) const {
@@ -226,4 +233,56 @@ TEST_CASE("Decision Boundary keeps each step of its blend in its panel") {
     panel.press(panel.control("Pause"));
     panel.draw();
     panel.control("Play");
+}
+
+// Panel bodies from the finished demo at default zoom, after blueprint_panel_bands removes the header and margins.
+// The first size is the panel in Build at 1440 by 900 points. The second is the panel at 800 by 600 points.
+TEST_CASE("Decision Boundary omits titles that do not fit above the pictures") {
+    for (bool build : {false, true}) {
+        CAPTURE(build);
+        Panel panel("morph_boundary_stage", build ? 462 : 427, build ? 608 : 344);
+        panel.input.tensors["bank"] = {{280, 224}, "f32", std::vector<double>(80 * 28 * 28, 0.5)};
+        panel.input.tensors["meta"] = {{80, 4}, "f32", std::vector<double>(80 * 4)};
+        const auto words = panel.draw_text();
+        CHECK(words.find("alpha=0.000") != std::string::npos);
+        CHECK(words.find("Adigit") == std::string::npos);
+        CHECK(words.find("Blendedx(") == std::string::npos);
+    }
+}
+
+TEST_CASE("Digit Probe keeps the first scale number when the second would cover it") {
+    for (bool build : {false, true}) {
+        CAPTURE(build);
+        Panel panel("mnist_transform_probe", build ? 472 : 437, build ? 608 : 344);
+        panel.input.can_evaluate = panel.input.app_evaluates = false;
+        panel.input.series["loss"] = {{400}, {0.1}};
+        panel.input.viewer_only = true;
+        panel.input.tensors["labels"] = {{512}, "f32", std::vector<double>(512, 7)};
+        for (int page = 0; page < 8; ++page)
+            panel.input.tensors["images_" + std::to_string(page)] = {{64, 784}, "f32", std::vector<double>(64 * 784)};
+        // A 27 by 27 cover has four positions. Each cell stores class 7 and a float probability of 0.1 or 0.2.
+        panel.input.states["shown_map"] = nlohmann::json::array({
+            panel.input.run, "1 0 7 27 27 400", "73dcccccd73e4ccccd", "73dcccccd73e4ccccd"});
+        const auto words = panel.draw_text();
+        CHECK(words.find("0.100000001") != std::string::npos);
+        CHECK((words.find("0.200000003") != std::string::npos) == build);
+    }
+}
+
+TEST_CASE("Test Digit Inspector shows the matrix labels only when they fit") {
+    for (bool build : {false, true}) {
+        CAPTURE(build);
+        Panel panel("mnist_digit_inspector", build ? 265 : 244, build ? 577 : 314);
+        auto& input = panel.input;
+        input.step = input.cursor.step = input.cursor.latest = 400;
+        input.tensors["labels"] = input.tensors["selected_labels"] = {{1}, "f32", {0}};
+        input.tensors["logits"] = input.tensors["trajectory"] = {{1, 10}, "f32", std::vector<double>(10)};
+        input.tensors["trajectory"].steps = {400};
+        input.tensors["image_top"] = input.tensors["image_bot"] = {{392}, "f32", std::vector<double>(392)};
+        input.series["accuracy"] = {{400}, {1}};
+        const auto words = panel.draw_text();
+        CHECK((words.find("Confusion") != std::string::npos) == build);
+        CHECK((words.find("Predicted") != std::string::npos) == build);
+        CHECK((words.find("True(0top..9)") != std::string::npos) == build);
+    }
 }

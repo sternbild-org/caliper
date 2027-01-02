@@ -10,6 +10,7 @@ import {
 } from './blueprint-mock.js';
 import { onePixelPerUnit, sliderPlace } from './page-units.js';
 import { attachUiPiece, bindUiFixtureSlots } from './ui-snapshot.js';
+import { snapshotDuringDraw } from '../../tests/support/browser/slice.js';
 import { REPO, shotPath } from '../../tests/support/browser/util.js';
 
 const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
@@ -695,7 +696,7 @@ async function clickUiWidget(page: Page, panel: string, label: string, kind: 'bu
   }, { panel, label, kind });
   try {
     const target = (await match.jsonValue())!;
-    await page.mouse.click(target.x, target.y, { delay: 40 });
+    await page.mouse.click(target.x, target.y);
     await page.mouse.move(1, 1);
   } finally {
     await match.dispose();
@@ -1131,9 +1132,15 @@ return { draw = draw }
   history.resources = history.resources.slice(1);
   history.version = 'evicted';
   await checkCursor(20, false, false, 'snapshot');
-  await expect.poll(() => app.requests.slice(beforeEviction).some(
+  // The reply for step 10 moves the cursor to 20. Its new request can still be in flight.
+  // Count that reply before Follow Live needs a snapshot of its own.
+  const held = await waitForBlueprintDraw(page, {
+    pieces: panels, versions: { blueprint: 'b1', frame: `${history.version}:20` },
+  });
+  applied = held.page.framesApplied;
+  expect(app.requests.slice(beforeEviction).some(
     (request) => request.name === 'page.snapshot' && request.args.cursor_step === 20,
-  ), { timeout: 0 }).toBe(true);
+  )).toBe(true);
 
   await clickUiWidget(page, 'scrubber', 'Follow Live');
   await checkCursor(30, true, false, 'snapshot');
@@ -1680,18 +1687,11 @@ return { draw = draw }
   else onlyReads(app);
 });
 
-// This loop needs more than one display frame.
-const SLOW_LUAU = `local total = 0
-    for _i = 1, 2000000 do
-        total += 1
-    end`;
-
 test('a slow panel shows a new live step after the draw that the step met', async ({ page }) => {
   const instId = 'ui_slow_live_step';
   const blueprint = uiPanelBlueprint('slow', 'Slow Live Step', `--!strict
 return { draw = function(_ctx: UiContext)
     local cur = cursor.get()
-    ${SLOW_LUAU}
     ui.small_button(string.format("Cursor %d live=%s playing=%s", cur.step, tostring(cur.live), tostring(cur.playing)))
 end }
 `);
@@ -1705,15 +1705,17 @@ end }
   const app = await openProgramPage(page, instId, async (args) => {
     if (advance) {
       // The new step arrives while the script still draws step 30.
-      await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.uiPieces.slow.state === 'held');
+      await delivery.hold();
       Object.assign(history, { version: 'live-40', step: 40, resources: [...history.resources, swatchResource(40, [1, 1, 0, 1])] });
       advance = false;
     }
     return probeReply(instId, blueprint, {}, history, args);
   }, 960, 540);
   const first = await expectCursor(page, 30, true, ['slow']);
+  const delivery = await snapshotDuringDraw(page, 'slow');
   advance = true;
   await expectCursor(page, 40, true, ['slow'], { after: first.framesApplied });
+  await delivery.check();
   onlyReads(app);
 });
 
@@ -1729,7 +1731,6 @@ local function draw(_ctx: UiContext): ()
     ui.set_next_width(500)
     local step, changed = ui.slider_int("##step", cursor.get().step, 1, 51)
     if changed then cursor.set(step) end
-    ${SLOW_LUAU}
     draws += 1
     ui.small_button(string.format("Draw %d Data %d Handle %d", draws, data, step))
 end
@@ -1747,7 +1748,7 @@ return { draw = draw }
   const app = await openProgramPage(page, instId, async (args) => {
     // During the drag, each reply arrives while the script draws an earlier step.
     if (pressed) {
-      await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.uiPieces.slow.state === 'held', undefined, { timeout: 0 });
+      await delivery.hold();
     }
     const reply = probeReply(instId, blueprint, {}, { ...history }, args, retainedSteps.length);
     if (reply.result.frame) {
@@ -1761,18 +1762,17 @@ return { draw = draw }
   }, 640, 480);
   await page.waitForFunction(() => (window as any).caliperBlueprint?.debugState().page?.uiPieces?.slow?.frames > 0, undefined, { timeout: 0 });
 
+  const delivery = await snapshotDuringDraw(page, 'slow');
   const observer = await page.evaluateHandle(() => {
     type Result = { draw: number; data: number; handle: number };
     const results: Result[] = [];
-    const seen = { slider: [] as number[], met: 0, snapshots: 0, held: false, mark: false };
+    const seen = { slider: [] as number[], mark: false };
     let pending = requestAnimationFrame(function sample() {
       const state = (window as any).caliperBlueprint.debugState().page;
       const ui = state.uiPieces.slow;
       const slider = ui.widgets.find((widget: Json) => widget.label === '##step');
       const label = ui.widgets.find((widget: Json) => widget.label.startsWith('Draw '))?.label;
-      const held = ui.state === 'held';
-      if (held && seen.held && state.snapshots !== seen.snapshots) seen.met++;
-      Object.assign(seen, { held, mark: ui.heldMark, snapshots: state.snapshots, slider: slider?.rect ?? seen.slider });
+      Object.assign(seen, { mark: ui.heldMark, slider: slider?.rect ?? seen.slider });
       if (label) {
         const [draw, data, handle] = label.match(/-?\d+/g).map(Number);
         if (draw !== results.at(-1)?.draw) results.push({ draw, data, handle });
@@ -1799,8 +1799,8 @@ return { draw = draw }
       return result.data === last && result.handle === last && !seen.mark;
     }, { observed: observer, last }, { timeout: 0 });
 
-    const { results, met } = await observer.evaluate(({ results, seen }) => ({ results, met: seen.met }));
-    expect(met, 'replies that arrived during a draw').toBeGreaterThan(0);
+    const results = await observer.evaluate(({ results }) => results);
+    await delivery.check();
     expect(results.map(({ draw }) => draw), 'complete draws on the page').toEqual(results.map((_, i) => results[0].draw + i));
     // The panel shows the replies in their order. Each draw starts with the newest reply, thus a reply that
     // arrives before the next draw replaces the step of the reply before it.

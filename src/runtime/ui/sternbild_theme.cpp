@@ -638,7 +638,7 @@ float key_button_width(const char* label, bool icon) {
     return width;
 }
 
-bool key_button(const char* key, const char* action, bool enabled, const char* detail) {
+bool key_button(const char* key, const char* action, bool enabled, const char* detail, bool active) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems)
         return false;
@@ -688,7 +688,7 @@ bool key_button(const char* key, const char* action, bool enabled, const char* d
             outline = col::rule_faint;
             fill = col::plate;
             ink = col::faint;
-        } else if (held && hovered) {
+        } else if (active || (held && hovered)) {
             fill = styled(col::parchment);
             outline = fill;
             ink = styled(col::deep);

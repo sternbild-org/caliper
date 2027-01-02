@@ -1480,10 +1480,17 @@ return {
 		local pred_c, pred_p, sec_c, sec_p, logit_margin, ent = top_c, top_p, second_c, second_p, logit_gap, entropy
 		local pred_col = if scored_alpha >= 0 then class_color(pred_c) else theme.secondary
 
+		local title_opts: CanvasTextOpts = { mono = true, size = 11, align_x = 0.5, align_y = 0.0 }
+		local function picture_title(x: number, side: number, title: string, color: number): ()
+			-- Each centered title can use half the gap on either side, up to the edge of the canvas.
+			local width = canvas.text_size(title, title_opts)
+			if width <= side + math.min(gap_x, 2 * x) then
+				canvas.text(x + side * 0.5, 5.0, title, color, title_opts)
+			end
+		end
+
 		-- Card 1: Start A
-		canvas.text(x_a + box_s * 0.5, 5.0, string.format("A  digit %d (#%d)", ta, idx_a), class_color(ta), {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+		picture_title(x_a, box_s, string.format("A  digit %d (#%d)", ta, idx_a), class_color(ta))
 		canvas.rect_filled(x_a, top_y, box_s, box_s, theme.ground, { id = "card_a" })
 		canvas.image(x_a + 2, top_y + 2, box_s - 4, box_s - 4, td_a, { colormap = "greys", min = 0.0, max = 1.0 })
 		canvas.rect(x_a + 0.5, top_y + 0.5, box_s - 1.0, box_s - 1.0, class_color(ta), 2.0)
@@ -1502,9 +1509,7 @@ return {
 		canvas.line(x_cur - 10.0, mid_y + 4.0, x_cur - 5.0, mid_y, theme.rule, 1.5)
 
 		-- Card 2: Live Blended x(alpha)
-		canvas.text(x_cur + live_s * 0.5, 5.0, string.format("Blended x(%.4f)", cur_alpha), pred_col, {
-			mono = true, size = 11, align_x = 0.5, align_y = 0.0,
-		})
+		picture_title(x_cur, live_s, string.format("Blended x(%.4f)", cur_alpha), pred_col)
 		canvas.rect_filled(x_cur, live_y, live_s, live_s, theme.ground)
 		canvas.image(x_cur + 2, live_y + 2, live_s - 4, live_s - 4, td_cur, { colormap = "greys", min = 0.0, max = 1.0 })
 		canvas.rect(x_cur + 1.0, live_y + 1.0, live_s - 2.0, live_s - 2.0, pred_col, 2.5)

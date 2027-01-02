@@ -1502,7 +1502,7 @@ public:
 };
 
 constexpr char kCurrentClassAxesPiece[] = "examples/mnist/pieces/mnist_class_axes/9/ui.luau";
-constexpr char kDigitInspectorPiece[] = "examples/mnist/pieces/mnist_digit_inspector/5/ui.luau";
+constexpr char kDigitInspectorPiece[] = "examples/mnist/pieces/mnist_digit_inspector/6/ui.luau";
 
 // One piece of the Class Separation instrument with its inputs, drawn frame by frame.
 struct ClassSeparationPiece {

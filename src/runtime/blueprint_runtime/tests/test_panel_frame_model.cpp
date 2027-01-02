@@ -22,6 +22,7 @@
 #include <implot.h>
 #include <implot3d.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -276,8 +277,9 @@ end }
         CHECK(seen["data"] == seen["cursor"]);
     };
     const auto first = draw();
-    REQUIRE(first.widgets.size() == 1);
-    const auto rect = first.widgets.front().rect;
+    const auto slider = [](const auto& w) { return w.kind == "slider_int" && w.label == "##step"; };
+    REQUIRE(std::count_if(first.widgets.begin(), first.widgets.end(), slider) == 1);
+    const auto rect = std::find_if(first.widgets.begin(), first.widgets.end(), slider)->rect;
     ImGuiIO& io = ImGui::GetIO();
     const auto point = [&](std::int64_t step) {
         io.AddMousePosEvent(rect[0] + rect[2] * (static_cast<float>(step) - 0.5f) / 9.0f, rect[1] + rect[3] / 2);
