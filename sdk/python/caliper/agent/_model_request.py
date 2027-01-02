@@ -18,6 +18,7 @@ from ._pane_events import AcpSink
 from ._provider_errors import backoff, classify, error_message
 from ._request_context import ContextFull
 from ._session_state import SessionState
+from .claude import ClaudeProvider
 from .openai_compat import refusal_kind
 from .provider import AgentError, Provider
 
@@ -30,6 +31,9 @@ _CONTEXT_REFUSAL = re.compile(r"request \((\d+) tokens\) exceeds the available c
 
 class NoTools(Exception):
     """The model server cannot call tools."""
+
+    MESSAGE = ("The model {model} cannot call tools, so it cannot drive Caliper. "
+               "Choose a model that supports tool calling.")
 
 
 @dataclass
@@ -64,8 +68,7 @@ class ModelRequest:
         self.sink.message(text)
 
     def say_no_tools(self, model_id: str) -> None:
-        text = (f"The model {model_id} cannot call tools, so it cannot drive Caliper. "
-                "Choose a model that supports tool calling.")
+        text = NoTools.MESSAGE.format(model=model_id)
         self.sink.status("no_tools", text, model=model_id)
         self.sink.message(text)
 
@@ -92,7 +95,7 @@ class ModelRequest:
             # Ollama refused a prompt longer than its context (truncate: false)
             # rather than cut it: the turn ends as when the check finds it.
             raise ContextFull(int(too_long.group(1)), int(too_long.group(2)))
-        if rejected and provider.name != "Claude API":
+        if rejected and provider.name != ClaudeProvider.name:
             kind = refusal_kind(message)
             if kind == "tools":
                 provider.lower(model_id, tools=False)

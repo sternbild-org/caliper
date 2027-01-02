@@ -12,7 +12,7 @@ from caliper._codes_gen import AGENT_OUT_OF_SCOPE
 
 from ._pane_events import AcpSink, text_content
 from ._session_state import SessionState
-from ._tool_result import report
+from ._tool_result import invalid_arguments, report
 from .caliper_api import CaliperApi, follow_job
 from .inline_chat import (
     HANDOFF_KINDS,
@@ -23,7 +23,6 @@ from .inline_chat import (
 from .inline_chat import WidgetSpec as InlineSpec
 from .keyguard import scrub
 from .tools import PREVIEW_ARG, ToolSpec
-from .toolset import invalid_json
 
 
 def widget_limit_text(max_requests: int, edits: list[str], pending: list[str]) -> str:
@@ -109,8 +108,7 @@ class InlineTurn:
         if kind not in HANDOFF_KINDS or not isinstance(reason, str) or not reason.strip() or set(args) - {
                 "kind", "reason"}:
             problem = f"kind must be one of {', '.join(HANDOFF_KINDS)} and reason one sentence"
-            sink.finish(call_id, "failed", [text_content(f"Not run: {problem}")])
-            raise ToolFailed(invalid_json(args, problem))
+            invalid_arguments(sink, call_id, args, problem)
         reason = scrub(" ".join(reason.split()))[:MAX_HANDOFF_REASON]
         self.handoff_info = {"kind": kind, "reason": reason}
         sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "title": "Ask in chat",

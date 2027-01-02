@@ -49,10 +49,10 @@ from pathlib import Path
 
 from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
-from . import __version__
+from . import __version__, presets
 from .keyguard import KEY_ENV, MODEL_KEY_ENV, SCRUBBER, KeyStatus, install_guards, take_key_from_environment
-
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+from .presets import EFFORTS
+from .provider import BACKOFF_SCALE
 
 
 def _default_command_table() -> Path | None:
@@ -109,10 +109,31 @@ def _yes_no(value: str | None) -> bool | None:
     return None if value is None else value == "yes"
 
 
+def _preset_names(default: presets.Preset | None) -> str:
+    names = [f"{p.id} ({p.name})" if p is default else p.id for p in presets.PRESETS.values()]
+    if len(names) < 2:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+def _preset_context_help() -> str:
+    text = ""
+    for preset in presets.PRESETS.values():
+        context = preset.context_length
+        if preset.chat_api == "ollama" and context:
+            text += (f"; for the {preset.name} preset, the context length the model is loaded with in every session "
+                     f"(default: {context['widget']} for {PRODUCT_TITLES['agent']} widget sessions, "
+                     f"{context['general']} for the general role)")
+    return text
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "probe":
         return probe_main(argv[1:])
+    from .provider import CLAUDE_API_NAME, DEFAULT_EFFORT, DEFAULT_MODEL
+
+    fallback = presets.choose(None, None, None)
     parser = argparse.ArgumentParser(prog=PROGRAM_AGENT,
                                      description=f"{PRODUCT_TITLES['agent']}, an ACP agent on stdio.")
     parser.add_argument("--api-file", help=f"{PRODUCT_TITLES['http_api']} file (default: api.json in the app-data "
@@ -122,13 +143,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--widget-scopes", help=f"{PRODUCT_TITLES['agent']}'s widget scope rule (default: "
                                                 "widget_scopes.json beside the command table)")
     parser.add_argument("--tools", help="only these commands, as a comma-separated list of names and groups")
-    parser.add_argument("--preset", help="a provider preset of presets.json: anthropic (Claude), openai, gemini, "
-                                         "openrouter, ollama, lmstudio or custom")
-    parser.add_argument("--provider", choices=("claude", "openai-compatible"),
-                        help="where model requests go (default: the preset's, else claude, the Claude API)")
+    parser.add_argument("--preset", help=f"a provider preset of presets.json: {_preset_names(fallback.preset)}")
+    parser.add_argument("--provider", choices=presets.APIS,
+                        help=f"where model requests go (default: the preset's, else {fallback.api}, the {CLAUDE_API_NAME})")
     parser.add_argument("--base-url", help="the OpenAI-compatible server, such as http://127.0.0.1:11434/v1")
-    parser.add_argument("--model", help="the model of new sessions (default: claude-opus-5-5 on the Claude API)")
-    parser.add_argument("--effort", choices=EFFORTS, help="the effort of new sessions (default: high)")
+    parser.add_argument("--model", help=f"the model of new sessions (default: {DEFAULT_MODEL} on the {CLAUDE_API_NAME})")
+    parser.add_argument("--effort", choices=EFFORTS, help=f"the effort of new sessions (default: {DEFAULT_EFFORT})")
     parser.add_argument("--model-tools", choices=("yes", "no"),
                         help="whether the OpenAI-compatible model calls tools (default: the cached probe, else yes "
                              "until the server says no)")
@@ -137,9 +157,7 @@ def main(argv: list[str] | None = None) -> int:
                              "until the server says no)")
     parser.add_argument("--context-length", type=_context_length,
                         help="the model's context length in tokens, the person's setting (default: the cached probe, "
-                             "else 8192 for an OpenAI-compatible model); for the Ollama preset, the context length "
-                             f"the model is loaded with in every session (default: 32768 for {PRODUCT_TITLES['agent']} "
-                             "widget sessions, 81920 for the general role)")
+                             "else 8192 for an OpenAI-compatible model)" + _preset_context_help())
     parser.add_argument("--cache-dir", help="the folder of the capability cache (model-capabilities.json)")
     parser.add_argument("--no-compaction", action="store_true", help="turn server-side compaction off")
     parser.add_argument("--widget-requests", type=_widget_requests,
@@ -165,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     from .agent import Agent
     from .caliper_api import CaliperApi
     from .capabilities import ProbeCache, claude_facts, resolve
-    from .claude import API_BASE_URL, DEFAULT_EFFORT, DEFAULT_MODEL, MODELS, ClaudeProvider
+    from .claude import API_BASE_URL, MODELS, ClaudeProvider
     from ._agent_graph import build_agent
     from .ollama_native import native_context
     from .openai_compat import BaseUrlError, OpenAICompatProvider
@@ -205,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"{PROGRAM_AGENT}: the test script cannot be read: {exc}", file=sys.stderr)
             return 2
-    backoff = float(script.get("backoff_scale", 1.0)) if script is not None else 1.0
+    backoff = float((script or {}).get("backoff_scale", BACKOFF_SCALE))
 
     cache = ProbeCache(args.cache_dir) if args.cache_dir else None
     for warning in (cache.warnings if cache is not None else []):
@@ -323,7 +341,7 @@ def probe_main(argv: list[str]) -> int:
                                      description="Checks what a model can do (tool calling, vision, context length) "
                                                  "and prints one JSON object.")
     parser.add_argument("--preset", help="a provider preset of presets.json")
-    parser.add_argument("--provider", choices=("claude", "openai-compatible"))
+    parser.add_argument("--provider", choices=presets.APIS)
     parser.add_argument("--base-url", help="the OpenAI-compatible server")
     parser.add_argument("--model", required=True, help="the model to check")
     parser.add_argument("--cache-dir", help="the folder of the capability cache")

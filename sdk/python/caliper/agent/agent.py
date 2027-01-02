@@ -61,11 +61,14 @@ from caliper._names_gen import PRODUCT_TITLES
 from . import __version__
 from .acp import AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Connection, RpcError
 from .caliper_api import CaliperApi, session_api_file
+from .claude import ClaudeProvider
 from .keyguard import KeyStatus
 from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
 from ._agent_graph import build_agent
+from ._model_request import NoTools
 from .loop import TurnRunner
 from .prompt import WIDGET_SYSTEM_PROMPT
+from .presets import EFFORTS
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec
 from .toolset import HandoffToolset
@@ -77,7 +80,6 @@ PROTOCOL_VERSION = 1
 MAX_SESSIONS = 16
 MAX_PROMPT_CHARS = 200_000
 
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLOSE_WAIT_S = 10.0
 
 # A widget session's defaults on the Claude API (docs/agents/inline-chat-setup.md,
@@ -145,7 +147,7 @@ class Agent:
 
     @property
     def _claude(self) -> bool:
-        return self._provider is None or self._provider.name == "Claude API"
+        return self._provider is None or self._provider.name == ClaudeProvider.name
 
     @property
     def _model_ids(self) -> tuple[str, ...]:
@@ -187,7 +189,7 @@ class Agent:
     # ---- methods -------------------------------------------------------------------
 
     def _initialize(self, params: Any) -> dict:
-        provider_name = "Claude API" if self._claude else self._provider.name
+        provider_name = ClaudeProvider.name if self._provider is None else self._provider.name
         title = f"{PRODUCT_TITLES['agent']} ({provider_name})"
         return {
             "protocolVersion": PROTOCOL_VERSION,
@@ -254,8 +256,7 @@ class Agent:
             if not caps.tools:
                 # A model without tool calling cannot drive Caliper: no session
                 # is made, and the reason is one the pane can show.
-                raise RpcError(INVALID_PARAMS, f"The model {model} cannot call tools, so it cannot drive Caliper. "
-                                               "Choose a model that supports tool calling.",
+                raise RpcError(INVALID_PARAMS, NoTools.MESSAGE.format(model=model),
                                {"code": AGENT_NO_TOOLS, "model": model, "capability": "tools",
                                 "source": caps.sources.get("tools", "default"), "retryable": False})
             caliper_meta["model"] = caps.as_meta(model)

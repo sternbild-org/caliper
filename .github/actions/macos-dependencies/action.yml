@@ -1,0 +1,16 @@
+name: macOS Build Tools
+description: Install Ninja for CMake presets and uv for jobs that prepare Python environments.
+inputs:
+  python:
+    description: Install the Python environment manager with Ninja.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PYTHON_TOOLS: ${{ inputs.python }}
+      run: |
+        tools=(ninja)
+        if [[ "$PYTHON_TOOLS" == true ]]; then tools+=(uv); fi
+        brew install "${tools[@]}"

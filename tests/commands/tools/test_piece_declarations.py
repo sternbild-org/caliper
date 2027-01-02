@@ -2,6 +2,7 @@
 
 import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,17 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class HeaderDeclarations(unittest.TestCase):
+    def test_piece_limits_with_cpp_expressions_match_the_registry(self):
+        header = native_tables.source(ROOT, piece.PIECE_H_REL)
+        limits = tomllib.loads((ROOT / piece.LIMITS_REL).read_text(encoding="utf-8"))["limit"]
+        # The registry patterns for these constants check the expression spelling.
+        # The piece reference also knows the value of a shift or a grouped integer.
+        declarations = {match[1]: line.partition("=")[2].partition(";")[0]
+                        for line in header.splitlines() if (match := piece.CONSTANT_RE.fullmatch(line.rstrip()))}
+        for name, key in (("kSampleBytes", "piece_max_sample_bytes"), ("kVerticesMax", "piece_max_vertices")):
+            actual = piece.eval_cpp_expr(declarations[name]).partition(" ")[0]
+            self.assertEqual(actual, f"{limits[key]['value']:,}", f"{name} differs from {piece.LIMITS_REL} {key}")
+
     def test_manifest_choices_match_the_native_types(self):
         header = native_tables.source(ROOT, piece.PIECE_H_REL)
         schema = json.loads((ROOT / piece.SCHEMA_REL).read_text(encoding="utf-8"))

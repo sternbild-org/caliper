@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import posixpath
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, Never
 
 from pydantic_ai import BinaryContent
 from pydantic_ai.exceptions import ToolFailed
@@ -14,7 +14,16 @@ from ._pane_events import AcpSink, pane_text, text_content
 from ._session_state import SessionState
 from .caliper_api import CaliperApi, ToolOutput
 from .keyguard import scrub
+from .toolset import invalid_json
 from .udiff import apply_unified_diff
+
+INVALID_ARGUMENTS = "Not run: {problem}"
+
+
+def invalid_arguments(sink: AcpSink, call_id: str, args: dict, problem: str) -> Never:
+    """Give the pane and the model the same reason for the failed call."""
+    sink.finish(call_id, "failed", [text_content(INVALID_ARGUMENTS.format(problem=problem))])
+    raise ToolFailed(invalid_json(args, problem))
 
 
 def _diff_path(cwd: str, relative: str) -> str:

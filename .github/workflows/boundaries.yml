@@ -87,21 +87,18 @@ jobs:
         # Accept the unattended install and omit progress updates from the job log.
         run: choco install ninja -y --no-progress
       - if: runner.os == 'macOS'
-        run: brew install ninja
+        uses: ./.github/actions/macos-dependencies
       - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libcurl4-openssl-dev libssl-dev libgl-dev \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev libsecret-1-dev \
-            dbus-daemon gnome-keyring  # CMake registers the Secret Service test with both programs.
+        uses: ./.github/actions/linux-dependencies
+        with:
+          configure-only: 'true'
       - name: Native Targets
         run: |
           # Exercise the graph reader with the CMake version of each image.
           cmake --version
           python -m unittest tests/commands/tools/test_links.py
-          mkdir -p build/native/.cmake/api/v1/query
-          touch build/native/.cmake/api/v1/query/{codemodel-v2,cache-v2}
+          python tools/ci/check_cmake_membership.py --query build/native
+          touch build/native/.cmake/api/v1/query/cache-v2
           cp tools/boundaries/links/CMakeGraphVizOptions.cmake build/native/
           # No src/ target requires LibTorch. Include the device tests even
           # on a host without a GPU because this step only configures targets.
@@ -138,8 +135,7 @@ jobs:
         run: |
           # emcmake needs the compiler environment in this shell.
           source "$EMSDK/emsdk_env.sh"
-          mkdir -p build/web/.cmake/api/v1/query
-          touch build/web/.cmake/api/v1/query/codemodel-v2
+          python tools/ci/check_cmake_membership.py --query build/web
           emcmake cmake -G Ninja -S web/wasm -B build/web
           python tools/ci/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
       - uses: actions/upload-artifact@v7

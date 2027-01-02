@@ -1,10 +1,13 @@
 """Only the ten required checks of one merge group can replace a push run."""
+import re
 import subprocess
 import tempfile
 import unittest
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 from tools.ci import queue_run
 
@@ -115,16 +118,27 @@ class QueueRunTest(unittest.TestCase):
                     self.assertIn(f"  {name}:", jobs)
 
     def test_latest_artifact_per_key_uses_the_producer_platform(self):
+        source = ".github/actions/save-cache/action.yml"
+        steps = yaml.load((ROOT / source).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["runs"]["steps"]
+        template = next(step["with"]["name"] for step in steps if step.get("id") == "upload")
+
+        def artifact(platform, attempt, job, key):
+            system, arch = platform.split("-")
+            values = {"runner.os": system, "runner.arch": arch, "github.run_attempt": str(attempt),
+                      "github.job": job, "env.SHARD": "", "inputs.key": key}
+            return re.sub(r"\$\{\{\s*([\w.]+)\s*\}\}", lambda m: values[m[1]], template)
+
         # GitHub retains artifacts of previous attempts and other steps of the same run.
         self.artifacts = [
-            dict(name="queue-cache-Linux-ARM64_2_linux-_linux-build", id=12),
-            dict(name="queue-cache-Linux-ARM64_1_linux-_linux-build", id=11),
-            dict(name="queue-cache-macOS-ARM64_1_macos-release-_macos-build", id=13),
+            dict(name=artifact("Linux-ARM64", 2, "linux", "linux_build"), id=12),
+            dict(name=artifact("Linux-ARM64", 1, "linux", "linux_build"), id=11),
+            dict(name=artifact("macOS-ARM64", 1, "macos-release", "macos-build"), id=13),
             dict(name="inventory-macos-release", id=14),
         ]
         selected = queue_run.archives(self.runs[:1])
-        self.assertEqual([(row["runner"], row["artifact"]) for row in selected],
-                         [("ubuntu-24.04-arm", 12), ("macos-15", 13)])
+        self.assertEqual([(row["runner"], row["artifact"], row["key"], row["owner"]) for row in selected],
+                         [(queue_run.RUNNERS["Linux-ARM64"], 12, "linux_build", "linux-"),
+                          (queue_run.RUNNERS["macOS-ARM64"], 13, "macos-build", "macos-release-")], source)
 
     @patch("tools.ci.queue_run.subprocess.run")
     def test_failed_cache_watch_keeps_the_passed_group(self, watch):

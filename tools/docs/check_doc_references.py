@@ -296,8 +296,9 @@ def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str
     if publication.is_file():
         for node in ast.parse(publication.read_text(encoding="utf-8")).body:
             if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
-                    and node.targets[0].id == "INTERPRETATION_TENSORS" and isinstance(node.value, ast.Call)):
-                known.update(ast.literal_eval(node.value.args[0]))
+                    and node.targets[0].id == "TENSOR_GROUPS"):
+                for group in ast.literal_eval(node.value):
+                    known.update(group)
 
     # The pen accepts a local command before it submits stroke.input.
     pen = root / "src/runtime/blueprint_runtime/page_pen.h"

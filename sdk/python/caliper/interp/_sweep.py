@@ -5,7 +5,7 @@ from typing import TypedDict
 
 import torch
 
-from ._publish import _publication_scope
+from ._publish import PATCH_GRID, _publication_scope
 
 # Each cell needs a full prompt in the batch. Bound the activation storage per forward pass.
 PATCH_BATCH_SIZE = 32
@@ -42,7 +42,7 @@ def patch_sweep(backend, interventions, *, clean_prompt: str, corrupted_prompt: 
             guard=guard,
         )
         from . import publish
-        publish("patch.grid", res["grid"].to(backend.device))
+        publish(PATCH_GRID, res["grid"].to(backend.device))
         reply = {key: res[key] for key in SweepMeasurements.__annotations__}
-        reply["binding"] = "live:patch.grid"
+        reply["binding"] = "live:" + PATCH_GRID
         return reply

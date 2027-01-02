@@ -5,7 +5,7 @@ from copy import deepcopy
 import threading
 import time
 
-from .. import _device, _interpret_protocol as protocol
+from .. import _controls, _device, _interpret_protocol as protocol
 from .._codes_gen import (
     INTERPRET_BAD_REQUEST,
     INTERPRET_BASELINE_REQUIRED,
@@ -25,6 +25,7 @@ from .._codes_gen import (
 )
 from .._interpret_protocol import Refused
 from .._machine_budget import CleanStop
+from .._publish import EXAMPLE_TENSORS
 from ._graph import feature_node
 from ._labels import pack_labels
 
@@ -110,7 +111,7 @@ class InterpretationService:
             if method == "trace.status":
                 return "ok", deepcopy(self.status)
             if self.failure is not None:
-                raise Refused(INTERPRET_STOPPED, "The interpretation run stopped.")
+                raise Refused(INTERPRET_STOPPED, _controls.INTERPRET_STOPPED_MESSAGE)
             if len(self.queue) >= 32:
                 raise Refused(INTERPRET_BUSY, "At most 32 requests can wait for a step.")
             if method == "trace.run":
@@ -218,10 +219,7 @@ class InterpretationService:
                     "layer": layer,
                     "feature": feature,
                     "examples": rows,
-                    "bindings": {
-                        k: "live:examples." + k
-                        for k in ("tokens", "activations", "example_ids", "valid_tokens", "label_text")
-                    },
+                    "bindings": {name.partition(".")[2]: "live:" + name for name in EXAMPLE_TENSORS},
                 }
                 if not protocol.bounded(result):
                     raise Refused(INTERPRET_RESULT_LIMIT, "The example result exceeds the metadata limits.")
@@ -418,13 +416,8 @@ class InterpretationService:
                 tokens[i, col] = row["token_ids"][j]
                 activations[i, col] = row["activations"][j]
                 labels[i * 25 + col] = pack_labels([row["tokens"][j]], 1)[0]
-        _publish_many({
-            "examples." + name: value.to(device)
-            for name, value in zip(
-                ("tokens", "activations", "example_ids", "valid_tokens", "label_text"),
-                (tokens, activations, ids, valid, labels),
-            )
-        })
+        values = (tokens, activations, ids, valid, labels)
+        _publish_many({name: value.to(device) for name, value in zip(EXAMPLE_TENSORS, values, strict=True)})
 
 
 def _refresh_native_capability(controls):
