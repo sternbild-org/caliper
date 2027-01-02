@@ -53,7 +53,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, DeltaToolC
 from pydantic_ai.usage import RequestUsage
 
 from .._env_gen import CALIPER_AGENT_TEST_SCRIPT
-from .claude import DEFAULT_MODEL, MODELS, claude_settings
+from .claude import DEFAULT_MODEL, MODELS, ClaudeProvider, claude_settings
 from .keyguard import scrub
 from .provider import Capabilities, Settings
 
@@ -219,7 +219,7 @@ class ScriptedModel(FunctionModel):
 class ScriptedProvider:
     """The Claude settings and model list, with replies from the script."""
 
-    name = "Claude API"
+    name = ClaudeProvider.name
     models = MODELS
     default_model = DEFAULT_MODEL
 

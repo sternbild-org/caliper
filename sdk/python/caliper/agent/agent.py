@@ -61,6 +61,7 @@ from caliper._names_gen import PRODUCT_TITLES
 from . import __version__
 from .acp import AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Connection, RpcError
 from .caliper_api import CaliperApi, session_api_file
+from .claude import ClaudeProvider
 from .keyguard import KeyStatus
 from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
 from ._agent_graph import build_agent
@@ -146,7 +147,7 @@ class Agent:
 
     @property
     def _claude(self) -> bool:
-        return self._provider is None or self._provider.name == "Claude API"
+        return self._provider is None or self._provider.name == ClaudeProvider.name
 
     @property
     def _model_ids(self) -> tuple[str, ...]:
@@ -188,7 +189,7 @@ class Agent:
     # ---- methods -------------------------------------------------------------------
 
     def _initialize(self, params: Any) -> dict:
-        provider_name = "Claude API" if self._claude else self._provider.name
+        provider_name = ClaudeProvider.name if self._provider is None else self._provider.name
         title = f"{PRODUCT_TITLES['agent']} ({provider_name})"
         return {
             "protocolVersion": PROTOCOL_VERSION,

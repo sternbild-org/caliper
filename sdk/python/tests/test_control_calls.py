@@ -1,8 +1,10 @@
 """Check script controls at a checkpoint and after a run stops."""
 
-from test_controls import Fake, control, ctl  # noqa: F401
+import test_controls
 
 import caliper
+
+ctl = test_controls.ctl
 
 
 def test_step_uses_the_package_checkpoint_before_it_advances_the_run(ctl, monkeypatch):
@@ -21,17 +23,18 @@ def test_step_uses_the_package_checkpoint_before_it_advances_the_run(ctl, monkey
 
 
 def test_stopped_service_refuses_new_controls_and_interpretation_requests(ctl, monkeypatch):
-    from caliper import _controls, _interpret_protocol as protocol, _wire
+    from caliper import _controls, _interpret_protocol, _wire
     from caliper._machine_budget import CleanStop
     from caliper.interp._service import register_service, unregister_service
 
     monkeypatch.setattr(_controls, "INTERPRET_STOPPED_MESSAGE", "Stopped for this run.")
-    route = ctl.attach(Fake())
+    route = ctl.attach(test_controls.Fake())
     service = register_service(controls=ctl)
     try:
         service.stop(CleanStop("resource limit"))
-        request = {"version": protocol.VERSION, "method": "feature.dictionary", "params": {}}
-        for reply in (control(route, _wire.OP_PAUSE), control(route, protocol.OP, interpretation=request)):
+        request = {"version": _interpret_protocol.VERSION, "method": "feature.dictionary", "params": {}}
+        for reply in (test_controls.control(route, _wire.OP_PAUSE),
+                      test_controls.control(route, _interpret_protocol.OP, interpretation=request)):
             assert reply["status"] == _wire.STATUS_ERROR
             assert reply["error"] == {"code": _controls.INTERPRET_STOPPED, "message": _controls.INTERPRET_STOPPED_MESSAGE}
         assert not service.queue

@@ -18,6 +18,10 @@ CLIENT_RETRIES = 0
 CLIENT_TELEMETRY = False
 # A normal run uses the delay from the turn loop without a scale change.
 BACKOFF_SCALE = 1.0
+# Command help needs the general session defaults before the provider libraries load.
+DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_EFFORT = "high"
+CLAUDE_API_NAME = "Claude API"
 
 
 @dataclass(frozen=True)
