@@ -321,3 +321,80 @@ TEST_CASE("a command that needs no review changes neither the open blueprint nor
         f.s->set_host(nullptr);
     }
 }
+
+TEST_CASE("an edit keeps its comparison while later reviews finish") {
+    Fixture f("review-lifetime");
+    auto& registry = f.s->registry();
+    const auto first = invoke(*f.s, "panel.patch", f.title_patch("First"), kAgent);
+    REQUIRE(first.error.code == "command.needs_approval");
+
+    // The 257 later reviews exceed the former capacity of 256 comparisons.
+    for (int i = 0; i < 257; ++i) {
+        const auto later = invoke(*f.s, "panel.patch", f.title_patch("Later"), kAgent);
+        REQUIRE(later.error.code == "command.needs_approval");
+        REQUIRE(registry.deny(later.approval).error.code == "command.denied");
+    }
+    bool stale = false;
+    SUBCASE("the person changed the same title") {
+        ok(*f.s, "panel.patch", f.title_patch("New title"), kUi);
+        stale = true;
+    }
+    SUBCASE("the original change still applies") {}
+    const auto before = f.text();
+    const auto steps = f.steps();
+    const auto result = registry.approve(first.approval);
+    const auto decisions = f.s->events().read(0, EventFilter{{EventKind::approval}, {}}, EventRing::kCapacity);
+    REQUIRE_FALSE(decisions.events.empty());
+    const auto decision = event_json(decisions.events.back());
+    CHECK(decision.at("approval") == first.approval);
+    CHECK(decision.at("state") == "allowed");
+    if (stale) {
+        CHECK(result.error.code == "history.conflict");
+        CHECK(f.text() == before);
+        CHECK(f.journal().events.back().error == "history.conflict");
+        CHECK(f.steps() == steps);
+    } else {
+        REQUIRE(result.ok);
+        CHECK(f.title() == std::optional<std::string>("First"));
+        CHECK(registry.approve(first.approval).error.code == "command.unknown_approval");
+        CHECK(f.steps() == steps + 1);
+    }
+}
+
+TEST_CASE("a refused edit leaves no comparison for a later request with the same id") {
+    Fixture f("review-refused");
+    CommandInvocation edit;
+    edit.id = "title";
+    edit.name = "panel.patch";
+    edit.origin = kAgent;
+    edit.args = f.title_patch("New title");
+    const auto first = f.s->invoke(edit);
+    REQUIRE(first.error.code == "command.needs_approval");
+    CHECK(f.s->registry().deny(first.approval).error.code == "command.denied");
+    ok(*f.s, "panel.patch", f.title_patch("Changed"), kUi);
+    const auto second = f.s->invoke(edit);
+    REQUIRE(second.error.code == "command.needs_approval");
+    REQUIRE(f.s->registry().approve(second.approval).ok);
+    CHECK(f.title() == std::optional<std::string>("New title"));
+}
+
+TEST_CASE("a session close releases all pending edit cards") {
+    Fixture f("review-close");
+    for (const auto origin : {kAgent, kMcp})
+        REQUIRE(invoke(*f.s, "panel.patch", f.title_patch("Pending"), origin).error.code == "command.needs_approval");
+    REQUIRE(f.s->registry().pending_approvals().size() == 2);
+    f.s->close();
+    CHECK(f.s->registry().pending_approvals().empty());
+}
+
+TEST_CASE("an approved edit without its comparison changes nothing") {
+    Fixture f("review-missing");
+    f.s->registry().set_approval_review({});
+    const auto before = f.text();
+    const auto steps = f.steps();
+    const auto edit = invoke(*f.s, "panel.patch", f.title_patch("Missing"), kAgent);
+    REQUIRE(edit.error.code == "command.needs_approval");
+    CHECK(f.s->registry().approve(edit.approval).error.code == "history.conflict");
+    CHECK(f.text() == before);
+    CHECK(f.steps() == steps);
+}
