@@ -2,7 +2,7 @@
 import { WASM } from '../../tests/support/browser/producer.js';
 import { expect, serve, test } from '../../tests/support/browser/util.js';
 import { readUiFrame } from '../../tests/support/browser/ui_piece.js';
-import { panelData, snapshot, type Json } from './blueprint-mock.js';
+import { blueprintPanel, panelData, snapshot, type Json } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
 import { mountHeatmap } from '../../tests/support/browser/wasm_stats.js';
 
@@ -38,7 +38,7 @@ test('the session reports the standalone widget size in CSS pixels', async ({ pa
   const instrument = 'buttons';
   const source = 'return { draw = function(_ctx: UiContext): () ui.button("Apply", 160, 36) end }';
   const blueprint: Json = { caliper_blueprint: 4, instrument: { title: 'Buttons' }, layout: panel,
-    panel: [{ id: panel, primitive: 'ui', title: 'Input' }] };
+    panel: [blueprintPanel(panel, 'ui', 'Input')] };
   attachUiPiece(blueprint, panel, source);
   const program = blueprint.program[0];
   const site = await serve(WASM);

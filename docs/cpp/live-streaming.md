@@ -67,7 +67,7 @@ A series call records every value on open transports and uses `rate_hz` only to 
 
 ## Browser Files
 
-The server uses `StaticFiles::content_type` in `src/protocol/net/http_door.cpp` for the files in the browser folder. The suffix match ignores case. JavaScript modules use `text/javascript; charset=utf-8`. JSON files and source maps use `application/json`. WebAssembly files use `application/wasm`. A file with an unknown suffix uses `application/octet-stream`.
+The server selects the media type of each browser file by the suffix of its name. The suffix match ignores case. JavaScript modules use `text/javascript; charset=utf-8`. JSON files and source maps use `application/json`. WebAssembly files use `application/wasm`. A file with an unknown suffix uses `application/octet-stream`.
 
 ## Limits and Security
 
