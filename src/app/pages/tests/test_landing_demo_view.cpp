@@ -22,13 +22,12 @@ TEST_CASE("A demo with a missing feature offers installation before launch") {
     ctx.launch_demo = [&](const auto& id) { launched = id; };
     screen.show_section(LandingScreen::Section::demos);
     auto draw = [&] { screen.draw(ctx); };
-    ui.frame(draw);
-    ui.frame(draw);
+    ui.frame(draw);   // The Demos draw selects the first row and publishes the inspector actions.
     float button[4];
     REQUIRE(screen.item_rect("demo:example", button));
     REQUIRE(screen.item_rect("inspector:primary", button));
     CHECK_FALSE(screen.item_rect("demo-launch:example", button));
-    ui.click_center(button, draw);
+    ui.press("inspector:primary", draw);
     CHECK(installed == "examples");
     CHECK(launched.empty());
 }
