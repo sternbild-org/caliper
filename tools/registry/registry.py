@@ -44,6 +44,7 @@ if __package__:
         render_versions_cpp,
         render_versions_python,
         render_versions_ts,
+        validate_schema_version,
     )
 else:
     from registry_markdown import md_cell, md_code, md_markup
@@ -58,6 +59,7 @@ else:
         render_versions_cpp,
         render_versions_python,
         render_versions_ts,
+        validate_schema_version,
     )
 
 if __package__:
@@ -600,15 +602,6 @@ def _validate_relative_path(ctx: str, value: Any) -> str:
     if not posix.parts or posix.parts == (".",):
         raise ValueError(f"{ctx} must name a file inside the repository, got {value!r}")
     return value
-
-
-def validate_schema_version(reg_name: str, data: dict[str, Any]) -> None:
-    """Verify that schema_version equals integer 1."""
-    sv = data.get("schema_version")
-    if type(sv) is not int or sv != 1:
-        raise ValueError(
-            f"{REGISTRY_DIR_REL}/{reg_name}.toml: schema_version must be integer 1, got {sv!r}"
-        )
 
 
 def validate_common_entry(
@@ -3082,6 +3075,11 @@ def validate_commands(data: dict[str, Any]) -> None:
     registry_commands.validate(data)
 
 
+def validate_messages(data: dict[str, Any]) -> None:
+    validate_schema_version("messages", data)
+    registry_messages.validate(data)
+
+
 def _make_generic_handler(name: str) -> RegistryHandler:
     def validate(data: dict[str, Any]) -> None:
         validate_schema_version(name, data)
@@ -3305,7 +3303,7 @@ HANDLERS: dict[str, RegistryHandler] = {
     ),
     "messages": RegistryHandler(
         name="messages",
-        validate=registry_messages.validate,
+        validate=validate_messages,
         attach=registry_messages.document,
         full_targets=(FullTarget(rel=registry_messages.OUTPUT, render=registry_messages.render),),
     ),

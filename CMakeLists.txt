@@ -196,7 +196,6 @@ endif()
 # A component install must supply the headers, sources and metadata together.
 set(CALIPER_SDK_COMPONENT sdk)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_versions.gen.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_env.gen.cmake")
 
 # The host's libtorch. The package records its version and location, and
 # caliper_add_instrument(... TORCH) links exactly that libtorch.

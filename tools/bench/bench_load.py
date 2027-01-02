@@ -125,7 +125,7 @@ def hidden_session(args, work, ui):
         if not key.startswith(("CALIPER_RUN_", "CALIPER_TEST_"))
         and key not in (
             "CALIPER_API", env_gen.CALIPER_AUTOLAUNCH, env_gen.CALIPER_EXIT_AFTER,
-            env_gen.CALIPER_INSTRUMENT_PATH, env_gen.CALIPER_WORKSPACE, "CALIPER_EMBED_INSTRUMENTS",
+            env_gen.CALIPER_INSTRUMENT_PATH, env_gen.CALIPER_WORKSPACE, env_gen.CALIPER_EMBED_INSTRUMENTS,
         )
     }
     env.update({
@@ -135,6 +135,7 @@ def hidden_session(args, work, ui):
         # Use the smaller layout from UI Principles for the same draw area on each display.
         env_gen.CALIPER_WINDOW_SIZE: "1440x900",
         env_gen.CALIPER_WORKSPACE: str(work / "workspace"),
+        env_gen.CALIPER_USER_INSTRUMENTS_DIR: str(work / "user"),
     })
     env.update(
         CALIPER_AGENT_OFFLINE="1",
@@ -144,7 +145,6 @@ def hidden_session(args, work, ui):
         CALIPER_MNIST_DATA_DIR=str(args.data_dir),
         CALIPER_TEST_APPROVALS=str(approvals_path),
         CALIPER_TEST_NO_WINDOW="1",
-        CALIPER_USER_INSTRUMENTS_DIR=str(work / "user"),
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONPATH=os.pathsep.join(filter(None, (str(ROOT / "sdk" / "python"), env.get("PYTHONPATH")))),
     )

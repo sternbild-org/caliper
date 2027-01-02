@@ -7,6 +7,11 @@ import re
 import tomllib
 from typing import Any
 
+if __package__:
+    from .registry_binding import validate_schema_version
+else:
+    from registry_binding import validate_schema_version
+
 REGISTRY_DIR_REL = "registry"
 OFFERINGS_TOML_REL = f"{REGISTRY_DIR_REL}/offerings.toml"
 NAMES_TOML_REL = f"{REGISTRY_DIR_REL}/names.toml"
@@ -255,9 +260,7 @@ def validate_offerings(data: dict[str, Any], root: pathlib.Path | None = None) -
     if not isinstance(data, dict):
         raise ValueError(f"{OFFERINGS_TOML_REL}: top-level document must be a table")  # noqa: TRY004
 
-    sv = data.get("schema_version")
-    if type(sv) is not int or sv != 1:
-        raise ValueError(f"{OFFERINGS_TOML_REL}: schema_version must be integer 1, got {sv!r}")
+    validate_schema_version("offerings", data)
 
     unknown_top = sorted(set(data.keys()) - OFFERINGS_TOP_LEVEL_KEYS)
     if unknown_top:
@@ -402,9 +405,7 @@ def load_interfaces(root: pathlib.Path) -> dict[str, Any]:
     except tomllib.TOMLDecodeError as exc:
         exc.add_note(NAMES_TOML_REL)
         raise
-    sv = data.get("schema_version")
-    if type(sv) is not int or sv != 1:
-        raise ValueError(f"{NAMES_TOML_REL}: schema_version must be integer 1, got {sv!r}")
+    validate_schema_version("names", data)
     validate_names_interfaces(data, root=root_path, require_interfaces=True)
 
     records: list[dict[str, Any]] = []

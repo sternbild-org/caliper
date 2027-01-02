@@ -124,6 +124,16 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(registry.md_code("a|b"), "`a|b`")
         self.assertEqual(registry.md_code("x`y"), "`` x`y ``")
 
+    def test_registry_readers_require_the_same_schema_version(self):
+        import registry_offerings
+
+        with patch.object(registry_binding, "SCHEMA_VERSION", 2):
+            for name in registry.HANDLERS:
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "schema_version must be integer 2"):
+                    registry.load_registry(HERE.parent, name)
+            with self.assertRaisesRegex(ValueError, "schema_version must be integer 2"):
+                registry_offerings.load_interfaces(HERE.parent)
+
     def test_replace_marked_block_valid_and_errors(self):
         begin = "<!-- BEGIN -->"
         end = "<!-- END -->"
