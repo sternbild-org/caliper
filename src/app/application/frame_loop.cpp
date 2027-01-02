@@ -12,6 +12,7 @@
 #include "app/platform/desktop.h"
 #include "app/platform/desktop_menu.h"
 #include "app/platform/folder_picker.h"
+#include "app/shell/desktop_settings.h"
 #include "app/shell/stderr_line.h"
 #include "app/shell/stop_request.h"
 #include "app/shell/stream_attach.h"
@@ -354,7 +355,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 #if !CALIPER_WITH_BUILDER
         if (const auto& note = desktop_settings_.note(); note != desktop_settings_note_) {
             desktop_settings_note_ = note;
-            landing_.log(note.empty() ? "settings ready" : "settings error", "settings.json", note);
+            landing_.log(note.empty() ? "settings ready" : "settings error",
+                         caliper_host::DesktopSettings::kFileName, note);
         }
 #endif
         int dw, dh;

@@ -32,6 +32,7 @@ On macOS, use **Zoom In**, **Zoom Out**, and **Actual Size** in the **View** men
 
 Interface Size applies to the app window only. The instrument page of the browser always draws at the default size of 100%, and the zoom of the browser changes the size there.
 
+The app uses the same file name in its error messages and in the Event Log.
 You can edit `settings.json` by hand or from a script. To set the size to 110%, save this JSON object.
 
 ```json
