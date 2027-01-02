@@ -48,7 +48,7 @@ TEST_CASE("manifest: adversarial inputs refuse with a reason") {
     struct Case { const char* toml; const char* needle; };
     const Case cases[] = {
         {"", "missing"},                                              // empty
-        {"not toml {{{", "parse"},                                    // syntax
+        {"not toml {{{", "not valid TOML"},                           // syntax
         {"[instrument]\nname=\"A\"\nversion=\"0.1.0\"\n[compat]\nabi_epoch=4\n", "id"},
         {"[instrument]\nid=\"a.b\"\nname=\"A\"\n[compat]\nabi_epoch=4\n", "version"},
         {"[instrument]\nid=\"a.b\"\nname=\"A\"\nversion=\"1.0\"\n[compat]\nabi_epoch=4\n", "semver"},
