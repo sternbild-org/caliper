@@ -53,6 +53,7 @@
 // reason once per step. A missing argument or a refusal stops the script.
 // A pointer action waits for an enabled control. The draw that takes the last
 // input decides the result, because access can change after the pointer aims.
+// A click, set or toggle aims again when its widget moves before the release.
 //
 // On the frame thread, call finish_draw() after the page and its overlays.
 // Call feed() before the next ImGui::NewFrame().
@@ -258,6 +259,16 @@ public:
             // A widget's name may hold spaces (a view's): click takes the rest of the step.
             const std::string name = s.verb == "click" ? s.name() : "param:" + s.a;
             const std::string held = held_back(name);
+            // A reply of the script can move the widget after the pointer aims at it, and then the click does
+            // nothing. Thus the draws that take the press and the release must have the widget under the pointer.
+            if (phase_ > 0 && phase_ <= 4 && moved(name)) {
+                if (phase_ == 3) {   // the press went beside the widget: let go outside the window
+                    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+                    io.AddMouseButtonEvent(0, false);
+                }
+                phase_ = 0;
+                return waits("'" + name + "' moved");
+            }
             if (phase_ == 0) {
                 const auto it = bar_widgets().find(name);
                 if (it == bar_widgets().end()) return waits(held);
@@ -493,6 +504,13 @@ private:
         const auto it = bar_widgets().find(name);
         if (it == bar_widgets().end()) return "'" + name + "' is not drawn";
         return it->second.why_not.empty() ? "" : "'" + name + "' is disabled: " + it->second.why_not;
+    }
+    // Whether the last draw has the bar's widget at a different place than the pointer.
+    bool moved(const std::string& name) const {
+        const auto it = bar_widgets().find(name);
+        if (it == bar_widgets().end()) return false;
+        const WidgetRect& at = it->second;
+        return x_ < at.x0 || x_ >= at.x1 || y_ < at.y0 || y_ >= at.y1;
     }
     // The widget can change after the pointer aims at it. Thus the draw that took the last input decides the step.
     void end_input(const std::string& held, const std::string& line) {
