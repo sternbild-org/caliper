@@ -6,7 +6,7 @@ kind: concept
 
 The [Linux wheel](../development/setup-and-build.md#linux-training-build) includes three native extensions. `caliper._netio` sends network streams, `caliper._live` manages local sessions, and `caliper._producer` runs GPU programs. The macOS wheel also includes `caliper._native` for windows and offscreen views. Each extension loads when a script uses its feature.
 
-Each extension links its own copy of nanobind. Thus a sender can run without the host library. CMake takes the package folder from `wheel.packages` in `pyproject.toml`. The local stage script uses the same path for its source links.
+Each extension links its own copy of nanobind. Thus a sender can run without libcaliper. CMake takes the package folder from `wheel.packages` in `pyproject.toml`. The local stage script uses the same path for its source links.
 
 ```mermaid
 flowchart TB
