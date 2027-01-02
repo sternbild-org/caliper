@@ -62,6 +62,7 @@ Each row below links to the canonical source file on GitHub and lists its genera
 | Command Events | [`registry/events.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/events.toml) | Event kinds, public fields and state records for jobs and the app. | [Run Control and Events](../agents/run-control-and-events.md), [Caliper Net](wire-protocol.md) |
 | Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use and approval need. | [MCP Command Reference](mcp-commands.md) |
 | Caliper CLI | [`registry/cli.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/cli.toml) | Invocations, options and usage text for Caliper CLI. | [Caliper CLI](cli.md) |
+| System Differences | [`registry/system_differences.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/system_differences.toml) | Differences between the Mac and Linux and the CTest entries that check them. | [System Differences](system-differences.md) |
 
 ## Generated Reference Pages
 

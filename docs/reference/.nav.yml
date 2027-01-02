@@ -11,6 +11,7 @@ nav:
       - Custom Interface Call Card: ui-call-card.md
   - Packages and Dependencies: packages-and-dependencies.md
   - Registry: registry.md
+  - System Differences: system-differences.md
   - Caliper Net:
       - Overview: wire-protocol.md
       - Frames: wire-frames.md

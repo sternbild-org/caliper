@@ -1,0 +1,72 @@
+schema_version = 1
+
+# The common test covers the result above the system interface.
+[[difference]]
+behavior = "Hidden application"
+mac = "Disable application activation and the Dock icon."
+linux = "Keep the GLFW window hidden."
+reason = "os-service"
+detail = "AppKit controls activation for the process. X11 and Wayland control visibility per window."
+shared = "caliper_cli_app_hidden"
+
+[[difference]]
+behavior = "Settings menu command"
+mac = "Insert Settings before Services in the application menu."
+linux = "Use the common action description without an AppKit menu."
+reason = "os-service"
+detail = "AppKit supplies a process menu. GLFW on Linux has no such service."
+shared = "caliper_desktop_menu_tests"
+
+[[difference]]
+behavior = "Pointer position at a press"
+mac = "Read the position of the AppKit event for the trace."
+linux = "Query the cursor on X11. Use the last compositor position on Wayland."
+reason = "os-service"
+detail = "AppKit provides window coordinates with the event. The GLFW button callback supplies no coordinates."
+shared = "caliper_live_camera_tests"
+
+[[difference]]
+behavior = "Process activity during a live run"
+mac = "Request a latency-critical activity for the session."
+linux = "Attach the session without an activity request."
+reason = "os-service"
+detail = "Foundation supplies NSProcessInfo activities to control the power policy of a Mac process."
+shared = "caliper_app_live_capture"
+
+[[difference]]
+behavior = "Window image acquisition"
+mac = "Ask the Metal layer for a drawable."
+linux = "Acquire a Vulkan swapchain image and handle VK_TIMEOUT."
+reason = "gpu-interface"
+detail = "CAMetalLayer returns a drawable or nil. Vulkan accepts a wait duration and returns a result code."
+shared = "builder_session"
+linux_tests = ["caliper_no_image_tests"]
+
+[[difference]]
+behavior = "Device adapter"
+mac = "Use the Metal device and its command queue."
+linux = "Use a CUDA context and CUDA streams on the NVIDIA device."
+reason = "gpu-interface"
+detail = "Metal exposes Apple GPU buffers. The CUDA driver exposes device addresses and streams on NVIDIA GPUs."
+shared = "caliper_device_host"
+mac_tests = ["caliper_device_metal"]
+linux_tests = ["caliper_device_cuda", "caliper_device_cuda_tests", "caliper_device_refusal_tests"]
+
+[[difference]]
+behavior = "GPU program execution"
+mac = "Compile Metal shader source and run the program on Metal."
+linux = "Run CUDA kernels and Vulkan shader modules."
+reason = "gpu-interface"
+detail = "Metal accepts Metal Shading Language. CUDA and Vulkan use different program formats and launch interfaces."
+shared = "caliper_gpu_programs_acceptance"
+mac_tests = ["caliper_shader_tests", "caliper_wgsl_metal"]
+linux_tests = ["caliper_wgsl_devices", "caliper_wgsl_host", "caliper_gfx_cuda_tests"]
+
+[[difference]]
+behavior = "GPU buffer exchange"
+mac = "Pass a Metal buffer to the producer."
+linux = "Import CUDA memory into Vulkan through a file descriptor."
+reason = "gpu-interface"
+detail = "Metal exposes an MTLBuffer object. The Vulkan external memory interface accepts an opaque file descriptor on Linux."
+shared = "caliper_tensor_bridge_tests"
+linux_tests = ["caliper_gfx_vulkan_tests"]

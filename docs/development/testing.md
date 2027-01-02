@@ -496,6 +496,12 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `test_ui_audio` | Native release |
 <!-- END generated reach tests -->
 
+### System Differences
+
+Port each behavior and its test to both macOS and Linux. If a package form, GPU call or OS service requires a difference, [declare the reason](../reference/system-differences.md#change-procedure). Remove the open row when the difference ends or has a reason. The check rejects a new name or a change of system in the open list, even if another row leaves.
+
+Run `python -m tools.ci.system_differences` from the repository root. The command compares the full CTest lists and checks the open rows against the merge base with `origin/main`. Use `--base <commit>` for a different base. The check reads no test results.
+
 ### Inventory Update
 
 Use a separate build folder for each configuration because the build options determine the test list. Install the [Linux build dependencies](setup-and-build.md#linux-training-build) and the Python build dependencies from `pyproject.toml`.
@@ -511,13 +517,24 @@ cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHO
 
 For the release build, use the Linux configuration of the [local real-model gate](#local-real-model-gate). Add `-DCALIPER_BUILD_INSTRUMENTS=ON` and set `CALIPER_BUILDER_TEST_PYTHON` to the test interpreter. Keep the Secret Service headers available because CMake needs them for the keyring test.
 
-Run the commands below from the repository root. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify the test sources that need a local gate. The CPU build omits such a source, or it compiles the source and registers no test of its target. The comparison reads the CPU registrations from the saved list, thus update that list first. For a test driver, the command arguments identify the executable and its CTest registration. Without `--write`, it compares the configured tree with the saved list.
+On macOS, configure the release preset with the test interpreters and `CALIPER_BUILD_INSTRUMENTS=ON`. Set `CALIPER_PACKAGED_STAGED` to the staged app folder because the complete list includes the package tests.
+
+<!-- recipe -->
+```sh
+python tools/ci/check_reach.py inventory cmake-build-release --profile macos --write
+```
+
+On Linux, use GNU for the release list. Configure the same release with Clang in `build/clang` because Clang supplies additional compiler diagnostics. The `clang` profile saves only the extra registrations.
+
+Run the commands below from the repository root on Linux. The inventory command reads `ctest --show-only=json-v1`. It compares the compilation databases to identify the test sources that need a local gate. The CPU build omits such a source, or it compiles the source and registers no test of its target. The comparison reads the CPU registrations from the saved list, thus update that list first. For a test driver, the command arguments identify the executable and its CTest registration. Without `--write`, it compares the configured tree with the saved list.
 
 <!-- recipe -->
 ```sh
 python tools/ci/check_reach.py inventory build/linux --profile linux --write
 python tools/ci/check_reach.py inventory cmake-build-notorch --profile sender --write
 python tools/ci/check_reach.py inventory cmake-build-release --profile release --cpu-build build/linux --write
+python tools/ci/check_reach.py inventory build/clang --profile clang --write
+python -m tools.ci.system_differences
 python tools/docs/bound_tables.py --write
 python tools/docs/bound_tables.py --check
 ```
