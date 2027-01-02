@@ -1021,7 +1021,7 @@ The test runs in the `macos-long` job with the browser on SwiftShader. It waits 
 
 The browser applies each snapshot to the WebAssembly module. For the active dashboard, it copies the canvas during the same task as the module's draw. Each program must run at the recorded step with the same draw and instance counts as the native app. Each program's frame count must increase by the number of module frames since the last diagnostic update. The test also compares layout rectangles, tab labels, and the text and bounds of scene labels.
 
-`web/test/session_ui_parity.spec.ts` compares captured UI pieces with `caliper_ui_parity_app`. It replays the recorded clicks, wheel input, and drag on the browser canvas. It compares healthy, interaction and vector panels before and after input. It also compares the error card and its reported error. The comparisons check the widget bounds and local states from the native report.
+`web/test/session_ui_parity.spec.ts` compares captured UI pieces with `caliper_ui_parity_app`. Both sides draw live panels, thus the comparison includes the **more** button of each panel. The browser test replays the recorded clicks, wheel input, and drag on the browser canvas. It compares healthy, interaction and vector panels before and after input. It also compares the error card and its reported error. The comparisons check the widget bounds and local states from the native report.
 
 Both comparisons apply the same color and alpha rule to interior pixels in each region. Both hosts draw text with ImGui, and the tests include text pixels. The tests report edge differences and the share of identical pixels. The `macos-long` job keeps these metrics and the failure captures.
 

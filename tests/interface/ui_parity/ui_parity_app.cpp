@@ -4,7 +4,8 @@
 //   caliper_ui_parity_app <out> [--size WxH]
 //
 // Renders four blueprints offscreen on Metal at 800 by 550 (default) using
-// BlueprintRuntime + UiPanelHost:
+// BlueprintRuntime + UiPanelHost. Each panel is live, as in the window of the
+// app and on the browser page, thus its title strip has the script menu:
 //   1. healthy: exercises ui.text, ui.text_muted, ui.text_mono, ui.slider,
 //      ui.row, ui.checkbox, ui.button, ui.segmented, ui.progress_bar,
 //      plot.begin/plot.hline/plot.shaded/plot.line/plot.finish with PlotSpec
@@ -70,6 +71,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -886,6 +888,58 @@ json snapshot_states(const blueprint::Blueprint& bp, const caliper_builder::Valu
     return out;
 }
 
+// One instrument with live panels. A worker draws the piece, and the display adds the menu of the panel.
+class LiveInstrument {
+public:
+    LiveInstrument(caliper_host::BlueprintOffscreen& canvas, const blueprint::Blueprint& bp,
+                   caliper_builder::ValueStore& values, caliper_builder::StepHistory& history,
+                   caliper_host::BlueprintPanelSource* source = nullptr)
+        : canvas_(canvas), panel_(bp.panels.front().id) {
+        canvas_.with_context([&] {
+            runtime_ = std::make_unique<caliper_host::BlueprintRuntime>(canvas_.textures(), /*live_pieces=*/true);
+            if (source) runtime_->set_source(source);
+            runtime_->set_instrument_state(&values, &history);
+            runtime_->set_blueprint(bp);
+        });
+    }
+    ~LiveInstrument() {
+        canvas_.with_context([&] { runtime_.reset(); });
+    }
+
+    const caliper_host::BlueprintLayout& layout() const { return runtime_->layout(); }
+    std::optional<caliper_ui::UiPanelDrawOutput> output() const { return runtime_->ui_panel_output(panel_); }
+
+    // Draws one display frame and applies the state writes of the piece.
+    bool frame(const char* label, std::vector<std::uint8_t>* px = nullptr) {
+        std::this_thread::yield();
+        std::string why;
+        if (!canvas_.render(1, [&](const ImRect& area) { runtime_->draw(area, canvas_.look()); }, px, &why)) {
+            std::fprintf(stderr, "render %s: %s\n", label, why.c_str());
+            return false;
+        }
+        runtime_->flush_ui_state_writes();
+        return true;
+    }
+
+    // Draws until the picture holds all input and state from before this call. The worker can still be in a draw
+    // that started earlier, thus the second publication is the first one that is sure to hold them. A failed piece
+    // publishes no more, and its error card ends the wait.
+    bool settle(const char* label, std::vector<std::uint8_t>* px = nullptr) {
+        for (int publications = 0; publications < 2;) {
+            if (!frame(label, px)) return false;
+            const auto out = output();
+            if (out && out->error_card) return true;
+            if (out && out->published) ++publications;
+        }
+        return true;
+    }
+
+private:
+    caliper_host::BlueprintOffscreen& canvas_;
+    std::string panel_;
+    std::unique_ptr<caliper_host::BlueprintRuntime> runtime_;
+};
+
 // What the runtime draws the panel from, as page.snapshot answers Caliper Web's instrument page, whose
 // copy of the runtime draws it: the blueprint with its inline piece, the panel's data, the states and the
 // cursor (web/test/session_ui_parity.spec.ts).
@@ -991,22 +1045,15 @@ int main(int argc, char** argv) {
     const json snapshot_healthy_json = page_snapshot_answer(bp_healthy, pd_healthy, values_healthy, history_healthy);
 
     StaticUiPanelSource source_healthy({{"explorer", pd_healthy}});
-    caliper_host::BlueprintRuntime rt_healthy(c->textures());
-    rt_healthy.set_source(&source_healthy);
-    rt_healthy.set_instrument_state(&values_healthy, &history_healthy);
-    rt_healthy.set_blueprint(bp_healthy);
+    LiveInstrument rt_healthy(*c, bp_healthy, values_healthy, history_healthy, &source_healthy);
 
     // Park mouse outside the canvas so no widget is hovered during warm-up.
     c->with_context([] { ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX); });
 
     std::vector<std::uint8_t> px_before;
-    if (!c->render(3, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, &px_before, &why)) {
-        std::fprintf(stderr, "render healthy_before: %s\n", why.c_str());
-        return 1;
-    }
-    rt_healthy.flush_ui_state_writes();
+    if (!rt_healthy.settle("healthy_before", &px_before)) return 1;
 
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_before = rt_healthy.ui_panel_output("explorer");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_before = rt_healthy.output();
     if (!out_before || out_before->error_card || !out_before->error.ok()) {
         std::fprintf(stderr, "healthy piece failed before click: %s %s\n",
                      out_before ? out_before->error.code.c_str() : "(none)",
@@ -1044,23 +1091,18 @@ int main(int argc, char** argv) {
 
     caliper_ui::ControlPress press;
     c->with_context([&] { press.offer("ui:explorer:Boost +0.5"); });
-    if (!c->render(1, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, nullptr, &why)) {
-        std::fprintf(stderr, "render press: %s\n", why.c_str());
-        return 1;
+    for (caliper_ui::ControlPress::Answer answer; !answer.pressed;) {
+        if (!rt_healthy.frame("press")) return 1;
+        answer = press.answer("ui_parity", {});
+        if (!answer.error.empty()) {
+            std::fprintf(stderr, "%s\n", answer.error.c_str());
+            return 1;
+        }
     }
-    if (!press.finish()) {
-        std::fprintf(stderr, "Boost +0.5 did not accept the press\n");
-        return 1;
-    }
-    rt_healthy.flush_ui_state_writes();
 
-    // The next draw uses the state written by the press.
+    // This picture uses the state written by the press.
     std::vector<std::uint8_t> px_after;
-    if (!c->render(1, [&](const ImRect& area) { rt_healthy.draw(area, c->look()); }, &px_after, &why)) {
-        std::fprintf(stderr, "render healthy_after: %s\n", why.c_str());
-        return 1;
-    }
-    rt_healthy.flush_ui_state_writes();
+    if (!rt_healthy.settle("healthy_after", &px_after)) return 1;
 
     const json states_after = snapshot_states(bp_healthy, values_healthy);
     const int clicks_after = states_after.value("boost_clicks", 0);
@@ -1070,7 +1112,7 @@ int main(int argc, char** argv) {
                      states_after.dump().c_str());
         return 1;
     }
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_after = rt_healthy.ui_panel_output("explorer");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_after = rt_healthy.output();
     if (!out_after || out_after->error_card || out_after->canvas_primitives_drawn == 0) {
         std::fprintf(stderr, "healthy piece faulted or drew zero canvas primitives after the press\n");
         return 1;
@@ -1092,18 +1134,13 @@ int main(int argc, char** argv) {
 
     const json snapshot_error_json = page_snapshot_answer(bp_error, pd_error, values_error, history_error);
 
-    caliper_host::BlueprintRuntime rt_error(c->textures());
-    rt_error.set_instrument_state(&values_error, &history_error);
-    rt_error.set_blueprint(bp_error);
+    LiveInstrument rt_error(*c, bp_error, values_error, history_error);
 
     c->with_context([] { ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX); });
     std::vector<std::uint8_t> px_error;
-    if (!c->render(2, [&](const ImRect& area) { rt_error.draw(area, c->look()); }, &px_error, &why)) {
-        std::fprintf(stderr, "render error_card: %s\n", why.c_str());
-        return 1;
-    }
+    if (!rt_error.settle("error_card", &px_error)) return 1;
 
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_error = rt_error.ui_panel_output("broken");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_error = rt_error.output();
     if (!out_error || !out_error->error_card || out_error->error.code != caliper_codes::kProgramUiOverMemory) {
         std::fprintf(stderr, "expected %s error card, got card=%d code=%s msg=%s\n",
                      caliper_codes::kProgramUiOverMemory,
@@ -1130,10 +1167,7 @@ int main(int argc, char** argv) {
     const json snapshot_interact_json = page_snapshot_answer(bp_interact, pd_interact, values_interact, history_interact);
 
     StaticUiPanelSource source_interact({{"interact", pd_interact}});
-    caliper_host::BlueprintRuntime rt_interact(c->textures());
-    rt_interact.set_source(&source_interact);
-    rt_interact.set_instrument_state(&values_interact, &history_interact);
-    rt_interact.set_blueprint(bp_interact);
+    LiveInstrument rt_interact(*c, bp_interact, values_interact, history_interact, &source_interact);
 
     c->with_context([] {
         ImGuiIO& io = ImGui::GetIO();
@@ -1142,13 +1176,9 @@ int main(int argc, char** argv) {
     });
 
     std::vector<std::uint8_t> px_interact_before;
-    if (!c->render(3, [&](const ImRect& area) { rt_interact.draw(area, c->look()); }, &px_interact_before, &why)) {
-        std::fprintf(stderr, "render interaction_before: %s\n", why.c_str());
-        return 1;
-    }
-    rt_interact.flush_ui_state_writes();
+    if (!rt_interact.settle("interaction_before", &px_interact_before)) return 1;
 
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_interact_before = rt_interact.ui_panel_output("interact");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_interact_before = rt_interact.output();
     if (!out_interact_before || out_interact_before->error_card || !out_interact_before->error.ok()) {
         std::fprintf(stderr, "interaction piece failed before input: %s %s\n",
                      out_interact_before ? out_interact_before->error.code.c_str() : "(none)",
@@ -1191,7 +1221,16 @@ int main(int argc, char** argv) {
     float thresh_start_x = 0.0f;
     float thresh_y = 0.0f;
     bool found_confusion_plot = false;
-    if (const auto* panel_host = rt_interact.ui_panel_host("interact")) {
+    // The worker owns the plot context of a live panel. A draw on this thread puts the plot in the same place.
+    caliper_host::BlueprintRuntime rt_places(c->textures());
+    rt_places.set_source(&source_interact);
+    rt_places.set_instrument_state(&values_interact, &history_interact);
+    rt_places.set_blueprint(bp_interact);
+    if (!c->render(3, [&](const ImRect& area) { rt_places.draw(area, c->look()); }, nullptr, &why)) {
+        std::fprintf(stderr, "render plot places: %s\n", why.c_str());
+        return 1;
+    }
+    if (const auto* panel_host = rt_places.ui_panel_host("interact")) {
         const caliper_ui::UiPieceContextScope piece(*panel_host);
         ImPlotContext* pctx = ImPlot::GetCurrentContext();
         for (int i = 0; pctx && i < pctx->Plots.GetMapSize(); ++i) {
@@ -1224,84 +1263,75 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    auto step_interact = [&](const char* label, int frames = 1, std::vector<std::uint8_t>* px_out = nullptr) -> bool {
-        if (!c->render(frames, [&](const ImRect& area) { rt_interact.draw(area, c->look()); }, px_out, &why)) {
-            std::fprintf(stderr, "render %s: %s\n", label, why.c_str());
-            return false;
-        }
-        rt_interact.flush_ui_state_writes();
-        return true;
-    };
-
     // Action 1: Shift-click inside pad canvas at (pad.x + 150, pad.y + 60) + wheel scroll (+2.0).
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddKeyEvent(ImGuiMod_Shift, true);
         io.AddMousePosEvent(pad_click_x, pad_click_y);
     });
-    if (!step_interact("interact pad hover")) return 1;
+    if (!rt_interact.settle("interact pad hover")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddKeyEvent(ImGuiMod_Shift, true);
         io.AddMousePosEvent(pad_click_x, pad_click_y);
         io.AddMouseButtonEvent(0, true);
     });
-    if (!step_interact("interact pad down")) return 1;
+    if (!rt_interact.settle("interact pad down")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddKeyEvent(ImGuiMod_Shift, true);
         io.AddMousePosEvent(pad_click_x, pad_click_y);
         io.AddMouseButtonEvent(0, false);
     });
-    if (!step_interact("interact pad up")) return 1;
+    if (!rt_interact.settle("interact pad up")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddKeyEvent(ImGuiMod_Shift, false);
         io.AddMousePosEvent(pad_click_x, pad_click_y);
     });
-    if (!step_interact("interact pad release shift")) return 1;
+    if (!rt_interact.settle("interact pad release shift")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMouseWheelEvent(0.0f, 2.0f);
     });
-    if (!step_interact("interact pad wheel")) return 1;
+    if (!rt_interact.settle("interact pad wheel")) return 1;
 
     // Action 2: Click inside digit_img at center of texel (14, 10).
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(digit_click_x, digit_click_y); });
-    if (!step_interact("interact digit hover")) return 1;
+    if (!rt_interact.settle("interact digit hover")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(digit_click_x, digit_click_y);
         io.AddMouseButtonEvent(0, true);
     });
-    if (!step_interact("interact digit down")) return 1;
+    if (!rt_interact.settle("interact digit down")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(digit_click_x, digit_click_y);
         io.AddMouseButtonEvent(0, false);
     });
-    if (!step_interact("interact digit up")) return 1;
+    if (!rt_interact.settle("interact digit up")) return 1;
 
     // Action 3: Click cell (row = 1, col = 2) in Confusion plot.
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(plot_cell_x, plot_cell_y); });
-    if (!step_interact("interact plot hover")) return 1;
+    if (!rt_interact.settle("interact plot hover")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(plot_cell_x, plot_cell_y);
         io.AddMouseButtonEvent(0, true);
     });
-    if (!step_interact("interact plot down")) return 1;
+    if (!rt_interact.settle("interact plot down")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(plot_cell_x, plot_cell_y);
         io.AddMouseButtonEvent(0, false);
     });
-    if (!step_interact("interact plot up")) return 1;
+    if (!rt_interact.settle("interact plot up")) return 1;
 
     // Settle with mouse parked outside canvas and capture interaction_after.
     std::vector<std::uint8_t> px_interact_after;
     c->with_context([] { ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX); });
-    if (!step_interact("interaction_after", 2, &px_interact_after)) return 1;
+    if (!rt_interact.settle("interaction_after", &px_interact_after)) return 1;
 
     const json interact_states_after = snapshot_states(bp_interact, values_interact);
     const bool interact_ok =
@@ -1318,7 +1348,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_interact_after = rt_interact.ui_panel_output("interact");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_interact_after = rt_interact.output();
     if (!out_interact_after || out_interact_after->error_card || out_interact_after->canvas_primitives_drawn == 0) {
         std::fprintf(stderr, "interaction piece faulted or drew zero canvas primitives after input\n");
         return 1;
@@ -1340,9 +1370,7 @@ int main(int argc, char** argv) {
 
     const json snapshot_vector_json = page_snapshot_answer(bp_vector, pd_vector, values_vector, history_vector);
 
-    caliper_host::BlueprintRuntime rt_vector(c->textures());
-    rt_vector.set_instrument_state(&values_vector, &history_vector);
-    rt_vector.set_blueprint(bp_vector);
+    LiveInstrument rt_vector(*c, bp_vector, values_vector, history_vector);
 
     c->with_context([] {
         ImGuiIO& io = ImGui::GetIO();
@@ -1351,13 +1379,9 @@ int main(int argc, char** argv) {
     });
 
     std::vector<std::uint8_t> px_vector_before;
-    if (!c->render(3, [&](const ImRect& area) { rt_vector.draw(area, c->look()); }, &px_vector_before, &why)) {
-        std::fprintf(stderr, "render vector_before: %s\n", why.c_str());
-        return 1;
-    }
-    rt_vector.flush_ui_state_writes();
+    if (!rt_vector.settle("vector_before", &px_vector_before)) return 1;
 
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_vector_before = rt_vector.ui_panel_output("vector");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_vector_before = rt_vector.output();
     if (!out_vector_before || out_vector_before->error_card || !out_vector_before->error.ok()) {
         std::fprintf(stderr, "vector piece failed before input: %s %s\n",
                      out_vector_before ? out_vector_before->error.code.c_str() : "(none)",
@@ -1397,53 +1421,44 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    auto step_vector = [&](const char* label, int frames = 1, std::vector<std::uint8_t>* px_out = nullptr) -> bool {
-        if (!c->render(frames, [&](const ImRect& area) { rt_vector.draw(area, c->look()); }, px_out, &why)) {
-            std::fprintf(stderr, "render %s: %s\n", label, why.c_str());
-            return false;
-        }
-        rt_vector.flush_ui_state_writes();
-        return true;
-    };
-
     // Action 1: Click oval_b at (430, 62) in vec_stage local coords.
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(oval_click_x, oval_click_y); });
-    if (!step_vector("vector oval hover")) return 1;
+    if (!rt_vector.settle("vector oval hover")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(oval_click_x, oval_click_y);
         io.AddMouseButtonEvent(0, true);
     });
-    if (!step_vector("vector oval down")) return 1;
+    if (!rt_vector.settle("vector oval down")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(oval_click_x, oval_click_y);
         io.AddMouseButtonEvent(0, false);
     });
-    if (!step_vector("vector oval up")) return 1;
+    if (!rt_vector.settle("vector oval up")) return 1;
 
     // Action 2: Hover drag_handle so inp.hit caches "drag_handle", press, drag (+60, +30 px = +30, +15 local), release.
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(handle_start_x, handle_start_y); });
-    if (!step_vector("vector handle hover", 2)) return 1;
+    if (!rt_vector.settle("vector handle hover")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(handle_start_x, handle_start_y);
         io.AddMouseButtonEvent(0, true);
     });
-    if (!step_vector("vector handle down")) return 1;
+    if (!rt_vector.settle("vector handle down")) return 1;
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(handle_end_x, handle_end_y); });
-    if (!step_vector("vector handle drag")) return 1;
+    if (!rt_vector.settle("vector handle drag")) return 1;
     c->with_context([&] {
         ImGuiIO& io = ImGui::GetIO();
         io.AddMousePosEvent(handle_end_x, handle_end_y);
         io.AddMouseButtonEvent(0, false);
     });
-    if (!step_vector("vector handle up")) return 1;
+    if (!rt_vector.settle("vector handle up")) return 1;
 
     // Park mouse away and capture vector_after.
     std::vector<std::uint8_t> px_vector_after;
     c->with_context([] { ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX); });
-    if (!step_vector("vector_after", 2, &px_vector_after)) return 1;
+    if (!rt_vector.settle("vector_after", &px_vector_after)) return 1;
 
     const json vector_states_after = snapshot_states(bp_vector, values_vector);
     const bool vector_ok =
@@ -1458,7 +1473,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const std::optional<caliper_ui::UiPanelDrawOutput> out_vector_after = rt_vector.ui_panel_output("vector");
+    const std::optional<caliper_ui::UiPanelDrawOutput> out_vector_after = rt_vector.output();
     if (!out_vector_after || out_vector_after->error_card || out_vector_after->canvas_primitives_drawn == 0) {
         std::fprintf(stderr, "vector piece faulted or drew zero canvas primitives after input\n");
         return 1;
