@@ -65,6 +65,10 @@ New heatmaps, images, point clouds and histograms default to `kDefaultRateHz` in
 
 A series call records every value on open transports and uses `rate_hz` only to pace local shared-memory publication. For views registered with `offer()`, `update_source()` and `trigger_source()` skip the copy when no local default or network subscription selects that source.
 
+## Browser Files
+
+The server uses `StaticFiles::content_type` in `src/protocol/net/http_door.cpp` for the files in the browser folder. The suffix match ignores case. JavaScript modules use `text/javascript; charset=utf-8`. JSON files and source maps use `application/json`. WebAssembly files use `application/wasm`. A file with an unknown suffix uses `application/octet-stream`.
+
 ## Limits and Security
 
 A local session supports one viewer at a time. A view name must have at least one byte and fit in the name buffer with its NUL terminator.

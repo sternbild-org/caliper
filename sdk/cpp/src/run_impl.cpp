@@ -3,6 +3,7 @@
 
 #include "compute/live/audio_gate.h"
 #include "caliper/live_net.h"
+#include "protocol/net/http_door.h"
 
 #include <algorithm>
 #include <chrono>
@@ -222,22 +223,13 @@ std::vector<std::tuple<std::string, std::string, std::string>> scan_assets_dir(c
     namespace fs = std::filesystem;
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return out;
-    auto mime_for = [](const std::string& ext) -> std::string {
-        if (ext == ".html") return "text/html; charset=utf-8";
-        if (ext == ".js" || ext == ".mjs") return "application/javascript; charset=utf-8";
-        if (ext == ".css") return "text/css; charset=utf-8";
-        if (ext == ".svg") return "image/svg+xml";
-        if (ext == ".png") return "image/png";
-        if (ext == ".json") return "application/json; charset=utf-8";
-        if (ext == ".wasm") return "application/wasm";
-        return "application/octet-stream";
-    };
     for (const auto& entry : fs::recursive_directory_iterator(dir, ec)) {
         if (ec || !entry.is_regular_file(ec)) continue;
         fs::path rel = fs::relative(entry.path(), dir, ec);
         if (ec) continue;
         std::string key = rel.generic_string();
-        out.emplace_back(std::move(key), mime_for(entry.path().extension().string()), entry.path().string());
+        const char* type = caliper_net::StaticFiles::content_type(key);
+        out.emplace_back(std::move(key), type, entry.path().string());
     }
     return out;
 }
