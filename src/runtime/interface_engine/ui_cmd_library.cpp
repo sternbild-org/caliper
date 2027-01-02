@@ -2,6 +2,7 @@
 #include "runtime/interface_engine/ui_cmd_library.h"
 
 #include "runtime/interface_engine/ui_limits.h"
+#include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include "lualib.h"
@@ -109,7 +110,7 @@ nlohmann::json lua_value_to_cmd_json(
         std::size_t slen = 0;
         const char* s = lua_tolstring(state, abs_idx, &slen);
         if (slen > limits::kInputTextBytesMax)
-            luaL_error(state, "cmd.run args string exceeds maximum byte length");
+            input_text_too_long(state, "cmd.run args string");
         return std::string(s, slen);
     }
 
@@ -222,7 +223,7 @@ nlohmann::json lua_table_to_cmd_json(
         const char* k = lua_tolstring(state, -2, &klen);
         if (klen > limits::kInputTextBytesMax) {
             lua_pop(state, 2);
-            luaL_error(state, "cmd.run args key exceeds maximum byte length");
+            input_text_too_long(state, "cmd.run args key");
         }
         std::string key(k, klen);
         if (depth == 1 && lua_isbuffer(state, -1) && budget.buffers != nullptr) {

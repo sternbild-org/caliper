@@ -258,7 +258,7 @@ void read_number_array(
                 self->record_nan_source(nan_source.empty() ? std::string(what) : std::string(nan_source));
             luaL_error(
                 state,
-                require_finite ? kFiniteNumberElementFormat : "%s element %d must be a number",
+                require_finite ? kFiniteNumberElementFormat : kNumberElementFormat,
                 what,
                 static_cast<int>(i) + 1);
         }
@@ -1002,13 +1002,6 @@ int l_plot_hline(lua_State* state) {
     return l_plot_inf_lines_impl(state, true);
 }
 
-int check_pos_int(lua_State* state, double v, const char* what) {
-    constexpr double kMaxInt = static_cast<double>(std::numeric_limits<int>::max());
-    if (!std::isfinite(v) || std::floor(v) != v || v < 1.0 || v > kMaxInt)
-        luaL_error(state, "%s must be a positive integer", what);
-    return static_cast<int>(v);
-}
-
 int parse_plot_mouse_button(lua_State* state, int idx) {
     if (lua_isnoneornil(state, idx))
         return 0;
@@ -1343,8 +1336,8 @@ int l_plot_heatmap(lua_State* state) {
 
     if (lua_type(state, 3) == LUA_TNUMBER) {
         // Array overload: plot.heatmap(label, values, rows, cols, opts?)
-        rows = check_pos_int(state, luaL_checknumber(state, 3), "plot.heatmap rows");
-        cols = check_pos_int(state, luaL_checknumber(state, 4), "plot.heatmap cols");
+        rows = check_positive_dimension(state, luaL_checknumber(state, 3), "plot.heatmap", "rows");
+        cols = check_positive_dimension(state, luaL_checknumber(state, 4), "plot.heatmap", "cols");
         values_idx = 2;
         opts_idx = 5;
     } else {
@@ -1364,17 +1357,7 @@ int l_plot_heatmap(lua_State* state) {
                 "plot.heatmap tensor shape must be 2-D {rows, cols} or 3-D {1, rows, cols} / {rows, cols, 1}");
         }
         int dims[3] = {0, 0, 0};
-        for (int i = 0; i < ndim; ++i) {
-            lua_rawgeti(state, shape_idx, i + 1);
-            int isnum = 0;
-            const double dv = lua_tonumberx(state, -1, &isnum);
-            lua_pop(state, 1);
-            if (!isnum) {
-                lua_pop(state, 1);
-                luaL_error(state, "plot.heatmap tensor shape dimension %d must be a positive integer", i + 1);
-            }
-            dims[i] = check_pos_int(state, dv, "plot.heatmap tensor shape dimension");
-        }
+        read_shape_dimensions(state, shape_idx, ndim, dims, "plot.heatmap", "tensor shape dimension");
         lua_pop(state, 1);
 
         if (ndim == 2) {
