@@ -49,7 +49,7 @@ In a managed run launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch
 
 By default, `caliper.watch()` sets `activations=True`, `gradients=False`, and `groups=True`. Forward hooks pass nonempty floating-point outputs of selected leaf modules to `show` as `<module>.act`. With `gradients=True`, hooks can publish gradients for trainable parameters with at least two dimensions.
 
-With `groups=True`, Caliper registers grouped `weights` for parameters with two or more dimensions, `activations` when `activations=True`, and `gradients` when `gradients=True`. A picker on each grouped data view switches between layers on demand. Pass `include=["conv*", "fc1"]` to limit hooked modules by glob pattern or callable, and pass `every=N` to sample every `N`th hook invocation. Set `scene=False` to skip the `model` module-graph scene.
+With `groups=True`, Caliper registers grouped `weights` for parameters with two or more dimensions, `activations` when `activations=True`, and `gradients` when `gradients=True`. Each grouped view keeps at most 64 sources (the wire protocol limit) and skips names over 63 UTF-8 bytes with a warning. A picker on each grouped data view switches between layers on demand. Pass `include=["conv*", "fc1"]` to limit hooked modules by glob pattern or callable, and pass `every=N` to sample every `N`th hook invocation. Set `scene=False` to skip the `model` module-graph scene.
 
 ## Built-In Intervention Points
 

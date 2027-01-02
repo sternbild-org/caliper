@@ -132,9 +132,11 @@ def param(name: str, value, *, min=None, max=None, log=False, choices=None, help
     | `int` | `integer` | A slider or a field |
     | `float` | `number` | A slider or a field |
     | `str`, with `choices` | `choice` | A menu |
+    | `str`, without `choices` | `text` | A text field |
 
     A value from a viewer is checked and clamped. A number or an integer is clamped to `min` and
-    `max`, an integer must be a whole number, and a choice must be one of `choices`. The value
+    `max`, an integer must be a whole number, and a choice must be one of `choices`. A `text`
+    parameter holds valid UTF-8 without NUL within the wire protocol text limit. The value
     reaches `Param.value` at the next [`step`][caliper.step], or at once before the first `step()`
     of the script. When a viewer sends several values before a `step()`, the last one wins.
     Registering a name again replaces the parameter. A script has at most 64 parameters.
@@ -154,9 +156,10 @@ def param(name: str, value, *, min=None, max=None, log=False, choices=None, help
         Param: The registered parameter. Read its `value` in the loop.
 
     Raises:
-        ValueError: When an argument is out of range, for example `log` without `min` and `max`,
-            a `value` outside `min` and `max`, or more than 64 parameters.
-        TypeError: When `value` is a `str` without `choices`, or of another unsupported type.
+        ValueError: When an argument is invalid or out of range, such as `log` without `min` and
+            `max`, a `value` outside `min` and `max`, an invalid `text` value, or more than 64
+            parameters.
+        TypeError: When `value` has an unsupported type.
     """
     return caliper._CTL.param(name, value, min=min, max=max, log=log, choices=choices, help=help)
 

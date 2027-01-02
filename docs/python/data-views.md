@@ -30,7 +30,7 @@ The table lists common view calls and the views they produce. One call can produ
 | `caliper.points()` | Points | Interactive 2-D plane or 3-D point cloud colored by class or scalar | Hidden-layer embeddings, latent projections |
 | `caliper.series()` | Series | Append-only curve over step index with retained history | Loss, accuracy, learning rate, scalar metrics |
 | `caliper.histogram()` | Histogram | Distribution bars over value ranges | Weight, activation, and gradient distributions |
-| `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
+| `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, arrows, boxes, meshes, cameras, images, depth maps, and segmentations | Model graphs, spatial geometry, camera rigs |
 
 Use `caliper.watch()` to monitor the whole model during training or inference. It can combine grouped tensor views, the `model` scene and the `loss` and `lr` series.
 
@@ -51,7 +51,7 @@ A data view decides which tensor elements travel, while the live view kind decid
 | `index` | An integer selects one position and drops the dimension. A range of `[start, stop]` or `[start, stop, step]` keeps it. |
 | `reduce` | Device-side reduction with `mean`, `sum`, `max`, `min`, or `norm` over one dimension. |
 | `tile` | Layout of one retained heatmap dimension as a mosaic of tiles in a 2-D grid. |
-| `budget` | Cap that pools a heatmap (`max_extent`) or stride-samples points (`max_points`) to fit display and wire limits. |
+| `budget` | Cap that pools a heatmap or image (`max_extent`, heatmap `pool`), stride-samples points (`max_points`), or caps series backfill (`max_backfill`). |
 
 The resolved data view is the full dictionary that the producer returns after it fills in the defaults.
 

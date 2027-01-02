@@ -49,7 +49,7 @@ if index_dir is not None:
     )
 ```
 
-Build a new disk index inside `<dictionary>/index` from a JSONL corpus with `python -m tools.interp.build_index --model <model> --dictionary <dir> --text-jsonl <corpus.jsonl>`. For either index, `feature.examples` publishes valid tokens from positions 4 through 28 of each ranked window, with indices from 0. The `token_strip@1` piece reads the `live:examples.*` tensors ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+Use `python -m tools.interp.build_index` to build a disk index inside `<dictionary>/index` from a JSONL corpus. Pass `--model <model> --dictionary <dir> --text-jsonl <corpus.jsonl> --device <cpu|mps|cuda>`. The tool defaults `--device` to `mps`. For either index, `feature.examples` publishes valid tokens from positions 4 through 28 of each ranked window, with indices from 0. The `token_strip@1` piece reads the `live:examples.*` tensors ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
 
 ## Attribution Tracing
 
@@ -72,13 +72,13 @@ graph = tracer.trace("Fact: the capital of the state containing Dallas is")
 caliper.step()
 ```
 
-Prompts accept up to 32 tokens with BOS. By default, pruning uses `node_threshold=0.8` and `edge_threshold=0.98` from the attribution trace command in `registry/commands.toml`. Pass explicit `node_threshold` and `edge_threshold` values to request a different graph. Call `caliper.step()` once after a standalone trace, and derive programs and `attribution_graph@1` read the published `live:trace.*` tensors.
+Prompts accept up to 32 tokens with BOS. By default, pruning uses `node_threshold=0.8` and `edge_threshold=0.98` from the attribution trace command in `registry/commands.toml`. Pass explicit `node_threshold` and `edge_threshold` values to request a different graph. Call `caliper.step()` once after a standalone trace. One-pass GPU programs and piece derive passes, such as `attribution_graph@1`, then read the published `live:trace.*` tensors.
 
 ## Clean Versus Steered Outputs
 
-Bind the backend to the active intervention service and call `Output.compare()` to publish baseline and steered top-10 next-token probabilities into `live:output.*` for `logit_bars@1`:
+Call `configure()` before you install an intervention, because `configure()` ends prior interventions. Bind the backend to the active intervention service and call `Output.compare()` to publish baseline and steered top-10 next-token probabilities into `live:output.*` for `logit_bars@1`:
 
-<!-- fragment: Supply the backend and an active intervention for the comparison. -->
+<!-- fragment: Supply a watched backend, and install an intervention after configure() for a steered comparison. -->
 ```python
 from caliper._controls import CONTROLS
 from caliper.interp._output import Output
@@ -112,4 +112,4 @@ result = patch_sweep(
 )
 ```
 
-The sweep batches up to 32 cells per forward pass and returns clean, corrupted, and per-cell recovery scores alongside the `live:patch.grid` binding. [Interpretability Calls](interpretability-calls.md) lists generated `caliper.interp` call signatures, and [Interpretation Tools](../agents/interpretation.md) lists Caliper MCP tool schemas and refusal codes.
+The sweep batches up to 32 cells per forward pass and returns clean, corrupted, and per-cell recovery scores alongside the `live:patch.grid` binding. [Interpretability Calls](interpretability-calls.md) lists generated `caliper.interp` call signatures. [Interpretation Tools](../agents/interpretation.md) describes Caliper MCP usage, [MCP Commands](../reference/mcp-commands.md#feature-dictionary-commands) lists command schemas, and [Refusal Codes](../reference/refusal-codes.md) lists refusal codes.
