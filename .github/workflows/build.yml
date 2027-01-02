@@ -62,7 +62,9 @@ jobs:
         with:
           mode: restore
       - &release-tools
-        run: brew install ninja uv
+        uses: ./.github/actions/macos-dependencies
+        with:
+          python: 'true'
       - &mac-libtorch
         id: libtorch
         uses: ./.github/actions/main-cache
@@ -119,8 +121,7 @@ jobs:
       - &release-configure
         run: >-
           cmake --preset release
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          ${{ env.CMAKE_LAUNCHERS }}
           -DCALIPER_SDK_PROBE_DIR="$RUNNER_TEMP/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$RUNNER_TEMP/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$RUNNER_TEMP/cpp-probe"
@@ -216,7 +217,7 @@ jobs:
         id: netio
         env:
           # build_netio.py passes no compiler launcher, thus CMake reads it from the environment.
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
         run: |
           "$ACCEPTANCE_PYTHON" tools/package/build_netio.py
           PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
@@ -234,8 +235,7 @@ jobs:
           # This separate build needs optimized modules in a single output directory.
           cmake -S . -B cmake-build-python -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS="$WHEEL_BUILD_TESTS" \
             -DCALIPER_WITH_TORCH="$WHEEL_WITH_TORCH" \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache \
+            ${{ env.CMAKE_LAUNCHERS }} \
             -DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a" \
             -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
           cmake --build cmake-build-python --target _producer _native _live
@@ -569,7 +569,7 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - run: brew install ninja
+      - uses: ./.github/actions/macos-dependencies
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
@@ -589,9 +589,7 @@ jobs:
       # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
         run: |
-          cmake --preset debug \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          cmake --preset debug ${{ env.CMAKE_LAUNCHERS }}
           cmake --build --preset debug
       - uses: ./.github/actions/save-compiler-cache
         with:
@@ -928,7 +926,7 @@ jobs:
       # The SDK and embed install tests work outside the checkout, as on macOS.
       - run: >-
           cmake --preset release
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          ${{ env.CMAKE_LAUNCHERS }}
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           -DCALIPER_SDK_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
@@ -1081,7 +1079,8 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - uses: ./.github/actions/linux-dependencies
+      - id: dependencies
+        uses: ./.github/actions/linux-dependencies
       - name: Install uv for the CLI and test Python
         run: |
           sudo apt-get install -y python3-pip
@@ -1101,11 +1100,11 @@ jobs:
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
       - name: Configure
         env: &offline
-          CARGO_NET_OFFLINE: "true"
+          CARGO_NET_OFFLINE: ${{ steps.dependencies.outputs.offline }}
         run: |
           cmake --preset release-notorch -B "$BUILD_DIR" \
             -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON" \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+            ${{ env.CMAKE_LAUNCHERS }}
           # Catch new registrations before the job selects its CPU subset.
           python3 tools/ci/check_reach.py inventory "$BUILD_DIR" --profile linux
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"

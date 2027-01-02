@@ -36,14 +36,7 @@ runs:
         echo "ACCEPTANCE_PYTHON=$python" >> "$GITHUB_ENV"
         uv pip install --python "$python" \
           -r pyproject.toml --extra test --extra examples "torch==$ACCEPTANCE_TORCH_VERSION" nanobind
-        "$python" - <<'PY'
-        import os, pathlib, sysconfig
-        purelib = pathlib.Path(sysconfig.get_path("purelib"))
-        (purelib / "caliper_repo.pth").write_text(
-            f"{os.getcwd()}/sdk/python\n",
-            encoding="utf-8",
-        )
-        PY
+        "$python" tools/ci/checkout_import.py
         PYTHONPATH=sdk/python "$python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, caliper, caliper.agent, caliper.interp._service; print('C++ test Python ready, torch', torch.__version__)"
     # A populated download cache survives a later test failure. Exact keys are immutable.
     - if: steps.restore.outputs.cache-hit != 'true'

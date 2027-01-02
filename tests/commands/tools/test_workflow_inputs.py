@@ -1,5 +1,6 @@
 """Check the inputs that GitHub Actions must resolve before a step can read another file."""
 
+import re
 import tomllib
 import unittest
 from pathlib import Path
@@ -70,6 +71,74 @@ class WorkflowInputsTest(unittest.TestCase):
         key = "ACCEPTANCE_TORCH_VERSION"
         self.assertEqual(self.workflows[".github/workflows/sanitizers.yml"]["env"][key], self.build["env"][key],
                          f".github/workflows/build.yml env.{key}")
+
+    def test_configure_steps_use_the_compiler_cache_launcher(self):
+        owner = ".github/actions/compiler-cache/action.yml"
+        for path, document in self.documents.items():
+            if path == owner:
+                continue
+            for step in steps(document):
+                with self.subTest(path=path, step=step.get("name")):
+                    env = step.get("env", {})
+                    for key, value in env.items():
+                        if key.startswith("CMAKE_") and key.endswith("_COMPILER_LAUNCHER"):
+                            self.assertEqual(value, "${{ env.COMPILER_LAUNCHER }}", owner)
+                    for command in (step.get("run", ""), env.get("CMAKE_ARGS", "")):
+                        self.assertNotRegex(command, r"-DCMAKE_\w+_COMPILER_LAUNCHER=", owner)
+
+    def test_build_steps_use_the_platform_dependencies(self):
+        for path, document in self.documents.items():
+            if path == ".github/actions/linux-dependencies/action.yml":
+                continue
+            for step in steps(document):
+                with self.subTest(path=path, step=step.get("name")):
+                    script = step.get("run", "")
+                    self.assertNotRegex(script, r"\bbrew install .*\b(ninja|uv)\b",
+                                        ".github/actions/macos-dependencies/action.yml")
+                    self.assertNotRegex(script, r"\blib(x11|wayland)-dev\b",
+                                        ".github/actions/linux-dependencies/action.yml")
+                    if "CARGO_NET_OFFLINE" in step.get("env", {}):
+                        self.assertEqual(step["env"]["CARGO_NET_OFFLINE"], "${{ steps.dependencies.outputs.offline }}",
+                                         ".github/actions/linux-dependencies/action.yml")
+
+    def test_both_test_interpreters_import_the_checkout(self):
+        helper = "tools/ci/checkout_import.py"
+        self.assertTrue((ROOT / helper).is_file())
+        for name in ("agent-python", "test-python"):
+            with self.subTest(action=name):
+                document = self.documents[f".github/actions/{name}/action.yml"]
+                script = "\n".join(step.get("run", "") for step in steps(document))
+                self.assertIn(f'"$python" {helper}', script)
+                self.assertNotIn(".pth", script, helper)
+
+    def test_native_and_browser_checks_request_the_same_browser(self):
+        # The module uses playwright-core and the workspace uses the Playwright CLI.
+        def installs(workflow):
+            return [target for step in steps(workflow)
+                    for target in re.findall(r"\bnpx playwright(?:-core)? install (.+)", step.get("run", ""))]
+
+        native = installs(self.build)
+        browser = installs(self.workflows[".github/workflows/web.yml"])
+        self.assertTrue(browser)
+        for value in native + browser:
+            self.assertEqual(value, native[0], ".github/workflows/build.yml Playwright install")
+
+    def test_html_reports_follow_the_native_browser_policy(self):
+        key = "PLAYWRIGHT_HTML_OPEN"
+        native = [step["env"][key] for step in steps(self.build) if key in step.get("env", {})]
+        browser = [step["env"][key] for step in steps(self.workflows[".github/workflows/web.yml"])
+                   if key in step.get("env", {})]
+        self.assertTrue(browser)
+        for value in native + browser:
+            self.assertEqual(value, native[0], f".github/workflows/build.yml {key}")
+
+    def test_membership_queries_use_the_codemodel_of_the_reader(self):
+        helper = "tools/ci/check_cmake_membership.py"
+        for step in steps(self.workflows[".github/workflows/boundaries.yml"]):
+            script = step.get("run", "")
+            for build in re.findall(rf"{re.escape(helper)} --build (\S+)", script):
+                self.assertIn(f"{helper} --query {build}", script)
+                self.assertNotIn("codemodel-", script, helper)
 
     def test_native_push_filters_match(self):
         filters = self.workflows[".github/workflows/sanitizers.yml"]["on"]["push"]

@@ -138,6 +138,12 @@ A person or an agent can cancel a run whose log shows no progress. A cancellatio
 
 ## Platforms
 
+The `macos-dependencies` action installs Ninja for the CMake presets. Jobs that prepare Python environments also request uv. The `linux-dependencies` action supplies the same display headers to the native builds and the target check. The target check needs no Cargo download. For a full build, the action fetches the locked crates and reports when Cargo can work offline.
+
+The `compiler-cache` action supplies the compiler launcher and the CMake options for the languages of each platform. The wheel and direct builds use these options. The test interpreters use `tools/ci/checkout_import.py` to import the same checkout.
+
+Before each target check, `tools/ci/check_cmake_membership.py --query` requests the codemodel that `--build` reads after configuration.
+
 <!-- by hand: This comparison explains the tools and graphics support of the build environments. -->
 | Platform | Runner | LibTorch | Graphics and GPU | Builder |
 |---|---|---|---|---|
