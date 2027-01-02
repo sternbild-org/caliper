@@ -583,6 +583,7 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
     stop = threading.Event()
     progress = threading.Condition()
     train_steps = 0
+    train_error = None
 
     def loop():
         nonlocal train_steps
@@ -598,7 +599,18 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
                 train_steps += 1
                 progress.notify_all()
 
-    thread = threading.Thread(target=loop, daemon=True)
+    def train():
+        nonlocal train_error
+        try:
+            loop()
+        except BaseException as e:            # noqa: BLE001
+            # The viewer waits for steps and messages that cannot come now. The end of its connection ends each wait.
+            with progress:
+                train_error = e
+                progress.notify_all()
+            server.close()
+
+    thread = threading.Thread(target=train, daemon=True)
 
     async def go():
         async with Viewer(server, EVAL_CAPS) as v:
@@ -606,7 +618,7 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
             thread.start()
             await v.state(lambda m: m.run["state"] == "running")
             # The run is running from the checkpoint before its first update. A pause there holds step 0.
-            await until(progress, lambda: train_steps >= 1)
+            await until(progress, lambda: train_error is not None or train_steps >= 1)
 
             # Pause training and confirm step stops advancing.
             pause_reply = await v.control("pause")
@@ -718,7 +730,7 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
             assert unsup.status == "error" and unsup.error["code"] == "interpret.unsupported"
 
             assert (await v.control("resume")).status == "ok"
-            await until(progress, lambda: train_steps > steps_at_pause + 2)
+            await until(progress, lambda: train_error is not None or train_steps > steps_at_pause + 2)
 
     try:
         run(go())
@@ -728,6 +740,8 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
         if thread.is_alive():
             thread.join()
         handle.remove()
+        if train_error is not None:
+            raise train_error
 
 
 def test_readonly_viewer_can_run_eval_and_rgb_input_tiles(eval_env):
