@@ -18,4 +18,10 @@ Start the application from your desktop session.
 
 Open **Demos**, select **MNIST**, then select **Launch**. Caliper starts the model and opens Class Separation. Use the instrument tabs to inspect Decision Boundary, Digit Occlusion, Spatial Robustness and Stroke Evidence.
 
-To upgrade, close Caliper. Extract the new archive in a separate folder. Run the same installation command from that folder with the same prefix.
+## Package Upgrades
+
+Close Caliper and extract the new archive in a separate folder. Run the same installation command from that folder with the same prefix.
+
+The installer records package files in `share/caliper/.install-files` under the prefix. An upgrade removes recorded files that the new release omits. It keeps your other files in the same folders and leaves files outside the prefix in place. If the copy stops, the record covers both releases.
+
+An older installation without a record cannot identify its package files. The first upgrade keeps those files except for earlier Caliper wheels. After that upgrade, runtime repair uses only the wheel in the record.
