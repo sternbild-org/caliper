@@ -140,7 +140,7 @@ The cursor starts live, and it moves to each new step. During playback it moves 
 
 All instruments share one cursor, and each instrument reads it within the steps that it keeps. If an instrument does not keep the held step, it shows its first available step. If a required source has no sample, the instrument shows the newest step. Neither case moves the cursor for the other instruments. Thus the held step returns when the first instrument opens again. Step back and step forward start at the step that the window shows.
 
-The range starts at the first cursor step that the retained bindings in each panel with a fixed required window can serve. The window needs a retained sample at or before that step. A direct binding without a retained sample can use a live value without a step stamp. The current source choices and window bounds apply to the range. Static inputs and on-demand replies use their own availability rules.
+The range starts at the first cursor step that the retained bindings in each `ui` panel with a fixed required window can serve. The window needs a retained sample at or before that step. A direct binding without a retained sample can use a live value without a step stamp. The current source choices and window bounds apply to the range. Static inputs and on-demand replies use their own availability rules.
 
 Only fixed window bounds set the start. When all windows use cursor-dependent bounds or the panels use no windows, the cursor uses the union of kept steps.
 
@@ -159,14 +159,14 @@ The browser session shows the same cursor as Caliper App. The session applies cu
 |---|---|
 | `series` | The points up to the cursor, and a vertical line at the cursor when it is not live |
 | `heatmap`, `image`, `histogram`, `points`, `table` | The value of each source at the cursor |
-| `text` and readouts | Each field at the cursor |
-| `scene` | Each entity at the cursor. A live scene from the script stays live, and the info line says so. |
+| `text` | Each field at the cursor |
+| `scene` | Each entity at the cursor. A live scene from the script stays live, and the panel header hides the `live:<name>` source ID. |
 
 `panel.data` states the step that a panel shows in `data.cursor`, with the keys `step`, `live_only` and `window`. A panel that reads one value has the step. A panel that reads a window has the window and no step.
 
 ## Transport Control
 
-The control kind `transport` binds `cursor`. It shows, from left to right, a step back, Play or Hold, a step forward, Live, a speed menu and the step as text. The speed menu shows only when the cursor is placed, in a hold or in a replay. While the view follows the live run, the control reserves its place and draws no menu. The text reads "No kept steps yet", "Live <step>", "Playing <step> / <latest>" during playback, or "Held <step> / <latest>" in a hold. The option `speed` sets the speed at open, with a default of 10. With `keys = true`, the default, Space plays or holds, the arrow keys step, Home goes to the first kept step and End goes live.
+The control kind `transport` binds `cursor`. It shows, from left to right, a step back, Play or Hold, a step forward, Live, a speed menu and the step as text. The speed menu shows only when the cursor is placed, in a hold or in a replay. While the view follows the live run, the control reserves its place and draws no menu. The text reads "No kept steps yet", "Live &lt;step&gt;", "Playing &lt;step&gt; / &lt;latest&gt;" during playback, or "Held &lt;step&gt; / &lt;latest&gt;" in a hold. The option `speed` sets the speed at open, with a default of 10. With `keys = true`, the default, Space plays or holds, the arrow keys step, Home goes to the first kept step and End goes live.
 
 ## Run Pause and Cursor
 
