@@ -425,7 +425,7 @@ TEST_CASE("landing screen: a row's menu opens the project, shows it in Finder an
     ui.press("recent-actions:beta", draw);
     ui.press("menu:show-in-finder", draw);
     CHECK(shown == std::vector<std::string>{f.t.str("beta")});
-    // Both disabled items leave the menu open for Remove from Recent Projects.
+    // Both disabled items leave the menu open for the remove action below.
     ui.press("recent-actions:gone", draw);
     REQUIRE(f.landing.selected_project() == f.t.str("gone"));
     ui.require_disabled("menu:open", draw);
