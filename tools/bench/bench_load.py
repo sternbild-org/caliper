@@ -622,8 +622,8 @@ def main():
         setattr(args, key, str(Path(executable).absolute()))
     args.data_dir = args.data_dir.expanduser().resolve()
     raw = args.data_dir / "MNIST" / "raw"
-    for name in ("train-images-idx3-ubyte", "train-labels-idx1-ubyte",
-                 "t10k-images-idx3-ubyte", "t10k-labels-idx1-ubyte"):
+    demos = tomllib.loads((ROOT / "registry/demos.toml").read_text(encoding="utf-8"))
+    for name in demos["mnist"]["raw_files"]:
         if not (raw / name).is_file():
             parser.error(f"The local MNIST dataset must contain {name}")
     args.work = args.work.expanduser().resolve()

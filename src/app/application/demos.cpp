@@ -16,6 +16,7 @@
 #include "core/blueprint/blueprint.h"
 #include "core/error.h"
 #include "core/platform/subprocess.h"
+#include "core/runner/mnist.gen.h"
 #include "core/runner/model_runner.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
@@ -434,9 +435,9 @@ bool CaliperApp::can_open_live_mnist() {
     if (!demo || !demo->demo_dir.empty()) return false;
     auto* core = live_.core();
     return caliper_host::supports_live_interpretation(core) &&
-           caliper_live_views::find(core, "probe.class_separation.images") &&
-           caliper_live_views::find(core, "probe.class_separation.labels") &&
-           caliper_live_views::find(core, "probe.class_separation.logits") &&
+           caliper_live_views::find(core, caliper_mnist::kProbeImages) &&
+           caliper_live_views::find(core, caliper_mnist::kProbeLabels) &&
+           caliper_live_views::find(core, caliper_mnist::kProbeLogits) &&
            runner_->run_for_stream(live_url_).empty();
 }
 

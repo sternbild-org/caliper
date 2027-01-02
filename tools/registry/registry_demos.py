@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import pathlib
 import re
@@ -17,7 +18,7 @@ DEMOS_HEADER_REL = "src/cli/demos_gen.h"
 DEMOS_JSON_REL = "src/cli/demos.gen.json"
 DEMOS_PYTHON_REL = "sdk/python/caliper/_demos_gen.py"
 
-DEMOS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "entries"})
+DEMOS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "entries", "mnist"})
 DEMOS_COMMON_ENTRY_KEYS: frozenset[str] = frozenset(
     {
         "id",
@@ -450,6 +451,22 @@ def check_demos_copies(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
     """Check any literal copies declared in registry/demos.toml."""
     reg = _reg()
     issues: list[str] = []
+    if profile := data.get("mnist"):
+        names = {profile["class_prefix"] + name for name in profile["class_views"]}
+        names.update(profile["tensors"].values())
+        names.update(profile["raw_files"])
+        names.add(profile["class_prefix"] + profile["history_suffix"])
+        # The embedding key in the model output is distinct from the view name.
+        names.update(value for key, value in profile["views"].items() if key != "embedding")
+        for file in ("sdk/python/caliper/examples/mnist.py", "tools/bench/bench_load.py"):
+            tree = ast.parse((root / file).read_text(encoding="utf-8"))
+            for value in names & {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)}:
+                issues.append(f"{file}: use registry/demos.toml for {value}")
+        for file in ("src/app/application/demos.cpp", "src/runtime/catalog_providers/live_catalog.cpp",
+                     "src/core/runner/probe_history_series.h"):
+            text = (root / file).read_text(encoding="utf-8")
+            if '"' + profile["class_prefix"] in text:
+                issues.append(f"{file}: use the class views from registry/demos.toml")
     for entry_key, entry in data["entries"].items():
         if not entry.get("copies"):
             continue
@@ -533,6 +550,19 @@ def _py_string_literal(text: str) -> str:
         .replace("\u2028", "\\u2028")
         .replace("\u2029", "\\u2029")
     )
+
+
+def render_mnist_header(data: Mapping[str, Any]) -> str:
+    reg = _reg()
+    lines = [f"// {reg.gen_banner('demos')}", "#pragma once", "", "namespace caliper_mnist {"]
+    if params := data.get("mnist"):
+        prefix = params["class_prefix"]
+        names = {key: prefix + key for key in params["class_views"]}
+        names["history"] = prefix + params["history_suffix"] + "."
+        names["catalog"] = "live:" + names["logits"]
+        for key, value in names.items():
+            lines.append(f"inline constexpr char kProbe{key.title()}[] = {json.dumps(value)};")
+    return "\n".join([*lines, "}  // namespace caliper_mnist", ""])
 
 
 def render_demos_header(data: Mapping[str, Any]) -> str:
@@ -752,4 +782,19 @@ def render_demos_python(data: Mapping[str, Any]) -> str:
             lines.append("        ],")
         lines.append("    },")
     lines.append(")")
+    if params := data.get("mnist"):
+        lines.extend([
+            "",
+            f"MNIST_RAW_FILES = {tuple(params['raw_files'])!r}",
+            f"MNIST_RESULT_FIELDS = {tuple(params['result_fields'])!r}",
+        ])
+        for key, value in (params["defaults"] | params["python"]).items():
+            lines.append(f"MNIST_{key.upper()} = {value!r}")
+        for group, kind in (("views", "VIEW"), ("tensors", "TENSOR")):
+            for key, value in params[group].items():
+                lines.append(f"MNIST_{key.upper()}_{kind} = {value!r}")
+        prefix = params["class_prefix"]
+        for name in params["class_views"]:
+            lines.append(f"MNIST_CLASS_{name.upper()} = {prefix + name!r}")
+        lines.append(f"MNIST_CLASS_HISTORY = {prefix + params['history_suffix']!r}")
     return "\n".join(lines) + "\n"

@@ -103,6 +103,17 @@ def test_the_kept_transform_follows_the_update_rule_of_the_reference_attack():
     assert mnist.kept_transform(loss, correct).tolist() == [1, 1, 2]
 
 
+def test_trainer_options_use_the_python_profile():
+    import tomllib
+    from caliper.examples import mnist
+
+    registry = Path(__file__).resolve().parents[3] / "registry/demos.toml"
+    profile = tomllib.loads(registry.read_text(encoding="utf-8"))["mnist"]
+    args = vars(mnist.build_parser().parse_args([]))
+    for name, value in (profile["defaults"] | profile["python"]).items():
+        assert args[name] == value
+
+
 def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     import torch
 
@@ -146,6 +157,26 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     for name in ("show", "points", "series", "histogram", "finish", "close"):
         monkeypatch.setattr(caliper, name, lambda *_args, **_kwargs: None)
 
+    from caliper import _demos_gen, _publish
+
+    publish = _publish._publish_many
+    train = mnist.train
+
+    def startup(tensors, **kwargs):
+        if kwargs.get("versions") is None:
+            return publish(tensors, **kwargs)
+        assert set(tensors) == {_demos_gen.MNIST_IMAGES_TENSOR, _demos_gen.MNIST_LABELS_TENSOR,
+                                _demos_gen.MNIST_LOGITS_TENSOR, _demos_gen.MNIST_DRAWS_TENSOR}
+        return publish(tensors, **kwargs)
+
+    def one_step(*args, **kwargs):
+        result = train(*args, **kwargs)
+        assert tuple(result) == _demos_gen.MNIST_RESULT_FIELDS
+        assert result["steps"] == 1 and 0 <= result["test_acc"] <= 1
+        return result
+
+    monkeypatch.setattr(mnist, "train", one_step)
+    monkeypatch.setattr(_publish, "_publish_many", startup)
     assert mnist.main(["--mode", "none", "--steps", "1", "--device", "cpu"]) == 0
     trained = {}
     model.conv1.register_forward_hook(lambda _mod, _inp, out: trained.update(act=out[0].relu()))

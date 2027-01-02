@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import tomllib
@@ -187,6 +188,36 @@ run_steps = [
 ]
 media = {{ poster = "site/assets/examples/legacy-probe.jpg", video = "" }}
 """
+
+
+class MnistDeclarations(unittest.TestCase):
+    def test_probe_views_supply_the_class_separation_blueprint(self):
+        example = REPO_ROOT / "examples/mnist"
+        registry = tomllib.loads((REPO_ROOT / "registry/demos.toml").read_text(encoding="utf-8"))["mnist"]
+        panel = example / "instruments/class_separation/class_separation.blueprint.toml"
+        sources = tomllib.loads(panel.read_text(encoding="utf-8"))["source"]
+        catalogs = {s["id"]: s.get("catalog") for s in sources}
+        for name in registry["class_views"]:
+            self.assertEqual(catalogs[f"probe_{name}"], "live:" + registry["class_prefix"] + name)
+
+    def test_shared_trainer_declarations_match_the_native_example(self):
+        example = REPO_ROOT / "examples/mnist"
+        registry = tomllib.loads((REPO_ROOT / "registry/demos.toml").read_text(encoding="utf-8"))["mnist"]
+        native = (example / "train.cpp").read_text(encoding="utf-8")
+        result = native.split("\nstruct TrainResult {", 1)[1].split("\n};", 1)[0]
+        self.assertEqual(re.findall(r"^\s*(?:int64_t|double)\s+(\w+)\s*=", result, re.MULTILINE),
+                         registry["result_fields"], "See registry/demos.toml [mnist]")
+        args = native.split("\nstruct Args {", 1)[1].split("\n};", 1)[0]
+        fields = dict(re.findall(r"^\s*[\w:]+\s+(\w+)\s*=\s*([^;]+);", args, re.MULTILINE))
+        common = (example / "mnist_common.hpp").read_text(encoding="utf-8")
+        cpp = dict(re.findall(r"^inline constexpr int64_t k(\w+)\s*= (\d+);", common, re.MULTILINE))
+        for option, field in (("batch_size", "TrainBatchSize"), ("test_batch_size", "TestBatchSize"),
+                              ("probe_size", "ProbeSize"), ("probe_every", "ProbeEvery")):
+            self.assertEqual(fields[option], "mnist::k" + field)
+            self.assertEqual(int(cpp[field]), registry["defaults"][option])
+        for option in ("device", "wait", "pace", "seed", "log_every"):
+            self.assertEqual(json.loads(fields[option]), registry["defaults"][option],
+                             "See registry/demos.toml [mnist.defaults]")
 
 
 class DemosRegistryTest(unittest.TestCase):
