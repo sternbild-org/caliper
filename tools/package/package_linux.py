@@ -10,7 +10,6 @@ The package installer creates the private Python environment at the prefix.
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import struct
 import sys
@@ -21,8 +20,9 @@ import zipfile
 from pathlib import Path
 
 if __package__:
-    from . import wasm_views
+    from . import package_platform, wasm_views
 else:
+    import package_platform
     import wasm_views
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -42,11 +42,7 @@ def require_aarch64_elf(path: Path) -> None:
 def linux_wheel_modules() -> list[str]:
     """Return the extension targets of the Linux wheel in pyproject.toml."""
     with (REPO_ROOT / "pyproject.toml").open("rb") as project:
-        overrides = tomllib.load(project)["tool"]["scikit-build"]["overrides"]
-    # The archive targets Linux even when a different system stages it.
-    linux, = (rule for rule in overrides
-              if re.fullmatch(rule["if"].get("platform-system", ""), "linux"))
-    return linux["build"]["targets"]
+        return package_platform.linux_wheel_targets(tomllib.load(project)["tool"]["scikit-build"])
 
 
 def wheel_web_assets(wheel: Path) -> dict[str, bytes]:

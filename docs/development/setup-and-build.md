@@ -537,6 +537,9 @@ The piece generator uses `src/protocol/caliper_codes.gen.h` when the file exists
 
 The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/docs/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 
+The wheel lists come from `build.targets` in `pyproject.toml`. The Linux archive and the reference use the Linux override.
+The macOS job in `.github/workflows/build.yml` uses the default targets. It builds `_netio` separately and excludes the viewer from the extension imports.
+
 The [example check](code-conventions.md#bound-examples) uses jsdom to supply a document for the Mermaid parser.
 Use Node.js 26 to match `.github/workflows/docs.yml` and meet the version requirements of jsdom.
 Install the `[docs]` extra from `pyproject.toml` and the diagram tools, then run the documentation checks.
