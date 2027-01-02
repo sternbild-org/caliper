@@ -1243,12 +1243,15 @@ TEST_CASE("a read of the kept steps goes over the new steps only, at each length
         CHECK(first.size() == static_cast<std::size_t>(n));
         CHECK(visits().first == 0);
         CHECK(visits().second.version() == first.version());
+        // The next write overlaps a frame that still reads the earlier rings.
+        const auto frame = h.read_view();
         // Each new step is one step of both sources. The step that `act` drops is one more, which `loss` still has.
         put(n);
         const auto [grown, second] = visits();
         CHECK(grown == 3);
         CHECK(second.back() == n);
         CHECK(first.back() == n - 1);
+        CHECK(frame->kept_steps().back() == n - 1);
         // The list moved to a block with free space. The next step goes into that space.
         put(n + 1);
         const auto [added, third] = visits();
@@ -1256,6 +1259,18 @@ TEST_CASE("a read of the kept steps goes over the new steps only, at each length
         CHECK(third.back() == n + 1);
         CHECK(third.end() == second.end() + 1);
     }
+}
+
+TEST_CASE("a change of retained depth alone keeps the live tensor revision") {
+    StepHistory h;
+    h.append_view("live:act", 1, filled({1}, 1));
+    const auto frame = h.read_view();
+    const auto before = frame->retained_root("live:act");
+    REQUIRE(before);
+    h.retain_depths({{"live:act", 2}});
+    const auto after = h.retained_root("live:act");
+    REQUIRE(after);
+    CHECK(after->revision == before->revision);
 }
 
 TEST_CASE("a thread reads a list of kept steps while the history adds to the same block") {
@@ -1274,4 +1289,45 @@ TEST_CASE("a thread reads a list of kept steps while the history adds to the sam
     CHECK(sum == 500500);
     CHECK(next.begin() == kept.begin());
     CHECK(next.size() == 1002);
+}
+
+TEST_CASE("a history write shares untouched source and resource rings with earlier views") {
+    StepHistory h;
+    blueprint::Program draw;
+    draw.id = "draw";
+    draw.piece = blueprint::PieceRef{"points", 1, "sha256:0", blueprint::PieceFrom::library};
+    h.retain_programs({draw});
+    h.configure(parse(std::string(kHead) +
+                      "[[source]]\nid = \"a\"\ncatalog = \"live:a\"\nhistory = 1\n"
+                      "[[source]]\nid = \"b\"\ncatalog = \"live:b\"\nhistory = 1\n"));
+    const auto stable = filled({1}, 2);
+    h.append("live:a", 1, filled({1}, 1));
+    h.append("live:b", 1, stable);
+    ResourceVersion version;
+    version.step = 1;
+    version.bytes = std::make_shared<const std::vector<std::uint8_t>>(4);
+    h.append_resource("draw", "points", 1, {}, version);
+    const auto first = h.read_view();
+    const auto tensor = stable.storage_owner();
+    const auto sources = tensor.use_count();
+    const auto resources = version.bytes.use_count();
+    // Each copied entry adds an owner of its payload, even when it shares the bytes.
+    h.append("live:a", 2, filled({1}, 3));
+    CHECK(tensor.use_count() == sources);
+    CHECK(version.bytes.use_count() == resources);
+    const auto second = h.read_view();
+    version.step = 2;
+    h.append_resource("draw", "points", 1, {}, version);
+    CHECK(tensor.use_count() == sources);
+    h.append("live:b", 2, filled({1}, 4));
+    REQUIRE(first->at("a", 2));
+    REQUIRE(second->at("a", 2));
+    CHECK(first->at("a", 2)->first == 1);
+    CHECK(second->at("a", 2)->first == 2);
+    REQUIRE(second->at("b", 2));
+    CHECK(second->at("b", 2)->first == 1);
+    REQUIRE(first->resource_at("draw/points", 2));
+    REQUIRE(h.resource_at("draw/points", 2));
+    CHECK(first->resource_at("draw/points", 2)->step == 1);
+    CHECK(h.resource_at("draw/points", 2)->step == 2);
 }

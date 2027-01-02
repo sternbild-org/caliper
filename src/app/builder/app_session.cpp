@@ -1147,9 +1147,16 @@ struct AppSession::Impl {
 
     cb::CommandOutput camera_command(const std::string& name, const json& args) {
         AppSession::CameraSeam seam;
+        std::shared_ptr<PanelRenderSeam> offscreen;
         {
             std::lock_guard<std::mutex> lock(renderer_m);
             seam = camera_seam;
+            offscreen = renderer;
+        }
+        // A visible page can have a different instrument with the same panel id.
+        if (auto* session = ready_session(); session && session->open_blueprint_staged()) {
+            if (!offscreen) return failed(caliper_codes::kCommandNotAvailable, name + " needs the offscreen renderer.");
+            return offscreen->staged_camera(*session, name, args);
         }
         if (!seam)
             return failed(caliper_codes::kCommandNotAvailable, name + " needs the blueprint page of the app, which is not open.");
@@ -1303,6 +1310,13 @@ struct AppSession::Impl {
 
     // `end` is the reason that the session event gives to each reader.
     void detach(cb::End end) {
+        std::shared_ptr<PanelRenderSeam> previous_renderer;
+        {
+            std::lock_guard<std::mutex> lock(renderer_m);
+            previous_renderer = std::move(renderer);
+            camera_seam = {};
+        }
+        if (previous_renderer) previous_renderer->unbind();
         // Commands the API still holds answer command.shutdown from now on.
         std::shared_ptr<GatewayCore> current_gateway;
         {
@@ -1503,14 +1517,15 @@ void AppSession::request_instrument_stop(const std::string& id) {
     open_for_action();
 }
 
-void AppSession::capture_drawn(bool blueprint) {
+void AppSession::capture_drawn(bool blueprint, const std::vector<std::string>& changed_inputs) {
     auto& im = *impl_;
     im.cap_unsettled.clear();
     if (!blueprint || !im.session) return;
     const auto frame = im.session->frame_snapshot();
     if (!frame || !frame->page) return;
     for (const auto& panel : frame->page->shown)
-        if (panel && panel->phase() != caliper_builder::ShownPanel::Phase::settled)
+        if (panel && (panel->phase() != caliper_builder::ShownPanel::Phase::settled ||
+                      std::find(changed_inputs.begin(), changed_inputs.end(), panel->panel()) != changed_inputs.end()))
             im.cap_unsettled.push_back(panel->panel());
 }
 
@@ -1651,8 +1666,14 @@ bool AppSession::has_command_jobs() const {
 bool AppSession::script_running() const { return impl_->script_on.load(); }
 
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam> renderer) {
-    std::lock_guard<std::mutex> lock(impl_->renderer_m);
-    impl_->renderer = std::move(renderer);
+    std::shared_ptr<PanelRenderSeam> previous;
+    {
+        std::lock_guard<std::mutex> lock(impl_->renderer_m);
+        if (impl_->renderer == renderer) return;
+        previous = std::move(impl_->renderer);
+        impl_->renderer = std::move(renderer);
+    }
+    if (previous) previous->unbind();
 }
 
 void AppSession::set_camera_seam(CameraSeam seam) {
@@ -1894,7 +1915,7 @@ void AppSession::request_instrument_stop(const std::string& id) {
     // This build has no command registry.
     if (impl_->stop_instrument) impl_->stop_instrument(id);
 }
-void AppSession::capture_drawn(bool) {}
+void AppSession::capture_drawn(bool, const std::vector<std::string>&) {}
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
 void AppSession::begin_close(caliper_builder::End) {}

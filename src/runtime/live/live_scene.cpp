@@ -180,7 +180,6 @@ SceneView::~SceneView() {
     shapes_.reset();
     if (id_) gfx_.release(id_);
     if (program_colormaps_) gfx_.release(program_colormaps_);
-    for (auto& kv : slots_) release(kv.second);
     slots_.clear();
     color_target_.reset();
     spare_color_targets_.clear();
@@ -202,6 +201,7 @@ void SceneView::describe(const wire::SceneView& info) {
     if (space != tree_.space()) {
         reset_scene();
         tree_ = SceneTree(space);
+        version_.reset();
         camera_ = space == Space::k2D ? ViewCamera(PanZoom{}) : ViewCamera(Orbit{});
         fitted_ = moved_ = false;
     }
@@ -305,10 +305,48 @@ void SceneView::note(const std::string& text) {
 
 void SceneView::begin_round() { counts_.bytes_last = 0; }
 
-void SceneView::release(Slot& s) { s = Slot{}; }
+bool SceneView::use_source(SceneView& source) {
+    const auto& tree = source.tree_;
+    const auto& version = source.version_;
+    if (!version || tree.revision() != version->tree || tree.pose_revision() != version->pose ||
+        tree.units() != version->units) {
+        source.tree_.update();
+#if defined(CALIPER_SCENE_PIECES)
+        if (source.shapes_) source.shapes_->resolve_classes(tree);
+#endif
+        source.version_ = std::make_shared<SourceVersion>(
+            SourceVersion{tree.revision(), tree.pose_revision(), tree.units()});
+    }
+    if (source_ == source.version_) return false;
+    source_ = source.version_;
+    tree_.use_source(tree);
+    slots_.clear();
+    for (const auto& [key, slot] : source.slots_)
+        slots_.emplace(Key{key.path, key.primitive, key.fixed, true}, slot);
+#if defined(CALIPER_SCENE_PIECES)
+    if (shapes_ && source.shapes_) shapes_->use_source(*source.shapes_);
+#endif
+    selected_.clear();
+    ++pick_generation_;
+    changed();
+    return true;
+}
+
+bool SceneView::complete_scene() const {
+    if (!picture_) return false;
+    if (!mixed()) return true;
+#if defined(CALIPER_SCENE_PIECES)
+    // A rejected batch or a stopped program contributes a note, even if no batch can draw.
+    for (const auto& slot : draws_) {
+        if (!slot->shape) continue;
+        const auto state = slot->runtime->status().state;
+        if (state == caliper_draw::DrawState::waiting || state == caliper_draw::DrawState::compiled) return false;
+    }
+#endif
+    return drawn_revision_ == tree_.revision() && drawn_pose_ == tree_.pose_revision();
+}
 
 void SceneView::reset_scene() {
-    for (auto& kv : slots_) release(kv.second);
     slots_.clear();
 #if defined(CALIPER_SCENE_PIECES)
     if (shapes_) shapes_->clear();
@@ -327,9 +365,9 @@ void SceneView::rebuild(const std::string& path) {
     for (const bool fixed : {true, false})
         for (int p = 1; p <= kPrimitiveCount; ++p) {
             const auto it = slots_.find(Key{path, p, fixed});
-            if (it == slots_.end() || !it->second.present) continue;
+            if (it == slots_.end() || !it->second) continue;
             std::string err;
-            caliper_scene::Batch b = it->second.batch;
+            caliper_scene::Batch b = it->second->batch;
             if (auto st = styles_.find(path); st != styles_.end()) {
                 b.depth_offset = int8_t(st->second.depth_offset);
                 if (st->second.size_px > 0) b.size_px = st->second.size_px;
@@ -439,10 +477,10 @@ bool SceneView::apply(const wire::SceneClear& c, std::string* why) {
     for (auto& kv : slots_) {
         const Key& k = kv.first;
         const bool inside = k.path == c.path || (c.recursive && (c.path.empty() || k.path.compare(0, prefix.size(), prefix) == 0));
-        if (!inside || !kv.second.present) continue;
+        if (!inside || k.source || !kv.second) continue;
         if (std::find(parts.begin(), parts.end(), k.primitive) == parts.end()) continue;
         if (k.fixed && !c.is_static) continue;   // a clear keeps static items unless it is static itself
-        release(kv.second);
+        kv.second.reset();
         if (std::find(touched.begin(), touched.end(), k.path) == touched.end()) touched.push_back(k.path);
     }
     for (const std::string& p : touched) rebuild(p);
@@ -594,7 +632,7 @@ void SceneView::sync_shapes(uint32_t width, uint32_t height) {
             if (!tree_.drawable(e)) continue;
             for (const Primitive p : {Primitive::Points, Primitive::Boxes}) {
                 std::vector<int64_t> pick = highlight_rows(e, p);
-                if (!pick.empty()) rows.push_back({tree_.path(e), p, std::move(pick)});
+                if (!pick.empty()) rows.push_back({tree_.path(e), p, std::move(pick), tree_.from_source(e)});
             }
         }
     uint64_t lit = 0;
@@ -1198,7 +1236,10 @@ PickResult SceneView::poll_pick(Hit* out) {
     shape_asked_ = false;
     if (shape_generation_ != pick_generation_) return PickResult::Dropped;
 #if defined(CALIPER_SCENE_PIECES)
-    if (result == PickResult::Hit && shapes_ && shapes_->hit(frame, shape_pick_->window(), out)) return PickResult::Hit;
+    if (result == PickResult::Hit && shapes_ && shapes_->hit(frame, shape_pick_->window(), out)) {
+        picked_source_ = out && tree_.from_source(out->entity);
+        return PickResult::Hit;
+    }
 #endif
     return PickResult::Miss;
 }
@@ -1262,12 +1303,19 @@ PickResult SceneView::poll_program_pick(uint64_t ticket, caliper_draw::PickedIte
 #endif
 }
 
+SceneView::Key SceneView::key_for(EntityId id, Primitive p) const {
+    return {tree_.path(id), int(p), tree_.batch_static(id, p), tree_.from_source(id)};
+}
+
 int64_t SceneView::row_id(const std::string& path, Primitive p, int64_t index) const {
-    const EntityId e = tree_.find(path);
-    const bool fixed = e && tree_.batch_static(e, p);
-    const auto it = slots_.find(Key{path, int(p), fixed});
-    if (it == slots_.end() || it->second.ax_size <= 0) return index;
-    const Slot& s = it->second;
+    const EntityId id = tree_.find(path);
+    return id ? row_id(key_for(id, p), index) : index;
+}
+
+int64_t SceneView::row_id(const Key& key, int64_t index) const {
+    const auto it = slots_.find(key);
+    if (it == slots_.end() || !it->second || it->second->ax_size <= 0) return index;
+    const Slot& s = *it->second;
     // start >= 0, step >= 1, count >= 0 and size >= 1 (see apply): every product is checked, and an
     // index whose source row int64_t cannot hold keeps its batch index.
     if (index < 0 || (s.ax_count && index > INT64_MAX / s.ax_count)) return index;
@@ -1289,7 +1337,7 @@ std::string SceneView::pick_detail(const Hit& h) const {
     d.set("entity", caliper_net::Json(path));
     d.set("primitive", caliper_net::Json(primitive_name(h.primitive)));
     d.set("index", caliper_net::Json(index));
-    d.set("row_id", caliper_net::Json(row_id(path, h.primitive, index)));
+    d.set("row_id", caliper_net::Json(row_id(key_for(h.entity, h.primitive), index)));
     if (h.primitive == Primitive::Image && h.has_pixel) {
         caliper_net::Json px = caliper_net::Json::array();
         px.push(caliper_net::Json(int64_t(h.pixel[0])));
@@ -1338,10 +1386,10 @@ std::string SceneView::select_polygon(const std::vector<float>& poly) {
                 for (const Primitive p : {Primitive::Points, Primitive::Boxes}) {
                     const Batch* b = tree_.batch(e, p);
                     if (!b) continue;
-                    const auto it = slots_.find(Key{tree_.path(e), int(p), tree_.batch_static(e, p)});
-                    if (it == slots_.end()) continue;
-                    const auto rows = it->second.cpu.find(int(p == Primitive::Points ? Role::Positions : Role::Centers));
-                    if (rows == it->second.cpu.end()) continue;
+                    const auto it = slots_.find(key_for(e, p));
+                    if (it == slots_.end() || !it->second) continue;
+                    const auto rows = it->second->cpu.find(int(p == Primitive::Points ? Role::Positions : Role::Centers));
+                    if (rows == it->second->cpu.end()) continue;
                     const uint32_t comps = b->dims();
                     const uint64_t n = b->count();
                     const float* f = reinterpret_cast<const float*>(rows->second.data());
@@ -1355,7 +1403,7 @@ std::string SceneView::select_polygon(const std::vector<float>& poly) {
                         if (!(z >= 0 && z <= 1)) continue;
                         if (inside((h[0] / h[3] + 1) * 0.5 * width_, (1 - h[1] / h[3]) * 0.5 * height_)) idxs.push_back(int64_t(i));
                     }
-                    if (!idxs.empty()) selected_[{tree_.path(e), int(p)}] = std::move(idxs);
+                    if (!idxs.empty()) selected_[it->first] = std::move(idxs);
                 }
             }
     }
@@ -1368,17 +1416,17 @@ std::string SceneView::select_polygon(const std::vector<float>& poly) {
     std::string space;
     std::vector<int64_t> items;
     for (const auto& kv : selected_) {
-        const Primitive p = Primitive(kv.first.second);
+        const Primitive p = Primitive(kv.first.primitive);
         caliper_net::Json ent = caliper_net::Json::object();
         caliper_net::Json idx = caliper_net::Json::array(), rows = caliper_net::Json::array();
-        const auto it = slots_.find(Key{kv.first.first, kv.first.second, tree_.batch_static(tree_.find(kv.first.first), p)});
-        const std::string items_space = it != slots_.end() ? it->second.items : std::string();
+        const auto it = slots_.find(kv.first);
+        const std::string items_space = it != slots_.end() && it->second ? it->second->items : std::string();
         for (const int64_t i : kv.second) {
             if (total >= CALIPER_NET_MAX_EVENT_INDICES) {
                 truncated = true;
                 break;
             }
-            const int64_t r = row_id(kv.first.first, p, i);
+            const int64_t r = row_id(kv.first, i);
             idx.push(caliper_net::Json(i));
             rows.push(caliper_net::Json(r));
             ++total;
@@ -1387,7 +1435,7 @@ std::string SceneView::select_polygon(const std::vector<float>& poly) {
                 items.push_back(r);
             }
         }
-        ent.set("entity", caliper_net::Json(kv.first.first));
+        ent.set("entity", caliper_net::Json(kv.first.path));
         ent.set("primitive", caliper_net::Json(primitive_name(p)));
         ent.set("indices", idx);
         ent.set("row_ids", rows);
@@ -1452,15 +1500,14 @@ std::vector<int64_t> SceneView::highlight_rows(EntityId e, Primitive p) const {
     std::vector<int64_t> pick;
     const Batch* b = tree_.batch(e, p);
     if (!b) return pick;
-    const std::string& path = tree_.path(e);
-    const auto it = slots_.find(Key{path, int(p), tree_.batch_static(e, p)});
-    if (it == slots_.end()) return pick;
-    const Slot& slot = it->second;
+    const auto it = slots_.find(key_for(e, p));
+    if (it == slots_.end() || !it->second) return pick;
+    const Slot& slot = *it->second;
     const uint64_t n = b->count();
-    if (const auto sel = selected_.find({path, int(p)}); sel != selected_.end()) pick = sel->second;
+    if (const auto sel = selected_.find(it->first); sel != selected_.end()) pick = sel->second;
     if (const auto lk = linked_.find(slot.items); !slot.items.empty() && lk != linked_.end())
         for (uint64_t i = 0; i < n; ++i)
-            if (std::binary_search(lk->second.begin(), lk->second.end(), row_id(path, p, int64_t(i))))
+            if (std::binary_search(lk->second.begin(), lk->second.end(), row_id(it->first, int64_t(i))))
                 pick.push_back(int64_t(i));
     std::sort(pick.begin(), pick.end());
     pick.erase(std::unique(pick.begin(), pick.end()), pick.end());
@@ -1866,10 +1913,8 @@ SceneCounts SceneView::counts() const {
     c.batches = 0;
     c.items = 0;
     c.arrays_live = 0;
-    for (const auto& kv : slots_) {
-        c.arrays_live += kv.second.cpu.size();
-
-    }
+    for (const auto& kv : slots_)
+        if (kv.second) c.arrays_live += kv.second->cpu.size();
     for (size_t i = 0; i < tree_.entity_count(); ++i) {
         const EntityId e = tree_.entity_at(uint32_t(i));
         bool any = false;

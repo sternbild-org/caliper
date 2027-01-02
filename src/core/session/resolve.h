@@ -154,6 +154,10 @@ struct PanelData {
     // none of those sources and references changes.
     std::uint64_t generation = 0;
     TextColumns text_columns;  // shared by the panel's bound text and annotations
+    std::optional<blueprint::SavedView> staged_orbit;  // only for a shot of the staged document
+    // panel.render resolves the document once. A preview or staged shot has its own view.
+    std::uint64_t render_document = 0;
+    bool private_view = false;
 };
 
 // ---- Sources that the app serves ------------------------------------------
@@ -251,6 +255,7 @@ public:
     class Frame {
     public:
         explicit Frame(DataSources& sources);
+        Frame(DataSources& sources, const StepHistory& history);
         ~Frame();
         Frame(const Frame&) = delete;
         Frame& operator=(const Frame&) = delete;
@@ -267,6 +272,7 @@ public:
         Set& set_of(CatalogKind kind, std::shared_ptr<CatalogDataSource> source);
 
         const DataSources& sources_;
+        std::unique_ptr<StepHistory> history_;   // all instruments share one read until this frame ends
         Frame* previous_;                                  // the frame open on this thread before
         std::map<CatalogKind, Set> sets_;
         std::map<Key, ServedData> kept_;                   // by id and request bounds
@@ -282,6 +288,8 @@ public:
     // source gives no set of copies), so that a chain reads it before it asks
     // the cache: the cache's generation is then the generation of that read.
     bool frame_keeps_reads(const std::string& catalog_id) const;
+    // The history that the open frame retained, or null outside a session read.
+    StepHistory* frame_history() const;
     // Whether a frame of this thread reads these sources now.
     bool frame_open() const { return frame() != nullptr; }
 

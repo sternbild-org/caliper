@@ -295,6 +295,12 @@ public:
     bool read_pixels(std::vector<uint8_t>* rgba, std::string* why);
 
     const caliper_scene::SceneTree& tree() const { return tree_; }
+    // True when a new source version replaces the base of a mixed scene.
+    // The caller adds the panel entities before the next render.
+    bool use_source(SceneView& source);
+    bool mixed() const { return bool(source_); }
+    bool complete_scene() const;
+    bool picked_source() const { return picked_source_; }
     const caliper_scene::ViewCamera& camera() const { return camera_; }
     caliper_scene::ViewCamera& camera() { return camera_; }
     bool normalized_program_camera() const;
@@ -346,20 +352,22 @@ private:
         // and the item space its rows are (`items`).
         int64_t ax_start = 0, ax_step = 1, ax_count = 0, ax_size = 0;
         std::string items;
-        bool present = false;
     };
     struct Key {
         std::string path;
         int primitive = 0;
         bool fixed = false;
+        bool source = false;
         bool operator<(const Key& o) const {
             if (path != o.path) return path < o.path;
             if (primitive != o.primitive) return primitive < o.primitive;
+            if (source != o.source) return source < o.source;
             return fixed < o.fixed;
         }
     };
 
-    void release(Slot& s);
+    Key key_for(caliper_scene::EntityId id, caliper_scene::Primitive p) const;
+    int64_t row_id(const Key& key, int64_t index) const;
     bool in_pixel_space(caliper_scene::EntityId e) const;   // under a camera, from the parts now
     void rebuild(const std::string& path);    // the entity's batches again from the slots
     void apply_start(double aspect);          // the camera from the starting camera and the fit
@@ -394,7 +402,7 @@ private:
     // Selections and their highlight: the view's own (entity path and primitive to sorted indices),
     // the linked ones (item space to sorted items), and what draws them: a 2-D scene of one quad that
     // dims the picture, and a scene of the selected items alone with the same poses and camera.
-    std::map<std::pair<std::string, int>, std::vector<int64_t>> selected_;
+    std::map<Key, std::vector<int64_t>> selected_;
     std::map<std::string, std::vector<int64_t>> linked_;
     uint64_t highlighted_ = 0;
     // The selected rows of a batch, by the view's selection and the linked one: sorted, unique and
@@ -402,7 +410,14 @@ private:
     std::vector<int64_t> highlight_rows(caliper_scene::EntityId e, caliper_scene::Primitive p) const;
     bool piece_highlight_ = false;   // the shapes' pieces draw this frame's highlight
     bool highlight_wanted() const { return !selected_.empty() || !linked_.empty(); }
-    std::map<Key, Slot> slots_;
+    std::map<Key, std::shared_ptr<const Slot>> slots_;
+    // The version is shared only while the source tree and its rows are unchanged.
+    struct SourceVersion {
+        uint64_t tree, pose;
+        std::string units;
+    };
+    std::shared_ptr<const SourceVersion> version_, source_;
+    bool picked_source_ = false;
     std::vector<uint8_t> scratch_;
     std::vector<std::string> notes_;
     std::vector<std::string> piece_notes_;   // current piece errors, removed when the next sync resolves them

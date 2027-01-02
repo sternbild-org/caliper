@@ -312,7 +312,7 @@ public:
     // On the frame thread, once per frame, between two frames.
     void frame();
     // The renderer has selected the image for this barrier, before the GPU copy.
-    void capture_drawn(bool blueprint);
+    void capture_drawn(bool blueprint, const std::vector<std::string>& changed_inputs);
     // The app's read-back of the frame drawn after request_capture(): RGBA8,
     // top row first. Frame thread.
     void capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba);

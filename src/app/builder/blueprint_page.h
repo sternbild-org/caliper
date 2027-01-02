@@ -275,6 +275,8 @@ public:
     // body and published no new one. `marked_other_step` says that the panel marks its frame, kept or published,
     // as one of another step than the step of the cursor.
     std::string source_frame_json() const;
+    // Visible UI panels that await their first picture or show a picture from earlier inputs.
+    const std::vector<std::string>& changed_ui_inputs() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;
     bool audio_playing() const;
@@ -357,10 +359,11 @@ public:
     // without the builder. With the app's builder session, a panel's
     // annotations, cursor line and bound texts read its values.
     // `session` gives the adopted session on the frame thread, or null.
-    // A scene of entities draws on `scene_layer`; without one, it draws on
-    // the device of an offscreen canvas of the renderer.
+    // Entity scenes use the given layer or the renderer's offscreen canvas.
+    // `page` supplies this window's mixed scene views and ends the binding at shutdown.
     static std::shared_ptr<PanelRenderSeam> make_panel_renderer(
-        std::function<caliper_builder::Session*()> session = nullptr, SceneLayer scene_layer = nullptr);
+        std::function<caliper_builder::Session*()> session = nullptr, SceneLayer scene_layer = nullptr,
+        BlueprintPage* page = nullptr);
 
     struct Impl;
 

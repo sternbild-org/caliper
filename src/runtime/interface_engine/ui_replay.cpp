@@ -22,6 +22,7 @@ struct Command {
 };
 
 struct CapturedList {
+    ImGuiID window = 0;
     ImVector<ImDrawVert> vertices;
     ImVector<ImDrawIdx> indices;
     std::vector<Command> commands;
@@ -120,6 +121,7 @@ struct Placement {
     bool popups_dismissed;
     bool overlays_dismissed;
     bool selected;
+    UiSliderMotion slider;
 };
 
 struct ColorRefresh {
@@ -207,6 +209,12 @@ ImDrawList* materialize(Destination& destination, const Placement& placement, co
                 list->VtxBuffer[i].col = refresh.source->VtxBuffer[i].col;
         }
     }
+
+    // Translate only the grab in this display copy. Its original indices
+    // retain the clip and paint order, including the number above it.
+    const auto& slider = placement.slider;
+    if (slider.window == source.window && slider.end <= list->VtxBuffer.Size)
+        for (int i = slider.first; i < slider.end; ++i) list->VtxBuffer[i].pos.x += slider.dx;
 
     for (ImDrawVert& vertex : list->VtxBuffer) {
         vertex.pos.x += placement.origin.x;
@@ -579,6 +587,7 @@ bool UiPieceReplay::capture(ImGuiWindow* body, ImVec2 content_origin, ImGuiConte
         if (source.color_windows.count(window->ID))
             colors.emplace_back(captured->lists.size(), draw_list);
         auto& list = captured->lists.emplace_back();
+        list.window = window->ID;
         list.layer = layer;
         list.popup_owned = layer == Layer::Popup || (layer == Layer::Tooltip && belongs_to_popup(window));
         list.bounds = window->OuterRectClipped;
@@ -712,20 +721,32 @@ bool UiPieceReplay::fits(const Anchor& anchor) const {
            commands[anchor.command].UserCallback == draw_anchor;
 }
 
+// Linked panels install every replay before they apply the writes. The
+// display can settle a handle once it knows which writes survived.
+void UiPieceReplay::Anchor::move_slider(UiSliderMotion slider) const {
+    if (!slider.dx) return;
+    auto& cmd = window->DrawList->CmdBuffer[command];
+    static_cast<Placement*>(cmd.UserCallbackData)->slider = slider;
+}
+
 void UiPieceReplay::install(const Anchor& anchor) const {
     const auto destination = data_->destination.lock();
     if (!data_->textures.empty())
         frame_textures().insert(data_->textures.begin(), data_->textures.end());
     destination->placements.push_back(std::make_unique<Placement>(
         Placement{data_, anchor.origin, anchor.clip, anchor.surface, popups_dismissed_, overlays_dismissed_,
-                  anchor.selected}));
+                  anchor.selected, {}}));
     anchor.window->DrawList->CmdBuffer[anchor.command].UserCallbackData = destination->placements.back().get();
 }
 
 bool UiPieceReplay::replay(ImGuiWindow* anchor, ImVec2 content_origin, const ImRect& body_clip,
-                           const ImRect& surface_clip) const {
+                           const ImRect& surface_clip, UiSliderMotion slider) const {
     if (!belongs_to(ImGui::GetCurrentContext()) || !visible_window(anchor)) return false;
-    if (!data_->lists.empty()) install(reserve(anchor, content_origin, body_clip, surface_clip));
+    if (!data_->lists.empty()) {
+        const auto target = reserve(anchor, content_origin, body_clip, surface_clip);
+        install(target);
+        target.move_slider(slider);
+    }
     return true;
 }
 
