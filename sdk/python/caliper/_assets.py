@@ -43,6 +43,7 @@ WASM_VIEWS = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm
 WASM_BUILD_COMMAND = "python tools/package/build_wasm.py"
 WASM_FETCH_COMMAND = "python tools/package/fetch_wasm.py"
 
+# Match StaticFiles::content_type in src/protocol/net/http_door.cpp.
 # An explicit table rather than the mimetypes module, which reads the system's
 # registry (on Windows it can map .js to text/plain, which browsers refuse to
 # run as a module).

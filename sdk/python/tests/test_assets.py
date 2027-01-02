@@ -176,6 +176,19 @@ def test_assets_are_found_with_pythonpath(tmp_path):
     assert set(_assets.REQUIRED) <= set(out[1].split(","))
 
 
+def test_content_types_match_the_static_server():
+    source = REPO / "src/protocol/net/http_door.cpp"
+    function = source.read_text(encoding="utf-8").split("StaticFiles::content_type(", 1)[1].split("\n}", 1)[0]
+    table = function.split("kTypes[] = {", 1)[1].split("};", 1)[0]
+    pairs = re.findall(r'\{"([^"]+)",\s*"([^"]+)"\}', table)
+    assert len(pairs) == len(_assets._CONTENT_TYPES)
+    assert dict(pairs) == _assets._CONTENT_TYPES, f"Match StaticFiles::content_type in {source.name}"
+    for suffix, expected in pairs:
+        assert _assets.content_type("folder/file" + suffix.upper()) == expected
+    fallback = re.search(r'return "([^"]+)";', function)
+    assert fallback and _assets.content_type("missing") == fallback[1]
+
+
 def test_content_types():
     assert _assets.content_type("index.html") == "text/html; charset=utf-8"
     assert _assets.content_type("caliper-view.js") == "text/javascript; charset=utf-8"
