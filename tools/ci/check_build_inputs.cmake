@@ -5,6 +5,29 @@ include(src/runtime/view_sources.cmake)
 set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
 include(cmake/Dependencies.cmake)
 
+# MNIST can run as a standalone project without the instrument SDK.
+set(sdk sdk/instrument/cmake/CaliperAddInstrument.cmake)
+include(${sdk})
+file(READ examples/mnist/CMakeLists.txt mnist)
+foreach(path "\${Torch_DIR}/${_caliper_torch_prefix}" "\${LIBTORCH_DIR}/${_caliper_torch_lib}"
+             "\${_mnist_torch_root}/${_caliper_torch_lib}")
+    string(FIND "${mnist}" "\"${path}\"" found)
+    if(found LESS 0)
+        message(SEND_ERROR "examples/mnist/CMakeLists.txt must match ${path} in ${sdk}")
+    endif()
+endforeach()
+foreach(input CMakeLists.txt examples/embed_host/CMakeLists.txt)
+    file(READ "${input}" text)
+    if(NOT text MATCHES "_caliper_torch_lib" OR text MATCHES "LIBTORCH_DIR[}]/lib")
+        message(SEND_ERROR "${input} must use _caliper_torch_lib in ${sdk}")
+    endif()
+endforeach()
+file(READ cmake/Dependencies.cmake text)
+if(NOT text MATCHES "_caliper_has_torch_config" OR NOT text MATCHES "_caliper_torch_prefix"
+        OR text MATCHES "_CALIPER_TORCH_OVERRIDE[}]/[^\n]*TorchConfig|Torch_DIR[}]/[.][.]")
+    message(SEND_ERROR "cmake/Dependencies.cmake must use the Torch layout from ${sdk}")
+endif()
+
 # The file API reports final paths. It cannot distinguish a second literal from
 # a reference to the list, even when the paths agree on this platform.
 function(check_inputs declaration consumer)

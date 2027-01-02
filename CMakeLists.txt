@@ -805,7 +805,7 @@ function(caliper_host_paths target)
     endif()
     set_property(TARGET ${target} PROPERTY INSTALL_RPATH "${paths}")
     if(CALIPER_WITH_TORCH AND NOT (APPLE AND CALIPER_PACKAGE_BUILD))
-        list(APPEND paths "${LIBTORCH_DIR}/lib")
+        list(APPEND paths "${LIBTORCH_DIR}/${_caliper_torch_lib}")
     endif()
     set_property(TARGET ${target} PROPERTY BUILD_RPATH "${paths}")
 endfunction()
@@ -1100,7 +1100,7 @@ if(MSVC AND CALIPER_WITH_TORCH)
     # shared cache entry, with separate Debug and Release entries on Windows).
     add_custom_command(TARGET caliper POST_BUILD
         COMMAND ${CMAKE_COMMAND}
-            "-DSRC_DIR=${LIBTORCH_DIR}/lib"
+            "-DSRC_DIR=${LIBTORCH_DIR}/${_caliper_torch_lib}"
             "-DDST_DIR=$<TARGET_FILE_DIR:caliper>"
             -P "${CMAKE_SOURCE_DIR}/cmake/copy_torch_dlls.cmake"
         COMMENT "Copying PyTorch DLLs to executable directory"

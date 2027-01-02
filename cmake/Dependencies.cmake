@@ -674,6 +674,7 @@ message(STATUS "Configuring PyTorch (libtorch ${PYTORCH_VERSION})...")
 #      (root overridable via CALIPER_LIBTORCH_CACHE_DIR).
 #   3. Linux aarch64: no prebuilt zip exists; stop with pip-wheel instructions.
 
+include("${CMAKE_CURRENT_LIST_DIR}/../sdk/instrument/cmake/CaliperAddInstrument.cmake")
 set(_CALIPER_TORCH_OVERRIDE "${CALIPER_TORCH_DIR}")
 if("${_CALIPER_TORCH_OVERRIDE}" STREQUAL "" AND NOT "$ENV{CALIPER_TORCH_DIR}" STREQUAL "")
     set(_CALIPER_TORCH_OVERRIDE "$ENV{CALIPER_TORCH_DIR}")
@@ -682,17 +683,15 @@ endif()
 if(NOT "${_CALIPER_TORCH_OVERRIDE}" STREQUAL "")
     file(TO_CMAKE_PATH "${_CALIPER_TORCH_OVERRIDE}" _CALIPER_TORCH_OVERRIDE)
     get_filename_component(_CALIPER_TORCH_OVERRIDE "${_CALIPER_TORCH_OVERRIDE}" ABSOLUTE)
-    if(EXISTS "${_CALIPER_TORCH_OVERRIDE}/share/cmake/Torch/TorchConfig.cmake"
-       OR EXISTS "${_CALIPER_TORCH_OVERRIDE}/Torch/TorchConfig.cmake"
-       OR EXISTS "${_CALIPER_TORCH_OVERRIDE}/lib/cmake/Torch/TorchConfig.cmake"
-       OR EXISTS "${_CALIPER_TORCH_OVERRIDE}/TorchConfig.cmake")
+    _caliper_has_torch_config("${_CALIPER_TORCH_OVERRIDE}" found)
+    if(found)
         set(_TORCH_FIND_PREFIX "${_CALIPER_TORCH_OVERRIDE}")
     else()
+        list(JOIN _caliper_torch_configs ", " checked)
+        string(REGEX REPLACE ", ([^,]+)$" ", and \\1" checked "${checked}")
         message(FATAL_ERROR
             "CALIPER_TORCH_DIR is set to \"${_CALIPER_TORCH_OVERRIDE}\", but "
-            "TorchConfig.cmake was not found under it (checked "
-            "share/cmake/Torch/TorchConfig.cmake, Torch/TorchConfig.cmake, "
-            "lib/cmake/Torch/TorchConfig.cmake, and TorchConfig.cmake). "
+            "TorchConfig.cmake was not found under it (checked ${checked}). "
             "Caliper never downloads LibTorch when CALIPER_TORCH_DIR is set.")
     endif()
     message(STATUS "  Using LibTorch from CALIPER_TORCH_DIR: ${_CALIPER_TORCH_OVERRIDE}")
@@ -846,7 +845,7 @@ if(WIN32 AND USE_CUDA AND NOT TARGET CUDA::nvToolsExt)
 endif()
 
 find_package(Torch REQUIRED PATHS "${_TORCH_FIND_PREFIX}" NO_DEFAULT_PATH)
-get_filename_component(LIBTORCH_DIR "${Torch_DIR}/../../.." ABSOLUTE)
+get_filename_component(LIBTORCH_DIR "${Torch_DIR}/${_caliper_torch_prefix}" ABSOLUTE)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
 
 if(WIN32)

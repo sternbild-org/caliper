@@ -102,6 +102,26 @@ function(_caliper_read_manifest manifest prefix)
     set(${prefix}_compat_offset ${compat_offset} PARENT_SCOPE)
 endfunction()
 
+# A prefix can name the distribution, a CMake package folder or Torch_DIR.
+# Torch reports Torch_DIR under <root>/share/cmake/Torch or <root>/lib/cmake/Torch.
+set(_caliper_torch_prefix "../../..")
+set(_caliper_torch_lib lib)
+set(_caliper_torch_configs
+    share/cmake/Torch/TorchConfig.cmake
+    Torch/TorchConfig.cmake
+    lib/cmake/Torch/TorchConfig.cmake
+    TorchConfig.cmake)
+
+function(_caliper_has_torch_config prefix result)
+    foreach(config IN LISTS _caliper_torch_configs)
+        if(EXISTS "${prefix}/${config}")
+            set(${result} TRUE PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+    set(${result} FALSE PARENT_SCOPE)
+endfunction()
+
 # Finds the libtorch the SDK names and checks its version. Sets
 # _caliper_torch_libraries and _caliper_torch_root in the caller's scope.
 function(_caliper_find_torch target)
@@ -113,10 +133,8 @@ function(_caliper_find_torch target)
     # The core build has already found libtorch; an SDK consumer finds it here.
     # Finding it again in the same directory is harmless.
     if(NOT TARGET torch OR NOT DEFINED TORCH_LIBRARIES)
-        if(NOT EXISTS "${CALIPER_TORCH_DIR}/share/cmake/Torch/TorchConfig.cmake"
-           AND NOT EXISTS "${CALIPER_TORCH_DIR}/Torch/TorchConfig.cmake"
-           AND NOT EXISTS "${CALIPER_TORCH_DIR}/lib/cmake/Torch/TorchConfig.cmake"
-           AND NOT EXISTS "${CALIPER_TORCH_DIR}/TorchConfig.cmake")
+        _caliper_has_torch_config("${CALIPER_TORCH_DIR}" found)
+        if(NOT found)
             message(FATAL_ERROR
                 "caliper_add_instrument(${target} ... TORCH): no libtorch at "
                 "CALIPER_TORCH_DIR=\"${CALIPER_TORCH_DIR}\". Pass "
@@ -138,7 +156,7 @@ function(_caliper_find_torch target)
             "libtorch ${CALIPER_TORCH_VERSION}. An instrument must link the host's "
             "libtorch; point CALIPER_TORCH_DIR at libtorch ${CALIPER_TORCH_VERSION}.")
     endif()
-    get_filename_component(root "${Torch_DIR}/../../.." ABSOLUTE)
+    get_filename_component(root "${Torch_DIR}/${_caliper_torch_prefix}" ABSOLUTE)
     set(_caliper_torch_libraries "${TORCH_LIBRARIES}" PARENT_SCOPE)
     set(_caliper_torch_root "${root}" PARENT_SCOPE)
 endfunction()
@@ -268,7 +286,7 @@ function(caliper_add_instrument target)
         endif()
         if(UNIX)
             set_target_properties(${target} PROPERTIES
-                BUILD_RPATH "${_caliper_torch_root}/lib")
+                BUILD_RPATH "${_caliper_torch_root}/${_caliper_torch_lib}")
         endif()
         # Windows has no rpath. The host executable carries the libtorch DLLs
         # beside itself, so an instrument DLL resolves them from the host process
