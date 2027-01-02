@@ -6,6 +6,8 @@
 # The frame header and sections belong to sdk/c/include/caliper/live_net.h.
 # A UTF-8 byte limit is not a JSON Schema character limit.
 
+schema_version = 1
+
 [defs]
 # Preserve untyped values where a codec passes a nested object through or ignores it.
 non_object = '{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"array"},{"type":"null"}]}'

@@ -18,8 +18,10 @@ OUTPUT = "sdk/python/caliper/_wire_messages.gen.json"
 
 
 def validate(data: dict) -> None:
-    if set(data) != {"defs", "messages"} or not all(isinstance(group, dict) and group for group in data.values()):
-        raise ValueError(f"{SOURCE} needs the defs and messages tables")
+    groups = (data.get("defs"), data.get("messages"))
+    if set(data) != {"schema_version", "defs", "messages"} or not all(
+            isinstance(group, dict) and group for group in groups):
+        raise ValueError(f"{SOURCE} needs schema_version and the defs and messages tables")
 
 
 def expand(node: Any, definitions: dict, stack: tuple = ()) -> Any:

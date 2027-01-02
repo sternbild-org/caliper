@@ -136,15 +136,19 @@ class BenchmarkEnvironmentTest(unittest.TestCase):
         from tools.registry import env_gen
 
         modules = {"torch": types.ModuleType("torch"), "caliper": types.ModuleType("caliper")}
+        # Each declared variable gets a different name, thus a literal in the tool cannot pass.
+        names = {key: f"TEST_{value}" for key, value in vars(env_gen).items() if key.startswith("CALIPER_")}
         with (
             mock.patch.dict(sys.modules, modules),
             mock.patch.object(sys, "path", sys.path.copy()),
             mock.patch.dict(os.environ, {}, clear=True),
-            mock.patch.multiple(env_gen, CALIPER_SESSION="TEST_SESSION", CALIPER_NETIO="TEST_NETIO"),
+            mock.patch.multiple(env_gen, **names),
         ):
             runpy.run_path(str(BENCH_DIR / "bench_call_cost.py"))
-            self.assertEqual(os.environ["TEST_SESSION"], "0")
-            self.assertEqual(os.environ["TEST_NETIO"], "0")
+            switches = dict(os.environ)
+        self.assertEqual(switches.pop("TEST_CALIPER_NETIO"), "0")
+        self.assertEqual(list(switches.values()), ["0"])
+        self.assertLessEqual(switches.keys(), set(names.values()))
 
     def test_load_isolates_instruments_and_selects_the_driver(self):
         with load_bench_load() as bench, tempfile.TemporaryDirectory() as tmp:

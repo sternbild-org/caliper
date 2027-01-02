@@ -3075,6 +3075,11 @@ def validate_commands(data: dict[str, Any]) -> None:
     registry_commands.validate(data)
 
 
+def validate_messages(data: dict[str, Any]) -> None:
+    validate_schema_version("messages", data)
+    registry_messages.validate(data)
+
+
 def _make_generic_handler(name: str) -> RegistryHandler:
     def validate(data: dict[str, Any]) -> None:
         validate_schema_version(name, data)
@@ -3298,7 +3303,7 @@ HANDLERS: dict[str, RegistryHandler] = {
     ),
     "messages": RegistryHandler(
         name="messages",
-        validate=registry_messages.validate,
+        validate=validate_messages,
         attach=registry_messages.document,
         full_targets=(FullTarget(rel=registry_messages.OUTPUT, render=registry_messages.render),),
     ),
