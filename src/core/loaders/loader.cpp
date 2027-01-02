@@ -4,6 +4,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 
+#include "core/parse_diagnostics.h"
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -27,8 +28,15 @@ std::string position_of(const toml::source_region& r) {
     return std::to_string(r.begin.line) + ":" + std::to_string(r.begin.column);
 }
 
+Error recipe_syntax_error(const toml::parse_error& error) {
+    return Error(caliper_codes::kLoaderParse,
+                 caliper::parse_diagnostics::invalid_toml("The recipe", error.description()), position_of(error.source()));
+}
+
 Error toml_to_json(const toml::node& node, const std::string& path, json* out, Positions* pos, int depth) {
-    if (depth > kMaxDepth) return Error(caliper_codes::kLoaderParse, "The recipe is nested too deeply.", position_of(node.source()));
+    if (depth > kMaxDepth)
+        return Error(caliper_codes::kLoaderParse, caliper::parse_diagnostics::too_deep("The recipe") + ".",
+                     position_of(node.source()));
     if (const toml::table* t = node.as_table()) {
         *out = json::object();
         for (auto&& [k, v] : *t) {
@@ -470,8 +478,7 @@ LoaderParse parse_loader(const std::string& text) {
     try {
         table = toml::parse(text);
     } catch (const toml::parse_error& e) {
-        r.error = Error(caliper_codes::kLoaderParse, "The recipe is not valid TOML: " + std::string(e.description()) + ".",
-                        position_of(e.source()));
+        r.error = recipe_syntax_error(e);
         return r;
     } catch (...) {
         r.error = Error(caliper_codes::kLoaderParse, "The recipe could not be parsed.");
@@ -480,8 +487,7 @@ LoaderParse parse_loader(const std::string& text) {
 #else
     toml::parse_result parsed = toml::parse(text);
     if (!parsed) {
-        r.error = Error(caliper_codes::kLoaderParse, "The recipe is not valid TOML: " + std::string(parsed.error().description()) + ".",
-                        position_of(parsed.error().source()));
+        r.error = recipe_syntax_error(parsed.error());
         return r;
     }
     table = std::move(parsed).table();
