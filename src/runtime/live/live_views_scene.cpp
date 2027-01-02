@@ -269,6 +269,7 @@ void poll_program_pick(SceneView& view, SceneRectState& state) {
 void adopt_view(const SceneView& view, SceneRectState& state) {
     if (state.view == view.serial()) return;
     state.view = view.serial();
+    state.label_positions.clear();
     state.entity_pending = state.frame_pending = state.entity_dropped = false;
     state.program_ticket = 0;
     state.entity_detail.clear();
@@ -762,8 +763,9 @@ SceneRectResult draw_scene_view_in_rect(SceneView& view, float pixel_scale, cons
         in.shade = shade;
         in.keep_clear = &keep_clear;
         in.drawn = &state.labels;
+        in.positions = &state.label_positions;
         draw_scene_overlays(in);
-    }
+    } else state.label_positions.clear();
     if (count_text[0]) dl->AddText(count_at, ink, count_text);
     dl->PopClipRect();
     return SceneRectResult::drawn;

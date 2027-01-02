@@ -531,7 +531,7 @@ std::vector<std::string> SceneView::cameras() const {
 
 std::vector<LabelAnchor> SceneView::labels() const {
     if (!width_ || !height_) return {};
-    return project_labels(tree_, effective_camera(), width_, height_);
+    return project_labels(tree_, effective_camera(), width_, height_, scale_);
 }
 
 // ---- picking ---------------------------------------------------------------------------------------

@@ -2,9 +2,8 @@
 // Label Placement).
 //
 // The item labels of the scene go through the label placement
-// (blueprint_runtime/label_layout.h) inside the view's clip rectangle, nearest
-// first, so that no two overlap: each tries eight places around its anchor,
-// then eight farther ones with a leader line. A label with no free place
+// (scene/label_layout.h) inside the view's clip rectangle, nearest
+// first. A point name keeps its last free place when possible. A label with no free place
 // shows a dot at its anchor, and a hover over the dot shows its text. The
 // placement runs again only when an anchor, a text or the view's size
 // changes, because the last few placements are kept. The view's own texts,
@@ -20,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <utility>
 #include <vector>
 
 namespace caliper_live_views {
@@ -32,7 +32,7 @@ using caliper_host::PlacedLabel;
 
 bool same(const LabelBox& a, const LabelBox& b) {
     return a.anchor_x == b.anchor_x && a.anchor_y == b.anchor_y && a.width == b.width && a.height == b.height &&
-           a.priority == b.priority && a.pinned == b.pinned;
+           a.priority == b.priority && a.pinned == b.pinned && a.preferred == b.preferred;
 }
 
 // The placements of the last few inputs, so that a still view does not place
@@ -68,25 +68,47 @@ const std::vector<PlacedLabel>& placed_for(const std::vector<LabelBox>& boxes, c
 
 void draw_scene_overlays(const SceneOverlayInput& in) {
     if (in.drawn) in.drawn->clear();
+    PointLabelPositions previous;
+    if (in.positions) previous.swap(*in.positions);
     if (!in.draw || !in.labels || in.labels->empty()) return;
     const ImVec2 clip0 = in.draw->GetClipRectMin(), clip1 = in.draw->GetClipRectMax();
     const LabelRect panel{clip0.x, clip0.y, clip1.x, clip1.y};
     const float pad = 2.0f;
     std::vector<LabelBox> boxes;
     std::vector<std::string> texts;
+    std::vector<LabelRect> obstacles;
+    std::vector<int*> positions;
     boxes.reserve(std::min(in.labels->size(), caliper_host::kMaxLabels));
     for (std::size_t i = 0; i < in.labels->size() && i < caliper_host::kMaxLabels; ++i) {
         const caliper_scene::LabelAnchor& a = (*in.labels)[i];
         const ImVec2 size = ImGui::CalcTextSize(a.text.c_str());
         LabelBox b;
-        b.anchor_x = std::round(in.origin.x + a.x * in.scale_x);
-        b.anchor_y = std::round(in.origin.y + a.y * in.scale_y);
+        const float x = in.origin.x + a.x * in.scale_x, y = in.origin.y + a.y * in.scale_y;
+        b.anchor_x = std::round(x);
+        b.anchor_y = std::round(y);
         b.width = std::ceil(size.x) + 2 * pad;
         b.height = std::ceil(size.y) + 2 * pad;
         // An annotation's text first, then the item labels, nearest first.
         const bool first = in.annotations && i < in.annotations->size() && (*in.annotations)[i];
         b.priority = in.priorities && i < in.priorities->size() ? (*in.priorities)[i] : (first ? 0 : 1000) + (int)i;
         b.pinned = a.pin >= 1 && a.pin <= 3;
+        // Reserve the unrounded footprint before any name competes for space.
+        // Annotations have their own rings. A program's text has no entity.
+        int* position = nullptr;
+        if (!first && !a.pin && a.entity && a.radius_x > 0 && a.radius_y > 0 &&
+            x >= panel.x0 && x < panel.x1 && y >= panel.y0 && y < panel.y1) {
+            const float rx = a.radius_x * in.scale_x, ry = a.radius_y * in.scale_y;
+            obstacles.push_back({x - rx, y - ry, x + rx, y + ry});
+            if (in.positions) {
+                // Keep only the current set. Reuse the node and its text while the item stays.
+                PointLabelPositions::key_type key{a.entity.index, a.entity.generation, a.item, a.text};
+                auto old = previous.extract(key);
+                if (old) position = &in.positions->insert(std::move(old)).position->second;
+                else position = &in.positions->emplace(std::move(key), -1).first->second;
+                b.preferred = *position;
+            }
+        }
+        positions.push_back(position);
         boxes.push_back(b);
         texts.push_back(a.text);
     }
@@ -119,7 +141,7 @@ void draw_scene_overlays(const SceneOverlayInput& in) {
             rings.push_back({boxes[i].anchor_x - ring - 1, boxes[i].anchor_y - ring - 1, boxes[i].anchor_x + ring + 1,
                              boxes[i].anchor_y + ring + 1});
     // The view's own texts are obstacles as the rings are, after them.
-    std::vector<LabelRect> obstacles = rings;
+    obstacles.insert(obstacles.end(), rings.begin(), rings.end());
     if (in.keep_clear) obstacles.insert(obstacles.end(), in.keep_clear->begin(), in.keep_clear->end());
     const std::vector<PlacedLabel>& placed = placed_for(boxes, panel, obstacles);
     const ImU32 accent = in.accent ? in.accent : in.ink;
@@ -134,6 +156,7 @@ void draw_scene_overlays(const SceneOverlayInput& in) {
     for (std::size_t i = 0; i < boxes.size() && i < placed.size(); ++i) {
         const LabelBox& b = boxes[i];
         const PlacedLabel& p = placed[i];
+        if (positions[i] && p.shown) *positions[i] = p.position;
         const std::string& text = texts[i];
         const std::string& full = (*in.labels)[i].text;
         if (text.empty()) continue;

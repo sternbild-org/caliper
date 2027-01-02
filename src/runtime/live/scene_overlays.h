@@ -9,6 +9,10 @@
 
 #include "runtime/scene/label_layout.h"   // LabelRect
 
+#include <cstdint>
+#include <map>
+#include <string>
+#include <tuple>
 #include <vector>
 
 namespace caliper_scene {
@@ -18,6 +22,10 @@ struct LabelAnchor;  // scene/labels.h
 namespace caliper_live_views {
 
 struct DrawnLabel;   // live_views_scene.h
+
+// A panel remembers the last free position of a point name. The entity index and
+// generation, row and text distinguish items even when depth sorting changes.
+using PointLabelPositions = std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint64_t, std::string>, int>;
 
 struct SceneOverlayInput {
     ImDrawList* draw = nullptr;
@@ -42,6 +50,7 @@ struct SceneOverlayInput {
     const std::vector<int>* priorities = nullptr;
     // The labels drawn, with their text boxes; filled when not null.
     std::vector<DrawnLabel>* drawn = nullptr;
+    PointLabelPositions* positions = nullptr;
 };
 
 void draw_scene_overlays(const SceneOverlayInput& input);

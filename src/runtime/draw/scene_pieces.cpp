@@ -806,14 +806,6 @@ void set_param(const cs::Piece& piece, std::vector<std::uint8_t>& packed, const 
         if (piece.params[i].name == name) std::memcpy(packed.data() + i * 4, &value, 4);
 }
 
-// The longest of the first n columns of m's rotation part, as the scene core scales a radius.
-double column_scale(const Mat4& m, int n) {
-    double s = 0;
-    for (int c = 0; c < n; ++c)
-        s = std::max(s, caliper_scene::length(caliper_scene::Vec3{m.at(0, c), m.at(1, c), m.at(2, c)}));
-    return s;
-}
-
 bool is_identity(const Mat4& m) {
     const Mat4 id;
     for (int i = 0; i < 16; ++i)
@@ -1273,8 +1265,7 @@ void ScenePieces::frame_of(Program& program, DrawRuntime& runtime, FrameInputs* 
         // Radii in scene units: the scale of the model-view, or in a camera's pixel space the
         // entity's scale over the focal length, and the projection's scales, as the scene core
         // gives its points program; f32 products in the original order are left to the piece.
-        const double s = pr->overlay ? (pr->through_fx > 0 ? column_scale(pr->model, 2) / pr->through_fx : 0.0)
-                                     : column_scale(vm, int(pr->dims));
+        const double s = caliper_scene::point_radius_scale(vm, int(pr->dims), pr->overlay, pr->through_fx);
         set_param(*pr->piece, in->params, "radius_scale", float(s));
         set_param(*pr->piece, in->params, "proj_x", float(std::fabs(cm_.proj.at(0, 0))));
         set_param(*pr->piece, in->params, "proj_y", float(std::fabs(cm_.proj.at(1, 1))));
