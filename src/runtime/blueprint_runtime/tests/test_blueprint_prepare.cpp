@@ -491,3 +491,13 @@ TEST_CASE("prepare: a UI tensor above the frame maximum has only raw data") {
     REQUIRE(large.ui.raw_sources.count("scores") == 1);
     CHECK(large.ui.raw_sources.at("scores").tensor.numel() == limit + 1);
 }
+
+TEST_CASE("a histogram without an axis label uses the stock example label") {
+    const auto kind = blueprint::Primitive::histogram;
+    const auto bp = one_panel(kTensor, R"(primitive = "histogram"
+bind = { values = "w" })");
+    const auto native = prep(bp, data({f32("values", "w", {2}, {1, 2})}, kind));
+    const auto example = stock_axes(kind, nullptr);
+    REQUIRE(example.axes);
+    CHECK(example.axes->y_label == native.y_label);
+}
