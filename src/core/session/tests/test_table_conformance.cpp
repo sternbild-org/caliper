@@ -218,6 +218,33 @@ TEST_CASE("the table refuses what the blueprint refuses where the schema subset 
     check_refused("layout.set", json{{"layout", {{"root", "n1"}, {"nodes", {node}}}}}, "args.layout.nodes[0].title");
 }
 
+TEST_CASE("the table and the blueprint reader take and refuse the same cameras of a scene panel") {
+    const json view{{"name", "front"}, {"target", {0, 0, 0}}, {"distance", 4}, {"azimuth", 30}, {"elevation", 15}};
+    const auto create = [](const json& views) {
+        return panel_args({{"scene", "live:model"}}, {{"views", views}}, "scene");
+    };
+    const auto patch = [](const json& views) {
+        return json{{"id", "p"}, {"patch", {{"options", {{"views", views}}}}}};
+    };
+    const json whole = json::array({view});
+    check_passes("panel.create", create(whole));
+    check_passes("panel.patch", patch(whole));
+    CHECK(blueprint::panel_from_json(create(whole)).ok());
+
+    const auto check_both_refuse = [&](const json& views, const std::string& at) {
+        CAPTURE(at);
+        check_refused("panel.create", create(views), "args.options.views" + at);
+        check_refused("panel.patch", patch(views), "args.patch.options.views" + at);
+        CHECK_FALSE(blueprint::panel_from_json(create(views)).ok());
+    };
+    check_both_refuse(json::array(), "");
+    for (const char* key : {"name", "target", "distance", "azimuth", "elevation"}) {
+        json partial = view;
+        partial.erase(key);
+        check_both_refuse(json::array({partial}), std::string("[0].") + key);
+    }
+}
+
 TEST_CASE("command_table.json carries the aligned schemas") {
     const json file = json::parse(session_test::read_text(std::string(CALIPER_TEST_SOURCE_ROOT) +
                                                           "/src/core/commands/command_table.json"));
