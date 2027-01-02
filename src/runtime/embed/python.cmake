@@ -1,7 +1,7 @@
 # The window and embed binding needs a host. The sender, live client
 # and producer can also ship in a process without a renderer.
 if(APPLE)
-    nanobind_add_module(_native NB_STATIC
+    nanobind_add_module(_native ${CALIPER_NANOBIND_LINKAGE}
         sdk/python/src/_native.mm
         sdk/python/src/dlpack_import.cpp
         sdk/python/src/shared_buffer.cpp
@@ -35,10 +35,10 @@ if(APPLE)
     # same process.
     target_link_options(_native PRIVATE "LINKER:-exported_symbol,_PyInit__native")
 
-    install(TARGETS _native LIBRARY DESTINATION caliper COMPONENT python)
+    install(TARGETS _native LIBRARY DESTINATION "${CALIPER_PYTHON_PACKAGE}" COMPONENT python)
 endif()
 
 # The viewer process ships inside the wheel as caliper/bin/caliper-viewer.
 if(TARGET caliper-viewer)
-    install(TARGETS caliper-viewer RUNTIME DESTINATION caliper/bin COMPONENT python)
+    install(TARGETS caliper-viewer RUNTIME DESTINATION "${CALIPER_PYTHON_PACKAGE}/bin" COMPONENT python)
 endif()

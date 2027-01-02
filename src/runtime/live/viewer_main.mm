@@ -71,6 +71,7 @@
 #include "protocol/base/process_alive_posix.h"
 #include "protocol/base/write_file.h"
 #include "protocol/env_gen.h"
+#include "protocol/base/log_level.h"
 #include "protocol/net/json.h"
 #include "protocol/net/ws.h"
 #include "compute/live/live_shm.h"
@@ -116,9 +117,9 @@ struct Options {
 static Options g_opt;
 
 static void viewer_log(void*, int level, const char* msg) {
-    static const char* kTag[] = {"debug", "info", "warn", "error"};
-    if (level < 1) return;
-    std::fprintf(stderr, "[caliper-viewer] %s: %s\n", kTag[(level >= 0 && level <= 3) ? level : 1], msg);
+    if (level < CALIPER_LOG_INFO) return;
+    std::fprintf(stderr, "[caliper-viewer] %s: %s\n",
+                 caliper_host::log_label(static_cast<uint32_t>(level)).name, msg);
 }
 
 static void rss_mb(double* rss, double* footprint) {

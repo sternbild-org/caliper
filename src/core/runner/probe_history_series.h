@@ -2,6 +2,7 @@
 // The functions use local data on the caller thread.
 #pragma once
 
+#include "core/runner/mnist.gen.h"
 #include "protocol/net/wire.h"
 
 #include <bitset>
@@ -22,7 +23,7 @@ struct ProbeHistoryColumn {
 
 // MNIST publishes one stamped series for each column of its probe matrix.
 inline std::optional<ProbeHistoryColumn> probe_history_column(std::string_view name) {
-    constexpr std::string_view prefix = "probe.class_separation.logits_history.";
+    constexpr std::string_view prefix = caliper_mnist::kProbeHistory;
     if (name.substr(0, prefix.size()) != prefix) return std::nullopt;
     name.remove_prefix(prefix.size());
     const auto dot = name.find('.');

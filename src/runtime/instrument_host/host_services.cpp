@@ -70,12 +70,11 @@ void log_impl(CaliperLogLevel given, const char* msg) {
         g_instrument_log_sink(g_instrument_log_userdata, level, msg ? msg : "");
         return;
     }
-    static const char* kTag[] = {"DEBUG", "INFO ", "WARN ", "ERROR"};
     std::time_t t = std::time(nullptr);
     const std::tm tm_buf = caliper::platform::local_time(t);
     char ts[16];
     std::strftime(ts, sizeof ts, "%H:%M:%S", &tm_buf);
-    std::fprintf(stderr, "[%s] [%s] %s\n", ts, kTag[level], msg ? msg : "");
+    std::fprintf(stderr, "[%s] [%s] %s\n", ts, log_label(level).column, msg ? msg : "");
 }
 const CaliperLogV1 kLog = {sizeof(CaliperLogV1), &log_impl};
 

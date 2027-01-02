@@ -3,14 +3,10 @@
 #include <cstdint>
 #include <set>
 #include <string>
-#include <caliper/services/log_v1.h>   // CaliperLogLevel (instrument log sink)
+
+#include "protocol/base/log_level.h"
 
 namespace caliper_host {
-
-// The level of a number from an instrument. A number outside 0 to 3 is CALIPER_LOG_INFO (caliper/services/log_v1.h).
-inline CaliperLogLevel log_level(uint32_t value) {
-    return value <= CALIPER_LOG_ERROR ? static_cast<CaliperLogLevel>(value) : CALIPER_LOG_INFO;
-}
 
 // Instrument log routing (the ledgered de-singletonization).
 // caliper.log.v1 was a process-wide stderr singleton. Install a sink and every
