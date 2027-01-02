@@ -714,7 +714,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     // a step is of a run that did not start or that is not attached.
     if (awaited.readout && awaited.readout->step) awaited.readout->step = std::max(*awaited.readout->step, cursor.latest);
     // An old run can itself have failed. Only this state describes the requested launch.
-    std::string load_state = awaited.requested ? "restart_failed" : std::move(awaited.state);
+    std::string load_state = awaited.requested ? PageFrame::kRestartFailed : std::move(awaited.state);
     m.str(load_state);
     m.str(awaited.failure);
     m.u64(awaited.readout ? 1 : 0);
