@@ -145,6 +145,10 @@ The function `stock_panel_input` in `blueprint_runtime.cpp` declares the propert
 
 The function `apply_panel_selection` reads the commands from `panel_series` and `panel_points`. Each command gives a range or a rectangle in plot coordinates, or clears the selection of the current panel.
 
+The panel host in `ui_piece_frame.cpp` supplies the Shift key, hover, click and button states for both plots. The series and points scripts read those states on the same frame.
+
+The table uses the column widths from `stock_panel_input` when available. The host measures the small header and up to 200 rows of values. It rounds the cell padding separately. If a width is absent or invalid, `panel_table` uses the regular header font and rounds the sum once.
+
 ## Old Stage Tables
 
 Library pieces replace the old `stage` array. A blueprint with a `[[stage]]` table opens without that stage. The report gives one `blueprint.stage_replaced` warning per table at `stage[<index>]`. Each message identifies the stage's kind, entity, and panel, and explains the replacement piece. The next save omits the stage and its review hash. Review hashes for programs stay in the blueprint.

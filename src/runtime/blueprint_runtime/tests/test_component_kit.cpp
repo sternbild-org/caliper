@@ -839,6 +839,104 @@ TEST_CASE("stock series and points return plot coordinates to the panel that own
     }
 }
 
+TEST_CASE("stock plots read the pointer properties supplied by the panel host") {
+    HeadlessUi ui;
+    caliper_ui::UiPanelHost host;
+    host.set_piece("pointer", "pointer", R"(
+        return { draw = function(ctx: UiContext)
+            cmd.run("kit.panel_selection", assert(ctx.props))
+        end }
+    )");
+    caliper_ui::UiFrameInput input;
+    input.panel_id = "pointer";
+    input.width = 640;
+    input.height = 200;
+    input.props = json::object();
+    json fields;
+    auto draw = [&] {
+        const auto output = host.draw({0, 0}, {640, 200}, input, caliper_host::component_ui_look({}), true);
+        REQUIRE_MESSAGE(output.error.ok(), output.error.message);
+        REQUIRE(output.commands.size() == 1);
+        fields = output.commands.front().args;
+    };
+    ui.frame(draw);
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(180, 80);
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    ui.frame(draw);
+    io.AddMouseButtonEvent(0, true);
+    ui.frame(draw);
+    // The host in ui_piece_frame.cpp owns the pointer and modifiers. Both
+    // shipped plots must read its four fields for a shift press.
+    REQUIRE(fields.size() == 4);
+    for (const auto& field : fields) CHECK(field == true);
+    for (auto kind : {blueprint::Primitive::series, blueprint::Primitive::points}) {
+        auto view = panel_view("plot", kind);
+        caliper_host::BlueprintSelection sel;
+        sel.kind = kind == blueprint::Primitive::series ? caliper_host::BlueprintSelection::Kind::range
+                                                       : caliper_host::BlueprintSelection::Kind::points;
+        sel.panel = view.data.id;
+        view.selection = &sel;
+        view.data.points.x = {0, 1};
+        view.data.points.y = {0, 1};
+        view.data.series.lines.emplace_back().name = "line";
+        view.data.series.lines.front().x = {0, 1};
+        view.data.series.lines.front().y = {0, 1};
+        caliper_host::BlueprintTextures textures;
+        ui.frame([&] {
+            auto panel = caliper_host::stock_panel_input(view, ImRect(0, 0, 640, 200), {}, textures, true);
+            REQUIRE(panel);
+            REQUIRE(panel->plot_selection);
+            auto& props = panel->frame.props;
+            props.erase("z_min");
+            props.erase("z_max");
+            props.update(fields);
+            PanelProbe(kind).draw(panel->frame);
+        });
+    }
+}
+
+TEST_CASE("the stock table keeps measured widths and measures a header only when its width is absent") {
+    struct ColumnProbe : caliper_ui::test::Backend {
+        float width = 0;
+        int headers = 0;
+
+        float text_width(std::string_view, bool mono) const override {
+            CHECK_FALSE(mono);
+            return 12;
+        }
+        void table_setup_column(std::string_view, float value) override {
+            ++headers;
+            width = value;
+        }
+    };
+    auto view = panel_view("table", blueprint::Primitive::table);
+    view.data.table.columns = {"A"};
+    view.data.table.cells = {{"a cell wider than its header"}};
+    HeadlessUi ui;
+    caliper_host::BlueprintTextures textures;
+    ui.frame([&] {
+        auto input = caliper_host::stock_panel_input(view, ImRect(0, 0, 640, 200), {}, textures, false);
+        REQUIRE(input);
+        const auto* piece = caliper_host::find_library_ui_component("panel_table");
+        REQUIRE(piece);
+        caliper_ui::UiVm vm;
+        REQUIRE(vm.load(piece->ui_source));
+        ColumnProbe columns;
+        auto& props = input->frame.props;
+        const auto measured = props.at("widths").at(0).get<float>();
+        REQUIRE(vm.frame(input->frame, columns).error.ok());
+        REQUIRE(columns.headers == 1);
+        CHECK(columns.width == measured);
+        props.erase("widths");
+        REQUIRE(vm.frame(input->frame, columns).error.ok());
+        REQUIRE(columns.headers == 2);
+        // panel_table uses the regular header width and one rounded sum.
+        CHECK(columns.width == std::round(12.0f * 1.25f + 28.0f));
+        CHECK(columns.width < measured);
+    });
+}
+
 TEST_SUITE("gpu") {
 TEST_CASE("component kit: blueprint.check validates slider_showcase and saved instruments blueprints") {
     caliper_host::BlueprintOffscreen* canvas = blueprint_test::canvas();
