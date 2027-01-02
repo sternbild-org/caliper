@@ -100,10 +100,10 @@ class PythonBuildInputs(unittest.TestCase):
             self.assertIn(f"{build}/{folder}", jobs, PYTHON)
 
     def test_viewer_lookup_uses_the_installed_executable(self):
-        viewer, directory = field(r"install\(TARGETS (\S+) RUNTIME DESTINATION (\S+)", read(HOST))
+        # The rule starts with the package folder, as a plain name or as a quoted CMake variable.
+        viewer, folder = field(r'install\(TARGETS (\S+) RUNTIME DESTINATION "?[^/\s]+/([^"\s]+)', read(HOST))
         package, = self.wheel["wheel"]["packages"]
-        folder = Path(directory).relative_to(Path(package).name)
-        self.assertIn(f'Path(__file__).parent / "{folder.as_posix()}" / "{viewer}"', read(f"{package}/live.py"), HOST)
+        self.assertIn(f'Path(__file__).parent / "{folder}" / "{viewer}"', read(f"{package}/live.py"), HOST)
 
     def test_source_distribution_has_the_tables_that_cmake_installs(self):
         sources = re.findall(r"install\(FILES\s+\$\{CMAKE_SOURCE_DIR\}/(\S+)", read(PYTHON))
