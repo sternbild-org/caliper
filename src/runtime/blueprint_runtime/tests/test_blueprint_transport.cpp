@@ -4,6 +4,12 @@
 
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 
+#include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/blueprint_runtime/control_props.h"
+#include "runtime/interface_engine/ui_vm.h"
+#include "support/interface_engine/test_backend.h"
+
+#include <core/commands/command_table.h>
 #include <core/session/events.h>
 #include <core/session/history.h>
 #include <core/session/values.h>
@@ -12,6 +18,8 @@
 #include "implot.h"
 
 #include <functional>
+#include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -115,6 +123,53 @@ struct Ui {
 const ImRect kRow(0, 10, 700, 40);   // the buttons are 30 high: "<" is x 0 to 30
 
 }  // namespace
+
+TEST_CASE("blueprint transport: the cursor supplies the default speed of the control and its menu") {
+    State state;
+    const double speed = cb::CursorState{}.speed;
+    CHECK(state.history.cursor().speed == speed);
+    CHECK(caliper_ui::UiCursorInfo{}.speed == speed);
+    auto cursor = state.history.cursor();
+    cursor.speed = std::numeric_limits<double>::quiet_NaN();
+    const auto props = caliper_host::stock::transport_props(state.blueprint.controls.front(), true, cursor, true, true, false);
+    CHECK(props.at("speed") == speed);
+
+    // A held cursor exposes the speed menu. Omit speed to exercise the
+    // standalone value in the pinned script.
+    struct Menu : caliper_ui::test::Backend {
+        std::string label;
+        std::pair<int, bool> combo(std::string_view, int current, const std::vector<std::string>& items) override {
+            label = items.at(static_cast<std::size_t>(current - 1));
+            return {current, false};
+        }
+    } menu;
+    const auto* piece = caliper_host::find_library_ui_component("control_transport");
+    REQUIRE(piece);
+    caliper_ui::UiVm vm;
+    REQUIRE(vm.load(piece->ui_source));
+    caliper_ui::UiFrameInput input;
+    input.width = kRow.GetWidth();
+    input.height = kRow.GetHeight();
+    input.props = {{"live", false}};
+    const auto result = vm.frame(input, menu);
+    REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+    std::ostringstream expected;
+    expected << speed << "/s";
+    CHECK(menu.label == expected.str());
+}
+
+TEST_CASE("blueprint transport: both command descriptions give the cursor speed at open") {
+    std::ostringstream expected;
+    expected << "transport: the play speed at open, in steps per second; " << cb::CursorState{}.speed << " when absent.";
+    for (const std::string name : {"control.create", "control.patch"}) {
+        const auto* command = cb::find_command_descriptor(name);
+        REQUIRE(command);
+        const auto& fields = command->args.at("properties");
+        const auto& options = name == "control.create" ? fields : fields.at("patch").at("properties");
+        const auto& speed = options.at("options").at("properties").at("speed");
+        CHECK(speed.at("description") == expected.str());
+    }
+}
 
 TEST_CASE("blueprint transport: the buttons hold, step, play and go live, and each move adds one cursor event") {
     State s;
