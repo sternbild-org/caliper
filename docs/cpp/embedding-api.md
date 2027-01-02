@@ -341,9 +341,9 @@ The declared default precedes preset overrides and dependency checks.
 |---|---|---|
 | `CALIPER_WITH_TORCH` | `ON` | `OFF` skips the LibTorch download, `find_package(Torch)`, the MNIST instrument, Torch tests, and the MSVC copy of Torch DLLs. No binary carries a LibTorch rpath. |
 | `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and, with LibTorch, `examples/mnist` in the core build. Each also builds separately against the installed Caliper SDK. |
-| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer. The wheel path is `caliper/bin/caliper-viewer`. |
+| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer on macOS. The wheel ships it as `caliper/bin/caliper-viewer`. |
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds the example host in `examples/embed_host`. |
-| `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio` and `_producer`. The view extension is `_native`. |
+| `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio`, `_producer` and, on macOS, `_native`. |
 <!-- END checked build embed options -->
 
 The builder has a platform-specific default.
