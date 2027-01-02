@@ -36,6 +36,26 @@ class HostServices(unittest.TestCase):
             else:
                 install.assert_not_called()
 
+    def test_an_action_outside_python_keeps_the_host_signal_policy(self):
+        terminate = Mock()
+        server = Mock(_ended=_platform.drain_event())
+        for foreign in (signal.SIGTERM, signal.SIGINT):
+            actions = {signal.SIGTERM: signal.SIG_DFL, foreign: None}
+            with (
+                self.subTest(foreign=foreign),
+                patch.object(signal, "getsignal", actions.get),
+                patch.object(signal, "signal") as install,
+                patch.object(signal, "set_wakeup_fd") as exchange,
+            ):
+                _platform.update_sigterm(lambda: True, terminate)
+                if os.name == "posix" and foreign == signal.SIGINT:
+                    install.assert_called_once_with(signal.SIGTERM, terminate)
+                    actions[signal.SIGTERM] = terminate
+                    install.reset_mock()
+                with _platform.drain_signals(server, terminate):
+                    install.assert_not_called()
+                exchange.assert_not_called()
+
     def test_peak_resident_memory_in_bytes(self):
         peak_resident_bytes = _platform.peak_resident_reader()
         if sys.platform == "win32":

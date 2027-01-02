@@ -5,6 +5,7 @@
 #include "cli/cli_build.h"
 
 namespace caliper_host {
+bool prepare_tool_processes() { return true; }
 bool input_is_terminal() { return ::_isatty(::_fileno(stdin)) != 0; }
 
 // Windows checks a program by its executable suffix. There is no POSIX execute bit.

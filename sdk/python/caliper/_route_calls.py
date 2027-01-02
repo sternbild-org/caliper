@@ -119,8 +119,11 @@ def close() -> None:
     """Close every route: the window, the offscreen canvas and the session.
 
     The next view call opens a new session. The call also runs at interpreter exit.
-    On POSIX, a route on the main thread installs a SIGTERM handler if the script uses
-    the default action. SIGTERM requests shutdown and exits through this cleanup.
+    On POSIX, Caliper Py installs its SIGTERM handler if the main thread
+    opens a route with the default SIGTERM action. During a network drain
+    on that thread, SIGTERM closes the routes and gives status 143.
+    A handler of the script for SIGTERM or SIGINT, or an active event loop,
+    prevents the wait for stop signals. Handlers for other signals can still run.
     """
     with LOCK:
         w, s, extras = _ROUTES.release()

@@ -13,6 +13,9 @@
 #include <set>
 
 namespace caliper_host {
+// Caliper CLI calls this once before it starts threads or children.
+// If the process cannot keep child status, the command must fail at startup.
+bool prepare_tool_processes();
 bool is_program(const std::filesystem::path& file);
 std::string program_name(const char* command);
 void locate_package_cli(SetupEnvironmentState& state, const std::string& override_home_dir);
