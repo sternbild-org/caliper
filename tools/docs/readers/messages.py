@@ -1,6 +1,6 @@
 """Read Caliper Net constants and the keys declared by Caliper Py messages.
 
-One Command Path item 14, Checked Input, supplies the missing message
+Checked Input of One Command Path supplies the missing message
 declarations. Field names do not establish when the sender includes a key.
 """
 

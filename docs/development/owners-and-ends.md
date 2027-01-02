@@ -2,7 +2,7 @@
 
 This page lists each thing in Caliper that lives for a time and then ends: each session, job, worker, run, stream, connection, child process and GPU object. For each thing it gives the owner, the statement that ends it, and each place where a side still concludes the end from a loss or from time. [State Changes and Threads](code-conventions.md#state-changes-and-threads) in Code Conventions gives the rule, and [Data Flow and Threads](data-flow-and-threads.md) gives the work of each thread.
 
-The last column of each table is the remaining work of the plan item Teardown and Stated Ends. A row is complete when that column says None. The page keeps the rows and loses that column when each row is complete.
+The last column of each table is the remaining work of Teardown and Stated Ends. [One Command Path](../roadmap/plan.md#one-command-path) holds this work as its parts Close Sequence and Stated Ends. A row is complete when that column says None. The page keeps the rows and loses that column when each row is complete.
 
 ## End Rule
 
