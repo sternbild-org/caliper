@@ -56,6 +56,11 @@ from ._controls_selection import (
     _view_dims,
 )
 from ._controls_types import (
+    AFTER_DATA,
+    LOG_SCALE,
+    NO_BOUND,
+    NO_CHOICES,
+    NO_HELP,
     CAPABILITIES,
     CAP_CONTROLS,
     CAP_SELECTION,
@@ -623,8 +628,8 @@ class Controls(_SelectionMixin, _InterventionsMixin):
             self._publish()
         return True
 
-    def param(self, name, value, *, min=None, max=None, log=False, choices=None,
-              help=None) -> Param:
+    def param(self, name, value, *, min=NO_BOUND, max=NO_BOUND, log=LOG_SCALE,
+              choices=NO_CHOICES, help=NO_HELP) -> Param:
         spec = _param_spec(name, value, min, max, log, choices, help)
         with self.lock:
             old = self.params.get(name)
@@ -678,7 +683,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         self._publish()
         return True
 
-    def action(self, name, fn, *, help=None) -> Action:
+    def action(self, name, fn, *, help=NO_HELP) -> Action:
         _check_name(name, "action")
         if not callable(fn):
             raise TypeError("caliper.action() takes a callable")
@@ -937,7 +942,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                     for sp in self.spaces.values() if sp._selection]
         return out, rev
 
-    def _publish(self, after_data: bool = False) -> None:
+    def _publish(self, after_data: bool = AFTER_DATA) -> None:
         if not self.routes:
             return
         w = _w()

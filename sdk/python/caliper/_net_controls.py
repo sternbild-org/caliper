@@ -51,6 +51,7 @@ from dataclasses import dataclass
 
 from . import _controls, _interpret_protocol, _net_programs, _wire
 from ._codes_gen import INTERPRET_UNSUPPORTED
+from ._controls_types import AFTER_DATA, NO_AXES
 from ._net import _eval_view_error
 
 __all__ = ["ControlsPort", "capabilities"]
@@ -152,7 +153,7 @@ class ControlsPort:
             self.route.ctl._publish()
 
     # -- what caliper._controls calls (any thread) ---------------------------------------
-    def broadcast_controls(self, meta, after_data: bool = False, points_rev=None) -> None:
+    def broadcast_controls(self, meta, after_data: bool = AFTER_DATA, points_rev=None) -> None:
         with self._lock:
             self._controls_rev += 1
             publication = (meta, points_rev, self._controls_rev)
@@ -177,7 +178,7 @@ class ControlsPort:
                 self._controls = publication
         self._kick()
 
-    def broadcast(self, type_, meta, after_data: bool = False) -> None:
+    def broadcast(self, type_, meta, after_data: bool = AFTER_DATA) -> None:
         if int(type_) == _wire.MsgType.CONTROLS:
             self.broadcast_controls(meta, after_data=after_data, points_rev=None)
             return
@@ -341,7 +342,7 @@ class ControlsPort:
 
     def on_select(self, link, msg: _wire.Event) -> None:
         """A select EVENT from ``link`` (it also goes to Python's handlers)."""
-        axes = None
+        axes = NO_AXES
         d = msg.detail
         if msg.sub is not None and "space" not in d and ("indices" in d or "rows" in d
                                                           or "cols" in d):
