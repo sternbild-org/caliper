@@ -26,6 +26,7 @@
 #include "runtime/blueprint_runtime/blueprint_entities.h"
 #include "runtime/scene/label_layout.h"   // fit_with_ellipsis
 #include "runtime/draw/draw_host.h"
+#include "core/load_stage.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/view_loading.h"
@@ -5206,7 +5207,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     p.detail = refused_msg;
                 } else {
                     p.stage = scene_compiled ? "rendering" : "waiting";
-                    p.label = scene_compiled ? "Rendering first frame" : "Waiting for panel data";
+                    p.label = scene_compiled ? caliper::kRenderingFirstFrame : "Waiting for panel data";
                 }
                 e.view.progress = std::move(p);
             }
