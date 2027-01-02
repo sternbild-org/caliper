@@ -6,6 +6,7 @@
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_pick_value.h"
+#include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include "lua.h"
@@ -155,7 +156,7 @@ const std::uint32_t* read_image_options(
             const char* ks = lua_tolstring(state, -1, &klen);
             if (klen > limits::kInputTextBytesMax) {
                 lua_pop(state, 1);
-                luaL_error(state, "%s option 'key_space' exceeds maximum byte length", fn_name);
+                input_text_too_long(state, lua_pushfstring(state, "%s option 'key_space'", fn_name));
             }
             opts.key_space.assign(ks, klen);
         }
@@ -208,16 +209,9 @@ DecodedUiImage parse_and_rasterize_ui_image(
     int opts_idx = first_arg + 1;
     bool pushed_values = false;
 
-    auto check_pos_dim = [&](double d, const char* dim_name) -> int {
-        constexpr double kMaxInt = static_cast<double>(std::numeric_limits<int>::max());
-        if (!std::isfinite(d) || std::floor(d) != d || d < 1.0 || d > kMaxInt)
-            luaL_error(state, "%s %s must be a positive integer", fn_name, dim_name);
-        return static_cast<int>(d);
-    };
-
     if (lua_type(state, first_arg + 1) == LUA_TNUMBER) {
-        img_w = check_pos_dim(luaL_checknumber(state, first_arg + 1), "width");
-        img_h = check_pos_dim(luaL_checknumber(state, first_arg + 2), "height");
+        img_w = check_positive_dimension(state, luaL_checknumber(state, first_arg + 1), fn_name, "width");
+        img_h = check_positive_dimension(state, luaL_checknumber(state, first_arg + 2), fn_name, "height");
         channels = 1;
         chw = false;
         values_idx = arg_table;
@@ -236,17 +230,7 @@ DecodedUiImage parse_and_rasterize_ui_image(
             luaL_error(state, "%s tensor shape must be 2-D or 3-D", fn_name);
         }
         int dims[3] = {0, 0, 0};
-        for (int i = 0; i < ndim; ++i) {
-            lua_rawgeti(state, shape_idx, i + 1);
-            int isnum = 0;
-            const double dv = lua_tonumberx(state, -1, &isnum);
-            lua_pop(state, 1);
-            if (!isnum) {
-                lua_pop(state, 1);
-                luaL_error(state, "%s tensor shape dimension %d must be a positive integer", fn_name, i + 1);
-            }
-            dims[i] = check_pos_dim(dv, "shape dimension");
-        }
+        read_shape_dimensions(state, shape_idx, ndim, dims, fn_name, "shape dimension");
         lua_pop(state, 1);
 
         if (ndim == 2) {
@@ -331,7 +315,8 @@ DecodedUiImage parse_and_rasterize_ui_image(
         const double v = lua_tonumberx(state, -1, &isnum);
         lua_pop(state, 1);
         if (!isnum)
-            luaL_error(state, "%s values element %d must be a number", fn_name, static_cast<int>(i) + 1);
+            luaL_error(state, kNumberElementFormat, lua_pushfstring(state, "%s values", fn_name),
+                       static_cast<int>(i) + 1);
         if (!std::isfinite(v))
             image_has_nonfinite = true;
         raw[i] = v;

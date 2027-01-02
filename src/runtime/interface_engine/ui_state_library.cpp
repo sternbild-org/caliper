@@ -4,6 +4,7 @@
 #include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_limits.h"
 #include "runtime/interface_engine/ui_luau_value.h"
+#include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include "lualib.h"
@@ -87,7 +88,7 @@ int UiStateLibrary::l_state_set(lua_State* state) {
         std::size_t slen = 0;
         const char* s = lua_tolstring(state, 2, &slen);
         if (slen > limits::kInputTextBytesMax)
-            luaL_error(state, "state string exceeds maximum byte length");
+            input_text_too_long(state, "state string");
         value = std::string(s, slen);
     } else if (t == LUA_TTABLE) {
         const int n = lua_objlen(state, 2);
@@ -108,7 +109,7 @@ int UiStateLibrary::l_state_set(lua_State* state) {
                 const char* s = lua_tolstring(state, -1, &slen);
                 if (slen > limits::kInputTextBytesMax) {
                     lua_pop(state, 1);
-                    luaL_error(state, "state array string exceeds maximum byte length");
+                    input_text_too_long(state, "state array string");
                 }
                 arr.push_back(std::string(s, slen));
                 lua_pop(state, 1);

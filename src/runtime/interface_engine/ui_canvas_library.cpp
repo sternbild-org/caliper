@@ -35,7 +35,7 @@ UiMarkKey check_mark_key_at(lua_State* state, int idx, const char* what) {
         std::size_t klen = 0;
         const char* ks = lua_tolstring(state, abs_idx, &klen);
         if (klen > limits::kInputTextBytesMax)
-            luaL_error(state, "%s string exceeds maximum byte length", what);
+            input_text_too_long(state, lua_pushfstring(state, "%s string", what));
         return UiMarkKey::from_string(std::string(ks, klen));
     }
     luaL_error(state, "%s must be a finite number or string", what);
@@ -59,7 +59,7 @@ void read_opt_key_space_field(
         const char* s = lua_tolstring(state, -1, &slen);
         if (slen > limits::kInputTextBytesMax) {
             lua_pop(state, 1);
-            luaL_error(state, "%s exceeds maximum byte length", what);
+            input_text_too_long(state, what);
         }
         out = std::string(s, slen);
     }
@@ -2340,7 +2340,7 @@ int l_canvas_drag(lua_State* state) {
     std::size_t id_len = 0;
     const char* id_raw = luaL_checklstring(state, 1, &id_len);
     if (id_len == 0 || id_len > limits::kInputTextBytesMax)
-        luaL_error(state, "canvas.drag id must be a non-empty string within length limits");
+        luaL_error(state, "%s", input_key_range(state, "canvas.drag", "id"));
     const std::string_view id_sv(id_raw, id_len);
 
     const double x = check_finite_number(state, 2, "canvas.drag x");
@@ -2644,7 +2644,7 @@ int l_canvas_brush(lua_State* state) {
     std::size_t id_len = 0;
     const char* id_raw = luaL_checklstring(state, 1, &id_len);
     if (id_len == 0 || id_len > limits::kInputTextBytesMax)
-        luaL_error(state, "canvas.brush id must be a non-empty string within length limits");
+        luaL_error(state, "%s", input_key_range(state, "canvas.brush", "id"));
 
     const UiRegionOptions opts = parse_region_opts(state, self, 2, "BrushOpts");
     const std::string scope_key = self->draw.scope_key();
@@ -2674,7 +2674,7 @@ int l_canvas_lasso(lua_State* state) {
     std::size_t id_len = 0;
     const char* id_raw = luaL_checklstring(state, 1, &id_len);
     if (id_len == 0 || id_len > limits::kInputTextBytesMax)
-        luaL_error(state, "canvas.lasso id must be a non-empty string within length limits");
+        luaL_error(state, "%s", input_key_range(state, "canvas.lasso", "id"));
 
     const UiRegionOptions opts = parse_region_opts(state, self, 2, "LassoOpts");
     const std::string scope_key = self->draw.scope_key();
