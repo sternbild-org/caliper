@@ -1,6 +1,6 @@
 """Process and file services on POSIX hosts."""
 import os
-import select
+import selectors
 import signal
 import socket
 import threading
@@ -74,18 +74,22 @@ class DrainEvent(threading.Event):
             return super().wait()
         reader, host, abort, stopped = self._signals
         done, writer = socket.socketpair()
-        with done, writer:
+        # Like multiprocessing.connection.wait, use poll to avoid the
+        # descriptor limit of the fd_set that select uses.
+        with done, writer, selectors.PollSelector() as poll:
+            poll.register(reader, selectors.EVENT_READ)
+            poll.register(done, selectors.EVENT_READ)
             with self._lock:
                 if self.is_set():
                     return
                 self._writer = writer
             try:
                 while not self.is_set():
-                    ready, _, _ = select.select([reader, done], [], [])
-                    if reader in ready:
-                        _forward(reader, host)
-                        if stopped():
-                            abort()
+                    for key, _ in poll.select():
+                        if key.fileobj is reader:
+                            _forward(reader, host)
+                            if stopped():
+                                abort()
             finally:
                 with self._lock:
                     self._writer = None

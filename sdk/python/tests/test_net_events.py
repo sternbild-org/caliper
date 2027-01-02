@@ -620,7 +620,7 @@ def test_sigterm_at_exit_finishes_cleanup_and_sets_the_status(mode, tmp_path, or
 # use this handoff before they finish a close. A normal end cannot wake the
 # main thread in place of the signal.
 DRAIN = r"""
-import atexit, contextlib, io, os, select, signal, sys, threading
+import atexit, contextlib, io, os, selectors, signal, sys, threading
 import caliper
 
 where, name, order = sys.argv[1:]
@@ -628,6 +628,17 @@ stop = getattr(signal, name)
 with contextlib.redirect_stdout(io.StringIO()):
     server = caliper.serve(port=0)
 assert hasattr(server, "nio") == (os.environ["CALIPER_NETIO"] == "1")
+
+if order == "high":
+    import resource
+    # select() has a 1024-bit fd_set. Reserve the next four descriptors
+    # for the signal and completion socket pairs.
+    size = 1024
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft != resource.RLIM_INFINITY and soft < size + 4:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (size + 4, hard))
+    while os.open(os.devnull, os.O_RDONLY) < size - 1:
+        pass
 
 if where == "output":
     @atexit.register
@@ -656,6 +667,13 @@ def deliver():
 
 def wait():
     del server._ended.wait
+    if order == "high":
+        signal.raise_signal(stop)
+        try:
+            server._ended.wait()
+        finally:
+            release.set()  # Let the sender end if the system wait raises.
+        return
     # Model the interpreter lock release. The OS writes the real signal
     # byte now, but Python cannot run its action until the system wait wakes.
     action = signal.signal(stop, lambda signum, frame: pending.append((action, signum, frame)))
@@ -664,7 +682,7 @@ def wait():
     server._ended.wait()
     deliver()
 
-def readable(*args, original=select.select):
+def readable(*args, original=selectors.PollSelector.select):
     ready = original(*args)
     if threading.current_thread() is threading.main_thread():
         deliver()
@@ -682,7 +700,7 @@ def lock_wait(event, *args, original=threading.Event.wait):
 
 server._handed_over, server._request_abort = handoff, abort
 server._ended.wait = wait
-select.select, threading.Event.wait = readable, lock_wait
+selectors.PollSelector.select, threading.Event.wait = readable, lock_wait
 if where == "close":
     try:
         caliper.close()
@@ -708,6 +726,15 @@ def test_signal_wakes_the_drain_before_the_sender_ends(mode, tmp_path, where, st
     expected = "abort\nclosed\n" if where == "close" else "abort\n"
     assert (out.returncode, out.stdout) == (status, expected), out.stderr
     assert ("KeyboardInterrupt" in out.stderr) == (stop == "SIGINT"), out.stderr
+
+
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
+def test_sigterm_aborts_the_drain_above_the_select_limit(mode, tmp_path):
+    out = subprocess.run(
+        [sys.executable, "-c", DRAIN, "close", "SIGTERM", "high"], text=True, capture_output=True,
+        env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent)),
+    )
+    assert (out.returncode, out.stdout) == (128 + signal.SIGTERM, "abort\nclosed\n"), out.stderr
 
 
 @pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
