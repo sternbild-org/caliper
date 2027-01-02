@@ -177,6 +177,8 @@ Caliper Py resolves a tensor in `caliper/_device.py`. The module reads the DLPac
 
 [Module Map](module-map.md) lists the eight source folders and their targets. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/js/`, `sdk/cpp/` and `sdk/c/`. Caliper Web and the WebAssembly project use `web/`. Each file in `tools/` sits in a purpose folder, with no loose file at its root.
 
+Caliper Py ships [metadata schemas](code-conventions.md#generated-files-and-manual-mirrors) for Caliper Net. The [wire tests](testing.md#wire-golden-frames) compare the encoder output with these schemas. Each codec still checks its own inputs.
+
 Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#copy-counters-and-frame-statistics) through the embed C interface. It needs no renderer header.
 
 The `cli` build compiles the subcommands and template once. The app and the command tests link `caliper_cli`.

@@ -1,0 +1,432 @@
+# Caliper Net JSON metadata. Each text uses the command schema vocabulary.
+# Caliper Py ships these definitions in _wire_messages.gen.json. Each message
+# uses its name from MsgType as the key in $defs. Shared definitions use lowercase.
+# Version 3 peers ignore unknown metadata keys. Objects stay open unless the
+# protocol specifies an exact set of keys. A null value needs its own alternative.
+# The frame header and sections belong to sdk/c/include/caliper/live_net.h.
+# A UTF-8 byte limit is not a JSON Schema character limit.
+
+[defs]
+# Preserve untyped values where a codec passes a nested object through or ignores it.
+non_object = '{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"array"},{"type":"null"}]}'
+optional_string = '{"anyOf":[{"type":"string"},{"type":"null"}]}'
+optional_integer = '{"anyOf":[{"type":"integer"},{"type":"null"}]}'
+optional_number = '{"anyOf":[{"type":"number"},{"type":"null"}]}'
+optional_boolean = '{"anyOf":[{"type":"boolean"},{"type":"null"}]}'
+strings = '{"type":"array","items":{"type":"string"}}'
+session_id = '{"type":"string","pattern":"^[A-Za-z0-9._-]+$","maxLength":${limits.wire_session_id_max}}'
+session = '{"anyOf":[{"$ref":"#/$defs/session_id"},{"type":"null"}]}'
+identity = '''
+{"type":"object","required":["id","script","pid","start_unix_ms"],"properties":{
+  "id":{"$ref":"#/$defs/session_id"},"script":{"type":"string"},
+  "pid":{"type":"integer"},"start_unix_ms":{"type":"integer"}
+}}'''
+nonce = '{"type":"object","required":["nonce"],"properties":{"nonce":{"type":"integer"}}}'
+error = '''
+{"type":"object","required":["code"],"properties":{
+  "code":{"type":"string"},"message":{"$ref":"#/$defs/optional_string"}
+}}'''
+
+# The producer resolves a data view after the message decoder accepts the object.
+data_view = '''
+{"type":"object","properties":{
+  "source":{},"index":{},"reduce":{},"tile":{},
+  "budget":{"anyOf":[{"type":"object","properties":{
+    "max_extent":{},"max_points":{},"max_backfill":{},"pool":{},"max_items":{},"max_vertices":{}
+  }},{"$ref":"#/$defs/non_object"}]},
+  "entities":{"anyOf":[{"type":"object","properties":{"include":{},"exclude":{}}},{"$ref":"#/$defs/non_object"}]}
+}}'''
+optional_view = '{"anyOf":[{"$ref":"#/$defs/data_view"},{"type":"null"}]}'
+source = '''
+{"type":"object","required":["name","dims"],"properties":{
+  "name":{"type":"string"},"dtype":{},
+  "dims":{"type":"array","items":{"type":"object","required":["name","size"],"properties":{
+    "name":{"type":"string"},"size":{"type":"integer"},"items":{"$ref":"#/$defs/optional_string"}
+  }}}
+}}'''
+view = '''
+{"type":"object","required":["id","name","kind","sources"],"properties":{
+  "id":{"type":"integer"},"name":{"type":"string"},"kind":{"type":"integer"},
+  "sources":{"type":"array","items":{"$ref":"#/$defs/source"}},
+  "default":{"$ref":"#/$defs/optional_view"},"items":{"$ref":"#/$defs/optional_string"},
+  "sample_rate":{"$ref":"#/$defs/optional_integer"},
+  "recorded":{"anyOf":[{"type":"array","maxItems":${limits.wire_max_recorded},
+    "items":{"$ref":"#/$defs/data_view"}},{"type":"null"}]},
+  "scene":{"anyOf":[{"type":"object","properties":{
+    "space":{},"up":{},"units":{},"view_camera":{"anyOf":[{"type":"object","properties":{
+      "target":{},"distance":{},"azimuth":{},"elevation":{}
+    }},{"$ref":"#/$defs/non_object"}]}
+  }},{"$ref":"#/$defs/non_object"}]}
+}}'''
+axes = '''
+{"anyOf":[{"type":"array","items":{"anyOf":[{"type":"object","properties":{
+  "dim":{},"start":{},"step":{},"count":{},"size":{}
+}},{"$ref":"#/$defs/non_object"}]}},{"type":"null"}]}'''
+stats = '''
+{"anyOf":[{"type":"array","maxItems":${limits.wire_max_stats},
+  "items":{"$ref":"#/$defs/optional_number"}},{"type":"null"}]}'''
+indices = '{"type":"array","maxItems":${limits.wire_max_event_indices},"items":{"type":"integer"}}'
+detail = '''
+{"type":"object","properties":{
+  "row":{},"col":{},"rows":{},"cols":{},"tile":{},"value":{},"index":{},"row_id":{},
+  "indices":{"anyOf":[{"$ref":"#/$defs/indices"},{"type":"null"}]},
+  "row_ids":{"anyOf":[{"$ref":"#/$defs/indices"},{"type":"null"}]},
+  "step":{},"steps":{},"bin":{},"lo":{},"hi":{},"count":{},"range":{},
+  "truncated":{},"space":{},"items":{}
+}}'''
+details = '''
+{"type":"object","required":["fields","items","values"],"properties":{
+  "fields":{"type":"array","items":{"type":"string"},"maxItems":${limits.wire_max_detail_fields}},
+  "items":{"type":"array","maxItems":${limits.wire_max_detail_items},"items":{"type":"integer"}},
+  "values":{"type":"array","maxItems":${limits.wire_max_detail_items},
+    "items":{"type":"array","maxItems":${limits.wire_max_detail_fields},
+      "items":{"anyOf":[{"type":"number"},{"type":"boolean"},{"type":"string"},{"type":"null"}]}}}
+}}'''
+op = '{"type":"string","enum":["pause","resume","step","set","run","intervene","interpret"]}'
+value = '{"anyOf":[{"type":"number"},{"type":"boolean"},{"type":"string"},{"type":"null"}]}'
+intervene = '''
+{"type":"object","additionalProperties":false,"properties":{
+  "set":{"anyOf":[{"type":"object","required":["point"],"additionalProperties":false,"properties":{
+    "point":{"type":"string"},"op":{"$ref":"#/$defs/optional_string"},"kind":{},
+    "vector":{},"coefficient":{},"positions":{},"feature":{},"multiplier":{},"dictionary":{},
+    "value":{},"source_prompt":{},"source_position":{},
+    "from_step":{"$ref":"#/$defs/optional_integer"},"until_step":{"$ref":"#/$defs/optional_integer"}
+  }},{"type":"null"}]},
+  "clear":{"$ref":"#/$defs/optional_string"},"clear_all":{"$ref":"#/$defs/optional_boolean"}
+}}'''
+interpretation_params = '''
+{"type":"object","additionalProperties":false,"properties":{
+  "clean_prompt":{},"corrupted_prompt":{},"metric":{},"layer":{},"feature":{},"node":{},"limit":{},
+  "prompt":{},"max_targets":{},"max_nodes":{},"max_edges":{},"max_n_logits":{},
+  "desired_logit_prob":{},"node_threshold":{},"edge_threshold":{},"batch_size":{},"update_interval":{},
+  "node_offset":{},"node_limit":{},"edge_offset":{},"edge_limit":{},
+  "shape":{},"data_b64":{},"section":{},"reply":{},"tag":{},"expand":{},"key":{},"eval_id":{},"parent_eval_id":{}
+}}'''
+interpretation = '''
+{"type":"object","additionalProperties":false,"required":["version","method","params"],"properties":{
+  "version":{"type":"integer"},"method":{"type":"string"},"params":{"$ref":"#/$defs/interpretation_params"}
+}}'''
+
+# Caliper Net 3.2 timelines, recordings and scenes.
+timeline_name = '{"type":"string","pattern":"^[A-Za-z0-9._-]+$","maxLength":${limits.wire_name_max}}'
+timeline_kind = '{"type":"string","enum":["sequence","time"]}'
+stamp = '{"type":"string","pattern":"^-?[0-9]+$","maxLength":${limits.wire_stamp_text_max}}'
+range = '{"type":"array","items":{"$ref":"#/$defs/stamp"}}'
+loop = '{"anyOf":[{"$ref":"#/$defs/range"},{"type":"null"}]}'
+speed = '''
+{"anyOf":[{"type":"number","minimum":${limits.wire_min_speed},"maximum":${limits.wire_max_speed}},
+  {"type":"null"}]}'''
+pace = '{"anyOf":[{"type":"string","enum":["recorded","even"]},{"type":"null"}]}'
+recording = '''
+{"type":"object","required":["id","title","script","bytes","items","complete","timelines"],"properties":{
+  "id":{"$ref":"#/$defs/session_id"},"title":{"type":"string"},"script":{"type":"string"},
+  "bytes":{"type":"integer"},"items":{"type":"integer"},"complete":{"type":"boolean"},
+  "created_unix_ms":{"$ref":"#/$defs/optional_integer"},"ended_unix_ms":{"$ref":"#/$defs/optional_integer"},
+  "timelines":{"type":"array","maxItems":${limits.wire_max_timelines},"items":{
+    "type":"object","required":["name","kind","min","max"],"properties":{
+      "name":{"$ref":"#/$defs/timeline_name"},"kind":{"$ref":"#/$defs/timeline_kind"},
+      "epoch":{"$ref":"#/$defs/optional_boolean"},"min":{"$ref":"#/$defs/stamp"},"max":{"$ref":"#/$defs/stamp"}
+    }
+  }}
+}}'''
+color = '{"type":"array","items":{"type":"integer"}}'
+counts = '{"type":"object","additionalProperties":{"type":"integer"}}'
+split_update = '''
+{"type":"object","required":["update","pieces","piece","first"],"properties":{
+  "update":{"type":"integer"},"pieces":{"type":"integer","maximum":${limits.wire_max_pieces}},
+  "piece":{"type":"integer"},"first":{"$ref":"#/$defs/counts"},
+  "rows":{"anyOf":[{"$ref":"#/$defs/counts"},{"type":"null"}]}
+}}'''
+piece_name = '{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":${limits.wire_piece_name_max}}'
+piece_version = '{"type":"integer","maximum":${limits.wire_piece_version_max}}'
+piece_source = '{"anyOf":[{"type":"string","enum":["library","workspace","inline"]},{"type":"null"}]}'
+
+# Program declarations and results. A tensor output has exactly two keys.
+program_id = '{"type":"string","maxLength":${limits.program_id_max}}'
+params = '{"anyOf":[{"type":"object","additionalProperties":{"type":"number"}},{"type":"null"}]}'
+every = '{"anyOf":[{"type":"integer","maximum":${limits.program_every_max}},{"type":"null"}]}'
+side = '{"type":"integer","maximum":${limits.program_side_max}}'
+output = '''
+{"oneOf":[
+  {"type":"object","additionalProperties":false,"required":["kind","shape"],"properties":{
+    "kind":{"type":"string","enum":["tensor"]},"shape":{"type":"array","items":{"type":"integer"}}
+  }},
+  {"type":"object","required":["kind","part","max_count","arrays"],"properties":{
+    "kind":{"type":"string","enum":["geometry"]},"part":{"type":"string","enum":["points","lines"]},
+    "max_count":{"type":"integer","maximum":${limits.program_geometry_max_count}},
+    "arrays":{"type":"array","items":{"type":"string","enum":["positions","colors","values","radii"]}},
+    "entity":{"$ref":"#/$defs/optional_string"}
+  }},
+  {"type":"object","required":["kind","width","height"],"properties":{
+    "kind":{"type":"string","enum":["pixels"]},"width":{"$ref":"#/$defs/side"},"height":{"$ref":"#/$defs/side"},
+    "format":{"anyOf":[{"type":"string","enum":["rgba8unorm"]},{"type":"null"}]}
+  }}
+]}'''
+declaration = '''
+{"type":"object","required":["output"],"properties":{
+  "output":{"$ref":"#/$defs/output"},
+  "inputs":{"anyOf":[{"type":"array","maxItems":${limits.program_max_inputs},"items":{
+    "type":"object","required":["var","source"],"properties":{"var":{"type":"string"},"source":{"type":"string"}}
+  }},{"type":"null"}]},
+  "limits":{"anyOf":[{"type":"object","properties":{
+    "time_ms":{"anyOf":[{"type":"number","maximum":${limits.program_time_ms_max}},{"type":"null"}]},
+    "memory_mb":{"anyOf":[{"type":"integer","maximum":${limits.program_memory_mb_max}},{"type":"null"}]},
+    "every":{"$ref":"#/$defs/every"}
+  }},{"type":"null"}]},
+  "workgroups":{"anyOf":[{"type":"array","items":{"type":"integer","maximum":${limits.program_workgroups_max}}},
+    {"type":"null"}]},
+  "entry":{"$ref":"#/$defs/optional_string"},"params":{"$ref":"#/$defs/params"},"builtin":{"$ref":"#/$defs/optional_string"}
+}}'''
+diagnostic = '''
+{"anyOf":[{"type":"object","required":["code","message"],"properties":{
+  "code":{"type":"string"},"message":{"type":"string"},
+  "line":{"$ref":"#/$defs/optional_integer"},"column":{"$ref":"#/$defs/optional_integer"}
+}},{"type":"null"}]}'''
+status = '''
+{"type":"object","required":["id","kind","state"],"properties":{
+  "id":{"$ref":"#/$defs/program_id"},
+  "kind":{"type":"string","enum":["geometry","pixels","tensor","operator","piece"]},
+  "state":{"type":"string","enum":["waiting","review","compiled","running","refused","stopped"]},
+  "every":{"$ref":"#/$defs/every"},"every_min":{"$ref":"#/$defs/every"},
+  "last_pass_ms":{"$ref":"#/$defs/optional_number"},"median_pass_ms":{"$ref":"#/$defs/optional_number"},
+  "last_cost_ms":{"$ref":"#/$defs/optional_number"},"step_ms":{"$ref":"#/$defs/optional_number"},
+  "overhead_share":{"$ref":"#/$defs/optional_number"},"passes_per_s":{"$ref":"#/$defs/optional_number"},
+  "last_step":{"$ref":"#/$defs/optional_integer"},"runs":{"$ref":"#/$defs/optional_integer"},
+  "memory_bytes":{"$ref":"#/$defs/optional_integer"},"memory_limit_bytes":{"$ref":"#/$defs/optional_integer"},
+  "failed_passes":{"$ref":"#/$defs/optional_integer"},"sha256":{"$ref":"#/$defs/optional_string"},
+  "error":{"$ref":"#/$defs/diagnostic"},"warning":{"$ref":"#/$defs/diagnostic"},
+  "last_failure":{"anyOf":[{"type":"object","required":["code","message"],"properties":{
+    "code":{"type":"string"},"message":{"type":"string"},"occurrence":{"$ref":"#/$defs/optional_integer"},
+    "line":{"$ref":"#/$defs/optional_integer"},"column":{"$ref":"#/$defs/optional_integer"}
+  }},{"type":"null"}]}
+}}'''
+resource_side = '{"anyOf":[{"type":"integer","maximum":${limits.wire_resource_side_max}},{"type":"null"}]}'
+
+[messages]
+hello = '''
+{"type":"object","required":["role"],"properties":{
+  "role":{"type":"string","enum":["viewer","producer"]},
+  "capabilities":{"anyOf":[{"$ref":"#/$defs/strings"},{"type":"null"}]},
+  "software":{"anyOf":[{"type":"object","properties":{"name":{},"version":{}}},{"type":"null"}]},
+  "session":{"anyOf":[{"$ref":"#/$defs/identity"},{"type":"null"}]}
+}}'''
+bye = '''
+{"type":"object","required":["reason"],"properties":{
+  "reason":{"type":"string"},"message":{"$ref":"#/$defs/optional_string"}
+}}'''
+error = '''
+{"type":"object","required":["code"],"properties":{
+  "code":{"type":"string"},"message":{"$ref":"#/$defs/optional_string"},"fatal":{"$ref":"#/$defs/optional_boolean"},
+  "in_reply_to":{"$ref":"#/$defs/optional_integer"},"request_id":{"$ref":"#/$defs/optional_integer"},
+  "sub":{"$ref":"#/$defs/optional_integer"},"view":{"$ref":"#/$defs/optional_string"},"session":{"$ref":"#/$defs/optional_string"}
+}}'''
+ping = '{"$ref":"#/$defs/nonce"}'
+pong = '{"$ref":"#/$defs/nonce"}'
+sessions = '''
+{"type":"object","required":["sessions"],"properties":{
+  "sessions":{"type":"array","items":{
+    "type":"object","required":["id","script","pid","start_unix_ms","state","views"],"properties":{
+      "id":{"$ref":"#/$defs/session_id"},"script":{"type":"string"},
+      "pid":{"type":"integer"},"start_unix_ms":{"type":"integer"},
+      "state":{"type":"string","enum":["live","ended","lost"]},"end":{"type":"string"},
+      "views":{"type":"integer"},"capabilities":{},
+      "recording":{"anyOf":[{"type":"object","required":["id","seekable","complete"],"properties":{
+        "id":{"$ref":"#/$defs/session_id"},"seekable":{"type":"boolean"},"complete":{"type":"boolean"}
+      }},{"type":"null"}]}
+    }
+  }}
+}}'''
+attach = '{"type":"object","required":["session"],"properties":{"session":{"$ref":"#/$defs/session"}}}'
+# The first two timelines are step and time.
+views = '''
+{"type":"object","required":["views"],"properties":{
+  "session":{"$ref":"#/$defs/session"},"views":{"type":"array","items":{"$ref":"#/$defs/view"}},
+  "timelines":{"anyOf":[{"type":"array","minItems":2,"maxItems":${limits.wire_max_timelines},
+    "items":{"type":"object","required":["name","kind"],"properties":{
+      "name":{"$ref":"#/$defs/timeline_name"},"kind":{"$ref":"#/$defs/timeline_kind"},
+      "epoch":{"$ref":"#/$defs/optional_boolean"}
+    }}},{"type":"null"}]}
+}}'''
+subscribe = '''
+{"type":"object","required":["sub","view","request_id"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"request_id":{"type":"integer"},
+  "max_rate":{"$ref":"#/$defs/optional_number"},"data_view":{"$ref":"#/$defs/optional_view"}
+}}'''
+unsubscribe = '{"type":"object","required":["sub"],"properties":{"sub":{"type":"integer"}}}'
+# All three decoders require data_view. An audio request uses an empty object.
+view_request = '''
+{"type":"object","required":["sub","view","request_id","data_view"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"request_id":{"type":"integer"},
+  "data_view":{"$ref":"#/$defs/data_view"}
+}}'''
+view_reply = '''
+{"type":"object","required":["sub","view","request_id"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"request_id":{"type":"integer"},
+  "data_view":{"$ref":"#/$defs/optional_view"},
+  "error":{"anyOf":[{"type":"object","required":["code"],"properties":{
+    "code":{"type":"string"},"message":{}
+  }},{"type":"null"}]}
+}}'''
+snapshot = '''
+{"type":"object","required":["sub","view","seq","stamp_ns","kind","data_view"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
+  "kind":{"type":"integer"},"data_view":{"$ref":"#/$defs/data_view"},"axes":{"$ref":"#/$defs/axes"},
+  "tile":{"anyOf":[{"type":"object","properties":{"dim":{},"rows":{},"cols":{}}},{"type":"null"}]},
+  "colormap":{"$ref":"#/$defs/optional_integer"},"flags":{"$ref":"#/$defs/optional_integer"},"stats":{"$ref":"#/$defs/stats"},
+  "vmin":{"$ref":"#/$defs/optional_number"},"vmax":{"$ref":"#/$defs/optional_number"},
+  "points_dims":{"$ref":"#/$defs/optional_integer"},"label_count":{"$ref":"#/$defs/optional_integer"},
+  "labels":{"anyOf":[{"type":"array","maxItems":${limits.wire_max_bars},"items":{"type":"string"}},{"type":"null"}]},
+  "horizontal":{"$ref":"#/$defs/optional_boolean"},"sample_rate":{"$ref":"#/$defs/optional_integer"},
+  "static":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},"empty":{"$ref":"#/$defs/optional_boolean"},
+  "cadence":{"anyOf":[{"type":"object","properties":{
+    "every":{},"passes_per_s":{},"step_ms":{},"pass_ms":{},"share":{},"budget":{},"limit":{}
+  }},{"$ref":"#/$defs/non_object"}]}
+}}'''
+series = '''
+{"type":"object","required":["sub","view","start","total","stamp_ns"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"start":{"type":"integer"},"total":{"type":"integer"},
+  "stamp_ns":{"type":"integer"},"cursor":{"$ref":"#/$defs/optional_integer"},"decimated":{"$ref":"#/$defs/optional_integer"}
+}}'''
+event = '''
+{"type":"object","required":["view","type","detail"],"properties":{
+  "view":{"type":"string"},"type":{"type":"string"},"detail":{"$ref":"#/$defs/detail"},
+  "sub":{"$ref":"#/$defs/optional_integer"},"seq":{"$ref":"#/$defs/optional_integer"},"data_view":{"$ref":"#/$defs/optional_view"}
+}}'''
+control = '''
+{"type":"object","required":["request_id","op"],"properties":{
+  "request_id":{"type":"integer"},"op":{"$ref":"#/$defs/op"},"name":{"$ref":"#/$defs/optional_string"},
+  "value":{"$ref":"#/$defs/value"},"count":{"$ref":"#/$defs/optional_integer"},
+  "intervene":{"$ref":"#/$defs/intervene"},"interpretation":{"$ref":"#/$defs/interpretation"}
+}}'''
+control_reply = '''
+{"type":"object","required":["request_id","op","status"],"properties":{
+  "request_id":{"type":"integer"},"op":{"$ref":"#/$defs/op"},"status":{"type":"string","enum":["ok","queued","error"]},
+  "name":{"$ref":"#/$defs/optional_string"},"value":{"$ref":"#/$defs/value"},"message":{"$ref":"#/$defs/optional_string"},
+  "error":{"anyOf":[{"$ref":"#/$defs/error"},{"type":"null"}]},"result":{"type":"object"}
+}}'''
+selection = '''
+{"type":"object","required":["space","items"],"properties":{
+  "space":{"type":"string"},"items":{"$ref":"#/$defs/indices"},"truncated":{"$ref":"#/$defs/optional_boolean"},
+  "view":{"$ref":"#/$defs/optional_string"},"details_error":{"$ref":"#/$defs/optional_string"},
+  "details":{"anyOf":[{"$ref":"#/$defs/details"},{"type":"null"}]}
+}}'''
+
+scene_update = '''
+{"type":"object","required":["sub","view","seq","stamp_ns","path","part"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
+  "static":{"$ref":"#/$defs/optional_boolean"},"state":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},
+  "path":{"type":"string"},"part":{"type":"string","enum":["points","lines","arrows","boxes","mesh","image","camera"]},
+  "axes":{"$ref":"#/$defs/axes"},"items":{"$ref":"#/$defs/optional_string"},
+  "split":{"anyOf":[{"$ref":"#/$defs/split_update"},{"type":"null"}]},
+  "mode":{"anyOf":[{"type":"string","enum":["segments","strips","edges"]},{"type":"null"}]},
+  "color_per":{"anyOf":[{"type":"string","enum":["vertex","strip","edge"]},{"type":"null"}]},
+  "color":{"anyOf":[{"$ref":"#/$defs/color"},{"type":"null"}]},"radius":{"$ref":"#/$defs/optional_number"},
+  "labels":{"anyOf":[{"type":"array","maxItems":${limits.scene_max_labels},"items":{"type":"string"}},{"type":"null"}]},
+  "width":{"$ref":"#/$defs/optional_number"},"fill":{"$ref":"#/$defs/optional_boolean"},
+  "colormap":{"$ref":"#/$defs/optional_integer"},"flags":{"$ref":"#/$defs/optional_integer"},"stats":{"$ref":"#/$defs/stats"},
+  "vmin":{"$ref":"#/$defs/optional_number"},"vmax":{"$ref":"#/$defs/optional_number"},
+  "form":{"anyOf":[{"type":"string","enum":["color","depth","segmentation","encoded"]},{"type":"null"}]},
+  "opacity":{"$ref":"#/$defs/optional_number"},"scale":{"$ref":"#/$defs/optional_number"},"cloud":{"$ref":"#/$defs/optional_boolean"},
+  "format":{"anyOf":[{"type":"string","enum":["jpeg","png"]},{"type":"null"}]},
+  "fx":{"$ref":"#/$defs/optional_number"},"fy":{"$ref":"#/$defs/optional_number"},"cx":{"$ref":"#/$defs/optional_number"},"cy":{"$ref":"#/$defs/optional_number"},
+  "height":{"anyOf":[{"type":"integer","maximum":${limits.scene_max_image_side}},{"type":"null"}]},
+  "convention":{"anyOf":[{"type":"string","enum":["rdf","rub"]},{"type":"null"}]},
+  "plane_distance":{"$ref":"#/$defs/optional_number"},"arrays":{"$ref":"#/$defs/strings"},
+  "piece":{"type":"object","required":["name","version"],"properties":{
+    "name":{"$ref":"#/$defs/piece_name"},"version":{"type":"integer"},"hash":{"$ref":"#/$defs/optional_string"},
+    "from":{"$ref":"#/$defs/piece_source"}
+  }},
+  "program":{"type":"string"},"resources":{"$ref":"#/$defs/counts"}
+}}'''
+# Each transform needs a path.
+scene_transforms = '''
+{"type":"object","required":["sub","view","seq","stamp_ns","paths"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
+  "static":{"$ref":"#/$defs/optional_boolean"},"state":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},
+  "paths":{"type":"array","minItems":1,"maxItems":${limits.scene_max_transforms},"items":{"type":"string"}}
+}}'''
+# A list selects at least one part. Omission or null selects all.
+scene_clear = '''
+{"type":"object","required":["sub","view","seq","stamp_ns","path"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
+  "static":{"$ref":"#/$defs/optional_boolean"},"state":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},
+  "path":{"type":"string"},"recursive":{"$ref":"#/$defs/optional_boolean"},"reset":{"$ref":"#/$defs/optional_boolean"},
+  "parts":{"anyOf":[{"type":"array","minItems":1,"items":{"type":"string",
+    "enum":["points","lines","arrows","boxes","mesh","image","camera","transform"]}},{"type":"null"}]}
+}}'''
+# Each class supplies RGBA.
+# An update can ignore color for a part that does not use it.
+scene_classes = '''
+{"type":"object","required":["sub","view","seq","stamp_ns","classes"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"seq":{"type":"integer"},"stamp_ns":{"type":"integer"},
+  "static":{"$ref":"#/$defs/optional_boolean"},"state":{"$ref":"#/$defs/optional_boolean"},"cursor":{"$ref":"#/$defs/optional_integer"},
+  "classes":{"type":"array","maxItems":${limits.scene_max_classes},"items":{
+    "type":"object","required":["id","label","color"],"properties":{
+      "id":{"type":"integer","maximum":${limits.scene_max_class_id}},"label":{"type":"string"},
+      "color":{"type":"array","minItems":4,"items":{"type":"integer"}}
+    }
+  }}
+}}'''
+text = '''
+{"type":"object","required":["sub","view","start","total","stamp_ns"],"properties":{
+  "sub":{"type":"integer"},"view":{"type":"string"},"start":{"type":"integer"},"total":{"type":"integer"},
+  "stamp_ns":{"type":"integer"},"cursor":{"$ref":"#/$defs/optional_integer"},"dropped":{"$ref":"#/$defs/optional_integer"}
+}}'''
+recordings = '''
+{"type":"object","required":["recordings"],"properties":{
+  "recordings":{"type":"array","maxItems":${limits.wire_max_recordings},"items":{"$ref":"#/$defs/recording"}}
+}}'''
+recording_open = '''
+{"type":"object","required":["request_id","recording"],"properties":{
+  "request_id":{"type":"integer"},"recording":{"$ref":"#/$defs/session_id"}
+}}'''
+cursor = '''
+{"type":"object","required":["request_id","op"],"properties":{
+  "request_id":{"type":"integer"},"op":{"type":"string","enum":["seek","play","pause","step","follow"]},
+  "timeline":{"$ref":"#/$defs/timeline_name"},"value":{"$ref":"#/$defs/stamp"},
+  "count":{"type":"integer","minimum":-${limits.wire_max_cursor_step},"maximum":${limits.wire_max_cursor_step}},
+  "speed":{"$ref":"#/$defs/speed"},"pace":{"$ref":"#/$defs/pace"},"loop":{"$ref":"#/$defs/loop"}
+}}'''
+time_state = '''
+{"type":"object","required":["session","generation","state","timeline","ranges","live"],"properties":{
+  "session":{"$ref":"#/$defs/session_id"},"generation":{"type":"integer"},
+  "state":{"type":"string","enum":["following","paused","playing"]},"timeline":{"$ref":"#/$defs/timeline_name"},
+  "cursor":{"anyOf":[{"$ref":"#/$defs/stamp"},{"type":"null"}]},
+  "ranges":{"type":"object","additionalProperties":{"$ref":"#/$defs/range"}},"live":{"type":"boolean"},
+  "request_id":{"$ref":"#/$defs/optional_integer"},"speed":{"$ref":"#/$defs/speed"},
+  "pace":{"$ref":"#/$defs/pace"},"loop":{"$ref":"#/$defs/loop"}
+}}'''
+program = '''
+{"type":"object","required":["request_id","op","id"],"properties":{
+  "request_id":{"type":"integer"},"op":{"type":"string","enum":["set","remove","params"]},
+  "id":{"$ref":"#/$defs/program_id"},"params":{"$ref":"#/$defs/params"},
+  "declaration":{"$ref":"#/$defs/declaration"},"sha256":{"type":"string"},"scene":{"$ref":"#/$defs/optional_string"},
+  "piece":{"type":"object","required":["name","version","hash"],"properties":{
+    "name":{"$ref":"#/$defs/piece_name"},"version":{"$ref":"#/$defs/piece_version"},
+    "hash":{"type":"string"},"from":{"$ref":"#/$defs/piece_source"}
+  }},
+  "manifest":{"type":"object"},"panel":{"$ref":"#/$defs/optional_string"},
+  "bind":{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"null"}]},
+  "segments":{"anyOf":[{"type":"array","maxItems":${limits.wire_piece_segments_max},
+    "items":{"type":"object","required":["part","first_line","lines"],"properties":{
+      "part":{"type":"string"},"first_line":{"type":"integer"},"lines":{"type":"integer"}
+    }}},{"type":"null"}]}
+}}'''
+program_state = '''
+{"type":"object","required":["programs"],"properties":{
+  "programs":{"type":"array","maxItems":${limits.program_max_programs},"items":{"$ref":"#/$defs/status"}},
+  "request_id":{"$ref":"#/$defs/optional_integer"},"step":{"$ref":"#/$defs/optional_integer"},"step_ms":{"$ref":"#/$defs/optional_number"}
+}}'''
+resource = '''
+{"type":"object","required":["program","resource","step","count","stride"],"properties":{
+  "program":{"$ref":"#/$defs/program_id"},"resource":{"type":"string"},"step":{"type":"integer"},
+  "count":{"type":"integer"},"stride":{"type":"integer","maximum":${limits.wire_resource_stride_max}},
+  "width":{"$ref":"#/$defs/resource_side"},"height":{"$ref":"#/$defs/resource_side"},
+  "format":{"anyOf":[{"type":"string","enum":["rgba8unorm","r8unorm","r32uint"]},{"type":"null"}]},
+  "element":{"anyOf":[{"type":"string","enum":["u8","u16"]},{"type":"null"}]},
+  "elements":{"$ref":"#/$defs/optional_integer"},
+  "split":{"anyOf":[{"type":"object","required":["version","parts","part","first"],"properties":{
+    "version":{"type":"integer"},"parts":{"type":"integer","maximum":${limits.wire_resource_max_parts}},
+    "part":{"type":"integer"},"first":{"type":"integer"}
+  }},{"type":"null"}]}
+}}'''
