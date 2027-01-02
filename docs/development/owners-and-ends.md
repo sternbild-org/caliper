@@ -82,6 +82,9 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Agent process | `AcpClient` | The event `exited` with the exit code or the signal | A turn with no message for 30 s gets the state `stalled`. The stop waits at most 1,000 ms, sends SIGTERM, and sends SIGKILL after 3,000 ms. |
 | Instrument process | `InstrumentLoader`, through `MetalSession` or `VulkanSession` (`src/runtime/instrument_process/`) | The half close of the frame socket asks for the cleanup. The status `Quarantined` with a text gives the exit status. | The frame polls the exit status. The child ends at the exit event of its parent, which is a statement of the kernel. The app waits for the cleanup of the child with no bound at quit. |
 | Settings probe and demo probe processes | The probe thread | The exit status | Each ends by a time limit: 30 s of silence, 30 minutes for an install, 8 s for a demo probe. |
+| CMake, uv and demo tools | The caller of the POSIX tool runner | The caller reads the output and waits for the kernel to return the status of that child. A demo cancellation can stop the process group. | Output can end before the child exits. Without the child status, the step fails. |
+
+Caliper CLI sets the default action for `SIGCHLD` before it starts a subcommand. Linux can discard child status if the process inherits `SIG_IGN` for this signal. If `sigaction` fails, Caliper CLI returns 1 before it starts the command. Caliper App keeps its signal action.
 
 ## Streams
 

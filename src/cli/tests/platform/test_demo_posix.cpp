@@ -1,7 +1,14 @@
 // Checks the offline installation, update, and removal of demos through Caliper CLI.
+#include "cli/platform/tools.h"
 #include "cli/tests/demo_support.h"
 #include "support/platform/test_proc_posix.h"
+
+#include <atomic>
+#include <cerrno>
+#include <cstdint>
 #include <thread>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
@@ -660,6 +667,32 @@ TEST_CASE("cli demo: diffusers download defers to first run and preserves models
     }
 }
 
+TEST_CASE("cli demo: a tool without a child status fails with or without a cancel source") {
+    const std::atomic<bool> cancel{false};
+    for (bool cancellable : {false, true}) {
+        CAPTURE(cancellable);
+        DemoInstallOptions opts;
+        if (cancellable) opts.cancel = &cancel;
+        // Collect this child at the callback. The runner must then get ECHILD.
+        bool reaped = false;
+        opts.on_child_pid = [&](std::int64_t pid) {
+            if (pid == 0) return;
+            int status;
+            pid_t collected;
+            do {
+                collected = ::waitpid(static_cast<pid_t>(pid), &status, 0);
+            } while (collected < 0 && errno == EINTR);
+            REQUIRE(collected == pid);
+            REQUIRE(WIFEXITED(status));
+            REQUIRE(WEXITSTATUS(status) == 0);
+            reaped = true;
+        };
+        std::ostringstream out, err;
+        CHECK(tool_runner()->run_demo_tool({"/usr/bin/true"}, "", {}, {}, opts, out, err) == 1);
+        CHECK(reaped);
+    }
+}
+
 TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture") {
     const char* exe = std::getenv(caliper_env::kTestCaliperExe);
     if (!exe || !*exe) {
@@ -848,6 +881,27 @@ TEST_CASE("cli demo: caliper demo runs as a process with offline local fixture")
         REQUIRE_MESSAGE(r.code == 0, r.err << "\n" << r.out);
         CHECK_FALSE(fs::exists(demo_dir));
         CHECK_FALSE(fs::exists(fx.runtime_dir / "demos"));
+    }
+
+    // Hold the launcher after it ignores SIGCHLD. Only the test process collects the CLI.
+    {
+        const auto git = fx.runtime_dir / "bin/git";
+        write_text(git, "#!/bin/sh\necho \"$1\" >> \"$CALIPER_DATA_DIR/calls\"\nexit 3\n");
+        fs::permissions(git, fs::perms::owner_all);
+        auto env = base_env;
+        env.push_back("PATH=" + git.parent_path().string());
+        Proc cli;
+        REQUIRE(cli.start(fx.python_exe, {"-I", "-c",
+            "import os, signal, sys\n"
+            "signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n"
+            "os.kill(os.getpid(), signal.SIGSTOP)\n"
+            "os.execv(sys.argv[1], sys.argv[1:])\n",
+            exe, "demo", "install", "fixture-demo", "--accept-license"}, env));
+        REQUIRE(wait_for_child_stop(cli.pid));
+        REQUIRE(cli.stop(SIGCONT));
+        CHECK(cli.wait() == 1);
+        // Even a later pin mismatch returns 1. A failed clone must prevent checkout.
+        CHECK(slurp(fx.runtime_dir / "calls") == "clone\n");
     }
 }
 

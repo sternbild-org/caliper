@@ -7,6 +7,7 @@
 #include "app/shell/shot.h"
 #include "app/shell/stop_request.h"
 #include "cli/cli.h"
+#include "cli/platform/tools.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
@@ -44,6 +45,7 @@ int main(int argc, char** argv) {
         return caliper_host::run_shot(cl);
     }
     if (cl.command != Command::Run && cl.command != Command::Dev) {
+        if (!caliper_host::prepare_tool_processes()) return 1;
         // A subcommand runs and exits here; the app never starts, and no
         // store opens. Only install writes, and only to the user instruments
         // folder; the others create nothing in the app-data folder.
