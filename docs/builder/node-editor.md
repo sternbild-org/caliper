@@ -75,7 +75,7 @@ The editor shows a drag preview until the session replies. If the session refuse
 
 Press `⌘Z` (`Ctrl+Z` off macOS) to undo and `⇧⌘Z` (`Ctrl+Shift+Z` off macOS) to redo. Graph edits, Canvas edits, Properties edits, and Agent changes share one workspace history stack.
 
-Press `⌘S` (`Ctrl+S` off macOS) or click **Save** to write the blueprint to disk. Bundled original instruments stay protected ([Saved Instruments](saved-instruments.md)). When you save edits on a bundled original, Caliper prompts **Open as Copy** or **Save as Copy**. Thus the bundled original stays unchanged on disk.
+Press `⌘S` (`Ctrl+S` off macOS) or click **Save** to write the blueprint to disk. Bundled original instruments stay protected ([Saved Instruments](saved-instruments.md)). When you save edits on a bundled original, Caliper opens **Save as Copy**. Thus the bundled original stays unchanged on disk.
 
 ## Live Instrument Display
 
@@ -83,7 +83,7 @@ When an instrument connects to a live run, the Node Editor reads live metadata f
 
 - **Live catalog metadata:** Catalog and source nodes show live element type, tensor shape, and publish rate in Hz, such as `f32 [512, 10] · 24 Hz`. Streams with catalog warnings display an amber warning badge with full warning text in the hover tooltip. Active live data wires draw with a brighter teal accent stroke.
 - **Active step status:** When step history holds steps, the Graph bar and the `cursor` node show `LIVE · step N` while the cursor follows new steps. While the cursor stays on a past step, they show `HELD · step K / N` ([Time Cursor](time-cursor.md)). Sources with `history` also display kept step counts.
-- **Live state values and controls:** State nodes show current runtime values for `number`, `integer`, `boolean`, `text`, `range`, and `list` variables ([State and References](state-and-references.md)). Compact inline controls toggle boolean states, step integer and number states within `min` and `max`, cycle text choices, and adjust slider controls ([Controls](controls.md)). These inline controls call `state.set` and `control.set` directly. Inline `button` controls (`run:pause` and `action:<name>`) trigger `run.pause` and `run.action` directly. They update live panels at once with no dirty flag and no Undo entry.
+- **Live state values and controls:** State nodes show current runtime values for `number`, `integer`, `boolean`, `text`, `range`, and `list` variables ([State and References](state-and-references.md)). Compact inline controls toggle boolean states, step numeric states within `min` and `max`, and cycle text or integer choices. They also adjust sliders bound to `value` or `state:<id>` ([Controls](controls.md)). These inline controls call `state.set` and `control.set` directly. Inline `button` controls (`run:pause` and `action:<name>`) trigger `run.pause` and `run.action` directly. They update live panels at once with no dirty flag and no Undo entry.
 - **GPU program and operator status:** Standalone [GPU Programs](../agents/gpu-programs.md), [Pieces](../agents/pieces.md), and live `surface` or `path` operators show live status badges. Badges indicate `running`, `review`, `waiting`, budget warnings (`WARN`), and errors (`ERR`), with timing and diagnostic lines in the tooltip.
 
 When you connect or rewire pins while a model runs, the session reconciles its program host, step history, and value store on the next frame. Panels hot-reload the new live stream while the training script stays attached.
