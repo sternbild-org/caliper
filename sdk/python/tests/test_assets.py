@@ -277,6 +277,13 @@ def test_wasm_views_content_types():
     assert _assets.content_type("caliper-views.wasm") == "application/wasm"
 
 
+def check_view_commands(notice: str) -> None:
+    # CMake can wrap a command between words.
+    words = " ".join(notice.split())
+    for command in (_assets.WASM_BUILD_COMMAND, _assets.WASM_FETCH_COMMAND):
+        assert f"`{command}`" in words, f"sdk/python/caliper/_assets.py declares {command}"
+
+
 @requires_npm
 def test_build_web_leaves_the_wasm_views_alone(tmp_path):
     # They are build_wasm.py's and fetch_wasm.py's: build_web.py neither
@@ -287,7 +294,7 @@ def test_build_web_leaves_the_wasm_views_alone(tmp_path):
     cache = tmp_path / "npm-cache"
     r = run_build_web("--web", web, "--out", out, npm_cache=cache)
     assert r.returncode == 0, r.stderr
-    assert "tools/package/build_wasm.py" in r.stdout and "tools/package/fetch_wasm.py" in r.stdout
+    check_view_commands(r.stdout)
     for name in _assets.WASM_VIEWS:
         (out / name).write_bytes(b"built elsewhere")
     r = run_build_web("--web", web, "--out", out, "--no-install", npm_cache=cache)
@@ -314,7 +321,7 @@ def test_a_wheel_build_warns_without_the_wasm_views_and_fails_in_ci(tmp_path):
 
     r = run()
     assert r.returncode == 0 and "CMake Warning" in r.stderr, r.stderr
-    assert "tools/package/build_wasm.py" in r.stderr and "tools/package/fetch_wasm.py" in r.stderr
+    check_view_commands(r.stderr)
     for env in ({"CI": "true"}, {CALIPER_REQUIRE_WEB_VIEWS: "1"}):
         r = run(**env)
         assert r.returncode != 0 and "CMake Error" in r.stderr, (env, r.stderr)
