@@ -18,9 +18,8 @@ Limits of the in-process window, by design of macOS and of one process:
 
 * AppKit delivers input (mouse, keys, resize, the close button) only while the
   MAIN thread runs the event loop. The render thread keeps the canvas
-  repainting whatever the training loop does, but input waits during long
-  steps unless ``caliper.run(train_fn)`` runs the training on a worker thread
-  and gives the main thread to Caliper. Without run(), show() pumps events at
+  repainting whatever the training loop does. See ``caliper.run`` for input
+  during long steps. Without run(), show() pumps events at
   most at 60 Hz when it is called on the main thread.
 * A crash of the training process takes the window down with it (and a hung
   window hangs the script). The attach-to-app session has neither problem.
@@ -266,24 +265,9 @@ class Window:
             self.close()
 
     def run(self, fn: Callable, *args, **kwargs):
-        """Run `fn(*args, **kwargs)` on a worker thread while the main thread runs the event loop.
+        """See ``caliper.run`` for the arguments, result and exceptions with an open window.
 
-        The window stays fully interactive whatever `fn` does. The worker is a daemon thread
-        named `caliper.train`. Ctrl-C reaches it as `KeyboardInterrupt`. If the user closes the
-        window, `fn` keeps running and its view calls become no-ops. The window closes when
-        `fn` returns.
-
-        Args:
-            fn (Callable): The function to run.
-            *args (object): Positional arguments of `fn`.
-            **kwargs (object): Keyword arguments of `fn`.
-
-        Returns:
-            object: The result of `fn`.
-
-        Raises:
-            RuntimeError: When called off the main thread.
-            Exception: Any exception of `fn`.
+        A direct call also uses that path on an offscreen canvas.
         """
         if threading.current_thread() is not threading.main_thread():
             raise RuntimeError("caliper.run must be called from the main thread")
