@@ -29,6 +29,7 @@ set(CALIPER_PAGE_STATE
     ${_core_dir}/session/cursor.cpp
     ${_core_dir}/session/kept_steps.cpp
     ${_core_dir}/session/page_snapshot.cpp
+    ${_core_dir}/session/panel_sampling.cpp
     ${_core_dir}/session/panel_snapshot.cpp
     ${_core_dir}/session/piece_library.cpp
     ${_core_dir}/session/resolve_served.cpp

@@ -7,6 +7,7 @@
 #include <core/command_keys.gen.h>
 
 #include <core/session/panel_data.h>
+#include <core/session/panel_sampling.h>
 
 #include <core/commands/sha256.h>
 #include <core/blueprint/format.h>
@@ -355,11 +356,6 @@ json cursor_info(const PanelData& d) {
     return out;
 }
 
-std::int64_t stride_for(std::int64_t n, std::int64_t max_side) {
-    if (max_side <= 0 || n <= max_side) return 1;
-    return (n + max_side - 1) / max_side;
-}
-
 void encode_heatmap(Encoded& e, const blueprint::Panel& panel, const PanelData& d, const PanelDataLimits& lim) {
     const SlotData* v = slot(d, "values");
     if (!v) return empty(e, panel.id);
@@ -367,8 +363,7 @@ void encode_heatmap(Encoded& e, const blueprint::Panel& panel, const PanelData& 
     const TensorData& t = v->tensor;
     const std::int64_t R = t.shape()[0], C = t.shape()[1];
     if (R <= 0 || C <= 0) return empty(e, v->binding);
-    const std::int64_t sr = stride_for(R, lim.max_texture_side), sc = stride_for(C, lim.max_texture_side);
-    const std::int64_t rows = (R + sr - 1) / sr, cols = (C + sc - 1) / sc;
+    const auto [sr, sc, rows, cols] = sample_panel_grid(R, C, lim.max_texture_side, false);
     if (sr > 1 || sc > 1)
         e.bounds.push_back("heatmap sampled from " + std::to_string(R) + "x" + std::to_string(C) + " to " +
                            std::to_string(rows) + "x" + std::to_string(cols));
@@ -389,8 +384,8 @@ void encode_image(Encoded& e, const blueprint::Panel& panel, const PanelData& d,
     const std::int64_t H = t.shape()[0], W = t.shape()[1], K = t.rank() == 3 ? t.shape()[2] : 1;
     if (K != 1 && K != 3 && K != 4) return mismatch(e, v->binding);
     if (H <= 0 || W <= 0) return empty(e, v->binding);
-    const std::int64_t s = std::max(stride_for(H, lim.max_texture_side), stride_for(W, lim.max_texture_side));
-    const std::int64_t rows = (H + s - 1) / s, cols = (W + s - 1) / s;
+    const auto grid = sample_panel_grid(H, W, lim.max_texture_side, true);
+    const auto s = grid.stride_r, rows = grid.rows, cols = grid.cols;
     if (s > 1)
         e.bounds.push_back("image sampled from " + std::to_string(H) + "x" + std::to_string(W) + " to " +
                            std::to_string(rows) + "x" + std::to_string(cols));
@@ -446,7 +441,7 @@ void encode_points(Encoded& e, const blueprint::Panel& panel, const PanelData& d
     if (!cs.empty()) n = std::min(n, cs.size());
     if (!ss.empty()) n = std::min(n, ss.size());
     if (n == 0) return empty(e, panel.id);
-    const std::size_t stride = lim.max_points && n > lim.max_points ? (n + lim.max_points - 1) / lim.max_points : 1;
+    const std::size_t stride = panel_stride(n, lim.max_points);
     if (stride > 1)
         e.bounds.push_back("points sampled from " + std::to_string(n) + " at a stride of " + std::to_string(stride));
     std::vector<float> px, py, pz, pc, ps;
@@ -494,23 +489,10 @@ void encode_histogram(Encoded& e, const blueprint::Panel& panel, const PanelData
         lo -= 0.5;
         hi += 0.5;
     }
-    const std::int64_t bins = std::clamp<std::int64_t>(panel.options.bins.value_or(64), 1, blueprint::limits::kMaxBins);
-    std::vector<double> counts(static_cast<std::size_t>(bins), 0.0);
-    double total = 0.0;
-    std::uint64_t outside = 0;
-    const double w = (hi - lo) / static_cast<double>(bins);
-    for (double x : xs) {
-        if (!std::isfinite(x)) continue;
-        if (x < lo || x > hi) {
-            ++outside;
-            continue;
-        }
-        const std::int64_t b = std::min<std::int64_t>(bins - 1, static_cast<std::int64_t>(std::floor((x - lo) / w)));
-        counts[static_cast<std::size_t>(b)] += 1.0;
-        total += 1.0;
-    }
-    if (outside) e.bounds.push_back(std::to_string(outside) + " values outside the range");
-    e.data = {{"lo", lo}, {"hi", hi}, {"total", total}, {"outside", outside}, {"counts", counts}};
+    const auto histogram = panel_histogram(xs, lo, hi, panel.options.bins);
+    if (histogram.outside) e.bounds.push_back(std::to_string(histogram.outside) + " values outside the range");
+    e.data = {{"lo", lo}, {"hi", hi}, {"total", histogram.total}, {"outside", histogram.outside},
+              {"counts", histogram.counts}};
 }
 
 // A cell for the page: numbers, booleans and null as they are, a string cut

@@ -5,6 +5,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "gpu/colormaps/colormap_tables.h"
 #include <core/blueprint/colormaps.h>
+#include <core/session/panel_sampling.h>
 #include <optional>
 
 #include "runtime/scene/scene.h"                 // kPalette
@@ -335,10 +336,14 @@ void prepare_series(PreparedPanel& p, const PanelData& d, const PrepareLimits& l
     p.info = b;
 }
 
-// Strides that bring a side under the limit.
-int stride_for(int64_t n, int max_side) {
-    if (max_side <= 0 || n <= max_side) return 1;
-    return (int)((n + max_side - 1) / max_side);
+void set_grid_sample(PreparedGrid& grid, int64_t rows, int64_t cols, int limit, bool image) {
+    const auto sample = caliper_builder::sample_panel_grid(rows, cols, limit, image);
+    grid.source_rows = static_cast<int>(rows);
+    grid.source_cols = static_cast<int>(cols);
+    grid.stride_r = static_cast<int>(sample.stride_r);
+    grid.stride_c = static_cast<int>(sample.stride_c);
+    grid.rows = static_cast<int>(sample.rows);
+    grid.cols = static_cast<int>(sample.cols);
 }
 
 void prepare_heatmap(PreparedPanel& p, const blueprint::Panel& panel, const PanelData& d, const PrepareLimits& lim) {
@@ -358,12 +363,7 @@ void prepare_heatmap(PreparedPanel& p, const blueprint::Panel& panel, const Pane
         return;
     }
     PreparedGrid& G = p.grid;
-    G.source_rows = (int)R;
-    G.source_cols = (int)C;
-    G.stride_r = stride_for(R, lim.max_texture_side);
-    G.stride_c = stride_for(C, lim.max_texture_side);
-    G.rows = (int)((R + G.stride_r - 1) / G.stride_r);
-    G.cols = (int)((C + G.stride_c - 1) / G.stride_c);
+    set_grid_sample(G, R, C, lim.max_texture_side, false);
     if (G.stride_r > 1 || G.stride_c > 1)
         p.bounds.push_back("heatmap sampled from " + std::to_string(R) + "x" + std::to_string(C) + " to " +
                            std::to_string(G.rows) + "x" + std::to_string(G.cols));
@@ -416,11 +416,7 @@ void prepare_image(PreparedPanel& p, const blueprint::Panel& panel, const PanelD
     }
     PreparedGrid& G = p.grid;
     G.channels = (int)K;
-    G.source_rows = (int)H;
-    G.source_cols = (int)W;
-    G.stride_r = G.stride_c = std::max(stride_for(H, lim.max_texture_side), stride_for(W, lim.max_texture_side));
-    G.rows = (int)((H + G.stride_r - 1) / G.stride_r);
-    G.cols = (int)((W + G.stride_c - 1) / G.stride_c);
+    set_grid_sample(G, H, W, lim.max_texture_side, true);
     if (G.stride_r > 1)
         p.bounds.push_back("image sampled from " + std::to_string(H) + "x" + std::to_string(W) + " to " +
                            std::to_string(G.rows) + "x" + std::to_string(G.cols));
@@ -519,7 +515,7 @@ void prepare_points(PreparedPanel& p, const blueprint::Panel& panel, const Panel
         p.state = empty_state(p.id);
         return;
     }
-    P.stride = lim.max_points && n > lim.max_points ? (n + lim.max_points - 1) / lim.max_points : 1;
+    P.stride = caliper_builder::panel_stride(n, lim.max_points);
     if (P.stride > 1)
         p.bounds.push_back("points sampled from " + std::to_string(n) + " at a stride of " + std::to_string(P.stride));
     for (size_t i = 0; i < n; i += P.stride) {
@@ -606,26 +602,12 @@ void prepare_histogram(PreparedPanel& p, const blueprint::Panel& panel, const Pa
     }
     settle_range(&lo, &hi);
     PreparedHistogram& H = p.histogram;
-    const int64_t bins = std::clamp<int64_t>(panel.options.bins.value_or(64), 1, blueprint::limits::kMaxBins);
-    H.counts.assign((size_t)bins, 0.0);
-    H.lo = lo;
-    H.hi = hi;
-    const double w = (hi - lo) / (double)bins;
-    for (double x : xs) {
-        if (!std::isfinite(x)) continue;
-        if (x < lo || x > hi) {
-            ++H.outside;
-            continue;
-        }
-        const int64_t b = std::min<int64_t>(bins - 1, (int64_t)std::floor((x - lo) / w));   // hi joins the last bin
-        H.counts[(size_t)b] += 1.0;
-        H.total += 1.0;
-    }
+    H = caliper_builder::panel_histogram(xs, lo, hi, panel.options.bins);
     if (H.outside) p.bounds.push_back(std::to_string(H.outside) + " values outside the range");
     if (p.x_label.empty()) p.x_label = slot_name(*v);
     if (p.y_label.empty()) p.y_label = "count";
     char b[160];
-    std::snprintf(b, sizeof b, "%lld bins  %s %s %s  n %s", (long long)bins, blueprint_fmt4(lo).c_str(), kEllipsis,
+    std::snprintf(b, sizeof b, "%zu bins  %s %s %s  n %s", H.counts.size(), blueprint_fmt4(lo).c_str(), kEllipsis,
                   blueprint_fmt4(hi).c_str(), blueprint_fmt4(H.total).c_str());
     p.info = b;
 }

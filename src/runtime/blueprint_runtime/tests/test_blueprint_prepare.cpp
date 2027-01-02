@@ -6,6 +6,8 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/interface_engine/ui_limits.h"
 
+#include <core/session/panel_data.h>
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -262,6 +264,53 @@ TEST_CASE("prepare: a histogram counts in its bins and range") {
     CHECK(p.y_label == "count");
     CHECK(has_bound(p, "1 values outside the range"));
     CHECK(p.info == "4 bins  0 \xE2\x80\xA6 4  n 6");
+}
+
+TEST_CASE("panel.data and the native grid sample the same rows and columns") {
+    // The short side fits the budget. Only the image must sample it at the stride of the long side.
+    PrepareLimits limits;
+    caliper_builder::PanelDataLimits page_limits;
+    page_limits.max_texture_side = limits.max_texture_side = 3;
+    for (auto kind : {blueprint::Primitive::heatmap, blueprint::Primitive::image}) {
+        CAPTURE(blueprint::to_string(kind));
+        const auto bp = one_panel(kTensor, std::string("primitive = \"") + blueprint::to_string(kind) +
+                                          "\"\nbind = { values = \"w\" }");
+        const auto input = data({f32("values", "w", {7, 3}, std::vector<float>(21))}, kind);
+        const auto native = prep(bp, input, limits);
+        REQUIRE(native.state.ready());
+        const auto page = caliper_builder::panel_data_result(bp, input, 0, page_limits).at("data");
+        const bool image = kind == blueprint::Primitive::image;
+        CHECK(page.at(image ? "stride" : "stride_rows") == native.grid.stride_r);
+        CHECK(page.at(image ? "stride" : "stride_cols") == native.grid.stride_c);
+        CHECK(page.at("values").at("shape").at(0) == native.grid.rows);
+        CHECK(page.at("values").at("shape").at(1) == native.grid.cols);
+    }
+}
+
+TEST_CASE("panel.data and the native plot sample the same point indices") {
+    const auto bp = one_panel(kTensor, "primitive = \"points\"\nbind = { positions = \"w\" }");
+    const auto input = data({f32("positions", "w", {7, 2}, std::vector<float>(14))}, blueprint::Primitive::points);
+    // A partial last interval distinguishes ceiling division from truncation.
+    PrepareLimits limits;
+    caliper_builder::PanelDataLimits page_limits;
+    page_limits.max_points = limits.max_points = 3;
+    const auto native = prep(bp, input, limits);
+    REQUIRE(native.state.ready());
+    const auto page = caliper_builder::panel_data_result(bp, input, 0, page_limits).at("data");
+    CHECK(page.at("stride") == native.points.stride);
+    CHECK(page.at("x").at("shape").at(0) == native.points.x.size());
+}
+
+TEST_CASE("panel.data and the native histogram assign edge values to the same bins") {
+    const auto bp = one_panel(kTensor, "primitive = \"histogram\"\nbind = { values = \"w\" }\n"
+                                      "options = { bins = 2, range = [0.0, 2.0] }");
+    const auto input = data({f32("values", "w", {6}, {-1, 0, 1, 2, 3, NAN})}, blueprint::Primitive::histogram);
+    const auto native = prep(bp, input);
+    REQUIRE(native.state.ready());
+    const auto page = caliper_builder::panel_data_result(bp, input, 0).at("data");
+    CHECK(page.at("counts") == native.histogram.counts);
+    CHECK(page.at("total") == native.histogram.total);
+    CHECK(page.at("outside") == native.histogram.outside);
 }
 
 TEST_CASE("prepare: a table shows its columns, figures in one format, and at most max_table_rows rows") {

@@ -20,6 +20,7 @@
 //   - a table shows at most max_table_rows rows;
 //   - a text value or table cell is cut at max_cell_chars characters.
 #include <core/session/resolve.h>
+#include <core/session/panel_sampling.h>
 #include <core/blueprint/blueprint.h>
 
 #include "runtime/scene/camera.h"   // StartingCamera
@@ -127,12 +128,7 @@ struct PreparedPoints {
 // views' categorical palette.
 uint32_t blueprint_class_color(int label);
 
-struct PreparedHistogram {
-    std::vector<double> counts;
-    double lo = 0.0, hi = 1.0;
-    double total = 0.0;              // values counted
-    size_t outside = 0;              // finite values outside the range
-};
+using PreparedHistogram = caliper_builder::PanelHistogram;
 
 struct PreparedTable {
     std::vector<std::string> columns;
