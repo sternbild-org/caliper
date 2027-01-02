@@ -1,15 +1,15 @@
 """Caliper Py imports and default arguments across the interpretation entry points."""
 import ast
 import inspect
+import tomllib
 from pathlib import Path
 from textwrap import dedent
-import tomllib
 
-from packaging.requirements import Requirement
 import pytest
+from packaging.requirements import Requirement
 
 from caliper import _trace_defaults_gen
-from caliper.interp import _features, _graph, _INTERP_REQUIREMENTS, _sweep
+from caliper.interp import _INTERP_REQUIREMENTS, _features, _graph, _sweep
 from caliper.interp._backend import Backend
 from caliper.interp._index import LiveFeatureIndex
 

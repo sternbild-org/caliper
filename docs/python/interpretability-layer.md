@@ -57,7 +57,7 @@ For each of up to 16 ranked windows, the service selects valid tokens at indices
 
 ## Attribution Graphs and Publication
 
-The tracer and the backend use the full feature budget of `trace.run` by default.
+The tracer and the backend use the full feature budget of the attribution trace command by default.
 A direct trace without an ID gets the first ID of a new tracer.
 Both graph paths report the same completeness fields. A trace with only logits reports zero for feature and edge counts and attribution scores.
 
