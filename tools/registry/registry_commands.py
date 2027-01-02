@@ -385,6 +385,45 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
     return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
 
 
+def _check_blueprint_fields(defs: dict[str, Any], fragments: dict[str, Any]) -> list[str]:
+    """Compare command fields with the corresponding saved values, without command help."""
+    issues = []
+
+    def check(name: str, command: dict, *saved: dict) -> None:
+        expected = {k: v for k, v in command.items() if k != "description"}
+        if any(field != expected for field in saved):
+            issues.append(f"{BLUEPRINT_REL}: {name} differs from {SOURCE_REL} fragments.{name}")
+
+    # The pattern requires a leading letter. The command also gives explicit lengths.
+    identifier = fragments["id"]
+    check("id", identifier, {"minLength": 1, "maxLength": identifier["maxLength"], **defs["id"]})
+    if not identifier["pattern"].endswith(f"{{0,{identifier['maxLength'] - 1}}}$"):
+        issues.append(f"{SOURCE_REL}: fragments.id pattern disagrees with blueprint_max_id_chars")
+    check("binding", fragments["binding"], {"minLength": 1, **defs["binding"]})
+    for name in ("label", "range", "axis", "entity_path"):
+        check(name, fragments[name], defs[name])
+
+    variants = defs["transform"]["oneOf"]
+    ops = [defs[v["$ref"].removeprefix("#/$defs/")]["properties"]["op"]["const"] for v in variants]
+    if sorted(ops) != sorted(fragments["transform"]["properties"]["op"]["enum"]):
+        issues.append(f"{BLUEPRINT_REL}: transform choices differ from {SOURCE_REL} fragments.transform.op")
+
+    scene = defs["panel_scene"]["properties"]["options"]["properties"]
+    options = fragments["options"]["properties"]
+    camera = options["view_camera"]["anyOf"][0]["properties"]["target"]
+    check("options.view_camera.target", camera, defs["vec3"],
+          scene["view_camera"]["anyOf"][1]["properties"]["target"])
+    check("options.views.target", options["views"]["items"]["properties"]["target"], defs["vec3"])
+    if scene["views"]["items"]["properties"]["target"] != {"$ref": "#/$defs/vec3"}:
+        issues.append(f"{BLUEPRINT_REL}: saved view targets must refer to vec3")
+
+    check("program_identifier", fragments["program_identifier"], defs["program_input"]["properties"]["var"],
+          defs["program_one_pass"]["properties"]["entry"])
+    check("program_output.format", fragments["program_output"]["properties"]["format"],
+          {"type": "string", **defs["program_output"]["properties"]["format"]})
+    return issues
+
+
 def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
     """Check the saved format where command edits and complete records have different shapes."""
     schema = json.loads((root / BLUEPRINT_REL).read_text(encoding="utf-8"))
@@ -408,6 +447,13 @@ def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         table = defs["panel_table"]["properties"]["options"]["properties"]
         text = defs["panel_text"]["properties"]["options"]["properties"]
 
+        issues.extend(_check_blueprint_fields(defs, fragments))
+        limit("blueprint_max_id_chars", fragments["id"]["maxLength"])
+        cells = defs["layout_leaf"]["properties"]["min"]["items"]
+        limit("blueprint_leaf_min_cells", cells["maximum"])
+        nodes = fragments["layout"]["properties"]["nodes"]["items"]["properties"]
+        if f"from {cells['minimum']} to {cells['maximum']}." not in nodes["mins"]["description"]:
+            issues.append(f"{SOURCE_REL}: layout mins differ from {BLUEPRINT_REL} layout_leaf.min")
         limit("blueprint_max_sources", fields["source"]["maxItems"])
         limit("blueprint_max_panels", fields["panel"]["maxItems"])
         limit("blueprint_max_controls", fields["control"]["maxItems"])

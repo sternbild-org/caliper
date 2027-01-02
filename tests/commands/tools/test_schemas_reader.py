@@ -1,11 +1,12 @@
 """Check the source declarations behind schema tables in a temporary tree."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.docs.readers import schemas
+from tools.docs.readers import native_tables, schemas
 
 ROOT = Path(__file__).parents[3]
 
@@ -20,6 +21,26 @@ class SchemaTables(unittest.TestCase):
         source = self.root / path
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_saved_axes_and_layout_match_the_blueprint_bounds(self):
+        defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]
+        header = native_tables.source(ROOT, "src/core/blueprint/blueprint.h")
+        rank = int(re.search(r"^inline constexpr int kMaxRank = (\d+);", header, re.M)[1])
+        # Positive axes count from zero. Negative axes count from the end.
+        self.assertEqual((defs["axis"]["minimum"], defs["axis"]["maximum"]), (-rank, rank - 1), "kMaxRank")
+        layout = native_tables.source(ROOT, "src/core/blueprint/validate_layout.cpp")
+        floor = int(re.search(r"^constexpr std::int64_t kMinCells = (\d+);", layout, re.M)[1])
+        self.assertEqual(defs["layout_leaf"]["properties"]["min"]["items"]["minimum"], floor, "kMinCells")
+
+    def test_saved_transform_choices_match_the_blueprint_name_table(self):
+        defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]
+        ops = [defs[v["$ref"].split("/")[-1]]["properties"]["op"]["const"] for v in defs["transform"]["oneOf"]]
+        header = native_tables.source(ROOT, "src/core/blueprint/blueprint.h")
+        self.assertCountEqual(ops, native_tables.members(header, "TransformOp"), "TransformOp")
+        source = native_tables.source(ROOT, "src/core/blueprint/blueprint.cpp")
+        table = re.search(r"^constexpr Name kOps\[\] = \{(.*?)^\};", source, re.M | re.S)[1]
+        pairs = re.findall(r'\{"(\w+)",\s*static_cast<int>\(TransformOp::(\w+)\)\}', table)
+        self.assertCountEqual(pairs, [(op, op) for op in ops], "blueprint.cpp kOps")
 
     def test_the_annotation_row_names_no_panel_kind_that_the_validator_refuses(self):
         rows = {row[0]: row[2].split(", ") for row in schemas.read("panel-arrays", ROOT).rows}

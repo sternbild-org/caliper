@@ -8,6 +8,8 @@ The command table in `registry/commands.toml` has one `[[commands]]` row per reg
 
 Use `${limits.<entry>}` for a fixed blueprint limit in a command schema or its description. The registry check compares the corresponding bounds in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` with `registry/limits.toml`. This check also covers records that differ in form, such as a layout edit and a saved layout.
 
+Use `$use` for each repeated field, such as `id`, `binding`, `axis`, `range` or `program_identifier`. The registry check compares these fragments with the saved definitions. The schema tests also compare the axis range and transform names with the native blueprint declarations.
+
 Use the `piece_name` fragment for the name of a piece, its pin, a parameter or a resource. The saved schema must refer to the generated lists for derive writes, draw writes and draw reads. Each draw pass can write each buffer once and read each target once. Thus the lists use the buffer and target limits.
 
 MkDocs generates the OpenAPI document for [Caliper API](../agents/http-api.md#post-v0commandsname) from the same expanded schemas as the command layer.

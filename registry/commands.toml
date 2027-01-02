@@ -105,7 +105,7 @@ mlp_out = "The output of the MLP."
 # Shared pieces of the schemas. The generator adds the fragment probe from [probes], and
 # event, event_kind and event_filter from registry/events.toml.
 [fragments]
-id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64}'''
+id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": ${limits.blueprint_max_id_chars}}'''
 catalog_id = '''
 {"type": "string", "pattern": "^(table|tensor|live|feed|metric|run):.+$", "minLength": 3,
   "maxLength": 263}'''
@@ -236,7 +236,7 @@ transform = '''
   "type": "object", "additionalProperties": false, "required": ["op"],
   "properties": {
     "op": {"type": "string", "enum": ["slice", "reduce", "normalise", "window", "surface", "path"], "description": "slice selects along one axis; reduce reduces over axes; normalise rescales values; window keeps a range of the source's recent steps as a new leading axis; surface turns a tensor of rank 2 into a height field of geometry; path turns a tensor of rows into a polyline of geometry."},
-    "axis": {"anyOf": [{"type": "integer", "minimum": -8, "maximum": 7}, {"type": "array", "items": {"$use": "axis"}, "minItems": 1, "maxItems": 8}],
+    "axis": {"anyOf": [{"$use": "axis"}, {"type": "array", "items": {"$use": "axis"}, "minItems": 1, "maxItems": 8}],
       "description": "The axis, from -8 to 7, counting from 0 (negative counts from the end). Required for slice and reduce; reduce also takes a list of 1 to 8 axes. normalise without an axis covers the whole tensor."},
     "index": {"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "object", "$use": "reference"}],
       "description": "slice: the one index to keep, negative counting from the end; it drops the axis. Not with start, stop or step. A number or a reference."},
@@ -269,26 +269,26 @@ source = '''
 bind = '''
 {
   "type": "object", "required": [],
-  "additionalProperties": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+  "additionalProperties": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
     "description": "ui: a named slot binding (up to 16 slots whose names match id) read by ui.luau through sources.series, sources.tensor or sources.table."},
   "properties": {
-    "x": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "x": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "series: the x values, a binding such as loss.step; points: the x coordinates. A reference to a text state whose choices are source ids also works."},
-    "y": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "array", "items": {"$use": "binding"}, "minItems": 1, "maxItems": ${limits.blueprint_max_y_bindings}}, {"type": "object", "$use": "reference"}],
+    "y": {"anyOf": [{"$use": "binding"}, {"type": "array", "items": {"$use": "binding"}, "minItems": 1, "maxItems": ${limits.blueprint_max_y_bindings}}, {"type": "object", "$use": "reference"}],
       "description": "series: one binding or a list of 1 to ${limits.blueprint_max_y_bindings} bindings drawn as lines; points: the y coordinates. A reference to a text state whose choices are source ids also works."},
-    "z": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "z": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "points: the z coordinates, for a 3-D cloud. A reference to a text state whose choices are source ids also works."},
-    "color": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "color": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "points: a value per point that sets its colour through the colormap. A reference to a text state whose choices are source ids also works."},
-    "size": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "size": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "points: a value per point that sets its size. A reference to a text state whose choices are source ids also works."},
-    "positions": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "positions": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "points: a tensor of shape [n, 2] or [n, 3], instead of x, y and z. A reference to a text state whose choices are source ids also works."},
-    "values": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "values": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "heatmap: a rank-2 tensor; histogram: the values to count; image: a tensor [H, W], [H, W, 3] or [H, W, 4]. A reference to a text state whose choices are source ids also works."},
-    "rows": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, {"type": "object", "$use": "reference"}],
+    "rows": {"anyOf": [{"$use": "id"}, {"type": "object", "$use": "reference"}],
       "description": "table: the id of a tabular source whose rows are shown. A reference to a text state whose choices are source ids also works."},
-    "value": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 320, "pattern": "^[a-z][a-z0-9_-]{0,63}([.].+)?$"}, {"type": "object", "$use": "reference"}],
+    "value": {"anyOf": [{"$use": "binding"}, {"type": "object", "$use": "reference"}],
       "description": "text: a column, shown as its last value, or a tensor of one element. A reference to a text state whose choices are source ids also works."},
     "scene": {"anyOf": [{"type": "string", "minLength": 6, "maxLength": 256, "pattern": "^live:.+$"}, {"type": "object", "$use": "reference"}],
       "description": "scene: the live scene of the attached script, as live:<scene name>, such as live:model; catalog.list names the scenes. A reference to a text state whose choices are source ids also works."}}}'''
@@ -299,11 +299,11 @@ options = '''
     "x_label": {"$use": "label", "description": "series, heatmap, points and histogram: the label of the x axis."},
     "y_label": {"$use": "label", "description": "series, heatmap, points and histogram: the label of the y axis."},
     "z_label": {"$use": "label", "description": "points: the label of the z axis."},
-    "x_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+    "x_range": {"anyOf": [{"$use": "range"}, {"type": "object", "$use": "reference"}],
       "description": "series: a fixed x range, [min, max] with min below max, or a reference to a range."},
-    "y_range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+    "y_range": {"anyOf": [{"$use": "range"}, {"type": "object", "$use": "reference"}],
       "description": "series: a fixed y range, [min, max] with min below max, or a reference to a range."},
-    "range": {"anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, {"type": "object", "$use": "reference"}],
+    "range": {"anyOf": [{"$use": "range"}, {"type": "object", "$use": "reference"}],
       "description": "heatmap and image: the values at the ends of the colormap; histogram: the binned range; [min, max] with min below max, or a reference to a range."},
     "x_log": {"type": "boolean", "description": "series: a log scale on the x axis."},
     "y_log": {"type": "boolean", "description": "series: a log scale on the y axis; histogram: on the counts."},
@@ -364,7 +364,7 @@ layout = '''
                           "ratio": {"anyOf": [{"type": "number", "minimum": 0.05, "maximum": 0.95}, {"type": "null"}],
                             "description": "For a split of exactly two children, the share of the first, from 0.05 to 0.95; null for an even split and for tabs."},
                           "shares": {"type": "array", "minItems": 2, "maxItems": 64, "items": {"type": "number", "minimum": 0}, "description": "One positive share for each child of a split, in place of ratio; each child first gets its minimum and the rest goes by the shares."},
-                          "mins": {"description": "A JSON object that gives a panel or control child, by its id, its minimum size as [columns, lines] of the text scale, each an integer from 4 to 400."},
+                          "mins": {"description": "A JSON object that gives a panel or control child, by its id, its minimum size as [columns, lines] of the text scale, each an integer from 4 to ${limits.blueprint_leaf_min_cells}."},
                           "title": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": ${limits.blueprint_max_title_chars}}, {"type": "null"}], "description": "The node's tab label when it is a child of tabs, or null."},
                           "children": {"type": "array", "minItems": 1, "maxItems": ${limits.blueprint_max_layout_children}, "items": {"$use": "id"}, "description": "Panel ids, control ids and node ids, in order: 2 to ${limits.blueprint_max_layout_children} for a split, 1 to ${limits.blueprint_max_layout_children} for tabs; each node is used once."}}}}}}'''
 # Controls (design/instruments.md, Control Table).
@@ -455,11 +455,12 @@ compiler_message = '''
     "column": {"type": "integer", "minimum": 0, "description": "The column in bytes, from 1; 0 when the message has no place."},
     "file": {"type": "string", "description": "A piece: the file of the line, such as draw.wgsl, common.wgsl, lib/colormap@1 or piece.toml."},
     "where": {"type": "string", "description": "A piece: the manifest key or the pass of the message, such as draw.passes[1].target."}}}'''
+program_identifier = '''{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$"}'''
 program_input = '''
 {
   "type": "object", "additionalProperties": false, "required": ["var", "source"],
   "properties": {
-    "var": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "The WGSL variable that the input binds, declared var<storage, read> in any group and binding."},
+    "var": {"$use": "program_identifier", "description": "The WGSL variable that the input binds, declared var<storage, read> in any group and binding."},
     "source": {"type": "string", "minLength": 6, "maxLength": 68, "pattern": "^live:.{1,63}$", "description": "The script's tensor as live:<name>: a parameter of model.named_parameters() such as live:layers.0.weight, its gradient as live:<parameter>.grad, or a module's last output as live:<module>.act. The program reads it in place and cannot write it."}}}'''
 program_output = '''
 {
@@ -494,7 +495,7 @@ program = '''
     "id": {"$use": "id", "maxLength": 55, "description": "The program's id, unique among programs, at most 55 characters, because its pixels output is the live view program.<id>."},
     "title": {"type": "string", "minLength": 1, "maxLength": ${limits.blueprint_max_title_chars}, "description": "The program's label."},
     "wgsl": {"type": "string", "minLength": 1, "maxLength": 65536, "description": "The WGSL source with a compute entry point, at most 64 KiB, with no enable, requires or diagnostic directive."},
-    "entry": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "The compute entry point; the one compute entry point when absent."},
+    "entry": {"$use": "program_identifier", "description": "The compute entry point; the one compute entry point when absent."},
     "inputs": {"type": "array", "maxItems": 8, "items": {"$use": "program_input"}, "description": "The tensors the program reads, at most 8."},
     "output": {"$use": "program_output", "description": "The program's one output."},
     "limits": {"$use": "program_limits", "description": "The program's limits."},
@@ -671,8 +672,8 @@ cursor_source = '''
 warnings = '''{"type": "array", "items": {"$use": "diagnostic"}, "description": "What the validator warns about, such as blueprint.not_portable for a source that cannot run in Caliper Web."}'''
 diff = '''{"type": "string", "description": "The change as a unified diff of the blueprint's canonical TOML text, before and after; empty when the text does not change."}'''
 applied = '''{"type": "boolean", "description": "Whether the change was applied: to the open blueprint, or to the preview when the call names one; false for a dry run."}'''
-preview_id = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64, "description": "The preview's id, from preview.begin."}'''
-acting_instrument = '''{"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "minLength": 1, "maxLength": 64, "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent."}'''
+preview_id = '''{"$use": "id", "description": "The preview's id, from preview.begin."}'''
+acting_instrument = '''{"$use": "id", "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent."}'''
 dry_run = '''{"type": "boolean", "default": false, "description": "Whether to check the change and return its diff without applying it, so that it can be shown for approval first; false when absent."}'''
 loader_outputs = '''{"type": "array", "items": {"type": "string"}}'''
 # The side chat's state (docs/agents/side-chat.md).

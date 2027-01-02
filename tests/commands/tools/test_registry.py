@@ -188,7 +188,7 @@ class HelpersTest(unittest.TestCase):
         limits = data["_limits"]["limit"]
         # A separate value per limit exposes a literal or a reference to the wrong limit.
         keys = ("transforms", "history_steps", "title_chars", "description_chars", "sql_chars",
-                "text_chars", "columns", "scene_patterns", "layout_children", "y_bindings")
+                "text_chars", "columns", "scene_patterns", "layout_children", "y_bindings", "id_chars")
         for index, key in enumerate(keys, start=1):
             limits["blueprint_max_" + key]["value"] = index
         fragments = registry.registry_commands.fragment_schemas(data)
@@ -202,6 +202,9 @@ class HelpersTest(unittest.TestCase):
             for value in values:
                 self.assertEqual(value, limits["blueprint_max_" + key]["value"], key)
 
+        check("id_chars", fragments["id"]["maxLength"], fragments["preview_id"]["maxLength"],
+              fragments["acting_instrument"]["maxLength"],
+              fragments["bind"]["properties"]["rows"]["anyOf"][0]["maxLength"])
         check("transforms", source["transform"]["maxItems"])
         check("history_steps", source["history"]["maximum"],
               fragments["transform"]["properties"]["steps"]["anyOf"][0]["maximum"])
@@ -214,6 +217,24 @@ class HelpersTest(unittest.TestCase):
         check("scene_patterns", options["include"]["maxItems"], options["exclude"]["maxItems"])
         check("layout_children", layout["children"]["maxItems"])
         check("y_bindings", fragments["bind"]["properties"]["y"]["anyOf"][1]["maxItems"])
+
+    def test_repeated_blueprint_fields_follow_their_command_fragments(self):
+        data = registry.load_registry(HERE.parent, "commands")
+        for key in ("binding", "axis", "range", "program_identifier"):
+            data["fragments"][key] = '{"type": "string", "pattern": "^' + key + '$"}'
+        fragments = registry.registry_commands.fragment_schemas(data)
+        bind = fragments["bind"]
+        self.assertEqual(bind["additionalProperties"]["anyOf"][0], fragments["binding"])
+        for name in ("x", "y", "z", "color", "size", "positions", "values", "value"):
+            self.assertEqual(bind["properties"][name]["anyOf"][0], fragments["binding"], name)
+        axis = fragments["transform"]["properties"]["axis"]["anyOf"]
+        self.assertEqual(axis[0], fragments["axis"])
+        self.assertEqual(axis[1]["items"], fragments["axis"])
+        for name in ("x_range", "y_range", "range"):
+            self.assertEqual(fragments["options"]["properties"][name]["anyOf"][0], fragments["range"], name)
+        for fragment, field in (("program_input", "var"), ("program", "entry")):
+            command = fragments[fragment]["properties"][field]
+            self.assertEqual(command["pattern"], fragments["program_identifier"]["pattern"])
 
     def test_piece_command_bounds_follow_the_registered_limits(self):
         data = registry.load_registry(HERE.parent, "commands")
