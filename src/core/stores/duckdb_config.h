@@ -11,32 +11,21 @@
 
 #include <duckdb.hpp>
 
-#include <cstdio>
 #include <string>
 
 namespace caliper_host {
 
-// Put the limits on a DBConfig about to open a store: `sizing` (one of the
-// k*DuckDBLimits rules) sized from this machine, then the environment. A
-// memory string DuckDB rejects falls back to the computed default (one stderr
-// line) rather than failing the open — a misspelt override must not take a
-// service down.
-inline void duckdb_apply_limits(duckdb::DBConfig& cfg, const char* store,
-                                const DuckDBSizing& sizing) {
-    const DuckDBLimits defaults =
-        duckdb_default_limits(sizing, machine_resources());
-    const DuckDBLimits lim = duckdb_limits_for(store, defaults);
-    cfg.SetOptionByName("threads", duckdb::Value::BIGINT(lim.threads));
-    try {
-        cfg.SetOptionByName("memory_limit", duckdb::Value(lim.memory_limit));
-    } catch (const std::exception& e) {
-        std::fprintf(stderr,
-                     "[duckdb] %s: ignoring memory_limit override \"%s\" (%s); "
-                     "using %s\n",
-                     store, lim.memory_limit.c_str(), e.what(),
-                     defaults.memory_limit.c_str());
-        cfg.SetOptionByName("memory_limit", duckdb::Value(defaults.memory_limit));
-    }
+// The stores and the workspace loader use the same fallback for a memory
+// limit that DuckDB rejects. Only the stores set the thread count here.
+inline void duckdb_apply_resolved_limits(const char* store,
+                                         const char* threads_env,
+                                         const char* memory_env,
+                                         const DuckDBSizing& sizing,
+                                         duckdb::DBConfig& cfg) {
+    duckdb_apply_resolved_limits(
+        store, threads_env, memory_env, sizing,
+        [&](int64_t n) { cfg.SetOptionByName("threads", duckdb::Value::BIGINT(n)); },
+        [&](const std::string& m) { cfg.SetOptionByName("memory_limit", duckdb::Value(m)); });
 }
 
 } // namespace caliper_host
