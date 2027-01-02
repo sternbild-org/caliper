@@ -23,6 +23,7 @@
 
 #include "core/stores/export_service.h"
 #include <caliper/embed.h>
+#include "runtime/embed/embed_core.h"
 #include "runtime/live/live_scene.h"
 #include "runtime/live/live_views_scene.h"
 #include "protocol/net/wire.h"
@@ -994,11 +995,18 @@ blueprint::Blueprint arcs_blueprint(bool live) {
     return s;
 }
 
-// A core with an offscreen canvas and the live scene `model`, as an attachment opens them; a
-// close destroys the scene's view and its backend, as a detach does.
+// The app hosts the live core on the renderer that reads the scene textures.
+// Queue order then puts each point draw before the canvas samples its target.
 struct LiveCore {
     CaliperCore* core = nullptr;
     bool open() {
+        auto* c = canvas();
+        if (!c) return false;
+        core = caliper_core_create_hosted(c->renderer());
+        return core && open_scene();
+    }
+    // The detach case needs distinct backends to detect a pick on the wrong one.
+    bool open_independent() {
         CaliperCoreDesc cd{};
         cd.struct_size = sizeof cd;
         cd.renderer = CALIPER_RENDERER_DEFAULT;
@@ -1011,6 +1019,9 @@ struct LiveCore {
         cv.height = 64;
         cv.content_scale = 1.0f;
         if (caliper_core_attach_canvas(core, nullptr, &cv) != 1) return false;
+        return open_scene();
+    }
+    bool open_scene() {
         std::string why;
         const bool ok = caliper_live_views::scene_open(
             core, "model", caliper_net::wire::SceneView{CALIPER_NET_SPACE_3D, "+y", ""}, &why);
@@ -1101,7 +1112,7 @@ TEST_CASE("programs: a pick after a detach, a new attachment or a patch that dro
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     auto first = std::make_unique<LiveCore>();
-    REQUIRE(first->open());
+    REQUIRE(first->open_independent());
     CaliperCore* attached = first->core;
     // The panel's own scene makes one texture first on its backend, so that its handles are not
     // those of the live scene's backend: a handle of one backend that reached another would read
@@ -1138,7 +1149,7 @@ TEST_CASE("programs: a pick after a detach, a new attachment or a patch that dro
     first.reset();
     attached = nullptr;
     auto second = std::make_unique<LiveCore>();
-    REQUIRE(second->open());
+    REQUIRE(second->open_independent());
     attached = second->core;
     live = p.running();
     REQUIRE(live != nullptr);
@@ -1173,10 +1184,7 @@ TEST_CASE("programs: a page draws the entities of its own programs in a live sce
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     LiveCore live;
-    if (!live.open()) {
-        MESSAGE("skipped: no offscreen canvas or scene view for the embed core");
-        return;
-    }
+    REQUIRE(live.open());
     caliper_live_views::SceneView* view = caliper_live_views::scene_view(live.core, "model");
     std::vector<float> square;
     for (int i = 0; i < 1600; ++i) square.insert(square.end(), {float(i % 40) * 0.05f, float(i / 40) * 0.05f, 0.0f});
@@ -1185,6 +1193,12 @@ TEST_CASE("programs: a page draws the entities of its own programs in a live sce
         u.path = path;
         u.part = CALIPER_NET_PART_POINTS;
         u.params = caliper_net::Json::object();
+        // Only the entity of this page can supply green pixels to the capture.
+        if (u.path == "shapes/near-0123456789ab") {
+            auto green = caliper_net::Json::array();
+            for (int channel : {0, 255, 0, 255}) green.push(channel);
+            u.params.set("color", green);
+        }
         caliper_net::wire::Section positions;
         positions.name = "positions";
         positions.dtype = CALIPER_NET_DTYPE_F32;
@@ -1210,17 +1224,18 @@ TEST_CASE("programs: a page draws the entities of its own programs in a live sce
     rt->set_live_core([&] { return live.core; });
     rt->set_blueprint(page->resolved);
     rt->set_frame_snapshot(page, frame);
-    const auto draw = [&] { render(600, 400, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1); };
-    draw();
+    const auto draw = [&] { return render(600, 400, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1); };
+    Image picture = draw();
     CHECK_FALSE(view->tree().drawable(view->tree().find("shapes/near")));
     REQUIRE(view->tree().drawable(view->tree().find("shapes/near-0123456789ab")));
 
-    // The pick reads the picture. A shape shows only after the device has compiled its program.
+    // The first frame with a point draw must show the entity that the pick reads.
     const auto points = [&] { return view->shape_runtimes().at(0)->status().state; };
     REQUIRE(view->shape_runtimes().size() == 1);
-    while (points() == caliper_draw::DrawState::waiting || points() == caliper_draw::DrawState::compiled) draw();
+    while (points() == caliper_draw::DrawState::waiting || points() == caliper_draw::DrawState::compiled)
+        picture = draw();
     REQUIRE(points() == caliper_draw::DrawState::running);
-    draw();
+    REQUIRE(picture.count([](uint32_t rgb) { return rgb == 0x00ff00; }).n > 0);
     REQUIRE(rt->pick_scene("world", 0.5f, 0.5f));
     // The next draw drops a command that the host did not take, thus the case takes after each draw.
     std::vector<caliper_builder::CommandInvocation> sent;
