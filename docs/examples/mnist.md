@@ -263,6 +263,10 @@ python -m caliper.examples.mnist --mode window
 python -m caliper.examples.mnist --mode none --steps 50
 ```
 
+The Python and C++ trainers report the device, Torch version and mode at startup. Both trainers require at least one step when you specify `--steps`. Use `--help` for the modes and defaults of each trainer.
+
+The C++ trainer uses the error from `renderer_start_refusal` to identify a renderer that cannot start.
+
 ### Caliper Web
 
 On macOS or Linux, start the local hub with the web assets in the repository.
