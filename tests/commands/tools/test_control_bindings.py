@@ -35,8 +35,10 @@ class ControlBindings(unittest.TestCase):
             public = options("_control_calls", name.lower())
             # The decorator form takes its function from Python. C++ requires a callable.
             public.pop("fn", None)
-            self.assertEqual(public, options("_controls", f"Controls.{name.lower()}"))
-            values = {key: constants[value] for key, value in public.items()}
+            registered = options("_controls", f"Controls.{name.lower()}")
+            values = {key: constants[value] for key, value in registered.items()}
+            # Griffe prints the source expression in the public signature.
+            self.assertEqual(public, {key: repr(value) for key, value in values.items()})
             defaults = {"unset": None, "empty": None, "false": False, "true": True}
             cpp_fields = interfaces.fields(cpp, name + "Options").rows
             self.assertEqual(values, {key: defaults[value] for key, _, value in cpp_fields})

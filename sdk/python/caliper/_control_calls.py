@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import caliper
 from caliper._controls_selection import ItemSpace
-from caliper._controls_types import _DEFAULT_CONTROLS_HEIGHT, LOG_SCALE, NO_BOUND, NO_CHOICES, NO_HELP, Param
+from caliper._controls_types import _DEFAULT_CONTROLS_HEIGHT, Param
 
 
 def step(step=None) -> None:
@@ -113,8 +113,8 @@ def pause() -> bool:
     return caliper._CTL.pause()
 
 
-def param(name: str, value, *, min=NO_BOUND, max=NO_BOUND, log=LOG_SCALE,
-          choices=NO_CHOICES, help=NO_HELP) -> Param:
+# Keep the defaults from _controls_types literal for the public API reference.
+def param(name: str, value, *, min=None, max=None, log=False, choices=None, help=None) -> Param:
     """Register a parameter that viewers can change while the script runs.
 
     ```python
@@ -162,7 +162,7 @@ def param(name: str, value, *, min=NO_BOUND, max=NO_BOUND, log=LOG_SCALE,
     return caliper._CTL.param(name, value, min=min, max=max, log=log, choices=choices, help=help)
 
 
-def action(name: str, fn=None, *, help=NO_HELP):
+def action(name: str, fn=None, *, help=None):
     """Register a function that viewers can run, as an action.
 
     ```python
