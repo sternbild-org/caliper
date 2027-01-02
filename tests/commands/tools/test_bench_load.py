@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import os
+import runpy
 import sys
 import tempfile
 import tomllib
@@ -127,6 +129,41 @@ class FakeSession:
         if self.exit_code is not None:
             entry["exit_code"] = self.exit_code
         return {"run-1": entry}
+
+
+class BenchmarkEnvironmentTest(unittest.TestCase):
+    def test_call_cost_sets_both_route_switches_before_import(self):
+        from tools.registry import env_gen
+
+        modules = {"torch": types.ModuleType("torch"), "caliper": types.ModuleType("caliper")}
+        with (
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(sys, "path", sys.path.copy()),
+            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch.multiple(env_gen, CALIPER_SESSION="TEST_SESSION", CALIPER_NETIO="TEST_NETIO"),
+        ):
+            runpy.run_path(str(BENCH_DIR / "bench_call_cost.py"))
+            self.assertEqual(os.environ["TEST_SESSION"], "0")
+            self.assertEqual(os.environ["TEST_NETIO"], "0")
+
+    def test_load_isolates_instruments_and_selects_the_driver(self):
+        with load_bench_load() as bench, tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            args = types.SimpleNamespace(data_dir=work, app="test-app", python=sys.executable)
+            with (
+                mock.patch.multiple(bench.env_gen, CALIPER_EMBED_INSTRUMENTS="TEST_EMBED",
+                                    CALIPER_USER_INSTRUMENTS_DIR="TEST_USER", CALIPER_TEST_BLUEPRINT_UI="TEST_UI"),
+                mock.patch.dict(os.environ, {"TEST_EMBED": "inherited"}, clear=True),
+                mock.patch.object(bench, "api_args", return_value=[]),
+                mock.patch.object(bench.subprocess, "Popen", side_effect=OSError("test launch")) as launch,
+                self.assertRaisesRegex(OSError, "test launch"),
+            ):
+                with bench.hidden_session(args, work, "test driver"):
+                    self.fail("The launch must stop at the process boundary.")
+            env = launch.call_args.kwargs["env"]
+            self.assertNotIn("TEST_EMBED", env)
+            self.assertEqual(env["TEST_USER"], str(work / "user"))
+            self.assertEqual(env["TEST_UI"], "test driver")
 
 
 class BenchLoadRateTest(unittest.TestCase):

@@ -14,6 +14,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.registry.env_gen import CALIPER_TEST_BLUEPRINT_UI, CALIPER_TEST_UI
+from tools.registry.registry_env_binding import env_cpp_const_name
 
 if __package__:
     from . import git_base
@@ -36,7 +37,7 @@ SETUP = {
 }
 DRIVERS = {CALIPER_TEST_UI, CALIPER_TEST_BLUEPRINT_UI}
 # The generated C++ constants select the same two environment variables.
-CPP_DRIVERS = {"kTestUi": CALIPER_TEST_UI, "kTestBlueprintUi": CALIPER_TEST_BLUEPRINT_UI}
+CPP_DRIVERS = {env_cpp_const_name(name): name for name in DRIVERS}
 
 
 def pointer_steps(text):
