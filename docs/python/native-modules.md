@@ -12,7 +12,7 @@ flowchart TB
     pkg -->|window, offscreen| native["caliper._native"]
     pkg -->|local live session| live["caliper._live"]
     pkg -->|serve, connect| netio["caliper._netio"]
-    pkg -->|GPU derive passes| prod["caliper._producer"]
+    pkg -->|GPU programs| prod["caliper._producer"]
     native --> embed["Caliper C++ View Part C Interface"]
     live --> shm["POSIX Shared Memory"]
     netio --> ws["Caliper Net WebSocket"]
@@ -70,4 +70,4 @@ On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor.
 
 A Linux program reads a contiguous tensor of any PyTorch allocator. [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) gives the tensors that the producer refuses.
 
-`_producer` imports PyTorch tensors in place from DLPack capsules without copying bytes, executes due derive passes on its command queue, and hands outputs back as DLPack capsules over runtime-owned buffers. Any sandbox violation or runtime error raises `ProducerError` with a structured error code, source location, and message so the panel displays the refusal without crashing the training script. Build options for all four native modules live in [Setup and Build](../development/setup-and-build.md).
+`_producer` imports PyTorch tensors in place from DLPack capsules without a copy of the bytes. It executes due GPU programs on its command queue, both one-pass programs and piece derive passes. It returns one-pass outputs as DLPack capsules over runtime-owned buffers, and it copies published piece resources as bytes. Any sandbox violation or runtime error raises `ProducerError` with a structured error code, source location, and message so the panel displays the refusal without crashing the training script. Build options for all four native modules live in [Setup and Build](../development/setup-and-build.md).
