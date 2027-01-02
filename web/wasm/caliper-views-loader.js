@@ -438,7 +438,7 @@ export async function mountCaliperViews(container, options = {}) {
       module._free(at);
       return ok;
     },
-    // feed 'ui': one UI piece payload ({id, piece, state, error, frame_ms, params, source}) or null.
+    // feed 'ui': one UI piece from panel.data (src/core/session/panel_feed.h) or null.
     feedUiPiece(pieceObj) {
       if (destroyed || (feed !== 'ui' && kind !== 'ui')) return false;
       const ptr = module.stringToNewUTF8(JSON.stringify(pieceObj ?? null));

@@ -15,7 +15,6 @@
 #include <caliper/services/tensor_bridge_v1.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -722,7 +721,7 @@ void prepare_ui(PreparedPanel& p, const PanelData& d, const PrepareLimits& lim) 
     const bool audio_on = caliper_audio::enabled();
     p.ui.audio = caliper_ui::UiAudioInfo{};
     p.ui.audio.enabled = audio_on;
-    static std::atomic<std::uint64_t> g_raw_source_serial{1};
+    static RawSourceSerials raw_serials;
     for (const SlotData& s : d.slots) {
         if (s.index != 0) continue;
 
@@ -733,7 +732,7 @@ void prepare_ui(PreparedPanel& p, const PanelData& d, const PrepareLimits& lim) 
             PreparedUiRawSource raw;
             raw.source_id = resolved_source_id;
             raw.step = s.snapshot_step ? s.snapshot_step : s.step;
-            raw.serial = g_raw_source_serial.fetch_add(1, std::memory_order_relaxed);
+            raw.serial = raw_serials.next();
             raw.tensor = s.tensor;  // O(1) shared_ptr copy; zero byte copy
             p.ui.raw_sources[s.slot] = std::move(raw);
 
@@ -774,7 +773,7 @@ void prepare_ui(PreparedPanel& p, const PanelData& d, const PrepareLimits& lim) 
             PreparedUiRawSource raw;
             raw.source_id = resolved_source_id;
             raw.step = s.snapshot_step ? s.snapshot_step : s.step;
-            raw.serial = g_raw_source_serial.fetch_add(1, std::memory_order_relaxed);
+            raw.serial = raw_serials.next();
             for (const auto& col : s.columns) {
                 raw.column_names.push_back(col.name);
             }

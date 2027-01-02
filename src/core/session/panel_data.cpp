@@ -11,6 +11,7 @@
 
 #include <core/commands/sha256.h>
 #include <core/blueprint/format.h>
+#include <core/session/panel_feed.h>
 
 #include <algorithm>
 #include <cctype>
@@ -21,6 +22,8 @@
 #include <vector>
 
 namespace caliper_builder {
+
+namespace feed = panel_feed;
 
 namespace {
 
@@ -562,8 +565,6 @@ void encode_text(Encoded& e, const blueprint::Panel& panel, const PanelData& d, 
 
 constexpr std::size_t kUiTensorValuesMax = 65536;
 constexpr std::size_t kUiTableRowsMax = 1024;
-// The browser accepts 32 MiB of base64 for one source. Four characters encode three bytes.
-constexpr std::size_t kUiRawTensorBytesMax = 24u << 20;
 
 void encode_ui(Encoded& e, const blueprint::Panel&, const PanelData& d, const PanelDataLimits& lim) {
     json series = json::object();
@@ -582,10 +583,10 @@ void encode_ui(Encoded& e, const blueprint::Panel&, const PanelData& d, const Pa
                 continue;
             }
             const std::uint64_t total = t.numel();
-            if (t.nbytes() <= kUiRawTensorBytesMax && little_endian()) {
-                raw_sources[s.slot] = {{"source", s.source.empty() ? s.slot : s.source},
-                    {"dtype", dtype_name(t.dtype())}, {"shape", t.shape()},
-                    {"base64", base64(t.data(), std::size_t(t.nbytes()))}};
+            if (t.nbytes() <= feed::kUiRawTensorBytesMax && little_endian()) {
+                raw_sources[s.slot] = {{feed::kSource, s.source.empty() ? s.slot : s.source},
+                    {feed::kDtype, dtype_name(t.dtype())}, {feed::kShape, t.shape()},
+                    {feed::kBase64, base64(t.data(), std::size_t(t.nbytes()))}};
             }
 
             const std::size_t count = static_cast<std::size_t>(std::min<std::uint64_t>(total, kUiTensorValuesMax));
@@ -693,7 +694,8 @@ void encode_ui(Encoded& e, const blueprint::Panel&, const PanelData& d, const Pa
         }
         series[s.slot] = {{"x", vector_json(l.x)}, {"y", vector_json(l.y)}};
     }
-    e.data = {{"series", std::move(series)}, {"tensors", std::move(tensors)}, {"raw_sources", std::move(raw_sources)}, {"tables", std::move(tables)}};
+    e.data = {{"series", std::move(series)}, {"tensors", std::move(tensors)},
+              {feed::kRawSources, std::move(raw_sources)}, {"tables", std::move(tables)}};
     if (!audio_sources.empty()) e.data["audio_sources"] = std::move(audio_sources);
 }
 
@@ -783,19 +785,9 @@ json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& d
         return out;
     }
     if (e.data.is_object()) {
-        e.data["bound_sources"] = json::array();
-        for (const auto& source : data.sources) {
-            e.data["bound_sources"].push_back({{"source", source.source}, {"slot", source.slot},
-                {"state", source.state == caliper::SourceState::ready ? "ready" :
-                          source.state == caliper::SourceState::pending ? "pending" : "unavailable"},
-                {"step", source.step ? json(*source.step) : json(nullptr)},
-                {"on_demand", source.on_demand},
-                {"no_history", source.no_history}});
-            if (!source.evaluation_id.empty())
-                e.data["bound_sources"].back()["evaluation_id"] = source.evaluation_id;
-            if (!source.parent_evaluation.empty())
-                e.data["bound_sources"].back()["parent_evaluation"] = source.parent_evaluation;
-        }
+        auto& sources = e.data[feed::kBoundSources];
+        sources = json::array();
+        for (const auto& source : data.sources) sources.push_back(feed::bound_source_json(source));
     }
     out[cmd::PanelDataResult::kState] = std::move(e.state);
     out[cmd::PanelDataResult::kBounds] = std::move(e.bounds);

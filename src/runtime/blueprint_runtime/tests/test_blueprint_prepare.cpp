@@ -426,6 +426,21 @@ TEST_CASE("prepare: a scene panel names its live scene and keeps its options, wi
     CHECK(prepared.info == "live:model");
 }
 
+TEST_CASE("prepare: a new raw source sequence starts at one and each draw gets a fresh serial") {
+    RawSourceSerials serials;
+    CHECK(serials.next() == 1);
+    CHECK(serials.next() == 2);
+    CHECK(RawSourceSerials{}.next() == 1);
+
+    const auto bp = one_panel(kTensor, R"(primitive = "ui"
+bind = { value = "w" })");
+    const auto input = data({f32("value", "w", {2}, {1, 2})}, blueprint::Primitive::ui);
+    const auto first = prep(bp, input);
+    const auto second = prep(bp, input);
+    CHECK(first.ui.raw_sources.at("value").serial > 0);
+    CHECK(second.ui.raw_sources.at("value").serial > first.ui.raw_sources.at("value").serial);
+}
+
 TEST_CASE("prepare: scalar history snapshots remain readable as UI series") {
     const auto bp = one_panel(kTensor, "primitive = \"ui\"\nbind = { value = \"w\" }");
     auto slot = f32("value", "w", {}, {0.25f});
