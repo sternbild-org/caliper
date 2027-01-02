@@ -46,6 +46,9 @@ void check_noun_phrase(const std::string& label) {
 
 const char* kMetrics = "[[source]]\nid = \"m\"\ncatalog = \"table:run\"";
 const char* kTensor = "[[source]]\nid = \"w\"\ncatalog = \"tensor:w\"";
+// One panel over the tensor, with no options.
+const char* kSeriesPanel = "primitive = \"series\"\nbind = { y = \"w\" }";
+const char* kHistogramPanel = "primitive = \"histogram\"\nbind = { values = \"w\" }";
 
 struct AxisBackend : caliper_ui::test::Backend {
     std::optional<caliper_ui::UiPlotOptions> axes;
@@ -91,8 +94,7 @@ AxisBackend stock_axes(blueprint::Primitive kind, nlohmann::json props) {
 
 TEST_CASE("prepare: the stock series and panel.data use the same default axes") {
     const auto kind = blueprint::Primitive::series;
-    const auto bp = one_panel(kTensor, R"(primitive = "series"
-bind = { y = "w" })");
+    const auto bp = one_panel(kTensor, kSeriesPanel);
     const auto input = data({f32("y", "w", {3}, {1, -1, 2})}, kind);
     const auto native = prep(bp, input);
     REQUIRE(native.series.lines.size() == 1);
@@ -107,8 +109,7 @@ bind = { y = "w" })");
 
 TEST_CASE("prepare: the stock histogram uses the default count axis") {
     const auto kind = blueprint::Primitive::histogram;
-    const auto bp = one_panel(kTensor, R"(primitive = "histogram"
-bind = { values = "w" })");
+    const auto bp = one_panel(kTensor, kHistogramPanel);
     const auto native = prep(bp, data({f32("values", "w", {2}, {1, 2})}, kind));
     const auto stock = stock_axes(kind, nlohmann::json::object());
     REQUIRE(stock.axes);
@@ -167,7 +168,7 @@ TEST_CASE("prepare: a series over the index, from a rank-1 and a rank-2 tensor")
 }
 
 TEST_CASE("prepare: a long series is decimated to an envelope that keeps its spikes") {
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"series\"\nbind = { y = \"w\" }");
+    const blueprint::Blueprint s = one_panel(kTensor, kSeriesPanel);
     std::vector<float> v(100000);
     for (size_t i = 0; i < v.size(); ++i) v[i] = (float)std::sin((double)i / 1000.0);
     v[54321] = 25.0f;   // one spike
@@ -424,7 +425,7 @@ bind = { values = "w" }
 }
 
 TEST_CASE("prepare: hostile shapes and values never crash") {
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"series\"\nbind = { y = \"w\" }");
+    const blueprint::Blueprint s = one_panel(kTensor, kSeriesPanel);
     // Every value non-finite: no line has a point, which is no data.
     const PreparedPanel p = prep(s, data({f32("y", "w", {3}, {NAN, INFINITY, -INFINITY})}, blueprint::Primitive::series));
     CHECK(p.state.kind == PanelStateKind::empty);
@@ -494,8 +495,7 @@ TEST_CASE("prepare: a UI tensor above the frame maximum has only raw data") {
 
 TEST_CASE("a histogram without an axis label uses the stock example label") {
     const auto kind = blueprint::Primitive::histogram;
-    const auto bp = one_panel(kTensor, R"(primitive = "histogram"
-bind = { values = "w" })");
+    const auto bp = one_panel(kTensor, kHistogramPanel);
     const auto native = prep(bp, data({f32("values", "w", {2}, {1, 2})}, kind));
     const auto example = stock_axes(kind, nullptr);
     REQUIRE(example.axes);
