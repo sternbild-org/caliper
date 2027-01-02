@@ -30,6 +30,14 @@
 #include <unistd.h>
 
 namespace caliper_host {
+bool prepare_tool_processes() {
+    // Linux discards child status if the CLI inherits SIG_IGN for SIGCHLD.
+    struct sigaction action {};
+    action.sa_handler = SIG_DFL;
+    sigemptyset(&action.sa_mask);
+    return ::sigaction(SIGCHLD, &action, nullptr) == 0;
+}
+
 bool input_is_terminal() { return ::isatty(STDIN_FILENO) != 0; }
 
 
@@ -105,9 +113,16 @@ public:
                       std::ostream& out, std::ostream& err, std::string* output) const override;
 };
 
-// Runs argv (argv[0] is a path), with its standard output and error copied to
-// `out` as they come and kept in *text. The exit code, or -1 when it could
-// not start or did not exit normally.
+bool wait_for_tool(pid_t pid, int& status) {
+    pid_t result;
+    do {
+        result = ::waitpid(pid, &status, 0);
+    } while (result < 0 && errno == EINTR);
+    return result == pid;
+}
+
+// Copy both output streams to `out` and *text. A missing status fails the
+// step with 1 because the caller takes a negative result for a launch failure.
 int PosixTools::build(const std::vector<std::string>& args, std::ostream& out, std::string* text) const {
     text->clear();
     int fds[2];
@@ -140,8 +155,7 @@ int PosixTools::build(const std::vector<std::string>& args, std::ostream& out, s
     }
     ::close(fds[0]);
     int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
+    if (!wait_for_tool(pid, status)) return 1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
@@ -448,12 +462,11 @@ int PosixTools::run_uv(const std::vector<std::string>& args,
     err_read.reset();
 
     int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
-    if (WIFEXITED(status)) {
+    const bool collected = wait_for_tool(pid, status);
+    if (collected && WIFEXITED(status)) {
+        if (WEXITSTATUS(status) == 0) return 0;
         err << "caliper: " << action_label << " failed with exit status " << WEXITSTATUS(status) << "\n";
-    } else if (WIFSIGNALED(status)) {
+    } else if (collected && WIFSIGNALED(status)) {
         err << "caliper: " << action_label << " terminated by signal " << WTERMSIG(status) << "\n";
     } else {
         err << "caliper: " << action_label << " failed\n";
@@ -812,9 +825,8 @@ int PosixTools::run_demo_tool(const std::vector<std::string>& args,
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-    } else {
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-        }
+    } else if (!wait_for_tool(pid, status)) {
+        return 1;
     }
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     return 1;
