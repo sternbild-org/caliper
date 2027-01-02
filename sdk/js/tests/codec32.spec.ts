@@ -167,6 +167,7 @@ for (const name of names) {
       expect([msg.sub, msg.view, msg.start, msg.total, msg.stamp_ns, msg.dropped]).toEqual([want.meta.sub, want.meta.view, want.meta.start, want.meta.total, want.meta.stamp_ns, want.meta.dropped ?? undefined]);
       expect(msg.text.buffer).toBe(buf.buffer);
       expect(msg.offsets.buffer).toBe(buf.buffer);
+      expect(textLines(msg), 'Text.lines in sdk/python/caliper/_wire_recordings.py').toEqual(want.lines);
     }
     if (msg.type === 'cursor') expect(msg).toEqual({ type: 'cursor', ...want.meta, sections: undefined });
     if (msg.type === 'time_state') expect(msg).toEqual({ type: 'time_state', ...want.meta, cursor: want.meta.cursor ?? null });

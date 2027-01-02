@@ -389,6 +389,9 @@ A stamp has one value per timeline. SNAPSHOT and CONTROLS take the `stamp` secti
 
 ### `text`
 
+The fixture descriptions include the lines that `Text.lines` in `sdk/python/caliper/_wire_recordings.py` reads from the byte offsets.
+The browser checks the same spans, which can include an empty line, a line break or a multibyte character.
+
 New lines of a text log of kind 7, appended as a series' values are. `section_count` is 3, or 4 with a stamp section.
 
 <!-- by hand: The TextMsg interface in sdk/js/protocol/messages.ts supplies the text fields. -->
