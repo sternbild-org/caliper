@@ -101,6 +101,8 @@ def impact(root: Path, base: str, head: str) -> Impact:
         if old.startswith("100") or new.startswith("100"):
             changed.add(path)
     changed -= dependabot_files(root, base, head)
+    # A page that another page cites is documentation, not a source of it.
+    sources = {path for path in changed if not is_page(path)}
     locations = set()
 
     # Read old references before a move or deletion and new references in changed pages.
@@ -109,7 +111,7 @@ def impact(root: Path, base: str, head: str) -> Impact:
     after = base_texts(root, head, lambda path: path in changed and is_page(path))
     for page, text in chain(before, after):
         for path, lines in named_files(text).items():
-            if path in changed:
+            if path in sources:
                 locations.update((path, page, number) for number in lines)
     files = {path for path, _, _ in locations}
     pages = {page for _, page, _ in locations}

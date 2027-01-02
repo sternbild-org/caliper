@@ -219,6 +219,14 @@ class DocumentationChanges(unittest.TestCase):
         (self.root / "README.md").write_text("`src/other.py`")
         self.assertFalse(check.impact(self.root, self.base, self.commit()).files)
 
+    def test_page_that_another_page_cites_is_not_a_source(self):
+        cited = self.root / "docs/cited.md"
+        cited.write_text("First text.\n")
+        self.page.write_text("The basis is in `docs/cited.md`.\n")
+        base = self.commit()
+        cited.write_text("Second text.\n")
+        self.assertFalse(check.impact(self.root, base, self.commit()).files)
+
     def test_navigation_and_unchecked_paths_do_not_trigger_a_review(self):
         (self.root / "docs/other.md").write_text("Other page.\n")
         (self.root / "package.json").write_text("{}\n")

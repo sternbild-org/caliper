@@ -329,7 +329,7 @@ If you change an included source, check the selected text and the instructions a
 
 ### Documentation Changes
 
-Check the related pages when a pull request changes a file that a page in `docs/` names. If none of those pages change, add a Git trailer to one commit in the pull request. Use `Docs-Unchanged: <reason>`. Replace `<reason>` with an explanation of why the pages still apply.
+Check the related pages when a pull request changes a source file that a page in `docs/` names. A page that another page cites is not a source file. If none of those pages change, add a Git trailer to one commit in the pull request. Use `Docs-Unchanged: <reason>`. Replace `<reason>` with an explanation of why the pages still apply.
 
 The Docs check excludes a file if only Dependabot changed it in the commit range. Dependabot writes no trailer, and a push by a person stops its updates to that branch. The check reads the `dependabot` row of `registry/names.toml` at the event base. Without that row, the check excludes no file on this basis. An invalid row stops the check.
 
