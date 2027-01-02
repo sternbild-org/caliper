@@ -11,6 +11,12 @@
 
 export interface Mods { shift: boolean; alt: boolean; ctrl: boolean; button: number }
 
+export const enum SelectionPhase {
+  Start = 'start',
+  Move = 'move',
+  End = 'end',
+}
+
 export interface Gestures {
   hover?(x: number, y: number): void;
   leave?(): void;
@@ -18,7 +24,7 @@ export interface Gestures {
   dragEnd?(): void;
   /** At a press that can drag: a function that puts back the view state that the drag of this press changes, which a press that ends as a click calls. */
   press?(): () => void;
-  select?(phase: 'start' | 'move' | 'end', x: number, y: number, mods: Mods): void;
+  select?(phase: SelectionPhase, x: number, y: number, mods: Mods): void;
   wheel?(x: number, y: number, factor: number, mods: Mods): void;
   click?(x: number, y: number, mods: Mods): void;
   dblclick?(x: number, y: number): void;
@@ -50,7 +56,7 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
     } catch {
       /* synthetic pointers cannot always be captured */
     }
-    if (down.selecting) g.select?.('start', p.x, p.y, m);
+    if (down.selecting) g.select?.(SelectionPhase.Start, p.x, p.y, m);
     e.preventDefault();
   };
   const onMove = (e: PointerEvent) => {
@@ -68,7 +74,7 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
     const away = Math.hypot(p.x - d.x, p.y - d.y);
     if (away > (d.selecting ? CLICK_SLOP : CLICK_TOLERANCE)) d.moved = true;
     if (p.x === d.lx && p.y === d.ly) return;
-    if (d.selecting) g.select?.('move', p.x, p.y, d.mods);
+    if (d.selecting) g.select?.(SelectionPhase.Move, p.x, p.y, d.mods);
     else {
       d.dragged = true;
       g.drag?.(p.x - d.lx, p.y - d.ly, p.x, p.y, d.mods);
@@ -88,9 +94,9 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
     }
     if (e.type === 'pointerup') motion(d, p);   // the release's own point, as the app's release frame
     if (d.selecting) {
-      if (d.moved) g.select?.('end', p.x, p.y, d.mods);
+      if (d.moved) g.select?.(SelectionPhase.End, p.x, p.y, d.mods);
       else {
-        g.select?.('end', NaN, NaN, d.mods);
+        g.select?.(SelectionPhase.End, NaN, NaN, d.mods);
         g.click?.(p.x, p.y, d.mods);
       }
     } else {
