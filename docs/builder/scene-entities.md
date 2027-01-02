@@ -96,6 +96,8 @@ The option `views` holds at most 16 saved views. Each view is `{ name, target, d
 
 ## Colormaps
 
+A single-channel image without a colormap uses `greys` for intensity. The widgets and the stock image follow `kCmapGreys` in `blueprint_prepare.h`. The raster stage uses `viridis` if it receives an empty name or cannot find the colormap.
+
 Sixteen colormaps are available for panels and entities: `viridis`, `magma`, `rdbu`, `greys`, `cividis`, `inferno`, `plasma`, `turbo`, `twilight`, `coolwarm`, `batlow`, `vik`, `roma`, `oslo`, `lajolla` and `berlin`. A colormap option may read a text state whose choices are colormap names. In a panel option, the command schema accepts only the literal names.
 
 ## Label Placement

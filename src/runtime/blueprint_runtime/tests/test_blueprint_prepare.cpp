@@ -4,6 +4,8 @@
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/interface_engine/ui_vm.h"
+#include "runtime/interface_engine/ui_source_image_rgba.h"
+#include <core/blueprint/colormaps.h>
 #include "support/interface_engine/test_backend.h"
 #include <core/session/panel_data.h>
 
@@ -241,6 +243,75 @@ TEST_CASE("prepare: an image of u8 RGB and a one-channel float image") {
     // A four-dimensional tensor does not fit.
     const PreparedPanel bad = prep(s, data({f32("values", "w", {1, 1, 1, 1}, {0.0f})}, blueprint::Primitive::image));
     CHECK(bad.state.kind == PanelStateKind::mismatch);
+}
+
+TEST_CASE("prepare: an omitted map in a widget, canvas or stock image uses the blueprint intensity map") {
+    struct Images : caliper_ui::test::Backend {
+        std::string widget, canvas, example;
+
+        caliper_ui::UiCanvasInput image_source(std::string_view, const caliper_ui::UiSourceImageRequest& request,
+                                                float, float) override {
+            widget = request.colormap;
+            return {};
+        }
+        caliper_ui::UiSourceMarkPick canvas_image_source(float, float, float, float,
+                                                         const caliper_ui::UiSourceImageRequest& request) override {
+            canvas = request.colormap;
+            return {};
+        }
+        void canvas_image_ex(float, float, float, float, int, int, const std::uint32_t*,
+                             const caliper_ui::UiImageOptions& options) override {
+            example = options.colormap;
+        }
+    } images;
+    const auto& names = blueprint::colormap_names();
+    caliper_ui::UiVm vm;
+    REQUIRE(vm.load(R"(
+        return { draw = function(_ctx: UiContext)
+            ui.image("example", "pixels")
+            canvas.begin("example", 100, 100)
+            canvas.image(0, 0, 100, 100, "pixels")
+            canvas.finish()
+        end }
+    )"));
+    caliper_ui::UiFrameInput input;
+    input.width = 640;
+    input.height = 400;
+    const std::uint8_t pixels[] = {0, 1};
+    auto& raw = input.raw_sources["pixels"];
+    raw.dtype = caliper_ui::UiRawDType::u8;
+    raw.shape = {1, 2};
+    raw.data = pixels;
+    raw.byte_len = sizeof(pixels);
+    REQUIRE(vm.frame(input, images).ok());
+    CHECK(images.widget == names.at(kCmapGreys));
+    CHECK(images.canvas == names.at(kCmapGreys));
+
+    const auto* piece = find_library_ui_component("panel_image");
+    REQUIRE(piece);
+    REQUIRE(vm.load(piece->ui_source));
+    REQUIRE(vm.frame(input, images).ok());
+    CHECK(images.example == names.at(kCmapGreys));
+}
+
+TEST_CASE("prepare: an empty or unknown map at the raster stage uses the lookup fallback") {
+    const std::uint8_t pixels[] = {0, 1};
+    caliper_ui::UiSourceImageRequest request;
+    request.source.dtype = caliper_ui::UiRawDType::u8;
+    request.source.shape = {1, 2};
+    request.source.data = pixels;
+    request.source.byte_len = sizeof(pixels);
+    auto render = [&](const std::string& name) {
+        request.colormap = name;
+        int width = 0, height = 0;
+        std::vector<std::uint8_t> rgba;
+        REQUIRE(caliper_ui::render_source_image_cpu_rgba(request, &width, &height, &rgba));
+        return rgba;
+    };
+    const auto fallback = render(blueprint::colormap_names().at(kCmapViridis));
+    CHECK(render("") == fallback);
+    CHECK(render("unknown") == fallback);
+    CHECK(render(blueprint::colormap_names().at(kCmapGreys)) != fallback);
 }
 
 TEST_CASE("prepare: points from positions and from columns, with colour and size") {
