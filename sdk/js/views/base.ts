@@ -11,6 +11,11 @@ export const LOG_Y_TITLE = 'Log scale for y';
 export const ROTATE_TITLE = 'Turn the view slowly; any drag stops it';
 export const PLAY_LABEL = 'Play';
 
+export const enum RedrawLayer {
+  Data = 'data',
+  Overlay = 'overlay',
+}
+
 export interface ViewHost {
   /** The view's name, for labels. */
   readonly name: string;
@@ -23,7 +28,7 @@ export interface ViewHost {
   /** CSS size of the body and the device pixel ratio. */
   size(): { w: number; h: number; dpr: number };
   /** Schedules a frame: 'data' redraws the data layer too, 'overlay' only the overlay. */
-  request(what: 'data' | 'overlay'): void;
+  request(what: RedrawLayer): void;
   /** Shows a tooltip at a body position, or hides it. */
   tooltip(text: string | null, x?: number, y?: number): void;
   /** Reports a selection, a pick or a hover to the page and to the producer. */

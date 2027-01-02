@@ -70,6 +70,8 @@ struct UiPanelDrawOutput {
     bool anim_settled = true;
     bool slow_frame = false;
     bool kept_last_good_frame = false;
+    // The visible panel awaits its first picture or shows a picture from earlier inputs.
+    bool input_changed = false;
     bool running = false;
     bool stopped = false;
     bool published = false;

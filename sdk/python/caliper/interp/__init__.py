@@ -21,6 +21,7 @@ __all__ = [
     "make_tiny_sae_backend",
 ]
 
+# Import names follow the interp extra of pyproject.toml in diagnostic order.
 _INTERP_REQUIREMENTS = (
     "torch",
     "safetensors",

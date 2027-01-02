@@ -12,12 +12,12 @@
 import { colormapLut, lutIndex, paletteLut } from '../colors/colormap.js';
 import { TOKENS } from '../colors/palette.gen.js';
 import { COLORMAPS, LIMITS, snapshotRange, type SnapshotMsg } from '../protocol/messages.js';
-import { NO_2D_CONTEXT, ROTATE_TITLE, linkedIn, toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
+import { NO_2D_CONTEXT, RedrawLayer, ROTATE_TITLE, linkedIn, toggle, type LinkAxis, type LiveView, type ViewHost } from './base.js';
 import { BoxFrame } from './box3d.js';
 import { CAMERA, Orbit, ortho, type Mat4 } from './camera.js';
 import { pointsInfo } from './info.js';
-import { attachGestures } from './interact.js';
-import { drawAxes, fitCanvas, Plot2D } from './plot.js';
+import { attachGestures, SelectionPhase } from './interact.js';
+import { drawAxes, fitCanvas, Plot2D, SELECTION_DASH } from './plot.js';
 import { C, FONT_TEXT, fmt } from './theme.js';
 
 const LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
@@ -184,7 +184,7 @@ export class PointsView implements LiveView {
           if (m.button === 2 || m.button === 1 || m.alt || m.ctrl) this.orbit.pan(dx, dy, this.plot.area.h);
           else this.orbit.rotate(dx, dy);
         } else this.plot.pan(dx, dy);
-        this.host.request('data');
+        this.host.request(RedrawLayer.Data);
       },
       press: () => {
         const o = this.orbit, cam = { az: o.az, el: o.el, dist: o.dist, target: [...o.target] as typeof o.target };
@@ -193,7 +193,7 @@ export class PointsView implements LiveView {
           Object.assign(o, cam);
           plot();
           this.setRotate(rotating);
-          this.host.request('data');
+          this.host.request(RedrawLayer.Data);
         };
       },
       wheel: (x, y, k) => {
@@ -203,14 +203,14 @@ export class PointsView implements LiveView {
           if (reg === 'none') return;
           this.plot.zoom(x, y, k, reg === 'plot' ? 'xy' : reg);
         }
-        this.host.request('data');
+        this.host.request(RedrawLayer.Data);
       },
       dblclick: () => {
         this.fit();
-        this.host.request('data');
+        this.host.request(RedrawLayer.Data);
       },
       select: (phase, x, y, m) => {
-        if (phase === 'start') this.setRotate(false);
+        if (phase === SelectionPhase.Start) this.setRotate(false);
         this.onSelect(phase, x, y, m.alt);
       },
       click: (x, y) => {
@@ -297,7 +297,7 @@ export class PointsView implements LiveView {
       this.selCount = 0;
     } else return;
     this.applySelection();
-    this.host.request('data');
+    this.host.request(RedrawLayer.Data);
   }
 
   private linkMask(): void {
@@ -346,7 +346,7 @@ export class PointsView implements LiveView {
     this.rotating = on;
     this.rotT = 0;
     this.rotateBtn?.set(on);
-    if (on) this.host.request('data');
+    if (on) this.host.request(RedrawLayer.Data);
   }
 
   /** The depth cues of 3-D points, as the native view sets them: sizes relative to the target, a fade behind it. */
@@ -471,19 +471,19 @@ export class PointsView implements LiveView {
       this.host.tooltip(lines.join('\n'), x, y);
       if (changed) this.host.report('hover', this.pointDetail(i));
     }
-    if (changed) this.host.request('overlay');
+    if (changed) this.host.request(RedrawLayer.Overlay);
   }
 
-  private onSelect(phase: 'start' | 'move' | 'end', x: number, y: number, rect: boolean): void {
-    if (phase === 'start') {
+  private onSelect(phase: SelectionPhase, x: number, y: number, rect: boolean): void {
+    if (phase === SelectionPhase.Start) {
       this.lasso = [{ x, y }];
       this.rect = rect;
       this.hover = null;
       this.host.tooltip(null);
-    } else if (this.lasso && phase === 'move') {
+    } else if (this.lasso && phase === SelectionPhase.Move) {
       if (this.rect) this.lasso[1] = { x, y };
       else this.lasso.push({ x, y });
-    } else if (this.lasso && phase === 'end') {
+    } else if (this.lasso && phase === SelectionPhase.End) {
       const poly = this.lasso;
       const rect = this.rect;
       this.lasso = null;
@@ -500,9 +500,9 @@ export class PointsView implements LiveView {
         this.selectPolygon(poly);
       }
       this.applySelection();
-      this.host.request('data');
+      this.host.request(RedrawLayer.Data);
     }
-    this.host.request('overlay');
+    this.host.request(RedrawLayer.Overlay);
   }
 
   private selectPolygon(poly: { x: number; y: number }[]): void {
@@ -546,7 +546,7 @@ export class PointsView implements LiveView {
       if (this.rotT) this.orbit.az += Math.min(0.1, (now - this.rotT) / 1000) * CAMERA.ROTATE_RATE;
       this.rotT = now;
       data = true;
-      this.host.request('data');
+      this.host.request(RedrawLayer.Data);
     }
     const resized = fitCanvas(this.r.canvas, w, h, dpr);
     if (data || resized) {
@@ -622,7 +622,7 @@ export class PointsView implements LiveView {
       ctx.strokeStyle = C.bronze;
       ctx.fillStyle = 'rgba(179,139,89,0.12)';
       ctx.lineWidth = 1.25;
-      ctx.setLineDash([4, 3]);
+      ctx.setLineDash(SELECTION_DASH);
       ctx.beginPath();
       if (this.rect) {
         const a = pts[0], b = pts[1];

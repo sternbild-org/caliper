@@ -114,6 +114,12 @@ MINIMAL_INDEX_HTML = """\
   <a href="docs/">Docs</a>
 </sternbild-product-header>
 <main>Keep untouched</main>
+<!-- BEGIN CALIPER_EXAMPLES_TITLE -->
+<!-- END CALIPER_EXAMPLES_TITLE -->
+<!-- BEGIN CALIPER_MNIST_SHOTS -->
+<!-- END CALIPER_MNIST_SHOTS -->
+<!-- BEGIN CALIPER_EXAMPLES_LINK -->
+<!-- END CALIPER_EXAMPLES_LINK -->
 </body>
 </html>
 """
@@ -604,9 +610,9 @@ class SiteListsGeneratorTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "needs a menu_summary"):
                 build_lists_mod.load_example_menu(root)
 
-    def test_replace_index_nav_block_errors(self) -> None:
-        begin = build_lists_mod.NAV_MENUS_BEGIN_MARKER
-        end = build_lists_mod.NAV_MENUS_END_MARKER
+    def test_replace_index_block_errors(self) -> None:
+        begin = "<!-- BEGIN CALIPER_NAV_MENUS -->"
+        end = "<!-- END CALIPER_NAV_MENUS -->"
         bad_inputs = (
             "no markers\n",
             f"{begin}\nonly begin\n",
@@ -619,7 +625,7 @@ class SiteListsGeneratorTest(unittest.TestCase):
         )
         for text in bad_inputs:
             with self.subTest(text=text), self.assertRaises(ValueError):
-                build_lists_mod.replace_index_nav_block(text, "  <nav-group></nav-group>")
+                build_lists_mod.replace_index_block(text, "CALIPER_NAV_MENUS", "  <nav-group></nav-group>")
 
     def test_missing_template_placeholders_raise_value_error(self) -> None:
         interfaces_data = {"intro": "Intro.", "entries": []}

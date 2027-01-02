@@ -1395,7 +1395,7 @@ Verdict DrawRuntime::begin_install(const cs::Piece& piece, const Instance& insta
 
     // The slots of group 1: the published resources, then the buffer inputs.
     std::set<std::string> cpu_ids;
-    if (draw.pick) cpu_ids.insert(draw.pick->resource);
+    if (draw.pick && !instance.scene_pick) cpu_ids.insert(draw.pick->resource);
     if (draw.text) cpu_ids.insert(draw.text->anchors);
     if (draw.text && draw.text->strings_from) cpu_ids.insert(*draw.text->strings_from);
     for (const cs::Resource& res : piece.resources) {

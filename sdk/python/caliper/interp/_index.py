@@ -15,6 +15,7 @@ import torch
 
 from .._autorelease_mac import autorelease_scope as _device_scope
 from .._machine_budget import CleanStop
+from ._features import DEFAULT_ALLOW_ONLINE
 from ._labels import token_label
 from ._memory import MemoryGuard
 
@@ -338,7 +339,7 @@ class FeatureIndex(_PromotedLabelsMixin):
 class LiveFeatureIndex(_PromotedLabelsMixin):
     """Zero-disk-setup index backed by ``Backend.top_examples`` and ``W_dec @ W_U``."""
 
-    def __init__(self, backend, *, memory=None, allow_online: bool = False):
+    def __init__(self, backend, *, memory=None, allow_online: bool = DEFAULT_ALLOW_ONLINE):
         self.backend = backend
         self.model = backend.model
         self.tokenizer = backend.tokenizer

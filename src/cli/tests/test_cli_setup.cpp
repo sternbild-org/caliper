@@ -2,6 +2,8 @@
 #include "cli/platform/tools.h"
 #include "protocol/platform/process.h"
 
+#include <toml++/toml.hpp>
+
 TEST_CASE("cli setup: parses setup subcommand, flags, operands and errors") {
     const auto bare = parse({"setup"});
     CHECK(bare.error.empty());
@@ -126,13 +128,11 @@ TEST_CASE("cli setup: feature catalog lists torch, examples, interp and notebook
     CHECK(features[0].id == "torch");
     CHECK(features[0].title == "PyTorch");
     CHECK(features[0].probe_modules == std::vector<std::string>{"torch"});
-    CHECK(features[0].pip_requirements == std::vector<std::string>{"torch>=2.15.0"});
     CHECK(features[0].uninstall_packages == std::vector<std::string>{"torch"});
 
     CHECK(features[1].id == "examples");
     CHECK(features[1].title == "Examples");
     CHECK(features[1].probe_modules == std::vector<std::string>{"torch", "torchvision", "caliper.finish"});
-    CHECK(features[1].pip_requirements == std::vector<std::string>{"torch>=2.15.0", "torchvision"});
     CHECK(features[1].uninstall_packages == std::vector<std::string>{"torch", "torchvision"});
 
     CHECK(features[2].id == "interp");
@@ -140,11 +140,6 @@ TEST_CASE("cli setup: feature catalog lists torch, examples, interp and notebook
     CHECK(features[2].probe_modules ==
           std::vector<std::string>{"torch", "transformers", "transformer_lens", "sae_lens", "nnsight",
                                    "circuit_tracer"});
-    CHECK(features[2].pip_requirements.size() == 9);
-    CHECK(features[2].pip_requirements.front() == "torch>=2.15.0");
-    CHECK(std::find(features[2].pip_requirements.begin(), features[2].pip_requirements.end(), "sae-lens==6.56.5") !=
-          features[2].pip_requirements.end());
-    CHECK(features[2].pip_requirements.back().rfind("circuit-tracer @ git+https://", 0) == 0);
     CHECK(features[2].uninstall_packages ==
           std::vector<std::string>{"torch", "safetensors", "psutil", "datasets", "transformers",
                                    "transformer-lens", "sae-lens", "nnsight", "circuit-tracer"});
@@ -152,7 +147,6 @@ TEST_CASE("cli setup: feature catalog lists torch, examples, interp and notebook
     CHECK(features[3].id == "notebook");
     CHECK(features[3].title == "Notebook Widgets");
     CHECK(features[3].probe_modules == std::vector<std::string>{"anywidget"});
-    CHECK(features[3].pip_requirements == std::vector<std::string>{"anywidget"});
     CHECK(features[3].uninstall_packages == std::vector<std::string>{"anywidget"});
 }
 
@@ -174,16 +168,19 @@ TEST_CASE("cli setup: build_feature_install_argv handles bundled wheels and raw 
 
     state.bundled_wheel.clear();
     const auto without_wheel = build_feature_install_argv(state, {"torch", "examples"});
-    CHECK(without_wheel ==
-          std::vector<std::string>{"/runtime/bin/uv", "pip", "install", "--python", "/runtime/venv/bin/python",
-                                   "--compile-bytecode",
-                                   "torch>=2.15.0", "torchvision"});
+    CHECK(without_wheel == build_feature_install_argv(state, {"examples"}));
 
-    const auto notebook_only = build_feature_install_argv(state, {"notebook"});
-    CHECK(notebook_only ==
-          std::vector<std::string>{"/runtime/bin/uv", "pip", "install", "--python", "/runtime/venv/bin/python",
-                                   "--compile-bytecode",
-                                   "anywidget"});
+    const auto manifest = toml::parse(kSetupManifest);
+    for (const auto& feature : setup_features()) {
+        INFO("pyproject.toml [project.optional-dependencies] " << feature.id);
+        auto extra = manifest["project"]["optional-dependencies"][feature.id].as_array();
+        REQUIRE(extra);
+        REQUIRE_FALSE(extra->empty());
+        std::vector<std::string> expected{state.uv_exe, "pip", "install", "--python", state.python_exe,
+                                          "--compile-bytecode"};
+        for (const auto& item : *extra) expected.push_back(item.ref<std::string>());
+        CHECK(build_feature_install_argv(state, {feature.id}) == expected);
+    }
 
     CHECK(build_feature_install_argv(state, {}).empty());
 }

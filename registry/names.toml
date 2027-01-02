@@ -6,6 +6,9 @@
 
 schema_version = 1
 
+# Only the identity and documentation checks use this Git author pair.
+dependabot = { local = "49699333+dependabot[bot]", domain = "users.noreply.github.com" }
+
 # ---------------------------------------------------------------------------
 # Interfaces Page
 # ---------------------------------------------------------------------------
@@ -1004,6 +1007,7 @@ names = [
 retired_on = "2026-12-21"
 case_sensitive = true
 renaming = true
+allowed_paths = ["registry/messages.toml"]  # The v3 message names must match the three codecs.
 summary = "Former name for a stream in the wire, the C headers, Caliper Py, Caliper C++ and Caliper JS."
 source = "Decided vocabulary: a stream. The word view stays in data view, in camera mathematics and in WGSL names, thus the scan finds only these names."
 status = "retired"
@@ -1047,6 +1051,7 @@ names = [
 retired_on = "2026-12-21"
 case_sensitive = true
 renaming = true
+allowed_paths = ["registry/messages.toml"]  # The v3 scene metadata uses this camera key.
 summary = "Former name for a camera in the blueprint, the commands and Caliper C++."
 source = "Decided vocabulary: a camera, as in Blender and three.js."
 status = "retired"
@@ -1153,6 +1158,7 @@ names = ["CALIPER_NET_MAX_PIECES", "MAX_PIECES", "wire_max_pieces", "split.piece
 retired_on = "2026-12-21"
 case_sensitive = true
 renaming = true
+allowed_paths = ["registry/messages.toml"]  # The v3 split descriptor refers to the existing registry limit.
 summary = "Former name for a chunk of a split scene update on the wire."
 source = "Decided vocabulary: a piece is only the reusable graphics package. The words piece and pieces stay for it, thus the scan finds only these names."
 status = "retired"
@@ -1242,6 +1248,7 @@ names = [
 retired_on = "2026-12-21"
 case_sensitive = true
 renaming = true
+allowed_paths = ["registry/messages.toml"]  # The v3 run list uses the wire key and the existing registry limit.
 summary = "Former name for a run in the wire, the C headers, Caliper Py, Caliper C++, Caliper JS and the interface text."
 source = "Decided vocabulary: a run. Session keeps one meaning, the state of an open workspace, thus the scan finds only these names."
 status = "retired"

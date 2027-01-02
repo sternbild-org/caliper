@@ -1,6 +1,7 @@
 #include "protocol/platform/paths.h"
 #include "app/shell/demo_workspace.h"
 #include "runtime/instrument_host/instrument_guide.h"
+#include "runtime/instrument_host/instrument_loader.h"
 #include "cli/demo_receipt.h"
 
 #include <toml++/toml.hpp>
@@ -23,7 +24,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::uintmax_t kMaxManifestBytes = 64u * 1024u;
 constexpr std::size_t kMaxDemoSubdirs = 512u;
 constexpr std::size_t kMaxWalkEntries = 4096u;
 constexpr char kInstrumentManifestSuffix[] = ".caliper.toml";
@@ -195,7 +195,7 @@ void discover_parts(const fs::path& demo_dir, BuiltInDemo& demo) {
             const fs::path mp = mit->path();
             const std::string mname = mp.filename().string();
             if (!ends_with(mname, kInstrumentManifestSuffix)) continue;
-            if (!is_regular_non_symlink(mp, kMaxManifestBytes)) continue;
+            if (!is_regular_non_symlink(mp, kMaxBlueprintManifestBytes)) continue;
             manifests.push_back(mp);
         }
         if (manifests.empty()) continue;
@@ -302,7 +302,7 @@ bool launch_files_present(const fs::path& repo, const DemoSpec& spec) {
                 if (!ends_with(it->path().filename().string(), kInstrumentManifestSuffix)) continue;
                 const auto manifest = folder / it->path().filename();
                 toml::table table;
-                if (!verify_source_file_no_symlinks(repo, manifest, kMaxManifestBytes, nullptr) ||
+                if (!verify_source_file_no_symlinks(repo, manifest, kMaxBlueprintManifestBytes, nullptr) ||
                     !parse_toml_file(repo / manifest, &table)) return false;
                 const auto blueprint = table["instrument"]["blueprint"].value<std::string>();
                 if (!blueprint || !is_safe_relative_path(*blueprint) ||
@@ -320,7 +320,7 @@ bool launch_files_present(const fs::path& repo, const DemoSpec& spec) {
                         if (!is_safe_segment(name) || version <= 0) return false;
                         const auto path = fs::path("pieces") / name / std::to_string(version);
                         toml::table definition;
-                        if (!verify_source_file_no_symlinks(repo, path / "piece.toml", kMaxManifestBytes, nullptr) ||
+                        if (!verify_source_file_no_symlinks(repo, path / "piece.toml", kMaxBlueprintManifestBytes, nullptr) ||
                             !parse_toml_file(repo / path / "piece.toml", &definition)) return false;
                         for (const char* phase : {"derive", "draw", "ui"}) {
                             if (!definition.contains(phase)) continue;
@@ -357,14 +357,14 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
         demo.launchable = false;
         demo.launch_note = "Install with caliper demo install " + spec.id + ".";
         const fs::path receipt_path = fs::path(demo.demo_dir) / "demo.json";
-        if (!is_regular_non_symlink(receipt_path, kMaxManifestBytes)) {
+        if (!is_regular_non_symlink(receipt_path, kMaxBlueprintManifestBytes)) {
             demos.push_back(std::move(demo));
             continue;
         }
         std::ifstream input(receipt_path);
         const std::string text((std::istreambuf_iterator<char>(input)), {});
         std::error_code ec;
-        const auto receipt = text.size() <= kMaxManifestBytes
+        const auto receipt = text.size() <= kMaxBlueprintManifestBytes
             ? DemoReceipt::decode(text, DemoReceipt::Use::Launch) : DemoReceipt{};
         if (receipt.present && receipt.id == spec.id) {
             if (!fs::is_directory(demo.source_dir, ec) || !fs::is_regular_file(demo.python, ec)) {
@@ -463,7 +463,7 @@ std::vector<BuiltInDemo> discover_builtin_demos(const std::string& examples_root
     std::set<std::string> seen_ids;
     for (const fs::path& sub : subdirs) {
         const fs::path manifest = sub / "demo.toml";
-        if (!is_regular_non_symlink(manifest, kMaxManifestBytes)) continue;
+        if (!is_regular_non_symlink(manifest, kMaxBlueprintManifestBytes)) continue;
 
         toml::table tbl;
         if (!parse_toml_file(manifest, &tbl)) continue;
@@ -587,7 +587,7 @@ bool collect_demo_files(const BuiltInDemo& demo, const std::string& demos_root, 
     DemoFiles selected;
     auto& [files, folders] = selected;
     if (demo.demo_dir.empty()) {
-        if (!verify_source_file_no_symlinks(src_dir, fs::path("demo.toml"), kMaxManifestBytes, err)) return false;
+        if (!verify_source_file_no_symlinks(src_dir, fs::path("demo.toml"), kMaxBlueprintManifestBytes, err)) return false;
         files.insert("demo.toml");
     }
 

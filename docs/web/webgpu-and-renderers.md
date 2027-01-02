@@ -91,6 +91,9 @@ python3 tools/package/build_web.py
 python3 tools/package/build_web.py --check --no-install
 ```
 
+If the WebAssembly files are absent, the package and the build tools show the commands to get them.
+The wheel check also lists the files that are absent.
+
 Build the WebAssembly views with the pinned Emscripten release, or fetch the CI build into `sdk/python/caliper/_web/`:
 
 <!-- recipe -->

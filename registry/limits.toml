@@ -4867,22 +4867,24 @@ copies = [
 
 [limit.operator_surface_default_cells]
 summary = "Default output cell count for the built-in surface operator kernel."
-source = "32,768-cell default in src/compute/programs/operator_kernels.h."
+source = "The max_cells default in surface/1/piece.toml must agree with kMaxCellsDefault when the caller omits the parameter."
 status = "active"
 class = "tuning"
 value = 32768
 copies = [
     { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxCellsDefault = (?P<value>\d+);' },
+    { file = "src/compute/programs/library/pieces/surface/1/piece.toml", pattern = '^name = "max_cells"\s+type = "u32"\s+default = (?P<value>\d+)$' },
 ]
 
 [limit.operator_path_default_points]
 summary = "Default output point count for the built-in path operator kernel."
-source = "65,536-point default in src/compute/programs/operator_kernels.h."
+source = "The max_points default in path/1/piece.toml must agree with kMaxPointsDefault when the caller omits the parameter."
 status = "active"
 class = "tuning"
 value = 65536
 copies = [
     { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxPointsDefault = (?P<value>\d+);' },
+    { file = "src/compute/programs/library/pieces/path/1/piece.toml", pattern = '^name = "max_points"\s+type = "u32"\s+default = (?P<value>\d+)$' },
 ]
 
 [limit.operator_workgroup_size]
@@ -6114,12 +6116,13 @@ copies = [
 
 [limit.py_scene_piece_pixels_max]
 summary = "Maximum decoded texels accepted for an encoded scene image in Caliper Py."
-source = "Equals 8,192 by 8,192 texels from WebGPU default 2D texture limits in `sdk/python/caliper/_scene_pieces.py`."
+source = "The pixels resource in image/1/piece.toml fits one texture at the default WebGPU limit for each dimension. Caliper Py checks the decoded image against this capacity."
 status = "active"
 class = "input_safety"
 value = 67108864
 copies = [
     { file = "sdk/python/caliper/_scene_pieces.py", pattern = '^PIXELS_MAX = (?P<value>\d+)\b' },
+    { file = "src/compute/programs/library/pieces/image/1/piece.toml", pattern = '^id = "pixels"(?:\n\w+ = .+)*\ntexels = (?P<value>\d+)$' },
 ]
 
 [limit.agent_acp_max_line_bytes]
@@ -6859,6 +6862,39 @@ value = 10.0
 copies = [
     { file = "sdk/python/caliper/_watch_run.py", pattern = '^SCENE_RATE_HZ = (?P<value>[0-9.]+)$' },
     { file = "sdk/cpp/include/caliper/torch.hpp", pattern = '^constexpr double kWatchSceneRateHz = (?P<value>[0-9.]+);$' },
+]
+
+[limit.watch_lr_divisor]
+summary = "Divisor of the initial learning rate for the lower bound of the logarithmic control."
+source = "Both SDKs must permit the same reduction from the first parameter group. The factor is an estimate."
+status = "active"
+class = "tuning"
+value = 1000.0
+copies = [
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^WATCH_LR_DIVISOR = (?P<value>[0-9.]+)$' },
+    { file = "sdk/cpp/include/caliper/torch.hpp", pattern = '^\s*po\.min = start_lr / (?P<value>[0-9.]+);$' },
+]
+
+[limit.watch_lr_multiplier]
+summary = "Multiplier of the initial learning rate for the upper bound of the logarithmic control."
+source = "Both SDKs must permit the same increase from the first parameter group. The factor is an estimate."
+status = "active"
+class = "tuning"
+value = 10.0
+copies = [
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^WATCH_LR_MULTIPLIER = (?P<value>[0-9.]+)$' },
+    { file = "sdk/cpp/include/caliper/torch.hpp", pattern = '^\s*po\.max = \(std::max\)\(start_lr \* (?P<value>[0-9.]+), [0-9.]+\);$' },
+]
+
+[limit.watch_lr_upper_floor]
+summary = "Minimum upper bound for the learning rate control in both SDKs."
+source = "A small initial rate must still permit the edits that Caliper C++ accepts. The floor is an estimate."
+status = "active"
+class = "tuning"
+value = 2.0
+copies = [
+    { file = "sdk/python/caliper/_limits_gen.py", pattern = '^WATCH_LR_UPPER_FLOOR = (?P<value>[0-9.]+)$' },
+    { file = "sdk/cpp/include/caliper/torch.hpp", pattern = '^\s*po\.max = \(std::max\)\(start_lr \* [0-9.]+, (?P<value>[0-9.]+)\);$' },
 ]
 
 [limit.cpp_png_stored_block_bytes]

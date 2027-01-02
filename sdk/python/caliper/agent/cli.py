@@ -51,8 +51,8 @@ from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
 from . import __version__
 from .keyguard import KEY_ENV, MODEL_KEY_ENV, SCRUBBER, KeyStatus, install_guards, take_key_from_environment
-
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+from .presets import EFFORTS
+from .provider import BACKOFF_SCALE
 
 
 def _default_command_table() -> Path | None:
@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"{PROGRAM_AGENT}: the test script cannot be read: {exc}", file=sys.stderr)
             return 2
-    backoff = float(script.get("backoff_scale", 1.0)) if script is not None else 1.0
+    backoff = float((script or {}).get("backoff_scale", BACKOFF_SCALE))
 
     cache = ProbeCache(args.cache_dir) if args.cache_dir else None
     for warning in (cache.warnings if cache is not None else []):

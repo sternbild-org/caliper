@@ -176,6 +176,16 @@ Scene and view tests run across `caliper_scene_tests`, `caliper_live_camera_test
 
 Each piece below has a `draw` section in its manifest under `src/compute/programs/library/pieces/`.
 
+For the bundled scans, copies and surface fit, `piece.toml` declares the dispatch counts and buffer capacities.
+The bulk passes use the full workgroup width that the default WebGPU limits permit.
+`tools/shaders/piece_layouts.py` generates the WGSL constants and entry widths from these declarations.
+The line scan uses the space before the scan arrays for strip ends and chunk prefixes.
+The surface fit reserves a pair of vectors for each thread, each group result and the final range.
+
+Run `python tools/docs/generate_piece_reference.py --check` to compare the layouts with the manifests.
+The `--write` option also updates the numeric fields in the shaders.
+Each pin includes the shader text, thus a change to these fields requires a new piece version.
+
 <!-- BEGIN checked schemas draw-passes -->
 | Piece | Derive Passes | Draw Passes | Camera Mode | Primary Purpose |
 |---|---:|---:|---|---|

@@ -97,6 +97,7 @@ from .._env_gen import (
 from ._watchdog import DEFAULT_SILENCE_S, ProgressWatchdog, resolve_silence_s
 from .keyguard import Secret, scrub
 from .offline import OfflineError, check_provider, is_loopback_host, trust_env
+from .provider import CLIENT_RETRIES, CLIENT_TELEMETRY
 
 PROBE_VERSION = 1
 PROBE_SILENCE_S = DEFAULT_SILENCE_S  # silence limit per probe stream (no fixed total wall cap)
@@ -282,7 +283,8 @@ def _openai_client(base_url: str, key: Secret | None, transport: Any = None, nat
     read_write = effective_silence if effective_silence is not None and effective_silence > 0 else None
     timeout = httpx2.Timeout(None, connect=CONNECT_TIMEOUT_S, read=read_write, write=read_write,
                              pool=CONNECT_TIMEOUT_S)
-    return AsyncOpenAI(base_url=base_url, api_key=key.reveal() if key is not None else "not-needed", max_retries=0,
+    return AsyncOpenAI(base_url=base_url, api_key=key.reveal() if key is not None else "not-needed",
+                       max_retries=CLIENT_RETRIES,
                        timeout=timeout,
                        http_client=(httpx2.AsyncClient(transport=transport, trust_env=trust_env(), timeout=timeout)
                                     if transport is not None or not trust_env() else None))
@@ -661,9 +663,9 @@ async def probe_claude(model: str, key: Secret | None, *, transport: Any = None,
     if key is None:
         result.error("models", PROBE_NO_KEY, "No Claude API key is set.")
         return result
-    client = AsyncAnthropic(api_key=key.reveal(), base_url=API_BASE_URL, max_retries=0,
+    client = AsyncAnthropic(api_key=key.reveal(), base_url=API_BASE_URL, max_retries=CLIENT_RETRIES,
                             timeout=anthropic.Timeout(LIST_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
-                            open_telemetry=False,
+                            open_telemetry=CLIENT_TELEMETRY,
                             http_client=(DefaultAsyncHttpxClient(transport=transport, trust_env=trust_env())
                                          if transport is not None or not trust_env() else None))
     try:

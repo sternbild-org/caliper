@@ -18,8 +18,8 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.boundaries import git_base
-from tools.docs.check_doc_references import outside_fences
 from tools.docs.markers import blocks, single
+from tools.docs.page_text import is_page, outside_fences
 from tools.docs.readers import Table
 from tools.registry import registry
 
@@ -205,13 +205,10 @@ def main(argv=None):
     root = options.root.resolve()
     parser = TableProcessor(Markdown().parser, {})
 
-    def page(path):
-        return path.startswith("docs/") and path.endswith(".md")
-
     counts = Counter()
     issues = []
     try:
-        for path, text in git_base.tree_texts(root, page):
+        for path, text in git_base.tree_texts(root, is_page):
             try:
                 page_counts, _ = process_page(root, path, text, parser, write=options.write,
                                               issues=issues if options.check else None)

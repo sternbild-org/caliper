@@ -44,14 +44,18 @@ A `caliper.watch(model, optimizer)` call builds composite views automatically. I
 
 A data view decides which tensor elements travel, while the live view kind decides how the viewer draws them. The idea matches a tensor view in PyTorch or a logical view in a database.
 
-<!-- by hand: The DataView interface in sdk/js/protocol/messages.ts supplies the view components. -->
-| Component | Role |
-|---|---|
-| `source` | Name of one tensor that the view offers, with named dimensions and sizes. |
-| `index` | An integer selects one position and drops the dimension. A range of `[start, stop]` or `[start, stop, step]` keeps it. |
-| `reduce` | Device-side reduction with `mean`, `sum`, `max`, `min`, or `norm` over one dimension. |
-| `tile` | Layout of one retained heatmap dimension as a mosaic of tiles in a 2-D grid. |
-| `budget` | Cap that pools a heatmap (`max_extent`) or stride-samples points (`max_points`) to fit display and wire limits. |
+The [data view object](../reference/data-view-messages.md#data-view-object) has optional keys. The message schema leaves their types open. When the producer resolves a request, it checks the values that apply to the view kind.
+
+<!-- BEGIN checked wire_protocol fields subscribe.data_view -->
+| Key | Type | Meaning |
+|---|---|---|
+| `source` | any, optional | The name of one tensor that the view offers, with named dimensions and sizes. |
+| `index` | any, optional | An integer selects one position and drops the dimension. A range of `[start, stop]` or `[start, stop, step]` keeps it. |
+| `reduce` | any, optional | The device removes each named dimension with `mean`, `sum`, `max`, `min` or `norm`. |
+| `tile` | any, optional | The name of a heatmap dimension to display as a mosaic of tiles in a 2-D grid. |
+| `budget` | any, optional | Size limits for the payload. Examples include `max_extent` for a heatmap and `max_points` for points. |
+| `entities` | any, optional | The `include` and `exclude` lists of the [default scene data view](../reference/wire-protocol-3-2.md#scene-data-view). |
+<!-- END checked wire_protocol fields subscribe.data_view -->
 
 The resolved data view is the full dictionary that the producer returns after it fills in the defaults.
 

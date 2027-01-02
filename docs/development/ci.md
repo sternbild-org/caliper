@@ -31,6 +31,12 @@ A new revision cancels earlier checks of the same pull request except in Layout.
 
 ## Workflow Selection and Merging
 
+GitHub reads action revisions, runner images and event filters before it starts a job. The Docs check compares these inputs in `tests/commands/tools/test_workflow_inputs.py`. A failure names the file that declares the input.
+
+The Build workflow declares the review events for jobs that skip drafts and the push exclusions for native builds. It also declares the checkout, download and setup revisions, the Node version and the Torch version for acceptance. The `main-cache` and `upload-report` actions declare their respective revisions. The Python version comes from `project.requires-python` in `pyproject.toml`.
+
+The `RUNNERS` map in `tools/ci/queue_run.py` selects the image for each platform. A cache transfer needs the same archive format on the original runner and the queue runner.
+
 GitHub checks identity, layout, boundaries, unused code, native scope and docs scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and the checks of Docs because links cross both sites.
 
 All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on drafts with native changes. Boundaries and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job needs inventories from the same run. A merge group checks the combined revision.
@@ -308,6 +314,9 @@ A missing constant or a stale reason fails the check. A new report of an unused 
 
 Knip reads the root workspace and both packages.
 It starts at the Caliper JS bundles, the Caliper Web pages and the tests of both packages.
+`knip.ts` reads the entry points from the two package manifests.
+The asset tests compare the compiler versions and Node test commands with `sdk/js/package.json`.
+They also compare both Playwright drivers with `@playwright/test` in the root `package.json`.
 The shell expands the Node test patterns for esbuild. Knip reads the same patterns as entry points because they are not module names.
 Caliper Web copies the bundles of `@caliper/view` in `web/build.mjs`. Knip cannot see this dependency in an import.
 The workflows also load the Playwright reporter by name.
@@ -352,6 +361,7 @@ The `BUILDSYSTEM_TARGETS` property identifies project targets, including interfa
 The check follows links through imported targets and other targets outside the layers.
 It excludes the separate CMake project in `web/wasm/`.
 
+The installer in `tools/boundaries/includes/install.sh` declares the folder for Chromium checkdeps. The cache and the include check must use this folder because the installer verifies its contents.
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
 The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
 On a cache miss, the queue supplies the verified Python files to `main` for the next restore.
@@ -401,6 +411,10 @@ The [test design check](testing.md#design-checks) runs five scans and fails when
 
 ## Documentation Checks
 
+The package reference reads the manifests in `tools/docs/generate_packages_reference.py`. The local preview, Docs and Deploy Pages must detect a change to each manifest. The preview watches folders and files. The workflows select paths from Git.
+
+The `site_dir` field in `mkdocs.yml` gives the output folder for the site link check, the public output check and Deploy Pages. The assembly step in `.github/workflows/pages.yml` lists the files and folders that the checks exclude from the site.
+
 Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check compares the move rules on the built Setup and Build page with the source file.
 The move utility requires a tab between fields.
 The check resolves local links against the Pages project prefix. It checks files, directory indexes and HTML fragments. The check includes form targets, preview images, shared navigation and URLs in stylesheets and inline styles. A file that the deployment removes cannot supply a link target.
@@ -413,7 +427,7 @@ For the local check of external links, run `python tools/site/check_site.py --ex
 
 - `scope` compares the change with the docs inputs. The list of inputs is the `filter` value of this job in the workflow file. A manual run selects the checks without a comparison.
 - `check` runs the checks below if the change touches an input.
-- `docs` reports the result under one name. It passes if `check` passes, or if `scope` finds no docs input in the change. Each other combination fails.
+- `docs` reports the result under one name. It requires a successful `check` or an explicit skip from `scope`. On pull requests and merge groups, it also runs the [page change check](code-conventions.md#documentation-changes) for the event range. A page can name a source outside the scope filter.
 
 Branch protection requires the check `docs`. Thus it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
 

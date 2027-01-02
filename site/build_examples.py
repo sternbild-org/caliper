@@ -19,7 +19,13 @@ if str(SCRIPTS_DIR) not in sys.path:
 if str(SITE_DIR) not in sys.path:
     sys.path.insert(0, str(SITE_DIR))
 
-from build_lists import NAV_MENUS_PLACEHOLDER, load_example_menu, render_nav_menus
+from build_lists import (
+    EXAMPLES_LABEL,
+    NAV_MENUS_PLACEHOLDER,
+    load_example_menu,
+    render_mnist_shots,
+    render_nav_menus,
+)
 from registry_demos import DEMOS_TOML_REL, validate_demos
 from registry_examples import load_examples
 from registry_offerings import load_interfaces, load_offerings
@@ -152,65 +158,11 @@ def _approximate_size(num_bytes: int) -> str:
     return f"{round(num_bytes / 1_000_000)} MB"
 
 
-MNIST_SHOTS: tuple[dict[str, str], ...] = (
-    {
-        "instrument": "Class Separation",
-        "caption": "Class 2 axis drag.",
-        "alt": (
-            "Class Separation in Caliper App at step 400 of MNIST training, caught mid-rotation "
-            "of the Grand Tour while dragging the Class 2 axis handle with Digit 259\u2019s step "
-            "trail enabled beside the Test Digit Inspector, confusion matrix, and batch accuracy curve."
-        ),
-    },
-    {
-        "poster": "site/assets/examples/mnist-stroke-evidence.jpg",
-        "instrument": "Stroke Evidence",
-        "caption": "Digit 7 mid-draw.",
-        "alt": (
-            "Stroke Evidence in Caliper App at step 400 of MNIST training, caught mid-draw on a "
-            "partial stroke of digit 7 with the brush ring at the pen tip, live 95.2 percent "
-            "prediction, layer activation maps, and 23-by-23 occlusion evidence."
-        ),
-    },
-    {
-        "poster": "site/assets/examples/mnist-decision-boundary.jpg",
-        "instrument": "Decision Boundary",
-        "caption": "4 \u2192 9 at \u03b1* = 0.54.",
-        "alt": (
-            "Decision Boundary in Caliper App at step 400 of MNIST training, with the blend slider "
-            "held at 0.5487 near the 0.5385 flip point where the prediction crosses from digit 4 "
-            "to digit 9."
-        ),
-    },
-    {
-        "poster": "site/assets/examples/mnist-spatial-robustness.jpg",
-        "instrument": "Spatial Robustness",
-        "caption": "+22\u00b0, +1.5 px.",
-        "alt": (
-            "Spatial Robustness in Caliper App at step 400 of MNIST training, with the rotation "
-            "ring handle dragged to +22 degrees and a +1.5 pixel horizontal shift selected on "
-            "the cross-entropy loss landscape."
-        ),
-    },
-    {
-        "poster": "site/assets/examples/mnist-digit-occlusion.jpg",
-        "instrument": "Digit Occlusion",
-        "caption": "6 px cover on 7.",
-        "alt": (
-            "Digit Occlusion in Caliper App at step 400 of MNIST training, with a 6-pixel grey "
-            "cover dragged onto the upper corner of digit 7 beside the 529-position "
-            "correct-class probability map."
-        ),
-    },
-)
-
-
 def render_builtin_card(demo: dict[str, Any], *, index: int) -> str:
     """Render one card for a demo that ships with Caliper App, after the layout of render_card."""
     demo_id = str(demo["id"])
     title = str(demo["title"])
     docs_href = f"../docs/examples/{demo_id}/"
-    poster_src = "../" + str(demo["site_poster"]).removeprefix("site/")
     loading = "eager" if index == 1 else "lazy"
     reqs = [f"Bundled with Caliper App in {demo['bundled_path']}"]
     reqs += [f"Caliper Py feature: {feature}" for feature in demo.get("python_features", [])]
@@ -221,31 +173,14 @@ def render_builtin_card(demo: dict[str, Any], *, index: int) -> str:
     req_items = "\n".join(f"                <li>{_esc(req)}</li>" for req in reqs)
     if demo_id == "mnist":
         card_class = "example-card example-card-wide"
-        shot_lines = [
+        shots = render_mnist_shots(demo["site_poster"], page="examples", loading=loading)
+        stage_inner = (
             f'            <a class="card-shots" href="{_esc(docs_href)}" '
-            f'aria-label="{_esc(title)} documentation">'
-        ]
-        for shot_idx, shot in enumerate(MNIST_SHOTS):
-            shot_src = poster_src if shot_idx == 0 else "../" + shot["poster"].removeprefix("site/")
-            shot_loading = loading if shot_idx == 0 else "lazy"
-            shot_lines.extend(
-                [
-                    '              <figure class="card-shot">',
-                    (
-                        f'                <img src="{_esc(shot_src)}" width="1600" height="1000" '
-                        f'alt="{_esc(shot["alt"])}" loading="{shot_loading}" decoding="async">'
-                    ),
-                    (
-                        f'                <figcaption class="card-cap"><b>{_esc(shot["instrument"])}</b>'
-                        f" \u00b7 {_esc(shot['caption'])}</figcaption>"
-                    ),
-                    "              </figure>",
-                ]
-            )
-        shot_lines.append("            </a>")
-        stage_inner = "\n".join(shot_lines)
+            f'aria-label="{_esc(title)} documentation">\n{shots}\n            </a>'
+        )
     else:
         card_class = "example-card"
+        poster_src = "../" + str(demo["site_poster"]).removeprefix("site/")
         stage_inner = "\n".join(
             [
                 f'            <a class="card-media" href="{_esc(docs_href)}">',
@@ -330,7 +265,8 @@ def render_examples_page(
             '        <p class="empty-note">No active examples appear in the registry.</p>'
         )
 
-    rendered = template_html.replace(CARDS_PLACEHOLDER, rendered_cards, 1)
+    rendered = template_html.replace("{{CATALOG_LABEL}}", _esc(EXAMPLES_LABEL))
+    rendered = rendered.replace(CARDS_PLACEHOLDER, rendered_cards, 1)
     if NAV_MENUS_PLACEHOLDER in rendered:
         if nav_menus_html is None:
             nav_root = _resolve_nav_root(root)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 import os
 import subprocess
@@ -34,12 +36,33 @@ def test_a_table_without_the_variables_to_remove_is_refused(tmp_path, names):
 
 
 def test_the_claude_preset_lists_the_sidecars_models_and_efforts():
+    from caliper.agent import agent, cli
     from caliper.agent.claude import EFFORTS, MODELS
     doc = json.loads(PRESETS_FILE.read_text())
     claude = next(p for p in doc["presets"] if p["id"] == "anthropic")
-    assert [(m["id"], m["name"]) for m in claude["models"]] == [(m.id, m.name) for m in MODELS]
-    assert claude["efforts"] == list(EFFORTS)
+    assert MODELS is PRESETS[claude["id"]].models
+    assert [vars(m) for m in MODELS] == claude["models"]
+    assert EFFORTS is agent.EFFORTS is cli.EFFORTS is PRESETS[claude["id"]].efforts
+    assert list(EFFORTS) == claude["efforts"] == list(agent._EFFORT_NAMES)
     assert all("models" not in p and "efforts" not in p for p in doc["presets"] if p["id"] != "anthropic")
+
+
+def test_client_options_come_from_provider():
+    from caliper.agent import claude, cli, openai_compat, probe, provider
+
+    # Even a matching literal can diverge from the provider at the next change.
+    assert provider.CLIENT_RETRIES == 0 and provider.CLIENT_TELEMETRY is False
+    assert provider.BACKOFF_SCALE == 1.0
+    for module in (claude, openai_compat, probe):
+        nodes = list(ast.walk(ast.parse(inspect.getsource(module))))
+        for option, name in (("max_retries", "CLIENT_RETRIES"), ("open_telemetry", "CLIENT_TELEMETRY")):
+            if option == "open_telemetry" and module is openai_compat:
+                continue
+            values = [kw.value for kw in nodes if isinstance(kw, ast.keyword) and kw.arg == option]
+            assert values and all(isinstance(v, ast.Name) and v.id == name for v in values), module
+    for client in (claude.ClaudeProvider, openai_compat.OpenAICompatProvider):
+        assert inspect.signature(client).parameters["backoff_scale"].default is provider.BACKOFF_SCALE
+    assert 'get("backoff_scale", BACKOFF_SCALE)' in inspect.getsource(cli.main)
 
 
 def test_a_custom_entry_is_named_by_its_base_url():

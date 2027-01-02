@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate or verify the piece reference and UI call card from source declarations.
+"""Generate or verify the piece reference, UI call card and bundled WGSL layouts.
 
 Reads:
   - src/runtime/interface_engine/ui_defs.d.luau
   - tools/colors/shared_colors.json
   - src/compute/programs/piece.h
   - src/compute/programs/pieces.h
+  - src/compute/programs/library/pieces/*/1/piece.toml
   - src/compute/programs/piece_checks.cpp
   - registry/limits.toml
   - src/core/blueprint/schema/caliper-blueprint-v4.schema.json
@@ -35,6 +36,7 @@ from tools.boundaries.native_source import strip_comments  # noqa: E402
 from tools.colors import shared_colors  # noqa: E402
 from tools.registry.registry_markdown import md_cell as text_cell  # noqa: E402
 from tools.registry.registry_markdown import md_code  # noqa: E402
+from tools.shaders import piece_layouts  # noqa: E402
 
 PIECE_H_REL = "src/compute/programs/piece.h"
 PIECES_H_REL = "src/compute/programs/pieces.h"
@@ -692,20 +694,22 @@ def main(argv: list[str] | None = None) -> int:
         help="repository root (default: parent of tools/)",
     )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="verify the piece reference and UI call card")
-    mode.add_argument("--write", action="store_true", help="write the piece reference and UI call card")
+    mode.add_argument("--check", action="store_true", help="verify both pages and bundled WGSL layouts")
+    mode.add_argument("--write", action="store_true", help="write both pages and bundled WGSL layouts")
     args = parser.parse_args(argv)
 
-    problems, _ = run(args.root.resolve(), write=args.write)
+    root = args.root.resolve()
+    problems, _ = run(root, write=args.write)
+    problems.extend(piece_layouts.generate(root, write=args.write))
     if problems:
         for p in problems:
             print(p)
         print("%d problem(s) in piece format reference" % len(problems))
         return 1
     if args.write:
-        print("Wrote %s and %s" % (OUTPUT_REL, CALL_CARD_REL))
+        print("Wrote %s, %s and bundled WGSL layouts" % (OUTPUT_REL, CALL_CARD_REL))
     else:
-        print("Piece reference and UI call card complete and up to date")
+        print("Piece reference, UI call card and bundled WGSL layouts complete and up to date")
     return 0
 
 

@@ -6,6 +6,8 @@
 #include "cli/cli.h"
 #include "protocol/net/json.h"
 
+#include <toml++/toml.hpp>
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -139,16 +141,14 @@ std::string pad_right(const std::string& s, size_t width) {
     return s + std::string(width > s.size() ? width - s.size() : 0, ' ');
 }
 
-}  // namespace
-
-const std::vector<SetupFeatureSpec>& setup_features() {
-    static const std::vector<SetupFeatureSpec> kFeatures = {
+std::vector<SetupFeatureSpec> setup_catalog() {
+    std::vector<SetupFeatureSpec> features = {
         {
             "torch",
             "PyTorch",
             "PyTorch tensor streaming and model hooks",
             {"torch"},
-            {"torch>=2.15.0"},
+            {},
             {"torch"},
         },
         {
@@ -156,7 +156,7 @@ const std::vector<SetupFeatureSpec>& setup_features() {
             "Examples",
             "PyTorch and torchvision for shipped training examples",
             {"torch", "torchvision", "caliper.finish"},
-            {"torch>=2.15.0", "torchvision"},
+            {},
             {"torch", "torchvision"},
         },
         {
@@ -164,17 +164,7 @@ const std::vector<SetupFeatureSpec>& setup_features() {
             "Interpretability",
             "TransformerLens, SAELens, nnsight, and circuit-tracer",
             {"torch", "transformers", "transformer_lens", "sae_lens", "nnsight", "circuit_tracer"},
-            {
-                "torch>=2.15.0",
-                "safetensors",
-                "psutil",
-                "datasets",
-                "transformers>=5.24.1,<5.25.0",
-                "transformer-lens==3.9.0",
-                "sae-lens==6.56.5",
-                "nnsight==0.8.4",
-                "circuit-tracer @ git+https://github.com/decoderesearch/circuit-tracer.git@82996f144b3371ae858ea5713590d004c218f0c2",
-            },
+            {},
             {
                 "torch",
                 "safetensors",
@@ -192,10 +182,25 @@ const std::vector<SetupFeatureSpec>& setup_features() {
             "Notebook Widgets",
             "Interactive Jupyter and notebook widgets",
             {"anywidget"},
-            {"anywidget"},
+            {},
             {"anywidget"},
         },
     };
+    // A bundled wheel resolves the feature by ID. The direct install needs the same requirements.
+    const auto project = toml::parse(kSetupManifest);
+    const auto& extras = project.at("project").ref<toml::table>().at("optional-dependencies").ref<toml::table>();
+    for (auto& feature : features) {
+        for (const auto& item : extras.at(feature.id).ref<toml::array>()) {
+            feature.pip_requirements.push_back(item.ref<std::string>());
+        }
+    }
+    return features;
+}
+
+}  // namespace
+
+const std::vector<SetupFeatureSpec>& setup_features() {
+    static const auto kFeatures = setup_catalog();
     return kFeatures;
 }
 
@@ -388,7 +393,7 @@ int install_setup_features(const SetupEnvironmentState& state,
         return 1;
     }
     if (state.uv_exe.empty()) {
-        err << "caliper: " << kUvNotFound;
+        err << "caliper: " << kUvNotFound << '\n';
         return 1;
     }
     if (feature_ids.empty()) {
@@ -487,7 +492,7 @@ int remove_setup_features(const SetupEnvironmentState& state,
         return 1;
     }
     if (state.uv_exe.empty()) {
-        err << "caliper: " << kUvNotFound;
+        err << "caliper: " << kUvNotFound << '\n';
         return 1;
     }
     if (feature_ids.empty()) {

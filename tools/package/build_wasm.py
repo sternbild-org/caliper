@@ -121,7 +121,7 @@ def build(build_dir: Path, config: str, any_version: bool, env: dict[str, str], 
     pin = wasm_views.pinned_emscripten()
     env = emscripten_env(env)
     emcc = tool("emcc", env, f"install Emscripten {pin} with emsdk and set EMSDK to the checkout, "
-                             "or download CI's build with `python tools/package/fetch_wasm.py`")
+                             f"or download CI's build with `{wasm_views.FETCH_COMMAND}`")
     version = emscripten_version(emcc, env)
     if version != pin:
         msg = f"emcc is Emscripten {version}, and web/wasm is built with {pin}"

@@ -7,6 +7,6 @@
     "noEmit": false,
     "outDir": "dist"
   },
-  "include": ["**/*.ts"],
+  "include": ["**/*.ts", "elements.json"],
   "exclude": ["tests", "playwright.config.ts", "node_modules", "dist"]
 }

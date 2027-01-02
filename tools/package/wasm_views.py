@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_WEB = ROOT / "sdk" / "python" / "caliper" / "_web"
 # The Emscripten release the module is built with, in CI and by build_wasm.py.
 PIN_FILE = ROOT / "web" / "wasm" / "emscripten-version.txt"
+# The package and the wheel check also give these commands when the files are absent.
+BUILD_COMMAND = "python tools/package/build_wasm.py"
+FETCH_COMMAND = "python tools/package/fetch_wasm.py"
 # The loader (hand-written, web/wasm/caliper-views-loader.js), the JavaScript
 # glue and the module (both written by Emscripten). The loader travels with the
 # other two because it is the module's interface to the page.

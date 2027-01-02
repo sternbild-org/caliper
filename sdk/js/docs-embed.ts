@@ -21,8 +21,9 @@
 //   fallback, alt  the static screenshot shown without WebGPU, and its text
 //   fallback-text  text that replaces the notice above the screenshot
 
-import { ReplaySource, resolvePageUrl } from './client/replay.js';
+import { FIRST_INDEX, ReplaySource, resolvePageUrl } from './client/replay.js';
 import { PLAY_LABEL } from './views/base.js';
+import { events } from './element-events.js';
 import { CaliperView, define as defineView } from './element.js';
 import { kindName } from './protocol/messages.js';
 import { C, FONT_MONO, FONT_TEXT } from './views/theme.js';
@@ -272,9 +273,7 @@ export class CaliperReplay extends HTMLElement {
     p.reset.textContent = 'Reset';
     p.reset.addEventListener('click', () => this.reset());
     p.range.type = 'range';
-    p.range.min = '0';
-    p.range.max = '0';
-    p.range.value = '0';
+    p.range.min = p.range.max = p.range.value = String(FIRST_INDEX);
     p.range.setAttribute('aria-label', 'Recorded training step');
     p.range.addEventListener('input', () => {
       if (!this.replay) return;
@@ -436,10 +435,10 @@ export class CaliperReplay extends HTMLElement {
       return;
     }
     p.transport.hidden = false;
-    p.range.max = String(steps.length - 1);
+    p.range.max = String(r.lastIndex);
     p.range.value = String(r.stepIndex);
     p.play.textContent = r.playing ? 'Pause' : PLAY_LABEL;
-    const last = steps[steps.length - 1];
+    const last = steps[r.lastIndex];
     p.step.textContent = `Step ${r.currentStep} / ${last}`;
     // The widest label sets the width, so the range bar stays still while playback adds digits.
     p.step.style.minWidth = `${`Step ${last} / ${last}`.length}ch`;
@@ -597,7 +596,7 @@ export class CaliperReplay extends HTMLElement {
       el.setAttribute('renderer', 'wasm');
       el.setAttribute('wasm-base', wasmBase);
       el.setAttribute('no-scrubber', '');
-      el.addEventListener('caliper-wasm-ready', () => {
+      el.addEventListener(events.ready, () => {
         if (gen !== this.generation || this.mode !== 'loading') return;
         this.checkPlates(gen);
       });

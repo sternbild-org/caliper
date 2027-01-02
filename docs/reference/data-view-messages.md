@@ -67,27 +67,30 @@ A data view is a slice, selection, projection or aggregation of a source that th
 
 ### View Sources
 
-Each view in VIEWS lists its sources, so a viewer can build a picker for layers, heads and slices.
+Each view in VIEWS lists its sources for the layer, head and slice controls. The Type column gives the JSON type in `registry/messages.toml`. A type of `any` means that the schema leaves the type open. The Meaning column describes how the producer and viewer use each value.
 
-<!-- by hand: No common schema declares the fields of a view source or its allowed dtype values. -->
+<!-- BEGIN checked wire_protocol fields views.views[].sources[] -->
 | Key | Type | Meaning |
 |---|---|---|
-| `name` | string | The name of the source, 1 to 63 bytes, unique in the view, such as a layer or a parameter |
-| `dims` | array of objects | The dimensions of the source in order, at most 8. Each is `{"name", "size"}`, with a name of 1 to 63 bytes, unique in the source. In 3.1 a dim may also have `items`, the [item space](linked-selection-messages.md#item-spaces) whose items it indexes |
-| `dtype` | string, optional | The element type of the source tensor, for display: `f32`, `f16`, `bf16`, `f64`, `i64`, `i32`, `i16`, `i8`, `u8` or `bool` |
+| `name` | string | A name of 1 to 63 bytes, unique in the view. For example, a layer or parameter can supply a source. |
+| `dtype` | any, optional | The display string for the element type of the tensor. Examples are `f32`, `f16`, `bf16`, `f64`, `i64`, `i32`, `i16`, `i8`, `u8` and `bool`. |
+| `dims` | array | Up to 8 dimension objects in source order. Each has a `name` of 1 to 63 bytes, unique in the source, and a `size`. Since 3.1, `items` can name the [item space](linked-selection-messages.md#item-spaces) for a dimension. |
+<!-- END checked wire_protocol fields views.views[].sources[] -->
 
 A view has at most 64 sources. The dims of an image source end with its height and width, and the RGB or RGBA channels are not a dim. The dims of a points source end with the point dim, and the coordinates are not a dim. A series view has no sources.
 
 ### Data View Object
 
-<!-- by hand: No common schema declares the data view fields for a request and its resolved form. -->
+<!-- BEGIN checked wire_protocol fields subscribe.data_view -->
 | Key | Type | Meaning |
 |---|---|---|
-| `source` | string | The name of the source. Default: the first source of the view |
-| `index` | object | Per dim: an integer, which selects one position and drops the dim, or `[start, stop]` or `[start, stop, step]`, which selects a range and keeps the dim |
-| `reduce` | object | Per dim: `mean`, `sum`, `max`, `min` or `norm` (the square root of the sum of squares), which reduces the dim away |
-| `tile` | string | Heatmaps only: a kept dim to lay out as a mosaic of cells |
-| `budget` | object | The size budget, by kind below |
+| `source` | any, optional | The name of the source. The default is the first source of the view. |
+| `index` | any, optional | An object with one entry per selected dimension. An integer selects one position and drops the dimension. A range of `[start, stop]` or `[start, stop, step]` keeps it. |
+| `reduce` | any, optional | An object that assigns `mean`, `sum`, `max`, `min` or `norm` to each dimension to remove. The norm is the square root of the sum of squares. |
+| `tile` | any, optional | The name of a heatmap dimension to display as a mosaic of cells. |
+| `budget` | any, optional | An object with the size limits for the view kind. The tables below give the base budgets. |
+| `entities` | any, optional | Since [3.2](wire-protocol-3-2.md#scene-data-view). The default data view of a scene has an object with an `include` list and an `exclude` list. |
+<!-- END checked wire_protocol fields subscribe.data_view -->
 
 An index counts from 0. A negative index or bound counts from the end of the dim, as in Python. In a range, `start` and `stop` may be `null`, which means the start and the end of the dim. The producer clamps the bounds to the dim, and `step` is at least 1.
 
@@ -133,13 +136,15 @@ The producer computes the data view on its device in this order. It takes the so
 
 `axes` in a snapshot lists the kept dims in payload order, one object each. For a tiled heatmap, the tile dim comes first, then the rows and columns of the cell. For other kinds, the kept dims keep their source order.
 
-<!-- by hand: No schema declares the fields that map a payload axis to its source dim. -->
-| Key | Meaning |
-|---|---|
-| `dim` | The source dim |
-| `start`, `step` | The selected range of the dim: position p is source index `start + p × step` |
-| `count` | The number of selected positions |
-| `size` | The payload extent along this axis (for the tile axis, the number of cells) |
+<!-- BEGIN checked wire_protocol fields snapshot.axes[] -->
+| Key | Type | Meaning |
+|---|---|---|
+| `dim` | any, optional | The name of the source dimension. |
+| `start` | any, optional | The source index of the first selected position. |
+| `step` | any, optional | The stride between positions. Position p has source index `start + p × step`. |
+| `count` | any, optional | The number of selected positions. |
+| `size` | any, optional | The payload extent along this axis. For the tile axis, this is the number of cells. |
+<!-- END checked wire_protocol fields snapshot.axes[] -->
 
 Payload index i stands for the selected positions from `floor(i × count / size)` up to, but not including, `ceil((i + 1) × count / size)`. A pooled axis aggregates those positions, and a sampled axis (the point dim) takes the first of them. This is the rule of the adaptive pooling of torch, so a viewer can map a hovered texel or a picked point back to source indices.
 

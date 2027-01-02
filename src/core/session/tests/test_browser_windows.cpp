@@ -339,6 +339,28 @@ TEST_CASE("browser window: a window of the person gets the step and the age of i
     CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).frame->late.empty());
 }
 
+TEST_CASE("browser window: an age ends when the page shows data that arrived after it") {
+    Browser b("browser-window-late-newer");
+    EvalRun run;
+    b.s->set_run_control(&run);
+    b.s->data_sources().set(CatalogKind::live, std::make_shared<LiveValues>());
+    const json window = {{"window", "w1"}, {"instrument", "loss"}};
+    const auto shown = [](const PageSnapshot& page) { return page.frame->panels.at(0)->sources.at(0).step; };
+    REQUIRE(shown(b.read(window)) == 1);
+
+    b.s->set_late_panels({{"loss", {{"chart", {1, std::chrono::steady_clock::now()}}}}});
+    CHECK(b.read(window).frame->late.at("chart").step == 1);
+
+    // A receiver adds a step before the window finds the ages again.
+    b.s->history().append_view("live:loss", 2, one_value(2));
+    const PageSnapshot newer = b.read(window);
+    REQUIRE(shown(newer) == 2);
+    CHECK(newer.frame->late.empty());
+
+    b.s->set_late_panels({{"loss", {{"chart", {2, std::chrono::steady_clock::now()}}}}});
+    CHECK(b.read(window).frame->late.at("chart").step == 2);
+}
+
 TEST_CASE("page: the person learns whether the app window evaluates for the page") {
     Browser b("browser-app-evaluates");
     b.open("loss");

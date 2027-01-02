@@ -24,7 +24,9 @@ Run `npm ci` at the repository root. Then run `npm run build -w sdk/js`.
 This command runs `sdk/js/build.mjs`. You can also run `node sdk/js/build.mjs` from the repository root.
 The [app build](setup-and-build.md#caliper-js-bundles) writes four bundles to `build/js/dist/`.
 The script also empties the `dist/` folder under `sdk/js/`. Then it writes the package modules and their declarations there.
-The package uses ES2022 to match the app bundle.
+The package and the app use the ES2022 target from `tsconfig.base.json`.
+`tools/package/browser.mjs` supplies the ES module options to both builds.
+Only the browser bundles use minification because the pages carry the script bytes.
 
 The archive contains `package.json`, the ES modules and the TypeScript declarations for each entry point and its dependencies.
 For each entry point, `types` selects its declaration in `dist/entry/` and `import` selects its module in `dist/`.

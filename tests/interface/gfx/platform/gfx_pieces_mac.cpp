@@ -605,15 +605,15 @@ fn slow(in: CaliperFullscreen) -> @location(0) vec4<f32> {
             if (rt->instance().program == "slow_field") return rt->status();
         return cd::DrawStatus{};
     };
-    // kWindowFrames in draw_runtime.cpp: 30 frames over the limit, then one that measures each pass.
-    for (int i = 0; i < 30; ++i) {
+    // A GPU can report a time within the budget for a slow frame, such as equal start and end times. The count
+    // of frames over the budget then starts again, thus draw until the warning arrives. The cases with given
+    // times in test_draw_completion.cpp and below check that count.
+    while (slow_state().warning.ok()) {
         rig.frame();
-        CHECK(slow_state().warning.ok());
+        REQUIRE(slow_state().state == cd::DrawState::running);
     }
-    rig.frame();
     const cd::DrawStatus s = slow_state();
     MESSAGE("scene view: slow_field warned: ", s.warning.message);
-    CHECK(s.state == cd::DrawState::running);
     CHECK(s.error.ok());
     CHECK(s.warning.code == cp::kProgramDrawOverTime);
     // The warning names the pass with the longest measured time. Other work on the GPU can extend either pass.

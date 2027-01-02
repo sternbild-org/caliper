@@ -25,7 +25,9 @@
 // in. docs/web/browser-elements.md has the whole interface.
 
 import { acquire, LOG_PREFIX, NOT_CONNECTED, release } from './client/socket.js';
-import { ReplaySource } from './client/replay.js';
+import { FIRST_INDEX, ReplaySource } from './client/replay.js';
+import { events, publish } from './element-events.js';
+import { viewHeight } from './elements.json';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { PRODUCTS } from './names.gen.js';
 import {
@@ -36,7 +38,7 @@ import type { LinkAxis, LiveView, ViewHost } from './views/base.js';
 import { HeatmapView } from './views/heatmap.js';
 import { HistogramView } from './views/histogram.js';
 import { RunBar } from './controls/run.js';
-import { FOLLOW_TITLE, LOG_COUNTS_TITLE, LOG_Y_TITLE, PLAY_LABEL, ROTATE_TITLE, toggle } from './views/base.js';
+import { FOLLOW_TITLE, LOG_COUNTS_TITLE, LOG_Y_TITLE, PLAY_LABEL, ROTATE_TITLE, RedrawLayer, toggle } from './views/base.js';
 import { Picker } from './views/picker.js';
 import { PointsView } from './views/points.js';
 import { SeriesView } from './views/series.js';
@@ -55,7 +57,7 @@ const enum RendererMode {
 }
 
 const STYLE = `
-:host { display: block; height: var(--caliper-view-height, 320px); min-width: 220px; color: ${C.parchment};
+:host { display: block; height: var(--caliper-view-height, ${viewHeight}px); min-width: 220px; color: ${C.parchment};
   font: 13px/1.4 ${FONT_TEXT}; -webkit-font-smoothing: antialiased; }
 :host([hidden]) { display: none; }
 * { box-sizing: border-box; }
@@ -436,11 +438,11 @@ export class CaliperView extends HTMLElement {
       : n > shown ? `${n}${sel.truncated ? '+' : ''} items selected, the first ${shown} shown` : '';
     if (more.textContent) box.append(more);
     box.hidden = false;
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private replied(r: ControlReplyMsg): void {
-    this.dispatchEvent(new CustomEvent('caliper-reply', { detail: r, bubbles: true, composed: true }));
+    publish(this, events.reply, r);
   }
 
   /** Resolves once pending drawing is done. */
@@ -501,9 +503,7 @@ export class CaliperView extends HTMLElement {
       if (this.client instanceof ReplaySource) this.client.togglePlay();
     });
     p.scrubRange.type = 'range';
-    p.scrubRange.min = '0';
-    p.scrubRange.max = '0';
-    p.scrubRange.value = '0';
+    p.scrubRange.min = p.scrubRange.max = p.scrubRange.value = String(FIRST_INDEX);
     p.scrubRange.setAttribute('aria-label', 'Replay step');
     p.scrubRange.addEventListener('input', () => {
       if (this.client instanceof ReplaySource) {
@@ -517,10 +517,10 @@ export class CaliperView extends HTMLElement {
     this.root.append(style, plate);
     this.ro = new ResizeObserver(() => {
       this.live?.resize();
-      this.request('data');
+      this.request(RedrawLayer.Data);
     });
     this.ro.observe(p.body);
-    document.fonts?.ready.then(() => this.request('data'));
+    document.fonts?.ready.then(() => this.request(RedrawLayer.Data));
   }
 
   private applyHeight(): void {
@@ -606,7 +606,7 @@ export class CaliperView extends HTMLElement {
       },
       onSelect: (e) => {
         const event = 'detail' in e && 'type' in e ? e : { view, type: 'select', detail: e };
-        this.dispatchEvent(new CustomEvent('caliper-select', { detail: event, bubbles: true, composed: true }));
+        publish(this, events.select, event);
       },
       onInfo: (facts) => {
         if (this.drawer !== 'wasm' && !this.deciding) return;
@@ -646,7 +646,7 @@ export class CaliperView extends HTMLElement {
       // The module sent the selection to the producer itself; the page hears it here.
       onSelect: (e) => {
         const event = 'detail' in e && 'type' in e ? e : { view, type: 'select', detail: e };
-        this.dispatchEvent(new CustomEvent('caliper-select', { detail: event, bubbles: true, composed: true }));
+        publish(this, events.select, event);
       },
       onInfo: (facts) => {
         if (this.drawer !== 'wasm' && !this.deciding) return;
@@ -686,7 +686,7 @@ export class CaliperView extends HTMLElement {
       this.refreshLink();
       this.message(null);
       this.status();
-      this.dispatchEvent(new CustomEvent('caliper-wasm-ready', { bubbles: false, composed: false }));
+      this.dispatchEvent(new CustomEvent(events.ready));
     };
     if (!handle.ready) {
       finish();
@@ -809,10 +809,10 @@ export class CaliperView extends HTMLElement {
       return;
     }
     p.scrub.hidden = false;
-    p.scrubRange.max = String(steps.length - 1);
+    p.scrubRange.max = String(replay.lastIndex);
     p.scrubRange.value = String(replay.stepIndex);
     p.scrubBtn.textContent = replay.playing ? 'Pause' : PLAY_LABEL;
-    p.scrubStep.textContent = `step ${replay.currentStep} / ${steps[steps.length - 1]}`;
+    p.scrubStep.textContent = `step ${replay.currentStep} / ${steps[replay.lastIndex]}`;
   }
 
   /** The element's own views draw: subscribe on the shared client. */
@@ -906,7 +906,7 @@ export class CaliperView extends HTMLElement {
     }
     const k = this.kind() ?? kindName(s.kind);
     if (k) this.ensureLive(k);
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private seriesDelta(d: SeriesMsg): void {
@@ -919,7 +919,7 @@ export class CaliperView extends HTMLElement {
     }
     this.ensureLive('series');
     this.live?.series?.(d, curve);
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private status(): void {
@@ -953,7 +953,7 @@ export class CaliperView extends HTMLElement {
     this.wanted = dv;
     if (this.wasm) this.wasm.setDataView(dv);
     else if (this.client && this.subs.length) this.client.requestDataView(this.subs[0], dv);
-    this.dispatchEvent(new CustomEvent('caliper-dataview', { detail: dv, bubbles: true, composed: true }));
+    publish(this, events.dataView, dv);
   }
 
   // --- the live view ------------------------------------------------------------
@@ -973,7 +973,7 @@ export class CaliperView extends HTMLElement {
     this.liveKind = kind;
     this.applyLink();
     if (this.current && !this.pending) this.pending = this.current;
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private destroyLive(): void {
@@ -1014,8 +1014,8 @@ export class CaliperView extends HTMLElement {
     };
   }
 
-  private request(what: 'data' | 'overlay'): void {
-    if (what === 'data') this.dirtyData = true;
+  private request(what: RedrawLayer): void {
+    if (what === RedrawLayer.Data) this.dirtyData = true;
     if (!this.raf) this.raf = requestAnimationFrame(() => this.frame());
   }
 
@@ -1071,7 +1071,7 @@ export class CaliperView extends HTMLElement {
     if (type === 'select') detail = this.augment(detail);
     const view = this.names[0];
     const event = { view, type, detail };
-    if (type === 'select') this.dispatchEvent(new CustomEvent('caliper-select', { detail: event, bubbles: true, composed: true }));
+    if (type === 'select') publish(this, events.select, event);
     if (type === 'hover') {
       // At most 30 hovers per second reach the producer; a hover inside that
       // interval is dropped, not queued (wire protocol, Events).

@@ -93,6 +93,9 @@ The table lists the public configure presets in `CMakePresets.json` and includes
 | `release-notorch` | `Ninja` | `cmake-build-notorch` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON, CALIPER_WITH_TORCH=OFF, USE_CUDA=OFF` |
 <!-- END generated build presets -->
 
+The CMake membership tests compare the native graphics core with the browser sources. Both Vulkan targets must use the same ImGui loader.
+On macOS, the C++ package and its producer must find adjacent libraries before and after installation. The tests compare the exported names with the loader and the frameworks with the public link interface. They also check the MNIST dependency in both target orders.
+
 Configure and build the release target from the repository root. On macOS the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`.
 
 <!-- recipe -->
@@ -344,6 +347,9 @@ Add `web` to the `bindings` list in `registry/env.toml` for each name that these
 Run `npm ci` at the repository root to install the shared tools from one lock file.
 Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.
 Use `npm run build -w web` to assemble the pages with those bundles.
+`sdk/js/package.json` declares the bundles in `appEntryPoints` and their folder in `appOutDir`.
+`web/package.json` declares the pages, output folder and replay bundle in `browserBuild`.
+Knip reads the same entry points. Each page template needs one `/*@FONTS@*/` and one `/*@SCRIPT@*/` for the inline content.
 Only `tools/colors/shared_colors.py --write` updates the generated palette. Use `python3 tools/colors/shared_colors.py --check` to detect drift.
 The WebAssembly module has a separate build in `web/wasm/`.
 
@@ -545,6 +551,11 @@ The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/pa
 
 The wheel lists come from `build.targets` in `pyproject.toml`. The Linux archive and the reference use the Linux override.
 The macOS job in `.github/workflows/build.yml` uses the default targets. It builds `_netio` separately and excludes the viewer from the extension imports.
+
+The site uses the catalog labels and `MNIST_SHOTS` in `site/build_lists.py` on the home page and the catalog pages.
+The first image comes from `registry/demos.toml`. Each copy button gets its label from the page.
+Run `python3 site/build_lists.py` to update the home page. Use `--check` to compare it with the declarations.
+Run `python3 site/build_examples.py` to build the Examples page.
 
 The [example check](code-conventions.md#bound-examples) uses jsdom to supply a document for the Mermaid parser.
 Use Node.js 26 to match `.github/workflows/docs.yml` and meet the version requirements of jsdom.

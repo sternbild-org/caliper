@@ -1,0 +1,11 @@
+{
+  "events": {
+    "reply": "caliper-reply",
+    "ready": "caliper-wasm-ready",
+    "select": "caliper-select",
+    "dataView": "caliper-dataview"
+  },
+  "viewHeight": 320,
+  "panelTraits": { "src": "src", "height": "height" },
+  "viewTraits": { "view": "view", "kind": "kind", "dataView": "data_view", "selection": "selection" }
+}

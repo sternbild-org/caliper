@@ -2,6 +2,14 @@
   "name": "@caliper/web",
   "private": true,
   "type": "module",
+  "browserBuild": {
+    "outDir": "dist",
+    "replay": "caliper-replay",
+    "pages": {
+      "viewer": { "entry": "src/page/main.ts", "file": "index.html", "external": ["./caliper-view.js"] },
+      "blueprint": { "entry": "src/blueprint/main.ts", "file": "blueprint.html" }
+    }
+  },
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc -p .",

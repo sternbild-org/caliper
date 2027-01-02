@@ -1,41 +1,43 @@
 # Library Piece Addition
 
-A library piece defines a reusable unit of programmable graphics with one manifest and up to three WGSL files. Standalone library pieces require no C++ edits because the build embeds piece folders automatically. See [Graphics and Pieces](graphics-and-pieces.md) for the piece runtime and [Piece Format Reference](../reference/piece-format.md) for the complete schema.
+A library piece has a manifest and code for computation, graphics or a user interface. Standalone library pieces require no C++ edits because the build embeds piece folders automatically. See [Graphics and Pieces](graphics-and-pieces.md) for the piece runtime and [Piece Format Reference](../reference/piece-format.md) for the complete schema.
 
 ## Standalone Piece Layout
 
-Place a new version 1 library piece inside `src/compute/programs/library/pieces/<name>/1/`. The folder holds `piece.toml` and up to three shader files: `common.wgsl`, `derive.wgsl`, and `draw.wgsl`. Shared WGSL modules live under `src/compute/programs/library/lib/`, which provides `camera`, `colormap`, `easing`, and `pick`.
+Place a new version 1 library piece inside `src/compute/programs/library/pieces/<name>/1/`. The folder holds `piece.toml` and the files that the piece needs. These can include `ui.luau`, `common.wgsl`, `derive.wgsl`, and `draw.wgsl`. Shared WGSL modules live under `src/compute/programs/library/lib/`, which provides `camera`, `colormap`, `easing`, and `pick`.
 
 At configure time, `src/compute/programs/programs_text.cmake` runs `caliper_programs_text_source` with `CONFIGURE_DEPENDS` globs over `library/lib/` and `library/pieces/`. That function writes `caliper_programs_text.cpp`, which defines `draw_prelude()`, `lib_modules()`, `lib_module()`, and `library_files()`. Both the headless builder library and Caliper JS (`web/wasm/`) link that generated source, and every host reads one copy.
 
 Follow these steps to add a standalone library piece:
 
-1. Create `src/compute/programs/library/pieces/<name>/1/piece.toml` with `version = 1` and valid manifest keys.
-2. Add `derive.wgsl`, `draw.wgsl`, or both, plus optional helper functions in `common.wgsl`.
-3. Reconfigure and build the native target to embed the new folder through `programs_text.cmake`.
+1. Create `src/compute/programs/library/pieces/<name>/1/piece.toml`. Match `name` to the folder and set `version = 1`. See `src/compute/programs/library/pieces/arrows/1/piece.toml` for an example.
+2. Declare at least one of `[derive]`, `[draw]` and `[ui]` in `piece.toml`. Supply `derive.wgsl` for `[derive]`, `draw.wgsl` for `[draw]` and `ui.luau` for `[ui]`. Put shared WGSL functions in `common.wgsl` if necessary. See `src/compute/programs/piece_checks.cpp` for the file checks.
+3. Build `caliper_programs` from `src/compute/programs/CMakeLists.txt`. The rules in `src/compute/programs/programs_text.cmake` detect new files and changes to files.
 4. Run `python3 tools/package/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
-5. Run the manifest, native GPU runtime, and browser parity test suites.
+5. Run `caliper_piece_commands_tests`, which checks each piece of the built-in library. If the piece needs a new manifest rule, add a case to `src/compute/programs/tests/test_pieces.cpp`. Run the applicable [piece verification suites](#piece-verification-suites).
 
-`library_piece()` in `src/runtime/draw/library_pieces.cpp` loads only version 1 manifests whose path equals `pieces/<name>/1`. It skips any other version number or folder mismatch at lookup time.
+`PieceLibrary` in `src/core/session/piece_library.cpp` checks the name and version against the folder. The scene helper `library_piece()` in `src/runtime/draw/library_pieces.cpp` accepts only version 1.
 
 ## Entity Overrides and Scene Routes
 
-Standalone pieces run through `[[program]]` bindings in a blueprint, while built-in scene entities use two deeper paths. Blueprint-entity overrides convert declarative `[[panel.entity]]` arrays inside a `scene` panel into scene batches and pick fields. To add a blueprint-entity override, add one array builder in `src/runtime/blueprint_runtime/blueprint_entities.cpp`.
+For a standalone piece, set `name`, `version`, `hash` and `from = "library"` in the piece pin of `[[program]]`. If the piece has `[draw]` or `[ui]`, set `panel` to the ID of a `scene` or `ui` panel. The interface of a piece appears only in a `ui` panel. See `src/core/blueprint/validate.cpp` for the checks.
+
+For an entity override, add a batch builder in `src/runtime/blueprint_runtime/blueprint_entities.cpp`. Use `surface_piece()` as an example. In `apply_entity_scene()`, call `set_piece_batch()` to install the override and to clear it.
 
 Scene-wired pieces carry live batches from Caliper Py over the Caliper Net wire protocol (version 3.2) under capability `scene_pieces`. A new scene-wired piece requires coordinated edits across codecs, packers, inbox assembly, and draw writers:
 
-1. Register part constants, section order, and checks in `sdk/c/include/caliper/live_net.h`, `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py`, and `sdk/js/protocol/scenes.ts`.
-2. Add the pin, route rule, and host array packer in `sdk/python/caliper/_scene_pieces.py` (`PINS`, `route()`, `pack()`).
+1. Declare the part in `sdk/c/include/caliper/live_net.h`, `sdk/python/caliper/_wire_frame.py` and `sdk/js/protocol/messages.ts`. Add the section order to `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py` and `sdk/js/protocol/messages.ts`. Add the piece to `scene_piece_fits()` in `src/protocol/net/wire_scene.cpp` and to `SCENE_PIECES` in `sdk/python/caliper/_wire_scenes.py` and `sdk/js/protocol/scenes.ts`.
+2. Add the pin, route rule, and host array packer in `sdk/python/caliper/_scene_pieces.py` (`PINS`, `route()`, `pack()`). Add a public method for a new part to `sdk/python/caliper/_scene.py`.
 3. Add resource assembly and array unpack helpers in `src/runtime/live/scene_piece_form.cpp` (`ScenePieceInbox`, `scene_piece_arrays()`).
 4. Add the resource writer in `src/runtime/draw/scene_pieces.cpp` to fill piece buffers with resolved colormaps and transforms.
 
 ## WGSL Sandbox and Manifest Rules
 
-Every piece manifest and shader module passes strict validation in `src/compute/programs/piece_checks.cpp`, `src/compute/programs/piece_reflection.cpp`, and `src/compute/programs/sandbox.cpp`. Full schema keys and refusal codes appear in [Piece Format Reference](../reference/piece-format.md).
+The piece checks are in `src/compute/programs/piece_checks.cpp`, `src/compute/programs/piece_reflection.cpp`, and `src/compute/programs/pieces.cpp`. Full schema keys and refusal codes appear in [Piece Format Reference](../reference/piece-format.md).
 
 Layout fields accept only seven aligned WGSL types: `f32`, `i32`, `u32`, `vec2<f32>`, `vec4<f32>`, `vec2<u32>`, and `vec4<u32>`. Non-draw buffer elements also accept narrow `u8` and `u16` values, which generate checked `<id>_at()` accessors. The validator refuses `vec3` in all layouts because its alignment differs from its byte size.
 
-`check_source()` in `src/compute/programs/sandbox.cpp` refuses `enable`, `requires`, and `diagnostic`, and no entry point may take the name `main`. During draw composition, `blank_other_entries()` in `src/compute/programs/compose_draw.cpp` replaces unrelated entry points with spaces and keeps line numbers intact. As a result, a compute entry that writes a `[[draw.buffers]]` binding does not break compilation of a read-only render pass.
+`check_piece_source()` in `src/compute/programs/pieces.cpp` refuses an initial `enable`, `requires` or `diagnostic` directive. Piece reflection refuses the entry point name `main`. During draw composition, `blank_other_entries()` in `src/compute/programs/compose_draw.cpp` replaces unrelated entry points with spaces and keeps line numbers intact. As a result, a compute entry that writes a `[[draw.buffers]]` binding does not break compilation of a read-only render pass.
 
 The registry gives these WGSL limits. The workgroup storage limit applies to each compute pass.
 
@@ -103,7 +105,7 @@ The step history has a separate memory budget. Its floor equals that fixed limit
 
 ## Piece Verification Suites
 
-Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `caliper_gfx_draw_tests` for native checks of compilation, reflection, budgets and picks. See `src/runtime/draw/tests/test_draw_programs.cpp` and `src/runtime/draw/tests/test_draw_selection.cpp`.
+Run `caliper_piece_commands_tests` to check the built-in pieces, and `builder_programs` to check the manifest rules. The draw tests in `caliper_gfx_draw_tests` use a recording backend. See `src/runtime/draw/tests/test_draw_runtime.cpp`. On a Mac, run `caliper_gfx_tests` for the Metal cases in `tests/interface/gfx/platform/gfx_pieces_mac.cpp`.
 
 Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Build the module with `python3 tools/package/build_wasm.py --tests`. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 

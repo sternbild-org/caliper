@@ -5,14 +5,18 @@
 // ============================================================================
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace caliper_host {
 
-inline constexpr char kUvNotFound[] = "uv was not found in the runtime folder or on PATH\n";
+// Caliper CLI and the settings show this text when no uv binary exists.
+inline constexpr char kUvNotFound[] = "uv was not found in the managed runtime or on PATH";
 
 struct CommandLine;
 struct CliContext;
+
+extern const std::string_view kSetupManifest;
 
 struct SetupFeatureSpec {
     std::string id;

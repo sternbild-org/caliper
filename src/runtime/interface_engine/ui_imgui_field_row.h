@@ -43,7 +43,7 @@ public:
     static Metrics metrics(float total_w, std::optional<float> value_w, bool number, const UiLookColors& look);
     static void draw_column(ImGuiUiBackend& ui, const UiLookColors& look, Column column,
                             ImVec2 origin, float width, float row_h, std::string_view text);
-    void capture_item();
+    void capture_item(bool released_after_edit = false);
     void clear_item();
     bool hovered(bool allow_disabled) const;
     bool deactivated_after_edit() const;
