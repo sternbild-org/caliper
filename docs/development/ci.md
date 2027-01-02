@@ -361,6 +361,7 @@ The `BUILDSYSTEM_TARGETS` property identifies project targets, including interfa
 The check follows links through imported targets and other targets outside the layers.
 It excludes the separate CMake project in `web/wasm/`.
 
+The installer in `tools/boundaries/includes/install.sh` declares the folder for Chromium checkdeps. The cache and the include check must use this folder because the installer verifies its contents.
 The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
 The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
 On a cache miss, the queue supplies the verified Python files to `main` for the next restore.
@@ -409,6 +410,10 @@ The message names the file and the condition.
 The [test design check](testing.md#design-checks) runs five scans and fails when the count of a form in the tree is higher than at the base commit. The path is not part of the count, thus a move or a split passes with no other edit. The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another commit. Pass `--list` to list every current case by scan, file and form. Run `python -m unittest tests/commands/tools/test_boundaries.py tests/commands/tools/test_check_test_design.py` for the isolated cases.
 
 ## Documentation Checks
+
+The package reference reads the manifests in `tools/docs/generate_packages_reference.py`. The local preview, Docs and Deploy Pages must detect a change to each manifest. The preview watches folders and files. The workflows select paths from Git.
+
+The `site_dir` field in `mkdocs.yml` gives the output folder for the site link check, the public output check and Deploy Pages. The assembly step in `.github/workflows/pages.yml` lists the files and folders that the checks exclude from the site.
 
 Docs and Deploy Pages run `python tools/site/check_site.py` after both builds. The check compares the move rules on the built Setup and Build page with the source file.
 The move utility requires a tab between fields.
