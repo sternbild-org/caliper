@@ -4,6 +4,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "core/loaders/file_io.h"
+#include "core/parse_diagnostics.h"
 
 #include <nlohmann/json.hpp>
 
@@ -99,7 +100,7 @@ TensorReadResult read_safetensors(const std::string& path, const TensorFilter& f
         return result;
     }
     if (json_depth(header.data(), header.size(), limits.max_json_depth) > limits.max_json_depth) {
-        result.error = malformed(path, "it is nested too deeply");
+        result.error = malformed(path, caliper::parse_diagnostics::too_deep("it"));
         return result;
     }
     const json doc = json::parse(header.begin(), header.end(), nullptr, false);

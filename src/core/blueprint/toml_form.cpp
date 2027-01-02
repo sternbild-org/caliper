@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/parse_diagnostics.h"
 #include <toml++/toml.hpp>
 
 #include "core/blueprint/internal.h"
@@ -451,6 +452,14 @@ private:
     std::string out_;
 };
 
+Diagnostic syntax_error(const toml::parse_error& error) {
+    Diagnostic d{Severity::error, caliper_codes::kBlueprintSyntax,
+                 caliper::parse_diagnostics::invalid_toml("The text", error.description()), ""};
+    d.line = static_cast<int>(error.source().begin.line);
+    d.column = static_cast<int>(error.source().begin.column);
+    return d;
+}
+
 }  // namespace
 
 ParseResult parse_toml(std::string_view text) {
@@ -478,22 +487,13 @@ ParseResult parse_toml(std::string_view text) {
         try {
             root = toml::parse(text);
         } catch (const toml::parse_error& e) {
-            Diagnostic d{Severity::error, caliper_codes::kBlueprintSyntax, "The text is not valid TOML: " + std::string(e.description()) + ".",
-                         ""};
-            d.line = static_cast<int>(e.source().begin.line);
-            d.column = static_cast<int>(e.source().begin.column);
-            r.diagnostics.push_back(d);
+            r.diagnostics.push_back(syntax_error(e));
             return r;
         }
 #else
         toml::parse_result parsed = toml::parse(text);
         if (!parsed) {
-            const auto& e = parsed.error();
-            Diagnostic d{Severity::error, caliper_codes::kBlueprintSyntax, "The text is not valid TOML: " + std::string(e.description()) + ".",
-                         ""};
-            d.line = static_cast<int>(e.source().begin.line);
-            d.column = static_cast<int>(e.source().begin.column);
-            r.diagnostics.push_back(d);
+            r.diagnostics.push_back(syntax_error(parsed.error()));
             return r;
         }
         root = std::move(parsed).table();
@@ -552,22 +552,13 @@ PieceParse piece_from_toml(std::string_view text) {
         try {
             root = toml::parse(text);
         } catch (const toml::parse_error& e) {
-            Diagnostic d{Severity::error, caliper_codes::kBlueprintSyntax, "The text is not valid TOML: " + std::string(e.description()) + ".",
-                         ""};
-            d.line = static_cast<int>(e.source().begin.line);
-            d.column = static_cast<int>(e.source().begin.column);
-            r.diagnostics.push_back(d);
+            r.diagnostics.push_back(syntax_error(e));
             return r;
         }
 #else
         toml::parse_result parsed = toml::parse(text);
         if (!parsed) {
-            const auto& e = parsed.error();
-            Diagnostic d{Severity::error, caliper_codes::kBlueprintSyntax, "The text is not valid TOML: " + std::string(e.description()) + ".",
-                         ""};
-            d.line = static_cast<int>(e.source().begin.line);
-            d.column = static_cast<int>(e.source().begin.column);
-            r.diagnostics.push_back(d);
+            r.diagnostics.push_back(syntax_error(parsed.error()));
             return r;
         }
         root = std::move(parsed).table();

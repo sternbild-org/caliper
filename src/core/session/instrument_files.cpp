@@ -17,6 +17,7 @@
 #include <core/loaders/loader.h>
 
 
+#include "core/parse_diagnostics.h"
 #include <toml++/toml.hpp>
 
 #include "core/session/util.h"
@@ -30,12 +31,14 @@ static Error parse_manifest(const std::string& text, const std::string& path, to
     try {
         table = toml::parse(text);
     } catch (const toml::parse_error& e) {
-        return Error(caliper_codes::kInstrumentNotBlueprint, "The manifest is not valid TOML: " +
-                     std::string(e.description()) + ".", path);
+        return Error(caliper_codes::kInstrumentNotBlueprint,
+                     caliper::parse_diagnostics::invalid_manifest(e.description()), path);
     }
 #else
     auto parsed = toml::parse(text);
-    if (!parsed) return Error(caliper_codes::kInstrumentNotBlueprint, "The manifest is not valid TOML.", path);
+    if (!parsed)
+        return Error(caliper_codes::kInstrumentNotBlueprint,
+                     caliper::parse_diagnostics::invalid_manifest(parsed.error().description()), path);
     table = std::move(parsed).table();
 #endif
     return {};
