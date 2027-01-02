@@ -155,7 +155,7 @@ struct EventRing::State {
     // holds no second list of job values to reconcile after a clear.
     std::set<const Event*> records;
     std::shared_ptr<const std::vector<JobEvent>> tray;
-    std::uint64_t next = 1;      // the seq of the next push
+    std::uint64_t next = kFirstEventSequence;
     std::uint64_t end = 0;       // the seq of the session event, the last one; 0 before it
     bool closed = false;
     caliper::BackgroundTasks readers;

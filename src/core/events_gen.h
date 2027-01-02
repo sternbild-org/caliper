@@ -6,6 +6,8 @@
 
 namespace caliper_builder {
 
+inline constexpr std::uint64_t kFirstEventSequence = 1;
+
 enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat, job, app, session, window };
 inline constexpr const char* kEventKinds[] = {"pick", "select", "control", "run", "blueprint", "approval", "program", "state", "cursor", "chat", "job", "app", "session", "window"};
 

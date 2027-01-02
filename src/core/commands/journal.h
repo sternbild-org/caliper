@@ -27,6 +27,7 @@
 // CommandJournal is thread-safe. Paths are UTF-8. No function here throws.
 #include <core/commands/command.h>
 #include <core/error.h>
+#include <core/events_gen.h>
 
 #include <nlohmann/json.hpp>
 
@@ -63,7 +64,7 @@ struct JournalEvent {
     nlohmann::json args = nlohmann::json::object();
     bool ok = true;
     std::string group;          // empty: null
-    std::string event = "do";   // "do", "undo" or "redo"
+    std::string event = event_verb::kDo;
     std::string error;          // the error code when ok is false
     std::vector<std::uint64_t> seqs;  // undo and redo events
     // A do event that ran without a card because a mode or a rule allowed it:
