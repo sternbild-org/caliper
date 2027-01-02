@@ -35,6 +35,11 @@ FINISHED_MNIST_LOGS = (
 )
 
 
+def renamed_variables(table):
+    """Give each declared variable a different name, thus a literal in a tool cannot pass."""
+    return {key: f"TEST_{value}" for key, value in vars(table).items() if key.startswith("CALIPER_")}
+
+
 @contextlib.contextmanager
 def load_bench_load():
     """Load tools/bench/bench_load.py in isolation and restore sys.path and sys.modules."""
@@ -136,8 +141,7 @@ class BenchmarkEnvironmentTest(unittest.TestCase):
         from tools.registry import env_gen
 
         modules = {"torch": types.ModuleType("torch"), "caliper": types.ModuleType("caliper")}
-        # Each declared variable gets a different name, thus a literal in the tool cannot pass.
-        names = {key: f"TEST_{value}" for key, value in vars(env_gen).items() if key.startswith("CALIPER_")}
+        names = renamed_variables(env_gen)
         with (
             mock.patch.dict(sys.modules, modules),
             mock.patch.object(sys, "path", sys.path.copy()),
@@ -155,9 +159,8 @@ class BenchmarkEnvironmentTest(unittest.TestCase):
             work = Path(tmp)
             args = types.SimpleNamespace(data_dir=work, app="test-app", python=sys.executable)
             with (
-                mock.patch.multiple(bench.env_gen, CALIPER_EMBED_INSTRUMENTS="TEST_EMBED",
-                                    CALIPER_USER_INSTRUMENTS_DIR="TEST_USER", CALIPER_TEST_BLUEPRINT_UI="TEST_UI"),
-                mock.patch.dict(os.environ, {"TEST_EMBED": "inherited"}, clear=True),
+                mock.patch.multiple(bench.env_gen, **renamed_variables(bench.env_gen)),
+                mock.patch.dict(os.environ, {"TEST_CALIPER_EMBED_INSTRUMENTS": "inherited"}, clear=True),
                 mock.patch.object(bench, "api_args", return_value=[]),
                 mock.patch.object(bench.subprocess, "Popen", side_effect=OSError("test launch")) as launch,
                 self.assertRaisesRegex(OSError, "test launch"),
@@ -165,9 +168,9 @@ class BenchmarkEnvironmentTest(unittest.TestCase):
                 with bench.hidden_session(args, work, "test driver"):
                     self.fail("The launch must stop at the process boundary.")
             env = launch.call_args.kwargs["env"]
-            self.assertNotIn("TEST_EMBED", env)
-            self.assertEqual(env["TEST_USER"], str(work / "user"))
-            self.assertEqual(env["TEST_UI"], "test driver")
+            self.assertNotIn("TEST_CALIPER_EMBED_INSTRUMENTS", env)
+            self.assertEqual(env["TEST_CALIPER_USER_INSTRUMENTS_DIR"], str(work / "user"))
+            self.assertEqual(env["TEST_CALIPER_TEST_BLUEPRINT_UI"], "test driver")
 
 
 class BenchLoadRateTest(unittest.TestCase):
