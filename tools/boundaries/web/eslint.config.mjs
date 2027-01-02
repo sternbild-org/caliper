@@ -38,7 +38,7 @@ export default [{
       selector: 'CallExpression[callee.object.name=model][callee.property.name=/^(get|set)$/] > Literal.arguments, Literal[value=/^change:/]',
       message: 'Use the notebook traits in sdk/js/elements.json and observe in sdk/js/widget-model.ts.',
     }, {
-      selector: 'TemplateElement[value.raw=/--caliper-view-height,\\s*\\d/], LogicalExpression[left.callee.object.name=model] > Literal.right[raw=/^[0-9]+$/]:not([value=0])',
+      selector: 'TemplateElement[value.raw=/height:\\s*var\\([^)]*,\\s*\\d/], LogicalExpression[left.callee.object.name=model] > Literal.right[raw=/^[0-9]+$/]:not([value=0])',
       message: 'Use viewHeight in sdk/js/elements.json.',
     }, {
       selector: 'AssignmentExpression[left.object.property.name=/^(range|scrubRange)$/][left.property.name=/^(min|max)$/] :matches(BinaryExpression, Literal)',
