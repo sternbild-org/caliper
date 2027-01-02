@@ -3,6 +3,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "app/shell/desktop_settings.h"
+#include "cli/cli_setup.h"
 #include "cli/demo_install.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/base/write_file.h"
@@ -1144,7 +1145,6 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
     shared->done = true;
 }
 
-constexpr const char* kUvMissingNote = "uv was not found in the managed runtime or on PATH";
 constexpr int kFeatureInstallTimeoutMs = 30 * 60 * 1000;
 
 std::string trim_ascii(const std::string& s) {
@@ -1907,7 +1907,7 @@ bool AgentSettings::install_feature(const std::string& id) {
     }
     if (!target || target->installed) return false;
     if (setup_state_.uv_exe.empty()) {
-        feature_note_ = kUvMissingNote;
+        feature_note_ = kUvNotFound;
         return false;
     }
     const std::vector<std::string> argv = build_feature_install_argv(setup_state_, {id});
@@ -1961,7 +1961,7 @@ bool AgentSettings::remove_feature(const std::string& id) {
     }
     if (!target || !target->installed) return false;
     if (setup_state_.uv_exe.empty()) {
-        feature_note_ = kUvMissingNote;
+        feature_note_ = kUvNotFound;
         return false;
     }
     const std::vector<std::string> argv = build_feature_remove_argv(setup_state_, {id});
@@ -2026,7 +2026,7 @@ bool AgentSettings::request_install_demo(const std::string& id) {
         return false;
     }
     if (setup_state_.uv_exe.empty()) {
-        demo_note_ = kUvMissingNote;
+        demo_note_ = kUvNotFound;
         return false;
     }
     demo_note_.clear();
@@ -2089,7 +2089,7 @@ bool AgentSettings::install_demo(const std::string& id) {
         return false;
     }
     if (setup_state_.uv_exe.empty()) {
-        demo_note_ = kUvMissingNote;
+        demo_note_ = kUvNotFound;
         return false;
     }
     return start_demo_action(*target, 0, "Installing...");
@@ -2107,7 +2107,7 @@ bool AgentSettings::update_demo(const std::string& id) {
         return false;
     }
     if (setup_state_.uv_exe.empty()) {
-        demo_note_ = kUvMissingNote;
+        demo_note_ = kUvNotFound;
         return false;
     }
     return start_demo_action(*target, 1, "Updating...");
@@ -2391,8 +2391,8 @@ void AgentSettings::frame() {
                     options_.python = setup_state_.python_exe;
                 }
                 if (has_python_features() && setup_state_.uv_exe.empty()) {
-                    feature_note_ = kUvMissingNote;
-                } else if (feature_note_ == kUvMissingNote) {
+                    feature_note_ = kUvNotFound;
+                } else if (feature_note_ == kUvNotFound) {
                     feature_note_.clear();
                 }
             }
