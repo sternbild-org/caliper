@@ -1210,6 +1210,8 @@ A test that starts the app reads the end of a step from the output of the app. B
 
 Wait for the line, and then read the file. The pipe keeps each line from the start of the app. A file watch can start after the write, and then the test waits without an end.
 
+`src/runtime/ui/ui_log.h` declares the prefix `[ui]` for both drivers and for the recovery report. `src/app/shell/stderr_line.h` declares the prefix `[session]` for the session and the app.
+
 In the live driver, `click`, `set` and `toggle` wait for an enabled control on the run bar. For example, Pause needs a checkpoint. If the source refuses control, the script stops with the reason from the tooltip. The draw that takes the last input decides the result because the control can change after the pointer moves.
 
 Use `disabled <control>` to check an expected refusal. For example, `disabled pause` checks Pause after the bar receives the controls. If the control is disabled, the driver logs the reason and continues. If the control is enabled or absent, the script stops with an error.

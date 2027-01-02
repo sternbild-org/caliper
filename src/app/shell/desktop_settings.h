@@ -14,6 +14,8 @@ namespace caliper_host {
 
 class DesktopSettings {
 public:
+    static constexpr char kFileName[] = "settings.json";
+
     void start(const std::filesystem::path& folder);
     void refresh();
     void set_zoom(sternbild::DesktopZoom zoom);

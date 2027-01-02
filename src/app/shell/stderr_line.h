@@ -14,6 +14,8 @@
 
 namespace caliper_host {
 
+inline constexpr char kSessionLogPrefix[] = "[session] ";
+
 inline void write_stderr_line(const std::string& line) {
     // One fwrite holds the lock of the FILE for the whole line, so no mutex is needed. A function-local mutex
     // would be destroyed at exit, and a late writer (a detached session job) would then fail to lock it.

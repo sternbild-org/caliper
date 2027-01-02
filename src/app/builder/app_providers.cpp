@@ -45,7 +45,7 @@ void AppProviders::frame(AppSession& session, const caliper_live::Attachment& li
         im.providers = register_catalog_providers(*s, &host_metrics_store(), &host_feed_store());
         im.session = s;
         if (!im.providers.error.ok())
-            caliper_host::StderrLine() << "[session] catalog providers: " << im.providers.error.message;
+            StderrLine() << kSessionLogPrefix << "catalog providers: " << im.providers.error.message;
     }
     if (im.providers.live) im.providers.live->update(live, im.awaiting_attachment, programs.stopped_programs());
 }

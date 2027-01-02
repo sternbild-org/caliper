@@ -708,10 +708,10 @@ struct AppSession::Impl {
     void say(const std::string& line) {
         std::lock_guard<std::mutex> lock(err_m);
         if (!hooks.err) {
-            write_stderr_line("[session] " + line);
+            write_stderr_line(kSessionLogPrefix + line);
             return;
         }
-        *hooks.err << "[session] " << line << std::endl;
+        *hooks.err << kSessionLogPrefix << line << std::endl;
     }
 
     void log(const std::string& event, const std::string& object, const std::string& detail) {
@@ -1903,7 +1903,7 @@ void AppSession::start(Options options, Hooks hooks) {
     if (!impl_->opt.chosen && impl_->opt.script.empty()) return;
     const std::string why = kNoBuilder;
     std::ostream& o = hooks.err ? *hooks.err : std::cerr;
-    o << "[session] workspace not opened: " << impl_->opt.workspace << ": " << why << std::endl;
+    o << kSessionLogPrefix << "workspace not opened: " << impl_->opt.workspace << ": " << why << std::endl;
     if (hooks.log) hooks.log("workspace not opened", shown_path(impl_->opt.workspace), why);
 }
 

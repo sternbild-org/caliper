@@ -29,6 +29,8 @@
 // Header-only, like frame_watchdog.h, so the host and the tests share it.
 // ============================================================================
 
+#include "runtime/ui/ui_log.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>   // ImGuiErrorRecoveryState, ErrorCallback
 #include <implot.h>
@@ -189,8 +191,8 @@ public:
         }
 
         if (report.total > 0)
-            std::fprintf(stderr, "[ui] unwound after an instrument fault: %s\n",
-                         report.text().c_str());
+            std::fprintf(stderr, "%sunwound after an instrument fault: %s\n",
+                         kUiLogPrefix, report.text().c_str());
         return report.total;
     }
 
