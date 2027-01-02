@@ -75,6 +75,14 @@ _WINDOW_TITLE = "caliper: mnist"
 _APP_ATTACH_TIMEOUT = "Caliper did not attach within {seconds:.0f} s"
 _STEP_LOSS = "step {step} loss {loss:.6f}"
 _LEARNING_RATE = "lr {lr:.6g} step {step}"
+_EPOCH_SUMMARY = (
+    "epoch {epoch}/{epochs}  step {step}  train_loss {train_loss:.4f}  "
+    "test_loss {test_loss:.4f}  test_acc {test_acc:.2f}%"
+)
+_FINAL_SUMMARY = (
+    "done  steps={step}  elapsed={elapsed:.2f}s  rate={rate:.1f} steps/s  "
+    "train_loss={train_loss:.4f}  test_loss={test_loss:.4f}  test_acc={test_acc:.2f}%"
+)
 
 # The panel views carry displayed shapes. GPU programs import the original probe tensors.
 _CLASS_PROBE_LABELS_VIEW = "probe.class_separation.labels"
@@ -530,8 +538,8 @@ def train(
         scheduler.step()
         test_loss, test_acc = evaluate(model, test_loader, device)
         print(
-            f"epoch {epoch}/{epochs}  step {step}  train_loss {last_loss:.4f}  "
-            f"test_loss {test_loss:.4f}  test_acc {100.0 * test_acc:.2f}%",
+            _EPOCH_SUMMARY.format(epoch=epoch, epochs=epochs, step=step, train_loss=last_loss,
+                                  test_loss=test_loss, test_acc=100.0 * test_acc),
             flush=True,
         )
 
@@ -717,9 +725,9 @@ def main(argv: list[str] | None = None) -> int:
         # --8<-- [end:modes]
         rate = result["steps"] / max(result["elapsed_s"], 1e-9)
         print(
-            f"done  steps={result['steps']}  elapsed={result['elapsed_s']:.2f}s  "
-            f"rate={rate:.1f} steps/s  train_loss={result['train_loss']:.4f}  "
-            f"test_loss={result['test_loss']:.4f}  test_acc={100.0 * result['test_acc']:.2f}%",
+            _FINAL_SUMMARY.format(step=result["steps"], elapsed=result["elapsed_s"], rate=rate,
+                                  train_loss=result["train_loss"], test_loss=result["test_loss"],
+                                  test_acc=100.0 * result["test_acc"]),
             flush=True,
         )
         caliper.finish()

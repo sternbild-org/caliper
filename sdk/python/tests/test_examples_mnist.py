@@ -1,14 +1,19 @@
 """Check the MNIST example, its training output and its live probes."""
 
+import ast
 import hashlib
 import subprocess
 import sys
+from json import loads
 from pathlib import Path
 from string import Formatter
 from types import SimpleNamespace
 
 import pytest
 from _platform import has_cuda_slots
+
+
+_DEMO = Path(__file__).resolve().parents[3] / "examples/mnist"
 
 
 _BLOCK_TRANSFORMER_LENS = """
@@ -26,6 +31,23 @@ class _BlockTransformerLens:
 
 sys.meta_path = [_BlockTransformerLens(f) for f in sys.meta_path]
 """
+
+
+_REPORTS = ("_STEP_LOSS", "_LEARNING_RATE", "_EPOCH_SUMMARY", "_FINAL_SUMMARY")
+
+
+def _mnist_batch(monkeypatch):
+    import torch
+
+    from caliper.examples import mnist
+
+    inputs = torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28)
+    labels = torch.tensor([3, 7])
+    batch = [(inputs, labels)]
+    monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
+    projection = torch.linspace(-1.0, 1.0, 128 * 3).reshape(128, 3)
+    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, projection))
+    return inputs, labels, projection
 
 
 def test_examples_mnist_help_without_interp_extra():
@@ -106,89 +128,13 @@ def test_the_kept_transform_follows_the_update_rule_of_the_reference_attack():
     assert mnist.kept_transform(loss, correct).tolist() == [1, 1, 2]
 
 
-def _printf_format(template):
-    # The native trainer passes step counts as long long and epochs as int.
-    integers = {"step": "lld"}
-    parts = []
-    for label, field, spec, _ in Formatter().parse(template):
-        parts.append(label.replace("%", "%%"))
-        if field:
-            parts.append("%" + (spec or integers[field]))
-    return "".join(parts) + r"\n"
-
-
-def test_native_trainer_uses_the_mnist_output_formats():
-    from caliper.examples import mnist
-    # The managed probe tests also import this module outside the source tree.
-    from tools.boundaries.check_test_design import native_strings
-    from tools.boundaries.native_source import strip_comments
-
-    demo = Path(__file__).resolve().parents[3] / "examples/mnist"
-
-    def source(name):
-        return strip_comments((demo / name).read_text(encoding="utf-8"))
-
-    trainer = source("train.cpp")
-    formats = set(native_strings(trainer))
-    for name in ("_STEP_LOSS", "_LEARNING_RATE"):
-        expected = _printf_format(getattr(mnist, name))
-        assert expected in formats, f"train.cpp must match mnist.{name}: {expected}"
-
-    prefix, suffix = mnist._APP_ATTACH_TIMEOUT.split("{seconds:.0f}")
-    timeout = (f'std::cerr << "{prefix}" << std::fixed << std::setprecision(0) '
-               f'<< args.wait << "{suffix}\\n";')
-    assert timeout in " ".join(line.strip() for line in trainer.splitlines()), "mnist._APP_ATTACH_TIMEOUT"
-    assert f'title = "{mnist._WINDOW_TITLE}"' in source("window_mac.h"), "mnist._WINDOW_TITLE"
-    assert f'is_hidden, "{mnist._WINDOW_TITLE}")' in source("platform/presentation_mac.hpp"), "mnist._WINDOW_TITLE"
-
-
-@pytest.fixture
-def mnist_batch(monkeypatch):
-    import torch
-
-    from caliper.examples import mnist
-
-    inputs = torch.linspace(-0.4, 1.2, 2 * 28 * 28).reshape(2, 1, 28, 28)
-    labels = torch.tensor([3, 7])
-    batch = [(inputs, labels)]
-    monkeypatch.setattr(mnist, "load_mnist", lambda *_: (batch, batch, None))
-    projection = torch.linspace(-1.0, 1.0, 128 * 3).reshape(128, 3)
-    monkeypatch.setattr(mnist, "make_probe", lambda *_: (inputs, labels, projection))
-    return inputs, labels, projection
-
-
-def test_mnist_window_reports_the_loss_and_rate_at_their_step(mnist_batch, monkeypatch, capsys):
-    import caliper
-    from caliper.examples import mnist
-
-    titles = []
-    monkeypatch.setattr(caliper, "window", lambda *_, title: titles.append(title))
-    # Mark the declarations to distinguish their output from a second literal.
-    for name in ("_WINDOW_TITLE", "_STEP_LOSS", "_LEARNING_RATE"):
-        monkeypatch.setattr(mnist, name, name + " " + getattr(mnist, name))
-    assert mnist.main(["--mode", "window", "--linger", "0", "--device", "cpu",
-                       "--steps", "1", "--log-every", "1", "--print-lr"]) == 0
-    assert titles == [mnist._WINDOW_TITLE]
-    lines = capsys.readouterr().out.splitlines()
-    assert [line.split()[0] for line in lines if line.startswith("_")] == ["_STEP_LOSS", "_LEARNING_RATE"]
-
-
-def test_mnist_app_reports_the_requested_wait(mnist_batch, monkeypatch, capsys):
-    from caliper.examples import mnist
-
-    monkeypatch.setattr(mnist, "wait_for_app", lambda _: False)
-    monkeypatch.setattr(mnist, "_APP_ATTACH_TIMEOUT", "app wait {seconds}")
-    assert mnist.main(["--mode", "app", "--device", "cpu", "--wait", "0"]) == 3
-    assert mnist._APP_ATTACH_TIMEOUT.format(seconds=0.0) in capsys.readouterr().err.splitlines()
-
-
-def test_mnist_offers_the_untrained_probe_before_the_first_update(mnist_batch, monkeypatch):
+def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     import torch
 
     import caliper
     from caliper.examples import mnist
 
-    inputs, labels, projection = mnist_batch
+    inputs, labels, projection = _mnist_batch(monkeypatch)
 
     offered = {}
     snapshots = {}
@@ -241,6 +187,83 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(mnist_batch, m
     with torch.no_grad():
         torch.testing.assert_close(snapshots["probe.class_separation.logits"][1], model.eval()(inputs))
     assert not torch.equal(snapshots["probe.class_separation.logits"][0], snapshots["probe.class_separation.logits"][1])
+
+
+def _printf_format(template):
+    # The native trainer passes step counts as long long and epochs as int.
+    integers = {"step": "lld", "epoch": "d", "epochs": "d"}
+    parts = []
+    for label, field, spec, _ in Formatter().parse(template):
+        parts.append(label.replace("%", "%%"))
+        if field:
+            parts.append("%" + (spec or integers[field]))
+    return "".join(parts) + r"\n"
+
+
+def test_trainer_and_notebook_use_the_mnist_output_formats():
+    from caliper.examples import mnist
+
+    # The managed probe tests also import this module outside the source tree.
+    from tools.boundaries.check_test_design import native_strings
+    from tools.boundaries.native_source import strip_comments
+
+    def source(name):
+        return strip_comments((_DEMO / name).read_text(encoding="utf-8"))
+
+    trainer = source("train.cpp")
+    formats = set(native_strings(trainer))
+    for name in _REPORTS:
+        expected = _printf_format(getattr(mnist, name))
+        assert expected in formats, f"train.cpp must match mnist.{name}: {expected}"
+
+    cells = loads((_DEMO / "train.ipynb").read_text(encoding="utf-8"))["cells"]
+    training = next(cell for cell in cells if cell["id"] == "train")
+    notebook = ast.unparse(ast.parse("".join(training["source"])))
+    for name in ("_EPOCH_SUMMARY", "_FINAL_SUMMARY"):
+        columns = getattr(mnist, name).split("  ")
+        # The native trainer can omit evaluation. The notebook omits only the step rate.
+        short = "  ".join(c for c in columns if "{test_" not in c)
+        assert _printf_format(short) in formats, f"train.cpp without evaluation must match mnist.{name}"
+        summary = "  ".join(c for c in columns if "{rate:" not in c)
+        summary = summary.replace("{epochs}", "{EPOCHS}").replace("{test_acc:", "{100.0 * test_acc:")
+        expected = ast.unparse(ast.parse(f"print(f{summary!r})"))
+        assert expected in notebook, f"train.ipynb must match mnist.{name}: {expected}"
+
+    prefix, suffix = mnist._APP_ATTACH_TIMEOUT.split("{seconds:.0f}")
+    timeout = (f'std::cerr << "{prefix}" << std::fixed << std::setprecision(0) '
+               f'<< args.wait << "{suffix}\\n";')
+    assert timeout in " ".join(line.strip() for line in trainer.splitlines()), "mnist._APP_ATTACH_TIMEOUT"
+    assert f'title = "{mnist._WINDOW_TITLE}"' in source("window_mac.h"), "mnist._WINDOW_TITLE"
+    assert f'is_hidden, "{mnist._WINDOW_TITLE}")' in source("platform/presentation_mac.hpp"), "mnist._WINDOW_TITLE"
+
+
+def test_mnist_window_reports_the_training_results(monkeypatch, capsys):
+    import caliper
+    from caliper.examples import mnist
+
+    _mnist_batch(monkeypatch)
+    titles = []
+    monkeypatch.setattr(caliper, "window", lambda *_, title: titles.append(title))
+    # Mark the declarations to distinguish their output from a second literal.
+    for name in ("_WINDOW_TITLE", *_REPORTS):
+        monkeypatch.setattr(mnist, name, name + " " + getattr(mnist, name))
+    assert mnist.main(["--mode", "window", "--linger", "0", "--device", "cpu",
+                       "--epochs", "1", "--log-every", "1", "--print-lr"]) == 0
+    assert titles == [mnist._WINDOW_TITLE]
+    lines = capsys.readouterr().out.splitlines()
+    assert tuple(line.split()[0] for line in lines if line.startswith("_")) == _REPORTS
+
+
+def test_mnist_app_reports_the_requested_wait(monkeypatch, capsys):
+    from caliper.examples import mnist
+
+    _mnist_batch(monkeypatch)
+    # A fractional input exercises the whole-second format without a real wait.
+    seconds = 2.75
+    monkeypatch.setattr(mnist, "wait_for_app", lambda _: False)
+    monkeypatch.setattr(mnist, "_APP_ATTACH_TIMEOUT", "app " + mnist._APP_ATTACH_TIMEOUT)
+    assert mnist.main(["--mode", "app", "--device", "cpu", "--wait", str(seconds)]) == 3
+    assert mnist._APP_ATTACH_TIMEOUT.format(seconds=seconds) in capsys.readouterr().err.splitlines()
 
 
 @pytest.mark.parametrize("private", [(), ("CALIPER_RUN_LINK_FILE",), ("CALIPER_RUN_DIR", "CALIPER_RUN_LINK_FILE")])

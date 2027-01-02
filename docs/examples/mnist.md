@@ -263,9 +263,11 @@ python -m caliper.examples.mnist --mode window
 python -m caliper.examples.mnist --mode none --steps 50
 ```
 
-Both trainers report the wait in whole seconds if Caliper App does not attach. In window mode, the two trainers use the same title on macOS.
+The Python and C++ trainers report the wait in whole seconds if Caliper App does not attach. In window mode, both trainers use the same title on macOS.
 
 Use `--log-every N` to print the loss every `N` steps. Use `--print-lr` to print the effective learning rate at the first step and when the rate changes. Each line includes the step number.
+
+The epoch summary gives the step and the training loss. After evaluation, the summary also gives the test loss and accuracy. The final summary includes the elapsed time and the step rate. The C++ option `--no-eval` omits the test results from both summaries.
 
 ### Caliper Web
 
@@ -309,6 +311,8 @@ The program accepts no link as an argument, because each user of the computer ca
 `--mode window` opens a native macOS window through AppKit, while `--mode offscreen` renders without a window on macOS and Windows. Pass `--hidden` or set `CALIPER_TEST_NO_WINDOW=1` (or `CALIPER_HIDDEN=1`) to run `--mode window` with no visible window. When `CALIPER_RUN_DIR` and `CALIPER_RUN_LINK_FILE` are set, `mnist_train` defaults to `--mode none`, and `Session::serve()` writes the stream link file atomically. The program then prints no link.
 
 ### Notebook
+
+The notebook reports the same epoch results as the Python script. Its final summary includes the elapsed time and omits the step rate.
 
 Open `examples/mnist/train.ipynb` in JupyterLab after you install the `caliper[notebook]` extra from [Installation](../introduction/installation.md). The notebook places six live `caliper.widget` views beside `caliper.controls()`. That control bar displays run state, Pause, Resume, and Step buttons, and a live learning-rate slider while the notebook runs.
 
