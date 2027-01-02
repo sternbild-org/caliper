@@ -1,7 +1,7 @@
 // The embed log callback and the render thread write to the same ring.
 #include "log_ring.h"
 
-#include "runtime/instrument_host/log_level.h"
+#include "protocol/base/log_level.h"
 
 #include <cstdio>
 #include <cstring>

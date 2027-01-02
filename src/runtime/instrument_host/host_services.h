@@ -4,7 +4,7 @@
 #include <set>
 #include <string>
 
-#include "runtime/instrument_host/log_level.h"
+#include "protocol/base/log_level.h"
 
 namespace caliper_host {
 

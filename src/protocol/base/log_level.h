@@ -1,4 +1,4 @@
-// The host and the embed callbacks use the severity from caliper.log.v1.
+// The host, the viewer and Caliper Py name the severity levels of caliper.log.v1 from this table.
 #pragma once
 
 #include <caliper/services/log_v1.h>

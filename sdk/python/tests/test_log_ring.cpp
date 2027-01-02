@@ -2,7 +2,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "log_ring.h"
 
-#include "runtime/instrument_host/log_level.h"
+#include "protocol/base/log_level.h"
 
 #include <doctest/doctest.h>
 
