@@ -5,7 +5,7 @@ namespace caliper_host::machine_budget_detail {
 std::optional<uint64_t> system_ram() {
     uint64_t bytes = 0;
     size_t len = sizeof(bytes);
-    if (sysctlbyname("hw.memsize", &bytes, &len, nullptr, 0) != 0 || !bytes) return std::nullopt;
+    if (sysctlbyname(kMacRam, &bytes, &len, nullptr, 0) != 0 || !bytes) return std::nullopt;
     return bytes;
 }
 
