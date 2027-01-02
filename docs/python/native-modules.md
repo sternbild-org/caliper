@@ -43,7 +43,7 @@ In `caliper.offscreen()` mode, the same render loop waits for requests because t
 
 ## Shared-Memory Client
 
-`caliper._live` binds the client side of the local live-session protocol (`caliper/live.h`) and backs `sdk/python/caliper/live.py`. The Linux wheel builds this module from the POSIX client. The macOS module gets the device of a framework buffer from the Metal adapter. It exports `Client`, `Segment`, `list_sessions`, `data_root`, `now_ns`, `registry_id_of_buffer`, `_device_capabilities`, `_device_memory`, and `_pin_failed_stream_work`. The local session queries `_device_capabilities` for `stream_ordered` and `shared_segments` to accept a CUDA device. Thus this route does not need `caliper._netio`.
+`caliper._live` binds the client side of the local live-session protocol (`caliper/live.h`) and backs `sdk/python/caliper/live.py`. The Linux wheel builds this module from the POSIX client. The macOS module gets the device of a framework buffer from the Metal adapter. It exports `Client`, `Segment`, `list_sessions`, `data_root`, `now_ns`, `registry_id_of_buffer`, `_device_capabilities`, `_device_memory`, `_device_permit_captures`, and `_pin_failed_stream_work`. The local session queries `_device_capabilities` for `stream_ordered` and `shared_segments` to accept a CUDA device. Thus this route does not need `caliper._netio`.
 
 `Client` creates the control shared-memory segment and the socket of the session, and it writes a JSON record in `live/` with mode `0600`. Its `attached()` method reads the viewer heartbeat with one atomic load so unattached view calls return immediately. `Segment` maps one view's shared-memory segment (3 slots, or 1 for a series) and returns DLPack capsules over the segment's shared `MTLBuffer` or POSIX mapping (CPU and supported Linux CUDA devices).
 
@@ -51,7 +51,7 @@ Each capsule retains a reference to its `CaliperLiveSegment` inside its DLPack d
 
 ## Network I/O Engine
 
-`caliper._netio` implements the GIL-free sender and receiver for the Caliper Net wire protocol behind `caliper.serve()` and `caliper.connect()`. It exports `Server` to `sdk/python/caliper/_net_native.py`. One C++ network thread handles TCP connections, HTTP static assets, WebSocket upgrades, handshakes, and ping timers. The same thread runs latest-wins snapshot queues, coalesced series deltas, binary frames, and outbound hub connections (`connect_upstream()`).
+`caliper._netio` implements the GIL-free sender and receiver for the Caliper Net wire protocol behind `caliper.serve()` and `caliper.connect()`. It exports `Server` to `sdk/python/caliper/_net_native.py` and the device registry helpers (`_device_capabilities`, `_device_memory`, and `_device_permit_captures`). One C++ network thread handles TCP connections, HTTP static assets, WebSocket upgrades, handshakes, and ping timers. The same thread runs latest-wins snapshot queues, coalesced series deltas, binary frames, and outbound hub connections (`connect_upstream()`).
 
 The native sender frames data outside Python to avoid GIL contention with the training loop. The Python training thread reduces due snapshots on their MPS or CUDA device and queues non-blocking copies to pinned host buffers. The pump thread waits in `Server.control()` with the GIL released. It polls the `query()` method of the `torch.mps.Event` or `torch.cuda.Event` of each pending copy and passes completed bytes to `_copy_snapshot()` and `_publish_snapshot()`, or to `series_append()`.
 
@@ -66,7 +66,7 @@ If neither module loads, the program reports `program.unavailable` with both imp
 If `caliper._producer` also fails to load, its import error takes precedence.
 The producer can identify unsupported CPU storage without the registry.
 
-On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread runs CUDA kernels in the CUDA context of PyTorch, on a stream of the producer. Each step makes its own thread the model thread, and the runtime with its programs stays the same. Only the model thread waits for the device to free output pages, because this wait ends a graph capture of PyTorch. Both backends use `caliper-wgsl` to translate shaders. On Linux, NVRTC then compiles the kernel. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
+On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread runs CUDA kernels in the CUDA context of PyTorch, on a stream of the producer. Each program pass updates the model thread to its current thread while the runtime and its programs stay intact. Cleanup skips the device wait for retired output pages while a different live model thread exists, because that wait ends a graph capture. Both backends use `caliper-wgsl` to translate shaders, and Linux compiles the result with NVRTC. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
 
 A Linux program reads a contiguous tensor of any PyTorch allocator. [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) gives the tensors that the producer refuses.
 

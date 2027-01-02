@@ -86,7 +86,7 @@ Caliper never blocks on the viewer's GPU reads. The duration of a viewer slot cl
 
 Each view enforces a rate limit of 60 Hz by default. A call that arrives inside the rate interval returns after a single clock check. The viewer draws the newest completed snapshot of each view at up to 60 frames per second, and it skips older snapshots that completed between frames. A display cannot show more frames than its refresh rate, and every snapshot uses GPU time.
 
-When a watched script calls `caliper.step()` and runs GPU derive programs, an adaptive cadence controller coordinates program passes and subscribed network views. That controller measures the base step time and the pass overhead, and it spaces passes across steps to keep overhead bounded ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). The sender delivers chunks from the retained series. Old values can expire before delivery.
+When a script calls `caliper.step()` with GPU programs or subscribed network views, an adaptive cadence controller coordinates passes and view ticks. The cadence covers one-pass programs and piece derive passes, not draw-only pieces. The controller measures the base step time and pass overhead. It spaces passes across steps to target a share of step time ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). The sender delivers chunks from the retained series. Old values can expire before delivery.
 
 A busy local slot can cause a skipped snapshot. Synchronous offscreen capture waits for the GPU. In an unsynchronized GPU loop, PyTorch can queue work ahead of GPU execution. A snapshot then completes when the GPU reaches that point in its command queue. Latency grows with queue depth until the script reaches a natural sync point, such as logging or evaluation.
 
@@ -123,15 +123,15 @@ Local shared-memory sessions operate on macOS with Metal on Apple silicon. On Li
 
 A series uses one slot. On Linux, Caliper Py can start a local session without Vulkan or CUDA.
 
-Throughput stays at 98.3 to 99.5 percent in a separate window and 98.1 to 99.4 percent in attach mode.
+Measured throughput reached 98.3 to 99.5 percent in a separate window and 98.1 to 99.4 percent in attach mode.
 
 The throughput numbers compare 60 Hz live streaming against a commit-matched control on one machine ([Platform and Memory](../development/platform-and-memory.md#live-streaming)).
 
 A local session accepts one viewer at a time because slot claims track one reader. The session refuses a second viewer while the first one is connected, also when the first one is slow. Use `caliper.serve()` or `caliper serve` when multiple viewers must watch one run at once.
 
-A heatmap, image or points view holds the claim on the slot that it shows. A points view also holds the slot before it while the viewer still draws that buffer. With 3 slots, a points ring fills more often than other kinds and updates near 50 times per second.
+A heatmap, image or points view holds the claim on the slot that it shows. A points view also holds the slot before it while the viewer still draws that buffer. With 3 slots, a points ring fills more often than other kinds and can drop snapshots below 60 Hz.
 
-PyTorch does not formally document `torch.from_dlpack` on a foreign `kDLMetal` buffer. Caliper verifies this path on PyTorch 2.15.0, and `remove()` and `close()` wait for active slot events before they release any segment buffer.
+PyTorch does not formally document `torch.from_dlpack` on a foreign `kDLMetal` buffer. Local MPS tests exercise this path on Apple Silicon hardware. A `remove()` call returns without a wait. A `close()` call passes a 1.0 s flush timeout to a local session or window ring before teardown. Retired views keep active slot tensors until their events complete. Each DLPack capsule retains its segment until PyTorch frees the last alias.
 
 Shape and layout checks run when Caliper builds a snapshot. An invalid tensor shape thus raises only when a viewer attaches. In `caliper.run()`, the worker thread cannot register signal handlers with `signal.signal`, and Ctrl-C arrives between Python bytecodes.
 

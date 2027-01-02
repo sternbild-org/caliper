@@ -116,7 +116,7 @@ def spin(seconds: float | None = None) -> None:
 
 
 def close() -> None:
-    """Close every route: the window, the offscreen canvas and the session.
+    """Close every open route: window, offscreen canvas, session, stream server, and hub connection.
 
     The next view call opens a new session. The call also runs at interpreter exit.
     On POSIX, a route on the main thread installs a SIGTERM handler if the script uses
