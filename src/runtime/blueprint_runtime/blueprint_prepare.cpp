@@ -7,11 +7,13 @@
 #include <core/blueprint/colormaps.h>
 #include <optional>
 
+#include "runtime/live/live_plots.h"
 #include "runtime/scene/scene.h"                 // kPalette
 #include "runtime/blueprint_runtime/blueprint_layout.h"   // blueprint_panel_title, blueprint_binding_name
 #include "runtime/tensor_bridge/tensor_bridge.h"   // colormap_lut, map_f32_to_rgba8: the live views' colours
 
 #include <caliper/services/tensor_bridge_v1.h>
+#include <core/session/panel_data.h>
 
 #include <algorithm>
 #include <atomic>
@@ -623,7 +625,7 @@ void prepare_histogram(PreparedPanel& p, const blueprint::Panel& panel, const Pa
     }
     if (H.outside) p.bounds.push_back(std::to_string(H.outside) + " values outside the range");
     if (p.x_label.empty()) p.x_label = slot_name(*v);
-    if (p.y_label.empty()) p.y_label = "count";
+    if (p.y_label.empty()) p.y_label = caliper_live_views::Plots::kHistogramYLabel;
     char b[160];
     std::snprintf(b, sizeof b, "%lld bins  %s %s %s  n %s", (long long)bins, blueprint_fmt4(lo).c_str(), kEllipsis,
                   blueprint_fmt4(hi).c_str(), blueprint_fmt4(H.total).c_str());
@@ -988,8 +990,8 @@ PreparedPanel prepare_panel(const blueprint::Blueprint& s, const blueprint::Pane
     p.x_label = o.x_label.value_or("");
     p.y_label = o.y_label.value_or("");
     p.z_label = o.z_label.value_or("");
-    p.x_log = o.x_log.value_or(false);
-    p.y_log = o.y_log.value_or(false);
+    p.x_log = o.x_log.value_or(caliper_builder::kPanelLogDefault);
+    p.y_log = o.y_log.value_or(caliper_builder::kPanelLogDefault);
     if (o.x_range) {
         p.has_x_range = true;
         p.x_range[0] = (*o.x_range)[0];

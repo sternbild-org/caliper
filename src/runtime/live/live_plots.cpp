@@ -384,7 +384,7 @@ void Plots::draw_histogram(CaliperCore* core, CaliperLiveViewsState* S, View& v)
     plot_flags(S, v, &xf, &yf);
     const bool page_ticks = push_page_ticks(core, S);
     if (ImPlot::BeginPlot("##caliper.histogram", ImVec2(-1, -1), ImPlotFlags_NoLegend)) {
-        ImPlot::SetupAxes(nullptr, "count", xf, yf);
+        ImPlot::SetupAxes(nullptr, kHistogramYLabel, xf, yf);
         if (v.log_y) ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
         setup_zoom(v);
         const double w = B ? ((double)v.numeric.high() - (double)v.numeric.low()) / (double)B : 1.0;
