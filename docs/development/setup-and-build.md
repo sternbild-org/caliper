@@ -361,7 +361,7 @@ Pass `--check` to exit with status 1 on drift without edits. Pass `--no-install`
 
 The native build and Caliper Web use the page sources in `src/core/page_sources.cmake` and the view sources in `src/runtime/view_sources.cmake`.
 Both builds link `caliper_colormaps` for the same CPU conversions.
-The page uses all draw features, but each browser view selects only the features it needs.
+The page uses all draw features, but each view in the browser selects only the features it needs.
 The browser adds EqSat to the Luau targets in `cmake/Dependencies.cmake` and uses the same exception mode for compilation and linkage.
 The CMake membership check reports a repeated input and names its declaration.
 
