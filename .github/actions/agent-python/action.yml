@@ -22,12 +22,5 @@ runs:
                 print(requirement)
         PY
         "$python" -m pip install -r "$RUNNER_TEMP/agent-tools.txt"
-        "$python" - <<'PY'
-        import os, pathlib, sysconfig
-        purelib = pathlib.Path(sysconfig.get_path("purelib"))
-        (purelib / "caliper_repo.pth").write_text(
-            f"{os.getcwd()}/sdk/python\n",
-            encoding="utf-8",
-        )
-        PY
+        "$python" tools/ci/checkout_import.py
         PYTHONPATH=sdk/python "$python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"

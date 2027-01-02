@@ -138,6 +138,12 @@ A person or an agent can cancel a run whose log shows no progress. A cancellatio
 
 ## Platforms
 
+The `macos-dependencies` action installs Ninja for the CMake presets. Jobs that prepare Python environments also request uv. The `linux-dependencies` action supplies the same display headers to the native builds and the target check. The target check needs no Cargo download. For a full build, the action fetches the locked crates and reports when Cargo can work offline.
+
+The `compiler-cache` action supplies the compiler launcher and the CMake options for the languages of each platform. The wheel and direct builds use these options. The test interpreters use `tools/ci/checkout_import.py` to import the same checkout.
+
+Before each target check, `tools/ci/check_cmake_membership.py --query` requests the codemodel that `--build` reads after configuration.
+
 <!-- by hand: This comparison explains the tools and graphics support of the build environments. -->
 | Platform | Runner | LibTorch | Graphics and GPU | Builder |
 |---|---|---|---|---|
@@ -474,6 +480,10 @@ The producer calls `tools/ci/queue_cache.py` with `python` on Windows and `pytho
 Layout starts the transfer once because it runs on every push to `main`. The transfer waits for any optional jobs that still run and reads the artifacts from the selected group. It uses one job per distinct key on the platform of the producer. Each job restores the files and calls `actions/cache/save` with the original path list and key. The path list and archive format determine the cache version. A transfer error does not start another build.
 
 ## Caches
+
+The `macos-release` job in `.github/workflows/build.yml` declares the LibTorch and MNIST archives for Mac jobs. It also declares the Cargo registry paths. Each build adds its own object directory because different configurations produce different objects. The native cache keys use the same lock file.
+
+The `save-cache` action declares the transfer name, folder and retention period. The queue tests read the name from the action and pass sample artifact names to the queue reader. The browser transfer uses the same retention period because both transfers serve the next job.
 
 **LibTorch.** `actions/cache` stores `~/.cache/caliper/libtorch` under a key with `LIBTORCH_VERSION` from `build.yml`. Both `LIBTORCH_VERSION` and `PYTORCH_VERSION` in `cmake/Dependencies.cmake` track the `libtorch` entry in `registry/versions.toml`, and `tools/registry/registry.py` checks both copies.
 
