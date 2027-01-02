@@ -8,6 +8,7 @@ from inspect import Parameter, signature
 import torch
 
 from .._intervention_protocol import internal_forward, is_internal_forward
+from .._publish import OUTPUT_TENSORS
 from ._labels import display_text, token_label
 from .._autorelease_mac import autorelease_scope
 from ._prompt import prompt_inputs
@@ -120,11 +121,11 @@ class Output:
         baseline_top_probability = float(native_probs[0, baseline_top].item())
         values = native_probs[:, ids].to(torch.float32)
         labels = [bounded_text(token_label(self.tokenizer, i), 63) for i in ids.tolist()]
-        tensors = {
-            "output.probs": values.to(self.backend.device),
-            "output.tokens": ids.to(device=self.backend.device, dtype=torch.int32),
-            "output.label_text": packed_labels(labels, self.backend.device),
-        }
+        tensors = dict(zip(OUTPUT_TENSORS, (
+            values.to(self.backend.device),
+            ids.to(device=self.backend.device, dtype=torch.int32),
+            packed_labels(labels, self.backend.device),
+        ), strict=True))
         if transform is not None:
             tensors = transform(tensors)
         result = {
