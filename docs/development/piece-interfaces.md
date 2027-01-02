@@ -108,7 +108,14 @@ Luau cannot pause a callback that a non-yieldable C function invokes, such as a 
 
 The `ui` module provides Dear ImGui layout helpers and controls styled through `sternbild::apply_style()` (`src/runtime/ui/sternbild_theme.h`). Callback helpers (`ui.row(fn)`, `ui.column(fn)`, `ui.group(fn)`, `ui.indent(w, fn)`, and `ui.scroll(id, w, h, fn)`) open and close Dear ImGui scopes automatically. Value controls return the updated values and a `changed` boolean. Buttons return a single boolean that indicates a click.
 
+For inline data, `ui.image` and `plot.heatmap` require positive integer dimensions.
+If a shape entry is not numeric, the error identifies its position in the shape.
+An error for a number array identifies the element. Calls that require finite numbers state this requirement.
+
 Small tensors render inline through `ui.image(id, data, opts?)`, which accepts a `TensorData` table or a flat number array with dimensions. The function maps scalar values through a built-in colormap into RGBA8 pixels. It returns a read-only `ImageInput` table with hover, click, drag, modifier, and zero-based `tex_x` and `tex_y` texel coordinates.
+
+The input text limit counts bytes. It also applies to state strings, command argument strings, and gesture and animation IDs.
+Gesture and animation IDs must contain at least one byte.
 
 Labeled `ui.slider`, `ui.slider_int`, and `ui.range` controls align across stacked rows in the C++ binding. When a label does not start with `##`, the binding draws one left label column in `theme.secondary` and an aligned track. It places the formatted monospace readout in `theme.text` at a fixed right column outside the track handle. In a narrow row, the track gives the width that the complete value needs. When the track would be smaller than its handle, the row does not show the value. Long labels truncate cleanly with an ellipsis and show the full label in a hover tooltip. Controls with `##` labels keep bare tracks for custom layouts. The `ui.field_row(label, value_text?, fn)` helper wraps custom controls inside those exact label, control, and value columns.
 

@@ -7,6 +7,7 @@
 #include "runtime/interface_engine/ui_luau_value.h"
 #include "runtime/interface_engine/ui_pick_value.h"
 #include "runtime/interface_engine/ui_pick_writes.h"
+#include "runtime/interface_engine/ui_vm_args.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
 
 #include "lualib.h"
@@ -66,7 +67,7 @@ bool parse_pick_target_arg(
         std::size_t slen = 0;
         const char* s = lua_tolstring(state, 1, &slen);
         if (slen == 0 || slen > limits::kInputTextBytesMax)
-            luaL_error(state, "%s string key must be 1..%zu bytes", fn_name, limits::kInputTextBytesMax);
+            luaL_error(state, "%s", input_key_range(state, fn_name, "string key"));
         *out_space = "default";
         out_pick->entity = self->active_input->panel_id;
         out_pick->panel = self->active_input->panel_id;
@@ -93,7 +94,7 @@ bool parse_pick_target_arg(
         const char* s = lua_tolstring(state, -1, &slen);
         if (slen > limits::kInputTextBytesMax) {
             lua_pop(state, 1);
-            luaL_error(state, "%s field 'space' exceeds maximum byte length", fn_name);
+            input_text_too_long(state, lua_pushfstring(state, "%s field 'space'", fn_name));
         }
         explicit_space = self->resolve_key_space(std::string_view(s, slen), "");
     }
@@ -133,7 +134,7 @@ bool parse_pick_target_arg(
         const char* s = lua_tolstring(state, -1, &slen);
         if (slen > limits::kInputTextBytesMax) {
             lua_pop(state, 1);
-            luaL_error(state, "%s field 'entity' exceeds maximum byte length", fn_name);
+            input_text_too_long(state, lua_pushfstring(state, "%s field 'entity'", fn_name));
         }
         out_pick->entity = std::string(s, slen);
     }

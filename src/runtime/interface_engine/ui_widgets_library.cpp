@@ -1044,10 +1044,7 @@ int l_ui_input_text(lua_State* state) {
     std::size_t vlen = 0;
     const char* value = luaL_checklstring(state, 2, &vlen);
     if (vlen > limits::kInputTextBytesMax) {
-        luaL_error(
-            state,
-            "input_text value exceeds maximum byte length (%zu)",
-            limits::kInputTextBytesMax);
+        input_text_too_long(state, "input_text value");
     }
 
     UiInputTextOptions opts;
