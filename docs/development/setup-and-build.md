@@ -199,6 +199,12 @@ Every `FetchContent` download is an archive with a hash. To share the archives b
 
 ## Caliper Py Extensions and Caliper Viewer
 
+The wheel manifest in `pyproject.toml` selects the targets and the install component. The install rules in `cmake/CaliperPython.cmake` also identify the command tables for the source distribution. The wheel and the standalone sender use the same minimum Python version and nanobind discovery procedure.
+
+Each `NB_MODULE` declaration supplies the name for its linker export. The extension check looks under `CALIPER_PYTHON_SUBDIR`. The host install rule in `src/runtime/embed/python.cmake` supplies the viewer path for Caliper Py.
+
+The private environment must supply the base dependencies from `pyproject.toml`. The Python range in `src/agent/sidecar/pyproject.toml` selects the interpreter for the installer and the ABI tag for the desktop wheel.
+
 On macOS, the wheel includes `_native`, `_live`, `_netio`, `_producer`, and `caliper/bin/caliper-viewer`. Each extension exports only its `_PyInit_*` symbol to prevent static DuckDB symbol collisions with other wheels.
 
 The Linux wheel includes `_netio` for network streams, `_live` for local sessions, and `_producer` for headless GPU programs. It also includes the Python modules, the MNIST example, the Caliper JS bundles, and the agent's JSON data files. Both wheels include the optional WebAssembly views when those files are present at build time.
