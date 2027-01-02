@@ -34,12 +34,15 @@ set(STERNBILD_TOKENS_COMMIT 2ee7639ff8fb3cd0e0d7a846826f92e58e90fb99)
 # SHA-256 of https://github.com/sternbild-org/organization/archive/<STERNBILD_TOKENS_COMMIT>.tar.gz
 set(STERNBILD_TOKENS_SHA256 d5eb534ce05b51178cee3ce6028e08f768832d2e85e551a27eafcf13eb5f9ae5)
 
+# Standalone builds also read the cache settings before they select a dependency.
+include("${CMAKE_CURRENT_LIST_DIR}/caliper_env.gen.cmake")
+
 # Optional folder that keeps the downloaded source archives. Every dependency below is a
 # hashed archive, and with this folder set, FetchContent downloads an archive only when the
 # folder does not hold it yet, and every build folder that configures from the same folder
 # unpacks the same copy. CI restores the folder from the GitHub Actions cache. Without the
 # setting, each build folder downloads into its own _deps folder, as before.
-set(CALIPER_SOURCE_CACHE_DIR "$ENV{CALIPER_SOURCE_CACHE_DIR}" CACHE PATH
+set(CALIPER_SOURCE_CACHE_DIR "$ENV{${CALIPER_ENV_SOURCE_CACHE_DIR}}" CACHE PATH
     "Shared folder for downloaded dependency archives (default: none, each build folder downloads its own)")
 
 # FetchContent_Declare for a hashed archive. Without CALIPER_SOURCE_CACHE_DIR it is the plain call.
@@ -583,10 +586,10 @@ set(PYTORCH_VERSION "2.5.1")
 
 # Cache variables for LibTorch resolution (each also reads its environment
 # variable when the CMake cache entry is empty).
-set(CALIPER_TORCH_DIR "$ENV{CALIPER_TORCH_DIR}" CACHE PATH
+set(CALIPER_TORCH_DIR "$ENV{${CALIPER_ENV_TORCH_DIR}}" CACHE PATH
     "Pre-installed LibTorch root or CMake prefix (skips shared-cache download)")
-set(CALIPER_LIBTORCH_CACHE_DIR "$ENV{CALIPER_LIBTORCH_CACHE_DIR}" CACHE PATH
-    "Shared LibTorch cache root (default: ~/.cache/caliper/libtorch)")
+set(CALIPER_LIBTORCH_CACHE_DIR "$ENV{${CALIPER_ENV_LIBTORCH_CACHE_DIR}}" CACHE PATH
+    "Shared LibTorch cache root (default: ${CALIPER_DEFAULT_LIBTORCH_CACHE_DIR})")
 
 function(_caliper_fetch_libtorch_to_cache cache_root cache_key dest_dir url expected_sha256 platform_label)
     set(_sentinel "${dest_dir}/share/cmake/Torch/TorchConfig.cmake")
@@ -678,8 +681,8 @@ message(STATUS "Configuring PyTorch (libtorch ${PYTORCH_VERSION})...")
 #   3. Linux aarch64: no prebuilt zip exists; stop with pip-wheel instructions.
 
 set(_CALIPER_TORCH_OVERRIDE "${CALIPER_TORCH_DIR}")
-if("${_CALIPER_TORCH_OVERRIDE}" STREQUAL "" AND NOT "$ENV{CALIPER_TORCH_DIR}" STREQUAL "")
-    set(_CALIPER_TORCH_OVERRIDE "$ENV{CALIPER_TORCH_DIR}")
+if("${_CALIPER_TORCH_OVERRIDE}" STREQUAL "" AND NOT "$ENV{${CALIPER_ENV_TORCH_DIR}}" STREQUAL "")
+    set(_CALIPER_TORCH_OVERRIDE "$ENV{${CALIPER_ENV_TORCH_DIR}}")
 endif()
 
 if(NOT "${_CALIPER_TORCH_OVERRIDE}" STREQUAL "")
@@ -732,8 +735,8 @@ else()
 
     # Resolve shared cache root.
     set(_TORCH_CACHE_ROOT "${CALIPER_LIBTORCH_CACHE_DIR}")
-    if("${_TORCH_CACHE_ROOT}" STREQUAL "" AND NOT "$ENV{CALIPER_LIBTORCH_CACHE_DIR}" STREQUAL "")
-        set(_TORCH_CACHE_ROOT "$ENV{CALIPER_LIBTORCH_CACHE_DIR}")
+    if("${_TORCH_CACHE_ROOT}" STREQUAL "" AND NOT "$ENV{${CALIPER_ENV_LIBTORCH_CACHE_DIR}}" STREQUAL "")
+        set(_TORCH_CACHE_ROOT "$ENV{${CALIPER_ENV_LIBTORCH_CACHE_DIR}}")
     endif()
     if("${_TORCH_CACHE_ROOT}" STREQUAL "")
         set(_caliper_home "")
@@ -750,10 +753,10 @@ else()
         endif()
         if("${_caliper_home}" STREQUAL "")
             message(FATAL_ERROR
-                "Cannot resolve home directory for default LibTorch cache (~/.cache/caliper/libtorch). "
+                "Cannot resolve home directory for default LibTorch cache (${CALIPER_DEFAULT_LIBTORCH_CACHE_DIR}). "
                 "Set CALIPER_LIBTORCH_CACHE_DIR or CALIPER_TORCH_DIR.")
         endif()
-        set(_TORCH_CACHE_ROOT "${_caliper_home}/.cache/caliper/libtorch")
+        string(REGEX REPLACE "^~/" "${_caliper_home}/" _TORCH_CACHE_ROOT "${CALIPER_DEFAULT_LIBTORCH_CACHE_DIR}")
     else()
         file(TO_CMAKE_PATH "${_TORCH_CACHE_ROOT}" _TORCH_CACHE_ROOT)
         get_filename_component(_TORCH_CACHE_ROOT "${_TORCH_CACHE_ROOT}" ABSOLUTE)

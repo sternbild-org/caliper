@@ -9,8 +9,10 @@ import tomllib
 from typing import Any
 
 if __package__:
+    from .registry_binding import validate_schema_version
     from .registry_demos import DEMOS_JSON_REL
 else:
+    from registry_binding import validate_schema_version
     from registry_demos import DEMOS_JSON_REL
 
 REGISTRY_DIR_REL = "registry"
@@ -99,9 +101,7 @@ def validate_examples(data: dict[str, Any], root: pathlib.Path | None = None) ->
     if not isinstance(data, dict):
         raise ValueError(f"{EXAMPLES_TOML_REL}: top-level document must be a table")  # noqa: TRY004
 
-    sv = data.get("schema_version")
-    if type(sv) is not int or sv != 1:
-        raise ValueError(f"{EXAMPLES_TOML_REL}: schema_version must be integer 1, got {sv!r}")
+    validate_schema_version("examples", data)
 
     unknown_top = sorted(set(data.keys()) - EXAMPLES_TOP_LEVEL_KEYS)
     if unknown_top:

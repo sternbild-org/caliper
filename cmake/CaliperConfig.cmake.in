@@ -1,13 +1,13 @@
 # Caliper CMake package. find_package(Caliper CONFIG) provides:
 #
-#   Caliper::Caliper  Headless C++17 sending library (local shared memory and
+#   @CALIPER_CPP_TARGET@  Headless C++17 sending library (local shared memory and
 #                     Caliper Net wire protocol 3.2 streaming, run control, scenes, and
 #                     the header-only LibTorch / caliper::watch adapter). Links
 #                     no GPU, window, or LibTorch frameworks.
-#   Caliper::Embed    Optional component (macOS and Windows) providing the
+#   @CALIPER_CPP_EMBED_TARGET@    Optional component (macOS and Windows) providing the
 #                     header-only C++17 RAII wrapper (caliper/embed.hpp) over
 #                     the Caliper C++ view runtime (libcaliper_embed) and
-#                     Caliper::Caliper. When available, CALIPER_EMBED_SHARED_LIB
+#                     @CALIPER_CPP_TARGET@. When available, CALIPER_EMBED_SHARED_LIB
 #                     points to the installed libcaliper_embed shared library
 #                     (libcaliper_embed.dylib on macOS, caliper_embed.dll on
 #                     Windows) for CMake 3.18+ runtime staging.
@@ -26,7 +26,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND "$ENV{MACOSX_DEPLOYMENT_TARGET}
     set(CMAKE_OSX_DEPLOYMENT_TARGET "${CALIPER_MACOS_MIN}")
 endif()
 
-if(NOT TARGET Caliper::Caliper)
+if(NOT TARGET @CALIPER_CPP_TARGET@)
     include("${CMAKE_CURRENT_LIST_DIR}/CaliperTargets.cmake")
 endif()
 set(Caliper_Caliper_FOUND TRUE)
@@ -63,11 +63,11 @@ if(_caliper_embed_found)
             )
         endif()
     endif()
-    if(NOT TARGET Caliper::Embed)
-        add_library(Caliper::Embed INTERFACE IMPORTED)
-        set_target_properties(Caliper::Embed PROPERTIES
+    if(NOT TARGET @CALIPER_CPP_EMBED_TARGET@)
+        add_library(@CALIPER_CPP_EMBED_TARGET@ INTERFACE IMPORTED)
+        set_target_properties(@CALIPER_CPP_EMBED_TARGET@ PROPERTIES
             INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include/caliper-cpp"
-            INTERFACE_LINK_LIBRARIES "Caliper::_embed_core;Caliper::Caliper"
+            INTERFACE_LINK_LIBRARIES "Caliper::_embed_core;@CALIPER_CPP_TARGET@"
             INTERFACE_COMPILE_FEATURES "cxx_std_@CALIPER_CPP_STANDARD@"
         )
     endif()

@@ -9,7 +9,7 @@ add_library(caliper_cpp SHARED
     src/program_runtime.cpp
     src/run_impl.cpp
 )
-add_library(Caliper::Caliper ALIAS caliper_cpp)
+add_library("${CALIPER_CPP_TARGET}" ALIAS caliper_cpp)
 if(APPLE)
     set(_cpp_host mac)
     target_sources(caliper_cpp PRIVATE src/platform/local_shm_mac.cpp src/platform/producer_mac.cpp)
@@ -93,7 +93,7 @@ endif()
 
 set_target_properties(caliper_cpp PROPERTIES
     OUTPUT_NAME caliper_cpp
-    EXPORT_NAME Caliper
+    EXPORT_NAME "${CALIPER_CPP_EXPORT}"
     CXX_STANDARD ${CALIPER_CPP_STANDARD}
     CXX_STANDARD_REQUIRED ON
     CXX_VISIBILITY_PRESET hidden
@@ -117,14 +117,14 @@ endif()
 # standalone caliper-embed package (caliper_embed_install) stays unchanged.
 if(TARGET caliper_embed)
     add_library(caliper_cpp_embed INTERFACE)
-    add_library(Caliper::Embed ALIAS caliper_cpp_embed)
+    add_library("${CALIPER_CPP_EMBED_TARGET}" ALIAS caliper_cpp_embed)
     target_include_directories(caliper_cpp_embed INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
     )
     target_link_libraries(caliper_cpp_embed INTERFACE
         caliper_embed
-        Caliper::Caliper
+        "${CALIPER_CPP_TARGET}"
     )
     target_compile_features(caliper_cpp_embed INTERFACE cxx_std_${CALIPER_CPP_STANDARD})
 endif()

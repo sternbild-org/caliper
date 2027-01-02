@@ -22,6 +22,7 @@ class WireProtocolReader(unittest.TestCase):
         for source in ("events", "versions", "codes", "limits"):
             (folder / f"{source}.toml").touch()
         (folder / "messages.toml").write_text("""
+schema_version = 1
 [defs]
 entry = '''
 {"type":"object","required":["id","note"],"properties":{

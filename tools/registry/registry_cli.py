@@ -6,6 +6,11 @@ import json
 import re
 from typing import Any
 
+if __package__:
+    from .registry_binding import validate_schema_version
+else:
+    from registry_binding import validate_schema_version
+
 CLI_TOML_REL = "registry/cli.toml"
 CLI_HEADER_REL = "src/cli/usage_gen.h"
 
@@ -44,8 +49,7 @@ def validate_cli(data: dict[str, Any]) -> None:
     keys = {"schema_version", "note", "options", "entries", "reference"}
     if not isinstance(data, dict) or set(data) != keys:
         raise ValueError(f"{CLI_TOML_REL} needs schema_version, note, options, entries and reference")
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
-        raise ValueError(f"{CLI_TOML_REL}: schema_version must be integer 1")
+    validate_schema_version("cli", data, show_value=False)
     if not _text(data["note"]):
         raise ValueError(f"{CLI_TOML_REL}: expected a single line for the usage note")
     for key in ("options", "entries"):

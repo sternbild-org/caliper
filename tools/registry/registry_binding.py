@@ -14,6 +14,7 @@ if __package__:
 else:
     from registry_markdown import md_cell as _md_cell, md_code
 
+SCHEMA_VERSION = 1
 REGISTRY_DIR_REL = "registry"
 REPO_BLOB_URL = "https://github.com/sternbild-org/caliper/blob/main"
 
@@ -92,6 +93,17 @@ _SITE_PAGE_TARGETS: dict[str, str] = {
 _TITLE_LOWER_WORDS: frozenset[str] = frozenset(
     {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
 )
+
+
+def validate_schema_version(reg_name: str, data: Mapping[str, Any], *, show_value: bool = True) -> None:
+    """Reject formats that the registry readers cannot interpret."""
+    version = data.get("schema_version")
+    # A TOML boolean must not count as an integer version.
+    if type(version) is not int or version != SCHEMA_VERSION:
+        detail = f", got {version!r}" if show_value else ""
+        raise ValueError(
+            f"{REGISTRY_DIR_REL}/{reg_name}.toml: schema_version must be integer {SCHEMA_VERSION}{detail}"
+        )
 
 
 def _gen_banner(name: str) -> str:
@@ -194,6 +206,8 @@ def render_versions_cmake(data: Mapping[str, Any]) -> str:
             value = entry["value"]
             escaped = _cmake_escape(str(value))
             lines.append(f'set(CALIPER_VERSION_{upper} "{escaped}")')
+            if "compatibility" in entry:
+                lines.append(f'set(CALIPER_VERSION_{upper}_COMPATIBILITY "{entry["compatibility"]}")')
             dot_parts = numeric_dot_parts(value)
             if dot_parts is not None:
                 lines.append(f'set(CALIPER_VERSION_{upper}_MAJOR "{dot_parts[0]}")')

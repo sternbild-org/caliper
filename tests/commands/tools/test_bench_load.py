@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import os
+import runpy
 import sys
 import tempfile
 import tomllib
@@ -31,6 +33,11 @@ FINISHED_MNIST_LOGS = (
     "done  steps=400  elapsed=14.51s  rate=27.6 steps/s  train_loss=0.1200  test_loss=0.0900  test_acc=97.00%",
     "Waiting for device copies. Press CTRL+C to quit.",
 )
+
+
+def renamed_variables(table):
+    """Give each declared variable a different name, thus a literal in a tool cannot pass."""
+    return {key: f"TEST_{value}" for key, value in vars(table).items() if key.startswith("CALIPER_")}
 
 
 @contextlib.contextmanager
@@ -127,6 +134,43 @@ class FakeSession:
         if self.exit_code is not None:
             entry["exit_code"] = self.exit_code
         return {"run-1": entry}
+
+
+class BenchmarkEnvironmentTest(unittest.TestCase):
+    def test_call_cost_sets_both_route_switches_before_import(self):
+        from tools.registry import env_gen
+
+        modules = {"torch": types.ModuleType("torch"), "caliper": types.ModuleType("caliper")}
+        names = renamed_variables(env_gen)
+        with (
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(sys, "path", sys.path.copy()),
+            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch.multiple(env_gen, **names),
+        ):
+            runpy.run_path(str(BENCH_DIR / "bench_call_cost.py"))
+            switches = dict(os.environ)
+        self.assertEqual(switches.pop("TEST_CALIPER_NETIO"), "0")
+        self.assertEqual(list(switches.values()), ["0"])
+        self.assertLessEqual(switches.keys(), set(names.values()))
+
+    def test_load_isolates_instruments_and_selects_the_driver(self):
+        with load_bench_load() as bench, tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            args = types.SimpleNamespace(data_dir=work, app="test-app", python=sys.executable)
+            with (
+                mock.patch.multiple(bench.env_gen, **renamed_variables(bench.env_gen)),
+                mock.patch.dict(os.environ, {"TEST_CALIPER_EMBED_INSTRUMENTS": "inherited"}, clear=True),
+                mock.patch.object(bench, "api_args", return_value=[]),
+                mock.patch.object(bench.subprocess, "Popen", side_effect=OSError("test launch")) as launch,
+                self.assertRaisesRegex(OSError, "test launch"),
+            ):
+                with bench.hidden_session(args, work, "test driver"):
+                    self.fail("The launch must stop at the process boundary.")
+            env = launch.call_args.kwargs["env"]
+            self.assertNotIn("TEST_CALIPER_EMBED_INSTRUMENTS", env)
+            self.assertEqual(env["TEST_CALIPER_USER_INSTRUMENTS_DIR"], str(work / "user"))
+            self.assertEqual(env["TEST_CALIPER_TEST_BLUEPRINT_UI"], "test driver")
 
 
 class BenchLoadRateTest(unittest.TestCase):

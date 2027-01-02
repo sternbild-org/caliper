@@ -103,7 +103,7 @@ endif()
 
 # ---- CMake package config ----
 install(EXPORT CaliperTargets
-    NAMESPACE Caliper::
+    NAMESPACE "${CALIPER_CPP_NAMESPACE}"
     DESTINATION lib/cmake/Caliper
     COMPONENT cpp
 )
@@ -111,7 +111,7 @@ install(EXPORT CaliperTargets
 write_basic_package_version_file(
     "${CMAKE_BINARY_DIR}/CaliperConfigVersion.cmake"
     VERSION ${CALIPER_CPP_PACKAGE}
-    COMPATIBILITY SameMajorVersion
+    COMPATIBILITY "${CALIPER_VERSION_CPP_PACKAGE_COMPATIBILITY}"
 )
 
 configure_package_config_file(

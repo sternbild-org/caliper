@@ -28,6 +28,7 @@ The generator writes these bound code files:
 - From `registry/env.toml`, `tools/registry/registry.py` generates `src/protocol/env_gen.h`, `sdk/python/caliper/_env_gen.py`, and `sdk/js/env.gen.ts`.
 - From `registry/env.toml`, `tools/registry/registry.py` generates `web/env.gen.ts`, `tools/sanitizers/env.gen.zsh`, `tools/registry/env_gen.py`, and `cmake/caliper_env.gen.cmake`.
 - From `registry/names.toml`, `tools/registry/registry.py` generates `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, and `sdk/js/names.gen.ts`.
+- From `registry/names.toml`, `tools/registry/registry.py` generates `cmake/caliper_names.gen.cmake`.
 - From `registry/limits.toml`, `tools/registry/registry.py` generates `sdk/python/caliper/_limits_gen.py`.
 - From `registry/codes.toml`, `tools/registry/registry.py` generates `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, and `sdk/js/codes.gen.ts`.
 - From `registry/demos.toml`, `tools/registry/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.

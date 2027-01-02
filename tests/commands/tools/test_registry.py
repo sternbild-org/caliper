@@ -124,6 +124,16 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(registry.md_code("a|b"), "`a|b`")
         self.assertEqual(registry.md_code("x`y"), "`` x`y ``")
 
+    def test_registry_readers_require_the_same_schema_version(self):
+        import registry_offerings
+
+        with patch.object(registry_binding, "SCHEMA_VERSION", 2):
+            for name in registry.HANDLERS:
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "schema_version must be integer 2"):
+                    registry.load_registry(HERE.parent, name)
+            with self.assertRaisesRegex(ValueError, "schema_version must be integer 2"):
+                registry_offerings.load_interfaces(HERE.parent)
+
     def test_replace_marked_block_valid_and_errors(self):
         begin = "<!-- BEGIN -->"
         end = "<!-- END -->"
@@ -2183,17 +2193,19 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
         self.assertEqual(code, 1)
         self.assertIn(registry.NAMES_HEADER_REL, stderr)
+        self.assertIn(registry.NAMES_CMAKE_REL, stderr)
         self.assertIn(registry.NAMES_PYTHON_REL, stderr)
         self.assertIn(registry.NAMES_TS_REL, stderr)
         self.assertIn(registry.NAMES_DOC_REL, stderr)
         self.assertIn(registry.NAMES_GLOSSARY_DOC_REL, stderr)
 
-        # --write generates all 5 targets and exits 0 without printing naming-check output.
+        # --write generates all targets without a naming report.
         code, stdout, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stderr, "")
         for rel in (
             registry.NAMES_HEADER_REL,
+            registry.NAMES_CMAKE_REL,
             registry.NAMES_PYTHON_REL,
             registry.NAMES_TS_REL,
             registry.NAMES_DOC_REL,
@@ -2419,6 +2431,7 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
 
         full_targets = (
             registry.NAMES_HEADER_REL,
+            registry.NAMES_CMAKE_REL,
             registry.NAMES_PYTHON_REL,
             registry.NAMES_TS_REL,
             registry.NAMES_DOC_REL,
