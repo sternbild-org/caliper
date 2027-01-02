@@ -104,6 +104,7 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         debug_line(core, line);
     }
     if (!sc) {
+        v.scene_panel.label_positions().clear();
         ImGui::TextWrapped("%s", v.scene && !v.scene->notice.empty() ? v.scene->notice.c_str()
                                                                      : "this scene cannot be drawn here");
         ImGui::End();
@@ -301,13 +302,14 @@ void draw_scene(CaliperCore* core, CaliperLiveViewsState* S, View& v) {
         in.scale_x = avail.x / float(sc->width());
         in.scale_y = avail.y / float(sc->height());
         in.labels = &labels;
+        in.positions = &v.scene_panel.label_positions();
         in.ink = ImGui::GetColorU32(ImGuiCol_Text);
         in.shade = sternbild::col::shade(160);
         in.keep_clear = &keep_clear;
         dl->PushClipRect(p0, ImVec2(p0.x + avail.x, p0.y + avail.y), true);
         caliper_live_views::draw_scene_overlays(in);
         dl->PopClipRect();
-    }
+    } else v.scene_panel.label_positions().clear();
 
     v.report_scene(p0, avail, sc->camera_text() + bar_text);
     ImGui::End();

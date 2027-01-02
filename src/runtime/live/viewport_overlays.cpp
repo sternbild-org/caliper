@@ -85,7 +85,8 @@ void draw_viewport_overlays(
     ImVec2 p0,
     ImVec2 p1,
     const caliper_ui::UiSceneOpts& opts,
-    const caliper_ui::UiLookColors& look) {
+    const caliper_ui::UiLookColors& look,
+    PointLabelPositions* positions) {
     const ImVec2 size(p1.x - p0.x, p1.y - p0.y);
     std::vector<caliper_host::LabelRect> keep_clear;
 
@@ -190,23 +191,22 @@ void draw_viewport_overlays(
         annotations.resize(labels.size(), false);
         rings.resize(labels.size(), false);
 
-        if (!labels.empty()) {
-            SceneOverlayInput ov;
-            ov.annotations = &annotations;
-            ov.rings = &rings;
-            ov.priorities = &priorities;
-            ov.accent = look.accent ? look.accent : sternbild::col::bronze;
-            ov.draw = dl;
-            ov.origin = p0;
-            ov.scale_x = size.x / static_cast<float>(view.width());
-            ov.scale_y = size.y / static_cast<float>(view.height());
-            ov.labels = &labels;
-            ov.ink = ink;
-            ov.shade = shade;
-            ov.keep_clear = &keep_clear;
-            draw_scene_overlays(ov);
-        }
-    }
+        SceneOverlayInput ov;
+        ov.positions = positions;
+        ov.annotations = &annotations;
+        ov.rings = &rings;
+        ov.priorities = &priorities;
+        ov.accent = look.accent ? look.accent : sternbild::col::bronze;
+        ov.draw = dl;
+        ov.origin = p0;
+        ov.scale_x = size.x / static_cast<float>(view.width());
+        ov.scale_y = size.y / static_cast<float>(view.height());
+        ov.labels = &labels;
+        ov.ink = ink;
+        ov.shade = shade;
+        ov.keep_clear = &keep_clear;
+        draw_scene_overlays(ov);
+    } else if (positions) positions->clear();
 }
 
 }  // namespace caliper_live_views

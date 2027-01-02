@@ -5,9 +5,10 @@
 // order of the input, so that the same input always gives the same result.
 // The markers and every label placed so far are obstacles. A pinned label
 // sits with its top-left corner at its anchor whatever it covers, and is an
-// obstacle for the labels after it. Every other label tries eight positions
-// around its anchor at a near distance, then the same eight at three times
-// that distance with a leader line, and takes the first position that lies
+// obstacle for the labels after it. A point label tries its last position
+// first to keep its side during a pan. The usual order is eight positions
+// around the anchor, then the same eight at three times that distance
+// with a leader line. The label takes the first position that lies
 // inside the panel and overlaps no obstacle. A label that finds none is not
 // shown, and its caller shows only the anchor. Labels past kMaxLabels in the
 // order are not shown either.
@@ -87,20 +88,20 @@ std::vector<PlacedLabel> place_labels(const std::vector<LabelBox>& boxes, const 
             continue;
         }
         const float d = near_distance(b);
-        for (int ring = 0; ring < 2 && !p.shown; ++ring) {
-            for (int k = 0; k < 8; ++k) {
-                float x = 0, y = 0;
-                candidate(b, k, ring == 0 ? d : 3.0f * d, &x, &y);
-                const LabelRect r{x, y, x + b.width, y + b.height};
-                if (!free_at(r)) continue;
-                p.x = x;
-                p.y = y;
-                p.shown = true;
-                p.leader = ring == 1;
-                taken.push_back(r);
-                break;
-            }
-        }
+        // Each ring has the eight directions of candidate(). Try each position at most once.
+        constexpr int directions = 8, positions = 2 * directions;
+        const auto try_at = [&](int position) {
+            const bool leader = position >= directions;
+            float x, y;
+            candidate(b, position % directions, leader ? 3.0f * d : d, &x, &y);
+            const LabelRect r{x, y, x + b.width, y + b.height};
+            if (!free_at(r)) return;
+            p = {x, y, true, leader, position};
+            taken.push_back(r);
+        };
+        if (b.preferred >= 0 && b.preferred < positions) try_at(b.preferred);
+        for (int i = 0; i < positions && !p.shown; ++i)
+            if (i != b.preferred) try_at(i);
     }
     return out;
 }

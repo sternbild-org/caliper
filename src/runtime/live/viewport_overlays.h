@@ -5,6 +5,7 @@
 
 #include "runtime/interface_engine/ui_backend.h"
 #include "runtime/interface_engine/ui_imgui.h"
+#include "runtime/live/scene_overlays.h"
 
 #include <imgui.h>
 
@@ -18,6 +19,7 @@ void draw_viewport_overlays(
     ImVec2 p0,
     ImVec2 p1,
     const caliper_ui::UiSceneOpts& opts,
-    const caliper_ui::UiLookColors& look);
+    const caliper_ui::UiLookColors& look,
+    PointLabelPositions* positions = nullptr);
 
 }  // namespace caliper_live_views
