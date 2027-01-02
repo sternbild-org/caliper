@@ -5,16 +5,18 @@
 #include "protocol/caliper_codes.gen.h"
 #include "gpu/colormaps/colormap_tables.h"
 #include <core/blueprint/colormaps.h>
+#include <core/session/panel_sampling.h>
 #include <optional>
 
+#include "runtime/live/live_plots.h"
 #include "runtime/scene/scene.h"                 // kPalette
 #include "runtime/blueprint_runtime/blueprint_layout.h"   // blueprint_panel_title, blueprint_binding_name
 #include "runtime/tensor_bridge/tensor_bridge.h"   // colormap_lut, map_f32_to_rgba8: the live views' colours
 
 #include <caliper/services/tensor_bridge_v1.h>
+#include <core/session/panel_data.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +37,26 @@ using caliper_builder::PanelData;
 using caliper_builder::SlotData;
 using caliper_builder::TensorData;
 using nlohmann::json;
+
+caliper_ui::UiRawDType map_builder_dtype(caliper_builder::DType dt) {
+    using D = caliper_builder::DType;
+    using R = caliper_ui::UiRawDType;
+    switch (dt) {
+        case D::f16: return R::f16;
+        case D::f32: return R::f32;
+        case D::f64: return R::f64;
+        case D::i8: return R::i8;
+        case D::u8: return R::u8;
+        case D::i16: return R::i16;
+        case D::u16: return R::u16;
+        case D::i32: return R::i32;
+        case D::u32: return R::u32;
+        case D::i64: return R::i64;
+        case D::u64: return R::u64;
+        case D::boolean: return R::boolean;
+    }
+    return R::f32;
+}
 
 namespace {
 
@@ -335,10 +357,14 @@ void prepare_series(PreparedPanel& p, const PanelData& d, const PrepareLimits& l
     p.info = b;
 }
 
-// Strides that bring a side under the limit.
-int stride_for(int64_t n, int max_side) {
-    if (max_side <= 0 || n <= max_side) return 1;
-    return (int)((n + max_side - 1) / max_side);
+void set_grid_sample(PreparedGrid& grid, int64_t rows, int64_t cols, int limit, bool image) {
+    const auto sample = caliper_builder::sample_panel_grid(rows, cols, limit, image);
+    grid.source_rows = static_cast<int>(rows);
+    grid.source_cols = static_cast<int>(cols);
+    grid.stride_r = static_cast<int>(sample.stride_r);
+    grid.stride_c = static_cast<int>(sample.stride_c);
+    grid.rows = static_cast<int>(sample.rows);
+    grid.cols = static_cast<int>(sample.cols);
 }
 
 void prepare_heatmap(PreparedPanel& p, const blueprint::Panel& panel, const PanelData& d, const PrepareLimits& lim) {
@@ -358,12 +384,7 @@ void prepare_heatmap(PreparedPanel& p, const blueprint::Panel& panel, const Pane
         return;
     }
     PreparedGrid& G = p.grid;
-    G.source_rows = (int)R;
-    G.source_cols = (int)C;
-    G.stride_r = stride_for(R, lim.max_texture_side);
-    G.stride_c = stride_for(C, lim.max_texture_side);
-    G.rows = (int)((R + G.stride_r - 1) / G.stride_r);
-    G.cols = (int)((C + G.stride_c - 1) / G.stride_c);
+    set_grid_sample(G, R, C, lim.max_texture_side, false);
     if (G.stride_r > 1 || G.stride_c > 1)
         p.bounds.push_back("heatmap sampled from " + std::to_string(R) + "x" + std::to_string(C) + " to " +
                            std::to_string(G.rows) + "x" + std::to_string(G.cols));
@@ -416,11 +437,7 @@ void prepare_image(PreparedPanel& p, const blueprint::Panel& panel, const PanelD
     }
     PreparedGrid& G = p.grid;
     G.channels = (int)K;
-    G.source_rows = (int)H;
-    G.source_cols = (int)W;
-    G.stride_r = G.stride_c = std::max(stride_for(H, lim.max_texture_side), stride_for(W, lim.max_texture_side));
-    G.rows = (int)((H + G.stride_r - 1) / G.stride_r);
-    G.cols = (int)((W + G.stride_c - 1) / G.stride_c);
+    set_grid_sample(G, H, W, lim.max_texture_side, true);
     if (G.stride_r > 1)
         p.bounds.push_back("image sampled from " + std::to_string(H) + "x" + std::to_string(W) + " to " +
                            std::to_string(G.rows) + "x" + std::to_string(G.cols));
@@ -437,7 +454,9 @@ void prepare_image(PreparedPanel& p, const blueprint::Panel& panel, const PanelD
         return t.element((uint64_t)((((int64_t)r * G.stride_r) * W + (int64_t)c * G.stride_c) * K + k));
     };
     if (K == 1) {
-        G.colormap = blueprint_colormap(panel.options.colormap.value_or("greys"), kCmapGreys);
+        // An image without a colormap shows intensity. A failed lookup
+        // in the raster backend has its own fallback for invalid names.
+        G.colormap = panel.options.colormap ? blueprint_colormap(*panel.options.colormap, kCmapGreys) : kCmapGreys;
         G.values.resize((size_t)G.rows * G.cols);
         for (int r = 0; r < G.rows; ++r)
             for (int c = 0; c < G.cols; ++c) G.values[(size_t)r * G.cols + c] = (float)at(r, c, 0);
@@ -519,7 +538,7 @@ void prepare_points(PreparedPanel& p, const blueprint::Panel& panel, const Panel
         p.state = empty_state(p.id);
         return;
     }
-    P.stride = lim.max_points && n > lim.max_points ? (n + lim.max_points - 1) / lim.max_points : 1;
+    P.stride = caliper_builder::panel_stride(n, lim.max_points);
     if (P.stride > 1)
         p.bounds.push_back("points sampled from " + std::to_string(n) + " at a stride of " + std::to_string(P.stride));
     for (size_t i = 0; i < n; i += P.stride) {
@@ -606,26 +625,12 @@ void prepare_histogram(PreparedPanel& p, const blueprint::Panel& panel, const Pa
     }
     settle_range(&lo, &hi);
     PreparedHistogram& H = p.histogram;
-    const int64_t bins = std::clamp<int64_t>(panel.options.bins.value_or(64), 1, blueprint::limits::kMaxBins);
-    H.counts.assign((size_t)bins, 0.0);
-    H.lo = lo;
-    H.hi = hi;
-    const double w = (hi - lo) / (double)bins;
-    for (double x : xs) {
-        if (!std::isfinite(x)) continue;
-        if (x < lo || x > hi) {
-            ++H.outside;
-            continue;
-        }
-        const int64_t b = std::min<int64_t>(bins - 1, (int64_t)std::floor((x - lo) / w));   // hi joins the last bin
-        H.counts[(size_t)b] += 1.0;
-        H.total += 1.0;
-    }
+    H = caliper_builder::panel_histogram(xs, lo, hi, panel.options.bins);
     if (H.outside) p.bounds.push_back(std::to_string(H.outside) + " values outside the range");
     if (p.x_label.empty()) p.x_label = slot_name(*v);
-    if (p.y_label.empty()) p.y_label = "count";
+    if (p.y_label.empty()) p.y_label = caliper_live_views::Plots::kHistogramYLabel;
     char b[160];
-    std::snprintf(b, sizeof b, "%lld bins  %s %s %s  n %s", (long long)bins, blueprint_fmt4(lo).c_str(), kEllipsis,
+    std::snprintf(b, sizeof b, "%zu bins  %s %s %s  n %s", H.counts.size(), blueprint_fmt4(lo).c_str(), kEllipsis,
                   blueprint_fmt4(hi).c_str(), blueprint_fmt4(H.total).c_str());
     p.info = b;
 }
@@ -740,7 +745,7 @@ void prepare_ui(PreparedPanel& p, const PanelData& d, const PrepareLimits& lim) 
     const bool audio_on = caliper_audio::enabled();
     p.ui.audio = caliper_ui::UiAudioInfo{};
     p.ui.audio.enabled = audio_on;
-    static std::atomic<std::uint64_t> g_raw_source_serial{1};
+    static RawSourceSerials raw_serials;
     for (const SlotData& s : d.slots) {
         if (s.index != 0) continue;
 
@@ -751,7 +756,7 @@ void prepare_ui(PreparedPanel& p, const PanelData& d, const PrepareLimits& lim) 
             PreparedUiRawSource raw;
             raw.source_id = resolved_source_id;
             raw.step = s.snapshot_step ? s.snapshot_step : s.step;
-            raw.serial = g_raw_source_serial.fetch_add(1, std::memory_order_relaxed);
+            raw.serial = raw_serials.next();
             raw.tensor = s.tensor;  // O(1) shared_ptr copy; zero byte copy
             p.ui.raw_sources[s.slot] = std::move(raw);
 
@@ -792,7 +797,7 @@ void prepare_ui(PreparedPanel& p, const PanelData& d, const PrepareLimits& lim) 
             PreparedUiRawSource raw;
             raw.source_id = resolved_source_id;
             raw.step = s.snapshot_step ? s.snapshot_step : s.step;
-            raw.serial = g_raw_source_serial.fetch_add(1, std::memory_order_relaxed);
+            raw.serial = raw_serials.next();
             for (const auto& col : s.columns) {
                 raw.column_names.push_back(col.name);
             }
@@ -988,8 +993,8 @@ PreparedPanel prepare_panel(const blueprint::Blueprint& s, const blueprint::Pane
     p.x_label = o.x_label.value_or("");
     p.y_label = o.y_label.value_or("");
     p.z_label = o.z_label.value_or("");
-    p.x_log = o.x_log.value_or(false);
-    p.y_log = o.y_log.value_or(false);
+    p.x_log = o.x_log.value_or(caliper_builder::kPanelLogDefault);
+    p.y_log = o.y_log.value_or(caliper_builder::kPanelLogDefault);
     if (o.x_range) {
         p.has_x_range = true;
         p.x_range[0] = (*o.x_range)[0];

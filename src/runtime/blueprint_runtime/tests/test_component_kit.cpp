@@ -1,14 +1,19 @@
+// Library resolution and panel draws through the component kit.
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/blueprint_runtime/control_props.h"
+#include "runtime/interface_engine/ui_vm.h"
+#include "support/interface_engine/test_backend.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 
 #include <core/blueprint/format.h>
 #include <core/blueprint/validate.h>
 #include <core/session/piece_commands.h>
+#include <core/session/piece_library.h>
 #include <core/session/values.h>
 
 #include <doctest/doctest.h>
@@ -130,6 +135,25 @@ TEST_CASE("component kit: panel and control naming covers every frozen primitive
     CHECK(caliper_host::control_component_name(blueprint::ControlKind::slider) == "control_slider");
     CHECK(caliper_host::control_component_name(blueprint::ControlKind::button) == "control_button");
     CHECK(caliper_host::control_component_name(blueprint::ControlKind::transport) == "control_transport");
+}
+
+TEST_CASE("component names borrow the newest manifest in the library cache") {
+    const auto check = [](std::string_view name) {
+        CAPTURE(name);
+        const auto* component = caliper_host::find_library_ui_component(name);
+        REQUIRE(component);
+        // Equal text in a second string cannot prove that the cache owns this view.
+        CHECK(static_cast<const void*>(name.data()) == static_cast<const void*>(component->name.data()));
+    };
+    for (auto primitive : blueprint::kFrozenPanelPrimitives) check(caliper_host::panel_component_name(primitive));
+    for (const auto& piece : cb::PieceLibrary::builtin().pieces()) {
+        constexpr std::string_view prefix = "control_";
+        if (!piece.ui || piece.name.compare(0, prefix.size(), prefix) != 0) continue;
+        const auto kind = blueprint::control_kind_from_name(std::string_view(piece.name).substr(prefix.size()));
+        REQUIRE(kind.has_value());
+        CHECK(caliper_host::control_component_name(*kind) == piece.name);
+        check(caliper_host::control_component_name(*kind));
+    }
 }
 
 TEST_CASE("component kit: find_library_ui_component resolves and caches all eleven stock panel and control components") {
@@ -285,6 +309,168 @@ TEST_CASE("component kit: all eleven stock control and panel components render s
         CHECK_FALSE(out.error_card);
         CHECK(out.clipped_text.empty());
         CHECK(out.overlapping_text.empty());
+    }
+}
+
+namespace {
+
+namespace stock = caliper_host::stock;
+
+enum class Probe { defaults, properties, commands };
+
+struct ControlBackend : caliper_ui::test::Backend {
+    bool activate = false;
+    std::vector<caliper_ui::UiCommandCall> commands;
+    bool button(std::string_view, float, float) override { return activate; }
+    bool item_deactivated_after_edit() const override { return activate; }
+    std::pair<int, bool> combo(std::string_view, int current, const std::vector<std::string>&) override {
+        return {activate ? 1 : current, activate};
+    }
+
+    std::optional<stock::SliderValues> slider_values;
+    float title_width = 0;
+
+    std::pair<double, bool> slider_ex(std::string_view, double value, double lo, double hi,
+                                      const caliper_ui::UiSliderOptions& options) override {
+        slider_values = stock::SliderValues{lo, hi, value, options.logarithmic};
+        return {activate ? hi : value, activate};
+    }
+
+    void text_within(std::string_view label, bool, bool, float width) override {
+        if (label == "Control") title_width = width;
+    }
+};
+
+// Each pinned script can also run without the blueprint host. Observe the actual
+// reads of the script through a proxy, including optional properties when set.
+ControlBackend draw_stock(blueprint::ControlKind kind, json props, float width, Probe probe) {
+    const auto* piece = caliper_host::find_library_ui_component(caliper_host::control_component_name(kind));
+    REQUIRE(piece);
+    std::string source = piece->ui_source;
+    if (probe == Probe::properties) {
+        // The button and transport carry the host id without a script binding to it.
+        if (kind != blueprint::ControlKind::slider) CHECK(props.erase("id") == 1);
+        source = "local piece = (function()\n" + source + R"(
+            end)()
+            return { draw = function(ctx: UiContext)
+                local original = assert(ctx.props)
+                local read: { [string]: boolean } = {}
+                local props: any = setmetatable({}, { __index = function(_: any, key: string): any
+                    assert(original[key] ~= nil, "missing property " .. key)
+                    read[key] = true
+                    return original[key]
+                end })
+                local input = table.clone(ctx)
+                input.props = props
+                piece.draw(input)
+                for key in pairs(original) do assert(read[key], "unused property " .. key) end
+            end }
+        )";
+    }
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(source), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.width = width;
+    input.height = 32;
+    input.props = std::move(props);
+    ControlBackend backend;
+    backend.activate = probe == Probe::commands;
+    auto result = vm.frame(input, backend);
+    REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+    backend.commands = std::move(result.commands);
+    return backend;
+}
+
+}  // namespace
+
+TEST_CASE("component kit: stock scripts read the properties of each control") {
+    blueprint::Control control;
+    control.id = "gain";
+    control.title = "Control";
+    control.options.step = 0.25;
+    const auto slider = stock::slider_props(control, *control.title, "value", control.id, {}, false, "");
+    const auto button = stock::button_props(control, "Start", "action", "start", "example", "");
+    const auto transport = stock::transport_props(control, true, {}, true, true, false);
+    draw_stock(blueprint::ControlKind::slider, slider, 480, Probe::properties);
+    draw_stock(blueprint::ControlKind::button, button, 480, Probe::properties);
+    draw_stock(blueprint::ControlKind::transport, transport, 480, Probe::properties);
+}
+
+TEST_CASE("component kit: an omitted slider property has the default of the blueprint runtime") {
+    for (const auto& props : {json::object(), json{{"min", 3}}, json{{"min", -2}}}) {
+        const auto backend = draw_stock(blueprint::ControlKind::slider, props, 480, Probe::defaults);
+        const auto expected = props.empty() ? stock::SliderValues{} : stock::SliderValues{props.at("min").get<double>()};
+        REQUIRE(backend.slider_values);
+        CHECK(backend.slider_values->min == expected.min);
+        CHECK(backend.slider_values->max == expected.max);
+        CHECK(backend.slider_values->value == expected.value);
+        CHECK(backend.slider_values->log == expected.log);
+    }
+}
+
+TEST_CASE("component kit: transport uses the stock slider title width in narrow and wide rows") {
+    const json props = {{"title", "Control"}};
+    for (const float width : {120.f, 480.f}) {
+        const auto slider = draw_stock(blueprint::ControlKind::slider, props, width, Probe::defaults);
+        const auto transport = draw_stock(blueprint::ControlKind::transport, props, width, Probe::defaults);
+        REQUIRE(slider.title_width > 0);
+        CHECK(transport.title_width == slider.title_width);
+    }
+}
+
+TEST_CASE("component kit: the transport reads each stock button and speed command") {
+    cb::CursorState cursor;
+    cursor.live = false;
+    const auto props = stock::transport_props({}, false, cursor, true, true, false);
+    const auto calls = draw_stock(blueprint::ControlKind::transport, props, 640, Probe::commands).commands;
+    using Action = stock::TransportAction;
+    std::vector<Action> actions;
+    std::vector<double> speeds;
+    for (const auto& call : calls) {
+        if (const auto action = stock::transport_action(call)) actions.push_back(*action);
+        else if (const auto speed = stock::transport_speed(call)) speeds.push_back(*speed);
+        else FAIL("Unknown transport command");
+    }
+    CHECK(actions == std::vector<Action>{Action::back, Action::play_hold, Action::forward, Action::live});
+    CHECK(speeds == std::vector<double>{1});
+}
+
+TEST_CASE("component kit: a slider supplies an edit and the blueprint supplies its target") {
+    for (bool parameter : {true, false}) {
+        const auto props = stock::slider_props({}, "Gain", parameter ? "param" : "state", "gain", {}, false, "");
+        auto calls = draw_stock(blueprint::ControlKind::slider, props, 480, Probe::commands).commands;
+        REQUIRE(calls.size() == 1);
+        auto& call = calls.front();
+        const char* target = parameter ? "name" : "key";
+        CHECK(call.args.at(target) == "gain");
+        if (parameter) {
+            CHECK(call.args.at("changed") == true);
+            CHECK(call.args.at("committed") == true);
+        }
+        call.args[target] = "other";
+        const auto edit = stock::slider_edit(call, parameter);
+        REQUIRE(edit);
+        CHECK(edit->value == stock::SliderValues{}.max);
+        CHECK(edit->committed);
+        CHECK(edit->changed == parameter);
+        CHECK_FALSE(stock::slider_edit(call, !parameter));
+    }
+}
+
+TEST_CASE("component kit: a button cannot redirect its bound action or run operation") {
+    using Kind = blueprint::ControlTarget::Kind;
+    for (const std::string name : {"start", "pause", "resume"}) {
+        const bool action = name == "start";
+        const auto props = stock::button_props({}, "Control", action ? "action" : "run_pause", name, "example", "");
+        auto calls = draw_stock(blueprint::ControlKind::button, props, 480, Probe::commands).commands;
+        REQUIRE(calls.size() == 1);
+        auto& call = calls.front();
+        const char* field = action ? "name" : "op";
+        CHECK(call.args.at(field) == name);
+        call.args[field] = "other";
+        const blueprint::ControlTarget target{action ? Kind::action : Kind::run_pause, action ? name : ""};
+        CHECK(stock::button_args(call, target, name == "pause").at(field) == name);
+        CHECK(stock::button_args(call, {Kind::state, "other"}, false).is_null());
     }
 }
 
@@ -611,6 +797,327 @@ TEST_CASE("component kit: stock plots dispatch shift selections and clear clicks
         verify(primitive, false);
         verify(primitive, true);
     }
+}
+
+namespace {
+
+// Observe the names the shipped scripts actually read. The pieces also run on
+// their own, where missing properties would silently select example values.
+struct PanelProbe : caliper_ui::test::Backend {
+    caliper_ui::UiVm vm;
+    std::string source_id;
+    std::string tip;
+    int columns = 0;
+    std::size_t bins = 0;
+    std::vector<caliper_ui::UiTableHeaderSwatch> swatches;
+    std::pair<double, double> mouse = {2, 4};
+
+    explicit PanelProbe(blueprint::Primitive kind) {
+        const auto* piece = caliper_host::find_library_ui_component(caliper_host::panel_component_name(kind));
+        REQUIRE(piece);
+        const auto script = "local panel = (function()\n" + piece->ui_source + R"(
+            end)()
+            local function observe(record: { [string]: any }): (any, () -> ())
+                local seen: { [string]: boolean } = {}
+                local proxy = setmetatable({}, { __index = function(_: any, name: string): any
+                    assert(record[name] ~= nil, "missing property " .. name)
+                    seen[name] = true
+                    return record[name]
+                end })
+                return proxy, function()
+                    for name in pairs(record) do assert(seen[name], "unused property " .. name) end
+                end
+            end
+            return { draw = function(ctx: UiContext)
+                local fields: { [string]: any } = {}
+                local checks: { () -> () } = {}
+                for key, value in pairs(assert(ctx.props)) do
+                    if key == "lines" or key == "swatches" then
+                        fields[key] = {}
+                        for i, record in ipairs(value) do
+                            local proxy, check = observe(record)
+                            fields[key][i] = proxy
+                            table.insert(checks, check)
+                        end
+                    else
+                        fields[key] = value
+                    end
+                end
+                local props, check = observe(fields)
+                local input = table.clone(ctx)
+                input.props = props
+                panel.draw(input)
+                check()
+                for _, verify in ipairs(checks) do verify() end
+            end }
+        )";
+        REQUIRE_MESSAGE(vm.load(script), vm.diagnostic().message);
+    }
+
+    caliper_ui::UiFrameResult draw(const caliper_ui::UiFrameInput& input) {
+        auto result = vm.frame(input, *this);
+        REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+        return result;
+    }
+
+    bool plot_begin(std::string_view, const caliper_ui::UiPlotOptions&) override { return true; }
+    bool plot_hovered() override { return true; }
+    std::pair<double, double> plot_mouse_pos() override { return mouse; }
+    std::pair<float, float> plot_to_pixels(double x, double y) override { return {float(x), float(y)}; }
+    void tooltip(std::string_view text) override { tip = text; }
+    void plot_bars(std::string_view, const double*, const double*, std::size_t count,
+                   const caliper_ui::UiPlotSpec&) override { bins = count; }
+    caliper_ui::UiSourceMarkPick canvas_image_source(float, float, float, float,
+                                                     const caliper_ui::UiSourceImageRequest& request) override {
+        source_id = request.source.source_id;
+        return {};
+    }
+    bool begin_table(std::string_view, int count, const caliper_ui::UiTableOptions&) override {
+        columns = count;
+        return true;
+    }
+    void table_headers_row_swatches(const std::vector<caliper_ui::UiTableHeaderSwatch>& header) override {
+        swatches = header;
+    }
+    void table_source_rows(const caliper_ui::UiTableSourceRows& rows) override { source_id = rows.source.source_id; }
+};
+
+void probe_panel(caliper_host::BlueprintPanelView& view,
+                 const std::function<void(PanelProbe&, caliper_ui::UiFrameInput&)>& check) {
+    HeadlessUi ui;
+    caliper_host::BlueprintTextures textures;
+    ui.frame([&] {
+        auto panel = caliper_host::stock_panel_input(view, ImRect(0, 0, 640, 200), {}, textures, true);
+        REQUIRE(panel);
+        PanelProbe probe(view.data.primitive);
+        check(probe, panel->frame);
+    });
+    if (view.texture) textures.release(view.texture);
+}
+
+}  // namespace
+
+TEST_CASE("stock panel properties reach the histogram bins") {
+    auto view = panel_view("histogram", blueprint::Primitive::histogram);
+    view.data.histogram.lo = 0;
+    view.data.histogram.hi = 2;
+    view.data.histogram.counts = {2, 4};
+    probe_panel(view, [](PanelProbe& probe, auto& input) {
+        probe.draw(input);
+        CHECK(probe.bins == 2);
+    });
+}
+
+TEST_CASE("stock image and heatmap use the grid of the panel") {
+    for (auto kind : {blueprint::Primitive::image, blueprint::Primitive::heatmap}) {
+        auto view = panel_view("pixels", kind);
+        auto& grid = view.data.grid;
+        grid.rows = grid.source_rows = 1;
+        grid.cols = grid.source_cols = 2;
+        grid.rgba.resize(8);
+        grid.values = {0, 1};
+        probe_panel(view, [](PanelProbe& probe, auto& input) {
+            probe.draw(input);
+            CHECK(probe.source_id == "pixels.grid");
+        });
+    }
+}
+
+TEST_CASE("stock table swatches and row source share the visible column indices") {
+    auto view = panel_view("scores", blueprint::Primitive::table);
+    caliper_host::BlueprintColorKey key;
+    key.index("value");
+    view.key = &key;
+    auto& table = view.data.table;
+    table.columns = {"name", "value"};
+    table.numeric = {false, true};
+    table.cells = {{"first", "10"}};
+    const int limit = caliper_host::kStockTableColumns;
+    table.columns.resize(limit + 1, "other");
+    probe_panel(view, [limit](PanelProbe& probe, auto& input) {
+        REQUIRE(input.props.at("columns").size() == limit);
+        // Supply the script with one extra column to exercise its own cap.
+        input.props["columns"].push_back("extra");
+        probe.draw(input);
+        CHECK(probe.columns == limit);
+        CHECK(probe.source_id == "scores.rows");
+        REQUIRE(probe.swatches.size() == 1);
+        CHECK(probe.swatches.front().col_0based == 1);
+        CHECK(probe.swatches.front().right_aligned);
+    });
+}
+
+TEST_CASE("stock text and scene scripts read each property of their panel") {
+    blueprint::Panel panel;
+    panel.options.bound_text.emplace().format = "Label";
+    auto text = panel_view("label", blueprint::Primitive::text);
+    text.blueprint_panel = &panel;
+    text.data.text.bound = true;
+    probe_panel(text, [](PanelProbe& probe, auto& input) { probe.draw(input); });
+    auto scene = panel_view("cloud", blueprint::Primitive::scene);
+    probe_panel(scene, [](PanelProbe& probe, auto& input) { probe.draw(input); });
+}
+
+TEST_CASE("stock series and points return plot coordinates to the panel that owns the selection") {
+    using Selection = caliper_host::BlueprintSelection;
+    for (auto kind : {blueprint::Primitive::series, blueprint::Primitive::points}) {
+        auto view = panel_view("plot", kind);
+        const bool series = kind == blueprint::Primitive::series;
+        Selection sel;
+        sel.kind = series ? Selection::Kind::range : Selection::Kind::points;
+        sel.panel = view.data.id;
+        view.selection = &sel;
+        if (series) {
+            auto& line = view.data.series.lines.emplace_back();
+            line.name = "signal";
+            line.x = {2, 12};
+            line.y = {4, 24};
+        } else {
+            view.data.points.x = {2, 12};
+            view.data.points.y = {4, 24};
+        }
+        probe_panel(view, [&](PanelProbe& probe, auto& input) {
+            auto& props = input.props;
+            if (!series) {
+                // The native host supplies these optional bounds for 3-D clients.
+                CHECK(props.erase("z_min") == 1);
+                CHECK(props.erase("z_max") == 1);
+            }
+            props["shift_down"] = true;
+            props["hover_content"] = true;
+            props["mouse_left_clicked"] = true;
+            props["mouse_left_down"] = true;
+            probe.draw(input);
+            if (series) {
+                CHECK(probe.tip.find(props.at("x_name").template get<std::string>() + " ") == 0);
+                CHECK(probe.tip.find("signal ") != std::string::npos);
+                // Without the host label, the standalone tooltip must agree.
+                caliper_ui::UiVm standalone;
+                const auto* piece = caliper_host::find_library_ui_component(caliper_host::panel_component_name(kind));
+                REQUIRE(piece);
+                REQUIRE(standalone.load(piece->ui_source));
+                auto no_label = input;
+                no_label.props.erase("x_name");
+                const auto tip = probe.tip;
+                probe.tip.clear();
+                REQUIRE(standalone.frame(no_label, probe).error.ok());
+                CHECK(probe.tip == tip);
+            }
+            props["mouse_left_clicked"] = false;
+            props["mouse_left_down"] = false;
+            probe.mouse = {12, 24};
+            const auto release = probe.draw(input);
+            REQUIRE(release.commands.size() == 1);
+            sel = {};
+            caliper_host::apply_panel_selection(sel, view.data.id, release.commands.front());
+            CHECK(sel.kind == (series ? Selection::Kind::range : Selection::Kind::points));
+            CHECK(sel.panel == view.data.id);
+            CHECK(sel.x0 == 2);
+            CHECK(sel.x1 == 12);
+            if (!series) {
+                CHECK(sel.y0 == 4);
+                CHECK(sel.y1 == 24);
+            }
+        });
+    }
+}
+
+TEST_CASE("stock plots read the pointer properties supplied by the panel host") {
+    HeadlessUi ui;
+    caliper_ui::UiPanelHost host;
+    host.set_piece("pointer", "pointer", R"(
+        return { draw = function(ctx: UiContext)
+            cmd.run("kit.panel_selection", assert(ctx.props))
+        end }
+    )");
+    caliper_ui::UiFrameInput input;
+    input.panel_id = "pointer";
+    input.width = 640;
+    input.height = 200;
+    input.props = json::object();
+    json fields;
+    auto draw = [&] {
+        const auto output = host.draw({0, 0}, {640, 200}, input, caliper_host::component_ui_look({}), true);
+        REQUIRE_MESSAGE(output.error.ok(), output.error.message);
+        REQUIRE(output.commands.size() == 1);
+        fields = output.commands.front().args;
+    };
+    ui.frame(draw);
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(180, 80);
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    ui.frame(draw);
+    io.AddMouseButtonEvent(0, true);
+    ui.frame(draw);
+    // The host in ui_piece_frame.cpp owns the pointer and modifiers. Both
+    // shipped plots must read its four fields for a shift press.
+    REQUIRE(fields.size() == 4);
+    for (const auto& field : fields) CHECK(field == true);
+    for (auto kind : {blueprint::Primitive::series, blueprint::Primitive::points}) {
+        auto view = panel_view("plot", kind);
+        caliper_host::BlueprintSelection sel;
+        sel.kind = kind == blueprint::Primitive::series ? caliper_host::BlueprintSelection::Kind::range
+                                                       : caliper_host::BlueprintSelection::Kind::points;
+        sel.panel = view.data.id;
+        view.selection = &sel;
+        view.data.points.x = {0, 1};
+        view.data.points.y = {0, 1};
+        view.data.series.lines.emplace_back().name = "line";
+        view.data.series.lines.front().x = {0, 1};
+        view.data.series.lines.front().y = {0, 1};
+        caliper_host::BlueprintTextures textures;
+        ui.frame([&] {
+            auto panel = caliper_host::stock_panel_input(view, ImRect(0, 0, 640, 200), {}, textures, true);
+            REQUIRE(panel);
+            REQUIRE(panel->plot_selection);
+            auto& props = panel->frame.props;
+            props.erase("z_min");
+            props.erase("z_max");
+            props.update(fields);
+            PanelProbe(kind).draw(panel->frame);
+        });
+    }
+}
+
+TEST_CASE("the stock table keeps measured widths and measures a header only when its width is absent") {
+    struct ColumnProbe : caliper_ui::test::Backend {
+        float width = 0;
+        int headers = 0;
+
+        float text_width(std::string_view, bool mono) const override {
+            CHECK_FALSE(mono);
+            return 12;
+        }
+        void table_setup_column(std::string_view, float value) override {
+            ++headers;
+            width = value;
+        }
+    };
+    auto view = panel_view("table", blueprint::Primitive::table);
+    view.data.table.columns = {"A"};
+    view.data.table.cells = {{"a cell wider than its header"}};
+    HeadlessUi ui;
+    caliper_host::BlueprintTextures textures;
+    ui.frame([&] {
+        auto input = caliper_host::stock_panel_input(view, ImRect(0, 0, 640, 200), {}, textures, false);
+        REQUIRE(input);
+        const auto* piece = caliper_host::find_library_ui_component("panel_table");
+        REQUIRE(piece);
+        caliper_ui::UiVm vm;
+        REQUIRE(vm.load(piece->ui_source));
+        ColumnProbe columns;
+        auto& props = input->frame.props;
+        const auto measured = props.at("widths").at(0).get<float>();
+        REQUIRE(vm.frame(input->frame, columns).error.ok());
+        REQUIRE(columns.headers == 1);
+        CHECK(columns.width == measured);
+        props.erase("widths");
+        REQUIRE(vm.frame(input->frame, columns).error.ok());
+        REQUIRE(columns.headers == 2);
+        // panel_table uses the regular header width and one rounded sum.
+        CHECK(columns.width == std::round(12.0f * 1.25f + 28.0f));
+        CHECK(columns.width < measured);
+    });
 }
 
 TEST_SUITE("gpu") {

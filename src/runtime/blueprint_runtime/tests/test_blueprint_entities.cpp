@@ -5,7 +5,7 @@
 // points, from resolved arrays given by hand, into the scene view that the panel owns on the
 // offscreen canvas's device. The tests check what the entities build, that the wide flat box
 // fills the panel's width, that a pick at the pixel of a known cell gives its row and column,
-// and that the starting camera of view_camera and of a saved view applies.
+// and that the starting camera of the panel options applies.
 // CALIPER_BLUEPRINT_TEST_DUMP=<folder> keeps each picture.
 #include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
@@ -198,6 +198,36 @@ bool colourful(uint32_t p) {
 
 }  // namespace
 
+TEST_CASE("entities: the default axis and box fit apply to a panel without scene options") {
+    blueprint::Panel panel;
+    auto scene = caliper_host::build_entity_scene(panel, {});
+    CHECK(scene.up == EntityScene::kDefaultUp);
+    CHECK(scene.up == "+z");
+    CHECK(EntityScene::kBoxFit);
+    panel.options.scene.up = "+y";
+    CHECK(caliper_host::build_entity_scene(panel, {}).up == "+y");
+}
+
+TEST_CASE("entities: a saved camera takes precedence over a camera path with the same name") {
+    using Form = caliper_scene::StartingCamera::Form;
+    blueprint::Panel panel;
+    panel.options.scene.view_camera = "side";
+    panel.options.views.push_back({"front", {0, 0, 0}, 1, 0, 0});
+    auto camera = caliper_host::blueprint_starting_camera(panel);
+    CHECK(camera.form == Form::Entity);
+    CHECK(camera.entity == "side");
+    panel.options.views.push_back({"side", {1, 2, 3}, 7, 40, 25});
+    camera = caliper_host::blueprint_starting_camera(panel);
+    REQUIRE(camera.form == Form::Orbit);
+    REQUIRE(camera.target);
+    CHECK(camera.target->x == 1);
+    CHECK(camera.target->y == 2);
+    CHECK(camera.target->z == 3);
+    CHECK(camera.distance == 7);
+    CHECK(camera.azimuth_deg == 40);
+    CHECK(camera.elevation_deg == 25);
+}
+
 TEST_CASE("entities: a surface with a hole, a line on the back wall and points build in their data box") {
     const blueprint::Blueprint s = parse(kBlueprint);
     const EntityScene scene = caliper_host::build_entity_scene(s.panels[0], world_data());
@@ -253,6 +283,22 @@ TEST_CASE("entities: a surface with a hole, a line on the back wall and points b
     CHECK((*lp->position)[0] == doctest::Approx(112.0));
     CHECK((*lp->position)[2] == doctest::Approx(2.0 * std::exp(-7 / 40.0) + 0.2).epsilon(1e-6));
     CHECK_FALSE(caliper_host::entity_pick_fields(scene, "blueprint/none", 0));
+}
+
+TEST_CASE("entities: labels and scale bar inherit scene view defaults until an explicit override") {
+    const auto panel = parse(kBlueprint).panels.at(0);
+    auto scene = panel.options.scene;
+    REQUIRE_FALSE(scene.labels.has_value());
+    REQUIRE_FALSE(scene.scale_bar.has_value());
+    const caliper_live_views::SceneRectOptions defaults;
+    auto options = caliper_host::blueprint_scene_options(scene);
+    CHECK(options.labels == defaults.labels);
+    CHECK(options.scale_bar == defaults.scale_bar);
+    scene.labels = !defaults.labels;
+    scene.scale_bar = !defaults.scale_bar;
+    options = caliper_host::blueprint_scene_options(scene);
+    CHECK(options.labels == *scene.labels);
+    CHECK(options.scale_bar == *scene.scale_bar);
 }
 
 TEST_CASE("entities: a wrong shape or a length that differs shows nothing for that entity") {

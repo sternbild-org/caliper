@@ -52,6 +52,7 @@
 #include "caliper/embed.h"
 #include "caliper/live_net.h"   // CALIPER_NET_BYE_NORMAL
 #include "caliper/live_views.h"
+#include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/live/live_scene.h"         // a scene view's facts
 #include "runtime/live/live_views_scene.h"
@@ -765,7 +766,7 @@ void pump_programs() {
     }
 }
 
-// The panel's starting camera from its options `view_camera` and `views`, as the app's blueprint runtime
+// The panel's starting camera from its camera option and its `views`, as the app's blueprint runtime
 // reads them (blueprint_entities.cpp, blueprint_starting_camera): an object is an orbit with the keys it
 // gives, a string names a saved view or else a camera entity, and anything else is the fit. A
 // camera that the checks of scenes.md refuse (not finite, a distance not above 0, an elevation
@@ -794,28 +795,29 @@ caliper_scene::StartingCamera page_starting_camera(const caliper_net::Json& scen
         num(*v, "azimuth", &s.azimuth_deg);
         num(*v, "elevation", &s.elevation_deg);
     } else if (v && v->is_string()) {
-        const std::string name = v->as_string();
+        // Adapt the page options to the app's saved views. The blueprint
+        // runtime decides whether the name denotes a view or a camera path.
+        caliper_builder::blueprint::Panel panel;
+        panel.options.scene.view_camera = v->as_string();
         const caliper_net::Json* views = scene.find("views");
+        // Preserve the page reader's 64-entry window for old configurations.
+        // A current blueprint admits at most blueprint::limits::kSavedViews.
         for (size_t i = 0; views && views->is_array() && i < views->size() && i < 64; ++i) {
-            const caliper_net::Json& sv = views->at(i);
-            const caliper_net::Json* n = sv.is_object() ? sv.find("name") : nullptr;
-            if (!n || !n->is_string() || n->as_string() != name) continue;
-            s.form = StartingCamera::Form::Orbit;
-            caliper_scene::Vec3 t{0, 0, 0};
-            vec3(sv.find("target"), &t);
-            s.target = t;
-            s.distance = 1.0;
-            s.azimuth_deg = 0.0;
-            s.elevation_deg = 0.0;
-            num(sv, "distance", &s.distance);
-            num(sv, "azimuth", &s.azimuth_deg);
-            num(sv, "elevation", &s.elevation_deg);
-            break;
+            const auto& entry = views->at(i);
+            const auto* name = entry.is_object() ? entry.find("name") : nullptr;
+            if (!name || !name->is_string()) continue;
+            auto& saved = panel.options.views.emplace_back();
+            saved.name = name->as_string();
+            caliper_scene::Vec3 target{};
+            if (vec3(entry.find("target"), &target)) saved.target = {target.x, target.y, target.z};
+            auto read = [&](const char* key, double& value) {
+                if (const auto* n = entry.find(key); n && n->is_number()) value = n->as_double();
+            };
+            read("distance", saved.distance);
+            read("azimuth", saved.azimuth);
+            read("elevation", saved.elevation);
         }
-        if (s.form != StartingCamera::Form::Orbit) {
-            s.form = StartingCamera::Form::Entity;
-            s.entity = name;
-        }
+        s = caliper_host::blueprint_starting_camera(panel);
     }
     if (!caliper_scene::validate_starting_camera(s, caliper_scene::Space::k3D)) return StartingCamera{};
     return s;
@@ -1068,7 +1070,7 @@ void start() {
         std::string err;
         if (!g.cfg.scene.empty() && !caliper_net::Json::parse(g.cfg.scene.data(), g.cfg.scene.size(), &scene, &err))
             return fail("caliperConfig.scene is not JSON: " + err);
-        std::string up = "+z";   // the panel's option up, +z as the app's blueprint runtime takes it
+        std::string up = caliper_host::EntityScene::kDefaultUp;
         if (scene.is_object()) {
             if (const caliper_net::Json* l = scene.find("labels"); l && l->is_bool()) g.page_options.labels = l->as_bool();
             if (const caliper_net::Json* b = scene.find("scale_bar"); b && b->is_bool()) g.page_options.scale_bar = b->as_bool();
@@ -1082,7 +1084,7 @@ void start() {
             return fail("the scene cannot start here: " + why);
         auto view = std::make_unique<caliper_live_views::SceneView>(*backend, table);
         if (!view->init(&why)) return fail("the scene view did not start: " + why);
-        view->set_box_fit(true);
+        view->set_box_fit(caliper_host::EntityScene::kBoxFit);
         // A 3-D scene with the panel's up axis and the panel's starting camera, as apply_entity_scene
         // describes it and BlueprintRuntime::entity_view starts it.
         caliper_net::wire::SceneView info;

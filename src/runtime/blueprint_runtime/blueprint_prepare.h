@@ -20,8 +20,10 @@
 //   - a table shows at most max_table_rows rows;
 //   - a text value or table cell is cut at max_cell_chars characters.
 #include <core/session/resolve.h>
+#include <core/session/panel_sampling.h>
 #include <core/blueprint/blueprint.h>
 
+#include "runtime/blueprint_runtime/piece_sources.h"
 #include "runtime/scene/camera.h"   // StartingCamera
 #include "runtime/interface_engine/ui_vm.h"
 
@@ -127,12 +129,7 @@ struct PreparedPoints {
 // views' categorical palette.
 uint32_t blueprint_class_color(int label);
 
-struct PreparedHistogram {
-    std::vector<double> counts;
-    double lo = 0.0, hi = 1.0;
-    double total = 0.0;              // values counted
-    size_t outside = 0;              // finite values outside the range
-};
+using PreparedHistogram = caliper_builder::PanelHistogram;
 
 struct PreparedTable {
     std::vector<std::string> columns;
@@ -153,6 +150,10 @@ struct PreparedText {
     nlohmann::json value_json;
 };
 
+// The tensor loader declares the names in dtype_name. Both the native
+// host and the page use this conversion for the raw Luau source.
+caliper_ui::UiRawDType map_builder_dtype(caliper_builder::DType dtype);
+
 struct PreparedUiRawSource {
     std::string source_id;
     std::uint64_t serial = 0;
@@ -162,14 +163,8 @@ struct PreparedUiRawSource {
     nlohmann::json table_rows;                 // array of row arrays for tabular slots
 };
 
-struct PreparedUi {
-    std::vector<caliper::BoundSource> bound_sources;
-    std::map<std::string, caliper_ui::UiSeriesData> series;
-    std::map<std::string, caliper_ui::UiTensorData> tensors;
-    std::map<std::string, caliper_ui::UiTableData> tables;
-    std::map<std::string, PreparedUiRawSource> raw_sources;
-    caliper_ui::UiAudioInfo audio;
-};
+// History supplies the resources when the frame receives these sources.
+using PreparedUi = PieceSources<PreparedUiRawSource>;
 
 // The ids of the first four colormaps of the format, as the live views number theirs, plus
 // greys. All sixteen names map to ids 0 to 15 (caliper_builder::blueprint::colormap_id).
@@ -274,7 +269,11 @@ struct EntityDraw {
 };
 
 struct EntityScene {
-    std::string up = "+z";                    // the panel's option up, else z up
+    // The height of a surface lies on z unless the panel chooses another axis.
+    static constexpr char kDefaultUp[] = "+z";
+    // The camera fits the data box because a separate scale applies to each axis.
+    static constexpr bool kBoxFit = true;
+    std::string up = kDefaultUp;
     bool walls = true;                        // the option axes: the back walls of the box with a grid
     EntityBox box;
     std::vector<EntityDraw> draws;            // in the panel's entity order

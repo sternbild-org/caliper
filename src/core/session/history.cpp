@@ -1245,7 +1245,7 @@ struct StepHistory::Impl {
         // The transport's speed applies when the blueprint opens or the option changes.
         std::optional<double> speed;
         for (const blueprint::Control& c : data->parts->front().blueprint.controls)
-            if (c.kind == blueprint::ControlKind::transport) speed = c.options.speed.value_or(10.0);
+            if (c.kind == blueprint::ControlKind::transport) speed = c.options.speed.value_or(CursorState{}.speed);
         // Steps a second, 0.1 to 1,000 (design/instrument-interface.md, the transport's `speed`); not the
         // playback factor of a wire CURSOR, which is 1/16 to 64.
         if (speed && speed != blueprint_speed) cursor.speed = std::clamp(*speed, 0.1, 1000.0);

@@ -57,6 +57,7 @@
 
 struct CaliperCore;   // the app's core, whose live views hold the live scenes
 namespace caliper_live_views {
+struct SceneRectOptions;
 struct DrawnLabel;   // live_views_scene.h
 }  // namespace caliper_live_views
 namespace caliper_gfx {
@@ -78,6 +79,10 @@ class WorkspacePieces;
 }
 
 namespace caliper_host {
+
+// The scene labels and scale bar use the scene view defaults unless the
+// blueprint overrides them. Both the live and entity panels use this rule.
+caliper_live_views::SceneRectOptions blueprint_scene_options(const caliper_builder::blueprint::SceneOptions& scene);
 
 namespace stroke { class Controller; }
 class PagePen;   // page_pen.h
@@ -292,6 +297,21 @@ struct BlueprintPanelView {
     const BlueprintLiveHost* instruments = nullptr;
     const BlueprintFrameInput* published = nullptr;
 };
+
+// The pinned panel_table script limits each table to 64 columns. The host
+// omits hidden columns from the row source to keep both indices aligned.
+inline constexpr int kStockTableColumns = 64;
+
+// A stock piece draws this frame before the panel view or its textures change.
+// Only stock plots with a selection use the host pointer and modifier state.
+struct StockPanelInput {
+    caliper_ui::UiFrameInput frame;
+    bool plot_selection = false;
+};
+
+std::optional<StockPanelInput> stock_panel_input(BlueprintPanelView& view, const ImRect& content,
+                                                const BlueprintLook& look, BlueprintTextures& textures, bool has_progress);
+void apply_panel_selection(BlueprintSelection& selection, const std::string& panel, const caliper_ui::UiCommandCall& command);
 
 // Draws one prepared panel into `rect` of the current window: the title
 // strip, then a free band `band` pixels tall, then the primitive or the

@@ -49,7 +49,11 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 ## Frozen Panel Primitives
 
-The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
+The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)). The series and histogram use linear axes unless the blueprint selects a log scale, and the session and the app read this default from `kPanelLogDefault` in `src/core/session/panel_data.h`. The heatmap example uses the grid dimensions of the stock image example, and each axis shows cell indices.
+
+Caliper App and `panel.data` use the same [sampling rules](../reference/limits.md) in `src/core/session/panel_sampling.h`. A heatmap uses a separate stride for each axis. An image uses the larger stride for both axes to keep its aspect ratio. A point plot uses one stride for all coordinates and attributes of a point.
+
+Each histogram bin includes its lower edge. The last bin also includes the upper edge of the range. The histogram excludes nonfinite values and reports a separate count of finite values outside the range.
 
 ## Scene Panel
 
@@ -88,6 +92,8 @@ An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In 
 
 In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md#events) describes the events. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum and the maximum of its arrays. It gives the values of an array of at most 4096 elements. It also gives the values of a longer array with one axis, up to the point limit of the command. The answer holds the programs of the panel too ([Caliper API](../agents/http-api.md#get-v0blueprint)).
 
+The app and the browser use the defaults for labels and the scale bar in `SceneRectOptions` from `live_views_scene.h`. Each explicit option overrides only its own default.
+
 ## Controls
 
 The array `control` holds the controls of the blueprint. A control acts on one target. A question mark identifies an optional key in a nested table.
@@ -117,6 +123,12 @@ The `bind` string has one of these forms:
 
 Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
+The component kit reads the names of the built-in pieces from their `piece.toml` manifests. The text after `control_` identifies the control kind, and the text after `panel_` identifies the panel primitive. The kit selects the newest version with a UI script.
+
+The stock scripts declare the properties that each control reads. The blueprint runtime supplies these properties through the functions in `src/runtime/blueprint_runtime/control_props.h`. The button and transport also carry the control ID for the runtime. The slider uses the unit interval and a linear scale when no bounds or scale apply. Its initial display value is the lower bound when no value exists. The transport uses the title width rule of the stock slider.
+
+The control scripts supply commands to the readers in `control_props.h`. A slider supplies its value and the state of the edit. The blueprint determines the target of the slider or button. The run state determines whether a click pauses or resumes the run. The transport supplies a cursor action or a positive speed.
+
 In the table, `…` stands for a name or an ID. Each kind also accepts the extension table `x`.
 
 <!-- BEGIN generated schemas controls -->
@@ -129,6 +141,8 @@ In the table, `…` stands for a name or an ID. Each kind also accepts the exten
 
 A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session publishes one `control` event for the final edit. The journal records the final value of a parameter. A slider value that only the session holds gets no journal entry.
 
+The transport uses `CursorState::speed` in `core/session/history.h` when the blueprint omits the speed. The speed menu in `control_transport` gives the same number of steps per second for a standalone control.
+
 ## Programs
 
 The array `program` holds at most 16 GPU programs. The script takes 16 programs for all instruments that the windows show, and a [shared program](../agents/gpu-programs.md#program-ids-in-the-script) counts one time. A program is WGSL source with a declaration of its inputs, its output and its limits. The keys are `id` (at most 55 characters), `title`, `wgsl` (at most 64 KiB), `entry`, `inputs` (at most 8, each `{var, source}` with a source `live:<name>`), `output`, `limits` (`time_ms`, `memory_mb` and `every`) and `workgroups`. The output `kind` is `geometry`, `pixels` or `tensor`. A geometry output names a scene `panel`, and optionally an `entity`, a `part` of `points` or `lines`, `max_count`, the `arrays` and a `style`. A pixels output has `width`, `height` and `format`. The validator checks the sandbox limits. For a geometry output, an unknown panel gives `blueprint.unknown_panel`. A known panel of the wrong kind gives `program.bad_target`. [GPU Programs](../agents/gpu-programs.md) describes the keys, the limits and what the script does with a program. A program that holds the key `piece` has another form, which the next section describes.
@@ -138,6 +152,16 @@ The array `program` holds at most 16 GPU programs. The script takes 16 programs 
 A program is either a one-pass program or an instance of a piece. An instance holds the keys `id`, `title`, `piece`, `bind`, `panel` and `params`. It holds none of the keys `wgsl`, `entry`, `inputs`, `output`, `limits` and `workgroups`, and a mix of the two forms is `program.form_mixed`. The key `piece` is a pin with `name`, `version`, `hash` and `from`. The key `from` is `library` (the default), `workspace` or `inline`. The key `bind` maps each input of the piece to `live:<tensor>` or to `program:<id>/<resource>`. The key `panel` names a scene panel, and a program of a piece that draws needs it. The key `params` gives each parameter a number or a binding reference, at most 16 names.
 
 The top-level array `piece` holds inline pieces. Each one has the keys of a `piece.toml` manifest. Its `files` table can hold WGSL under `common`, `derive` and `draw` and Luau under `ui`. Two inline pieces may not share a name and a version. The validator checks each inline piece on its own, and a program that pins an inline piece draws only when the piece is whole. A pin that names a piece that its source lacks, or a hash that differs, does not make the blueprint invalid. The blueprint opens, and the state of the program is `refused` with `piece.missing` or `piece.hash_mismatch`. [Pieces](../agents/pieces.md) describes the manifest, the halves, the hash and the commands.
+
+### Stock Panel Inputs
+
+The function `stock_panel_input` in `blueprint_runtime.cpp` declares the properties and source slots of the stock panel scripts. A script can also run without a blueprint. An unnamed series then uses `x` in the tooltip. The session uses `step` for an unbound sample index. A points host can supply depth bounds, but the script uses the source for depth. The runtime limits the columns to the capacity of `panel_table` to keep row and header indices equal.
+
+The function `apply_panel_selection` reads the commands from `panel_series` and `panel_points`. Each command gives a range or a rectangle in plot coordinates, or clears the selection of the current panel.
+
+The panel host in `ui_piece_frame.cpp` supplies the Shift key, hover, click and button states for both plots. The series and points scripts read those states on the same frame.
+
+The table uses the column widths from `stock_panel_input` when available. The runtime measures the small header and up to 200 rows of values. It rounds the cell padding separately. If a width is absent or invalid, `panel_table` uses the regular header font and rounds the sum once.
 
 ## Old Stage Tables
 

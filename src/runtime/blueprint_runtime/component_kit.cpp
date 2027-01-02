@@ -1,3 +1,4 @@
+// The component kit resolves the built-in library and manages its draw hosts.
 #include "runtime/blueprint_runtime/component_kit.h"
 
 #include <core/session/piece_library.h>
@@ -16,30 +17,6 @@
 namespace caliper_host {
 
 namespace blueprint = caliper_builder::blueprint;
-
-std::string_view panel_component_name(blueprint::Primitive primitive) {
-    switch (primitive) {
-        case blueprint::Primitive::series: return "panel_series";
-        case blueprint::Primitive::heatmap: return "panel_heatmap";
-        case blueprint::Primitive::points: return "panel_points";
-        case blueprint::Primitive::histogram: return "panel_histogram";
-        case blueprint::Primitive::table: return "panel_table";
-        case blueprint::Primitive::image: return "panel_image";
-        case blueprint::Primitive::text: return "panel_text";
-        case blueprint::Primitive::scene: return "panel_scene";
-        case blueprint::Primitive::ui: return "";
-    }
-    return "";
-}
-
-std::string_view control_component_name(blueprint::ControlKind kind) {
-    switch (kind) {
-        case blueprint::ControlKind::slider: return "control_slider";
-        case blueprint::ControlKind::button: return "control_button";
-        case blueprint::ControlKind::transport: return "control_transport";
-    }
-    return "";
-}
 
 namespace {
 
@@ -66,6 +43,33 @@ const std::map<ComponentKey, LibraryUiComponent>& builtin_ui_components() {
         return out;
     }();
     return kCache;
+}
+
+// Each view borrows the name of the newest cached manifest. The cache orders versions
+// from oldest to newest, and the frame thread needs no string allocation for a lookup.
+struct ComponentNames {
+    std::map<blueprint::Primitive, std::string_view> panels;
+    std::map<blueprint::ControlKind, std::string_view> controls;
+};
+
+const ComponentNames& component_names() {
+    static const ComponentNames names = [] {
+        ComponentNames result;
+        constexpr std::string_view panel = "panel_", control = "control_";
+        for (const auto& entry : builtin_ui_components()) {
+            const std::string_view name = entry.second.name;
+            if (name.substr(0, panel.size()) == panel) {
+                blueprint::Primitive kind;
+                if (blueprint::primitive_from_string(name.substr(panel.size()), kind) && kind != blueprint::Primitive::ui)
+                    result.panels[kind] = name;
+            } else if (name.substr(0, control.size()) == control) {
+                if (auto kind = blueprint::control_kind_from_name(name.substr(control.size())))
+                    result.controls[*kind] = name;
+            }
+        }
+        return result;
+    }();
+    return names;
 }
 
 struct ComponentHostEntry {
@@ -261,6 +265,18 @@ StrippedLuau strip_luau_comments_and_strings(std::string_view src) {
 }
 
 }  // namespace
+
+std::string_view panel_component_name(blueprint::Primitive primitive) {
+    const auto& panels = component_names().panels;
+    const auto it = panels.find(primitive);
+    return it == panels.end() ? std::string_view{} : it->second;
+}
+
+std::string_view control_component_name(blueprint::ControlKind kind) {
+    const auto& controls = component_names().controls;
+    const auto it = controls.find(kind);
+    return it == controls.end() ? std::string_view{} : it->second;
+}
 
 const LibraryUiComponent* find_library_ui_component(std::string_view name, std::optional<std::uint32_t> version) {
     const auto& cache = builtin_ui_components();

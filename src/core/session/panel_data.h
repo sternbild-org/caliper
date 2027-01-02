@@ -40,6 +40,9 @@
 
 namespace caliper_builder {
 
+// A linear axis keeps zero and negative samples unless the panel requests a log scale.
+inline constexpr bool kPanelLogDefault = false;
+
 // The clip description shared by panel.data and page.snapshot. The browser reads its samples
 // through the audio route.
 struct PanelAudioSource {
@@ -163,8 +166,7 @@ nlohmann::json viewer_programs(const blueprint::Blueprint& blueprint, const std:
                                std::string* digest);
 
 // The UI piece instance targeting a `ui` panel `panel_id`, or null when none
-// targets it: {"id", "title", "piece": {name, version, from, hash}, "state",
-// "error", "frame_ms", "params", "source"}. Checks the pin hash, foreign
+// targets it. The fields are in panel_feed.h. Checks the pin hash, foreign
 // blueprint review status, and [ui] + ui.luau presence before exposing source.
 nlohmann::json viewer_ui_piece(const blueprint::Blueprint& blueprint, const std::string& panel_id, const ViewerInputs& in,
                                std::string* digest);
