@@ -388,7 +388,7 @@ int install_setup_features(const SetupEnvironmentState& state,
         return 1;
     }
     if (state.uv_exe.empty()) {
-        err << "caliper: " << kUvNotFound;
+        err << "caliper: " << kUvNotFound << '\n';
         return 1;
     }
     if (feature_ids.empty()) {
@@ -487,7 +487,7 @@ int remove_setup_features(const SetupEnvironmentState& state,
         return 1;
     }
     if (state.uv_exe.empty()) {
-        err << "caliper: " << kUvNotFound;
+        err << "caliper: " << kUvNotFound << '\n';
         return 1;
     }
     if (feature_ids.empty()) {
