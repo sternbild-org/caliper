@@ -17,6 +17,8 @@ from .._machine_budget import CleanStop
 if TYPE_CHECKING:
     from ._backend import Backend
 
+# Local examples require no external service. Callers opt in to a remote lookup.
+DEFAULT_ALLOW_ONLINE = False
 _MISSING_DICTIONARY_LAYER = "dictionary has no layer {layer}"
 
 

@@ -32,6 +32,9 @@ The service publishes example tensors from index records. Graphs and output comp
 
 ## Backends and Dictionaries
 
+Caliper Py checks the imports of the `interp` extra in `pyproject.toml` before it loads the backend.
+Direct calls to the backend and `LiveFeatureIndex` use local examples by default.
+
 `caliper.interp.load_backend(model_ref, dictionary_ref=None, *, sae_id=None, device=None, dtype=None)` builds a staged `Backend` over `transformer-lens`, `circuit-tracer`, and `sae-lens`. The backend sets `TRANSFORMERLENS_ALLOW_MPS=1` only if the variable has no value in the environment. The default device for pretrained models is MPS when CUDA is unavailable and MPS is available. The small offline fixture defaults to CPU. `Backend` disables weight folding and centering so forward logits match reference model outputs.
 
 Two model paths share one uniform interface:
@@ -54,6 +57,10 @@ For each of up to 16 ranked windows, the service selects valid tokens at indices
 
 ## Attribution Graphs and Publication
 
+The tracer and the backend use the full feature budget of `trace.run` by default.
+A direct trace without an ID gets the first ID of a new tracer.
+Both graph paths report the same completeness fields. A trace with only logits reports zero for feature and edge counts and attribution scores.
+
 `Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default settings keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.8`, and `edge_threshold=0.98`. After each four batches of features, the tracer ranks the remaining features again (`update_interval=4`). The pruning defaults and the interval come from the attribution trace command in `registry/commands.toml`, and callers pass explicit values for another graph. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
 
 `Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group. The table lists the inputs of `attribution_graph@1`. The tensor `live:trace.counts` supplies the input `graph_counts`. Each other tensor has the name of its input.
@@ -74,6 +81,9 @@ The graph allocates space for `N` nodes and `E` edges. The `counts` tensor has s
 Graphs up to 512 nodes and 8,192 edges use `(512, 8192)` tensor capacities, and larger graphs up to 8,192 nodes and 262,144 edges use `(8192, 262144)`. Every publication binds to the current `caliper.watch()` lease. If the watched model changes mid-request, publication refuses atomically with `interpret.watch_changed` so viewers never observe mixed tensor groups.
 
 ## Steered Outputs and Patching
+
+The sweep and the backend use the same batch size by default.
+The sweep returns the measurements from the backend and a live binding in place of the grid tensor.
 
 `Output(backend, interventions)` evaluates clean versus steered next-token distributions and greedy continuations without mutating permanent replacement hooks. On a `ReplacementModel`, pure feature `clamp` and `scale` edits call `ReplacementModel.feature_intervention` directly. On a standalone `HookedTransformer` with an `SAE`, edits run in delta form (`x + (sae.decode(modified) - sae.decode(base))`) so zero-edit baselines match exact logits.
 
