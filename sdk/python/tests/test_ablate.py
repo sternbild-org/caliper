@@ -399,6 +399,31 @@ class _Transport:
         return 1
 
 
+def test_intervention_and_controls_report_the_same_metadata_limit():
+    from caliper import _controls_types
+    from caliper import _intervention_protocol as metadata
+
+    spec = {"op": "add", "point": "layer", "coefficient": 1,
+            "vector": [1 / 3] * metadata.MAX_VECTOR}
+    with pytest.raises(_ablate.InterventionError) as request:
+        _ablate.InterventionExecutor(None).validate(spec, resources=False)
+    with pytest.raises(ValueError) as controls:
+        _controls_types._check_controls_budget({"interventions": {"active": [spec]}})
+    assert str(request.value) == str(controls.value) == metadata.METADATA_LIMIT_ERROR
+
+
+@pytest.mark.parametrize("fields", [
+    {"op": "add"},
+    {"op": "add", "vector": [float("nan")], "coefficient": 1},
+    {"op": "add", "vector": [1.0], "coefficient": 1, "positions": [32]},
+    {"op": "scale", "feature": -1, "multiplier": 1},
+    {"op": "patch"},
+], ids=["missing vector", "nonfinite vector", "position range", "feature range", "missing prompt"])
+def test_an_invalid_field_is_not_reported_as_a_size_limit(fields):
+    with pytest.raises(_ablate.InterventionError, match="^invalid intervention request$"):
+        _ablate.InterventionExecutor(None).validate({"point": "layer", **fields}, resources=False)
+
+
 def test_wire_control_intervene_and_controls_interventions():
     w = pytest.importorskip("caliper._wire")
     if not hasattr(w, "OP_INTERVENE"):

@@ -797,7 +797,8 @@ class InterventionExecutor:
                 and spec["until_step"] <= spec["from_step"]):
             raise InterventionError("until_step must exceed from_step", INTERVENE_BAD_RANGE)
         if not metadata.specification(spec):
-            raise InterventionError("intervention metadata exceeds the wire bounds")
+            raise InterventionError(metadata.METADATA_LIMIT_ERROR if metadata.valid_fields(spec)
+                                    else metadata.REQUEST_ERROR)
         if not resources:
             return spec
         if kind == "ablate":
@@ -850,7 +851,7 @@ class InterventionExecutor:
             if any(abs(v) > maximum for v in values):
                 raise InterventionError("intervention value exceeds the model dtype range")
         if not metadata.specification(spec):
-            raise InterventionError("canonical intervention metadata exceeds the wire bounds")
+            raise InterventionError("canonical " + metadata.METADATA_LIMIT_ERROR)
         return spec
 
     def _source_inputs(self, spec: dict) -> dict:
