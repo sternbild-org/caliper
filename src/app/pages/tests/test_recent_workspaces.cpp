@@ -306,8 +306,10 @@ TEST_CASE("landing screen: Projects lists the recent projects with OPEN and NOT 
     ui.press("recent:alpha", draw);
     ui.enter(draw);
     CHECK(f.opened == std::vector<std::string>{f.t.str("alpha")});
-    ui.press("recent:beta", draw);
-    ui.enter(draw);
+    // A double-click on a row opens it too.
+    float row[4];
+    REQUIRE(f.rect("recent:beta", row));
+    ui.double_click_center(row, draw);
     CHECK(f.opened == std::vector<std::string>{f.t.str("alpha"), f.t.str("beta")});
 }
 
