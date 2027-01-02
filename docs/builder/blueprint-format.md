@@ -51,6 +51,13 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
 
+Caliper App and `panel.data` use the same [sampling rules](../reference/limits.md) in `src/core/session/panel_sampling.h`.
+A heatmap uses a separate stride for each axis. An image uses the larger stride for both axes to keep its aspect ratio.
+A point plot uses one stride for all coordinates and attributes of a point.
+
+Each histogram bin includes its lower edge. The last bin also includes the upper edge of the range.
+The histogram excludes nonfinite values and reports a separate count of finite values outside the range.
+
 ## Scene Panel
 
 A panel with `primitive = "scene"` shows a live scene of the attached script. Its one slot, `scene`, is required. The slot holds `live:<scene name>`, the name that `catalog.list` gives for the scene, and not a source id. A scene panel with at least one [entity](scene-entities.md) needs no `scene` slot.
