@@ -41,6 +41,8 @@ class SchemaTables(unittest.TestCase):
     def test_saved_axes_and_layout_match_the_blueprint_bounds(self):
         defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]
         header = native_tables.source(ROOT, "src/core/blueprint/blueprint.h")
+        chars = int(re.search(r"^inline constexpr std::size_t kCatalogChars = (\d+);", header, re.M)[1])
+        self.assertEqual(defs["catalog_id"]["maxLength"], chars, "kCatalogChars")
         rank = int(re.search(r"^inline constexpr int kMaxRank = (\d+);", header, re.M)[1])
         # Positive axes count from zero. Negative axes count from the end.
         self.assertEqual((defs["axis"]["minimum"], defs["axis"]["maximum"]), (-rank, rank - 1), "kMaxRank")
@@ -48,15 +50,21 @@ class SchemaTables(unittest.TestCase):
         floor = int(re.search(r"^constexpr std::int64_t kMinCells = (\d+);", layout, re.M)[1])
         self.assertEqual(defs["layout_leaf"]["properties"]["min"]["items"]["minimum"], floor, "kMinCells")
 
-    def test_saved_transform_choices_match_the_blueprint_name_table(self):
+    def test_saved_choices_match_the_blueprint_name_tables(self):
         defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]
         ops = [defs[v["$ref"].split("/")[-1]]["properties"]["op"]["const"] for v in defs["transform"]["oneOf"]]
         header = native_tables.source(ROOT, "src/core/blueprint/blueprint.h")
-        self.assertCountEqual(ops, native_tables.members(header, "TransformOp"), "TransformOp")
         source = native_tables.source(ROOT, "src/core/blueprint/blueprint.cpp")
-        table = re.search(r"^constexpr Name kOps\[\] = \{(.*?)^\};", source, re.M | re.S)[1]
-        pairs = re.findall(r'\{"(\w+)",\s*static_cast<int>\(TransformOp::(\w+)\)\}', table)
-        self.assertCountEqual(pairs, [(op, op) for op in ops], "blueprint.cpp kOps")
+        _, panels = schemas.panel_records(defs)
+        directions = defs["layout_split"]["properties"]["split"]["enum"]
+        for name, enum, choices in (("kOps", "TransformOp", ops), ("kPrimitives", "Primitive", panels),
+                                    ("kSplits", "SplitDirection", directions)):
+            self.assertCountEqual(choices, native_tables.members(header, enum), enum)
+            table = re.search(rf"^constexpr Name {name}\[\] = \{{(.*?)^\}};", source, re.M | re.S)[1]
+            pairs = re.findall(rf'\{{"(\w+)",\s*static_cast<int>\({enum}::(\w+)\)\}}', table)
+            self.assertCountEqual(pairs, [(key, key) for key in choices], f"blueprint.cpp {name}")
+        control = native_tables.source(ROOT, "src/core/blueprint/control.h")
+        self.assertCountEqual(defs["control"]["properties"]["kind"]["enum"], native_tables.members(control, "ControlKind"))
 
     def test_the_annotation_row_names_no_panel_kind_that_the_validator_refuses(self):
         rows = {row[0]: row[2].split(", ") for row in schemas.read("panel-arrays", ROOT).rows}
