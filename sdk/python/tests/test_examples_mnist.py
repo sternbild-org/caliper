@@ -1,4 +1,6 @@
 import hashlib
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -6,6 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 from _platform import has_cuda_slots
+
+
+_DEMO = Path(__file__).resolve().parents[3] / "examples/mnist"
 
 
 _BLOCK_TRANSFORMER_LENS = """
@@ -40,6 +45,52 @@ assert "caliper.interp" not in sys.modules
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert "usage:" in out.stdout.lower()
+
+
+def test_download_hints_name_the_python_command():
+    from caliper.examples import mnist
+
+    parser = mnist.build_parser()
+    instrument = (_DEMO / "mnist.cpp").read_text()
+    trainer = (_DEMO / "train.cpp").read_text()
+    assert f'\\n{parser.prog}"' in instrument, "mnist.cpp must name build_parser().prog"
+    command = re.search(r"Run '([^']+)'", trainer)
+    assert command and command[1].startswith(parser.prog + " "), "train.cpp must name build_parser().prog"
+    parser.parse_args(command[1].removeprefix(parser.prog).split())
+
+
+def test_trainer_recognizes_a_renderer_start_refusal():
+    renderer = (_DEMO.parents[1] / "src/runtime/renderer/renderer_factory.cpp").read_text()
+    refusal = renderer.split("std::string renderer_start_refusal(", 1)[1].split("\n}", 1)[0]
+    trainer = (_DEMO / "train.cpp").read_text()
+    check = trainer.split("bool is_no_gpu_error(", 1)[1].split("\n}", 1)[0]
+    phrases = re.findall(r'err\.find\("([^"]+)"\)', check)
+    words = re.findall(r'"([^"]+)"', refusal)
+    assert any(phrase in text for phrase in phrases for text in words), (
+        "train.cpp must recognize the refusal from renderer_start_refusal in renderer_factory.cpp"
+    )
+
+
+def test_common_trainer_options_have_help_and_a_parser():
+    from caliper.examples import mnist
+
+    help_text = mnist.build_parser().format_help()
+    options = set(re.findall(r"^  (--[\w-]+)", help_text, re.MULTILINE))
+    trainer = (_DEMO / "train.cpp").read_text()
+    usage = set(re.findall(r'"  (--[\w-]+) +', trainer))
+    accepted = set(re.findall(r'a == "(--[\w-]+)"', trainer))
+    assert options and options <= usage, f"train.cpp help lacks {options - usage} from build_parser()"
+    assert options <= accepted, f"train.cpp parser lacks {options - accepted} from build_parser()"
+
+
+def test_step_refusal_matches_the_native_trainer(capsys):
+    from caliper.examples import mnist
+
+    trainer = (_DEMO / "train.cpp").read_text()
+    refusal = re.search(r'error: (--steps must be >= (\d+))\\n', trainer)
+    assert refusal, "train.cpp must declare the step refusal"
+    assert mnist.main(["--steps", str(int(refusal[2]) - 1)]) == 2
+    assert capsys.readouterr().err.strip() == refusal[1], "Use the step refusal in train.cpp"
 
 
 def test_robustness_is_repeatable_for_a_seed_and_a_step_and_names_its_draws():
@@ -103,7 +154,7 @@ def test_the_kept_transform_follows_the_update_rule_of_the_reference_attack():
     assert mnist.kept_transform(loss, correct).tolist() == [1, 1, 2]
 
 
-def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
+def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch, capsys):
     import torch
 
     import caliper
@@ -147,6 +198,15 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
         monkeypatch.setattr(caliper, name, lambda *_args, **_kwargs: None)
 
     assert mnist.main(["--mode", "none", "--steps", "1", "--device", "cpu"]) == 0
+    banner = capsys.readouterr().out.splitlines()[0]
+    trainer = (_DEMO / "train.cpp").read_text()
+    fields = re.search(r'<< "([^"]+)" << device_label << "([^"]+)" << TORCH_VERSION << "([^"]+)"', trainer)
+    assert fields, "train.cpp must declare the startup fields"
+    prefix = f"{fields[1]}cpu{fields[2]}{torch.__version__}"
+    assert banner == f"{prefix}{fields[3]}none", "Use the startup fields from train.cpp"
+    notebook = json.loads((_DEMO / "train.ipynb").read_text())
+    source = "".join(line for cell in notebook["cells"] if cell["cell_type"] == "code" for line in cell["source"])
+    assert f'{fields[1]}{{device}}{fields[2]}{{torch.__version__}}' in source, "Use the device and Torch fields from train.cpp"
     trained = {}
     model.conv1.register_forward_hook(lambda _mod, _inp, out: trained.update(act=out[0].relu()))
     model.fc1.register_forward_hook(lambda _mod, _inp, out: trained.update(embedding=out.relu() @ projection))

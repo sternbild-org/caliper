@@ -304,6 +304,8 @@ The program accepts no link as an argument, because each user of the computer ca
 
 `--mode window` opens a native macOS window through AppKit, while `--mode offscreen` renders without a window on macOS and Windows. Pass `--hidden` or set `CALIPER_TEST_NO_WINDOW=1` (or `CALIPER_HIDDEN=1`) to run `--mode window` with no visible window. When `CALIPER_RUN_DIR` and `CALIPER_RUN_LINK_FILE` are set, `mnist_train` defaults to `--mode none`, and `Session::serve()` writes the stream link file atomically. The program then prints no link.
 
+The Python and C++ trainers print the device, the Torch version and the mode at startup. Both refuse a `--steps` value below 1 with exit code 2. Use `--help` for the modes and options of each trainer. In `--mode offscreen`, the C++ trainer returns exit code 77 when the renderer cannot start.
+
 ### Notebook
 
 Open `examples/mnist/train.ipynb` in JupyterLab after you install the `caliper[notebook]` extra from [Installation](../introduction/installation.md). The notebook places six live `caliper.widget` views beside `caliper.controls()`. That control bar displays run state, Pause, Resume, and Step buttons, and a live learning-rate slider while the notebook runs.
