@@ -1,4 +1,6 @@
 #include "runtime/instrument_host/platform/loader.h"
+#include "protocol/base/process_info.h"
+#include <atomic>
 #include <cstring>
 #include <vector>
 #include <windows.h>
@@ -95,10 +97,11 @@ static std::wstring full_win_path(const fs::path& p) {
     return out;
 }
 
-// Writes `body` to `tmp`, flushes it, and atomically replaces `stamp` with it.
-// Removes `tmp` on failure.
-bool write_and_replace_stamp(const fs::path& tmp, const fs::path& stamp,
-                             const std::string& body) {
+bool write_and_replace_stamp(const fs::path& stamp, const std::string& body) {
+    static std::atomic<unsigned> counter{0};
+    fs::path tmp = stamp;
+    tmp += "." + std::to_string(caliper::platform::process_id()) + "." +
+           std::to_string(counter.fetch_add(1)) + ".tmp";
     const std::wstring tmp_w = tmp.wstring();
     const std::wstring stamp_w = stamp.wstring();
     // Open with DELETE so the handle can rename itself in place without a

@@ -13,6 +13,7 @@
 #include "core/platform/file_time.h"
 #include "core/session/checkpoint_files.h"
 #include "protocol/platform/process.h"
+#include "protocol/platform/whole_file.h"
 
 namespace caliper_builder::session_detail {
 
@@ -86,24 +87,13 @@ Error write_file_atomic(const std::string& path, const std::string& text,
     if (touches_protected_file(temp.u8string()))
         return Error(caliper_codes::kSessionProtectedFile,
                      "The file is, or leads to, a protected settings file, so it was not written.", path);
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out) return Error(caliper_codes::kSessionIo, "The file could not be written.", path);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.flush();
-        if (!out) {
-            out.close();
-            fs::remove(temp, ec);
-            return Error(caliper_codes::kSessionIo, "The file could not be written.", path);
-        }
-    }
+    caliper::WholeFile file(target, text, temp);
+    if (file.state() != caliper::WholeFile::State::ready)
+        return Error(caliper_codes::kSessionIo, "The file could not be written.", path);
     if (auto error = sync_checkpoint_file(temp, path)) return error;
     if (before_rename) before_rename();
-    publish_checkpoint(temp, target, ec);
-    if (ec) {
-        fs::remove(temp, ec);
+    if (file.publish(publish_checkpoint))
         return Error(caliper_codes::kSessionIo, "The file could not be put in place.", path);
-    }
     return {};
 }
 

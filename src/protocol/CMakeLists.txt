@@ -19,6 +19,7 @@ if(BUILD_TESTS)
     target_include_directories(caliper_machine_budget_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
     if(UNIX)
         caliper_module_tests(system KEEP_MAC SOURCES platform/tests/test_physical_ram_posix.cpp
+            platform/tests/test_whole_file.cpp
             LIBS caliper_system)
         target_include_directories(caliper_system_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
     endif()
