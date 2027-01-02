@@ -6,7 +6,6 @@ from pathlib import Path
 
 from tools.package import package_linux
 
-
 ROOT = Path(__file__).resolve().parents[3]
 
 
