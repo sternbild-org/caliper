@@ -4,11 +4,13 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="$(cd "${1:?expected a CMake build directory}" && pwd)"
-PKG="$BUILD/py/caliper"
+# CMake records wheel.packages from pyproject.toml at configure time.
+IFS= read -r source_dir < "$BUILD/python-package.txt"
+cd "$ROOT/$source_dir"
+PKG="$BUILD/py/${PWD##*/}"
 rm -rf "$PKG"
 cmake --install "$BUILD" --prefix "$BUILD/py" --component python
 
-cd "$ROOT/sdk/python/caliper"
 ln -s "$PWD/_web" "$PKG/_web"
 find . -path ./_web -prune -o -type f \( -name '*.py' -o -name '*.json' \) -print |
 while IFS= read -r file; do
