@@ -198,6 +198,36 @@ bool colourful(uint32_t p) {
 
 }  // namespace
 
+TEST_CASE("entities: the default axis and box fit apply to a panel without scene options") {
+    blueprint::Panel panel;
+    auto scene = caliper_host::build_entity_scene(panel, {});
+    CHECK(scene.up == EntityScene::kDefaultUp);
+    CHECK(scene.up == "+z");
+    CHECK(EntityScene::kBoxFit);
+    panel.options.scene.up = "+y";
+    CHECK(caliper_host::build_entity_scene(panel, {}).up == "+y");
+}
+
+TEST_CASE("entities: a saved view takes precedence over a camera path with the same name") {
+    using Form = caliper_scene::StartingCamera::Form;
+    blueprint::Panel panel;
+    panel.options.scene.view_camera = "side";
+    panel.options.views.push_back({"front", {0, 0, 0}, 1, 0, 0});
+    auto camera = caliper_host::blueprint_starting_camera(panel);
+    CHECK(camera.form == Form::Entity);
+    CHECK(camera.entity == "side");
+    panel.options.views.push_back({"side", {1, 2, 3}, 7, 40, 25});
+    camera = caliper_host::blueprint_starting_camera(panel);
+    REQUIRE(camera.form == Form::Orbit);
+    REQUIRE(camera.target);
+    CHECK(camera.target->x == 1);
+    CHECK(camera.target->y == 2);
+    CHECK(camera.target->z == 3);
+    CHECK(camera.distance == 7);
+    CHECK(camera.azimuth_deg == 40);
+    CHECK(camera.elevation_deg == 25);
+}
+
 TEST_CASE("entities: a surface with a hole, a line on the back wall and points build in their data box") {
     const blueprint::Blueprint s = parse(kBlueprint);
     const EntityScene scene = caliper_host::build_entity_scene(s.panels[0], world_data());

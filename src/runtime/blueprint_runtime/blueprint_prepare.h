@@ -274,7 +274,11 @@ struct EntityDraw {
 };
 
 struct EntityScene {
-    std::string up = "+z";                    // the panel's option up, else z up
+    // The height of a surface lies on z unless the panel chooses another axis.
+    static constexpr char kDefaultUp[] = "+z";
+    // The camera fits the data box because a separate scale applies to each axis.
+    static constexpr bool kBoxFit = true;
+    std::string up = kDefaultUp;
     bool walls = true;                        // the option axes: the back walls of the box with a grid
     EntityBox box;
     std::vector<EntityDraw> draws;            // in the panel's entity order

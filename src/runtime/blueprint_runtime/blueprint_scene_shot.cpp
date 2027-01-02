@@ -40,7 +40,7 @@ SceneShot draw_entity_scene(const BlueprintRuntime::SceneLayer& open,
         shot.error = SceneShotError::setup;
         return shot;
     }
-    view.set_box_fit(true);
+    view.set_box_fit(EntityScene::kBoxFit);
     view.set_starting(blueprint_starting_camera(panel));
     std::vector<std::string> drawn;
     const EntityScene scene = build_entity_scene(panel, data);

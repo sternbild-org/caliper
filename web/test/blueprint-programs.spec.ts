@@ -382,6 +382,19 @@ test('a panel view_camera starts the scene camera with its angles, target and di
   expect(orbit[5]).toBeCloseTo(25 * deg, 9);
 });
 
+test('the panel resolves the name of a saved camera before a camera path', async ({ page }) => {
+  await openRecorded(page, (blueprint) => {
+    const panel = blueprint.panel.find((p: Json) => p.id === 'digits');
+    panel.options.view_camera = 'side';
+    panel.options.views = [
+      { name: 'front', target: [0, 0, 0], distance: 1, azimuth: 0, elevation: 0 },
+      { name: 'side', target: [1, 2, 3], distance: 7, azimuth: 40, elevation: 25 },
+    ];
+  });
+  await expect.poll(async () => (await facts(page)).panels?.digits?.sceneOrbit)
+    .toEqual([1, 2, 3, 7, expect.any(Number), expect.any(Number)]);
+});
+
 test('removing the last program clears its draw and resources on the shared canvas', async ({ page }) => {
   const { fixture } = await openRecorded(page);
   const { blueprint, resources } = fixture;
