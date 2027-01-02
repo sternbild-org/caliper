@@ -1,17 +1,17 @@
 # Library Piece Addition
 
-A library piece defines a reusable unit of programmable graphics with one manifest and up to three WGSL files. Standalone library pieces require no C++ edits because the build embeds piece folders automatically. See [Graphics and Pieces](graphics-and-pieces.md) for the piece runtime and [Piece Format Reference](../reference/piece-format.md) for the complete schema.
+A library piece defines a reusable unit with one manifest, up to three WGSL files, and an optional `ui.luau` file. Standalone library pieces require no C++ edits because the build embeds piece folders automatically. See [Graphics and Pieces](graphics-and-pieces.md) for the piece runtime and [Piece Format Reference](../reference/piece-format.md) for the complete schema.
 
 ## Standalone Piece Layout
 
-Place a new version 1 library piece inside `src/compute/programs/library/pieces/<name>/1/`. The folder holds `piece.toml` and up to three shader files: `common.wgsl`, `derive.wgsl`, and `draw.wgsl`. Shared WGSL modules live under `src/compute/programs/library/lib/`, which provides `camera`, `colormap`, `easing`, and `pick`.
+Place a new version 1 library piece inside `src/compute/programs/library/pieces/<name>/1/`. The folder holds `piece.toml` and up to four source files: `common.wgsl`, `derive.wgsl`, `draw.wgsl`, and optional `ui.luau`. Shared WGSL modules live under `src/compute/programs/library/lib/`, which provides `camera`, `colormap`, `easing`, and `pick`.
 
-At configure time, `src/compute/programs/programs_text.cmake` runs `caliper_programs_text_source` with `CONFIGURE_DEPENDS` globs over `library/lib/` and `library/pieces/`. That function writes `caliper_programs_text.cpp`, which defines `draw_prelude()`, `lib_modules()`, `lib_module()`, and `library_files()`. Both the headless builder library and Caliper JS (`web/wasm/`) link that generated source, and every host reads one copy.
+At configure time, `src/compute/programs/programs_text.cmake` runs `caliper_programs_text_source` with `CONFIGURE_DEPENDS` globs over `library/lib/` and `library/pieces/`. That function writes `caliper_programs_text.cpp`, which defines `draw_prelude()`, `pick_region_source()`, `lib_modules()`, `lib_module()`, and `library_files()`. Both the headless builder library and Caliper JS (`web/wasm/`) link that generated source, and every host reads one copy.
 
 Follow these steps to add a standalone library piece:
 
 1. Create `src/compute/programs/library/pieces/<name>/1/piece.toml` with `version = 1` and valid manifest keys.
-2. Add `derive.wgsl`, `draw.wgsl`, or both, plus optional helper functions in `common.wgsl`.
+2. Add `derive.wgsl`, `draw.wgsl`, `ui.luau`, or a combination, plus optional helper functions in `common.wgsl`.
 3. Reconfigure and build the native target to embed the new folder through `programs_text.cmake`.
 4. Run `python3 tools/package/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
 5. Run the manifest, native GPU runtime, and browser parity test suites.
