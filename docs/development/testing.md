@@ -847,7 +847,7 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Package and Boundary Tests
 
-`tests/commands/tools/test_linux_package_upgrade.py` stages two Linux desktop packages with different wheels. The offline test runs both installers at one prefix with a substitute for uv. It compares the installed files with the second package and checks that user files remain. Other cases cover a linked command folder, an interrupted copy and runtime repair.
+`tests/commands/tools/test_linux_package_upgrade.py` stages two Linux desktop packages with different wheels. The offline test runs both installers at one prefix with a substitute for uv. It compares the installed files with the second package and checks that user files remain. Other cases cover a linked command folder, an interrupted copy and runtime repair. The test needs Linux because the installer uses options that only the GNU versions of `comm` and `mv` have.
 
 The [Mac package jobs](ci.md#mac-package-checks) run `tests/install/acceptance_packaged_install.py`. The required job checks the archives, wheel and installer against `SHA256SUMS`. It checks the Caliper C++ package and its consumers. It also tests repeated installation in a clean prefix, demo management, setup, live MNIST and uninstall.
 
