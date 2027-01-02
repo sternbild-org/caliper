@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "support/interface_engine/test_backend.h"
+
 using namespace caliper_host;
 using namespace blueprint_test;
 using caliper_builder::DType;
@@ -390,6 +392,36 @@ bind = { value = "w" })");
     const auto second = prep(bp, input);
     CHECK(first.ui.raw_sources.at("value").serial > 0);
     CHECK(second.ui.raw_sources.at("value").serial > first.ui.raw_sources.at("value").serial);
+}
+
+TEST_CASE("prepare: the Luau raw tensor fallback gives the name from the session loader") {
+    caliper_ui::UiVm vm;
+    REQUIRE(vm.load(R"(
+        return { draw = function(ctx: UiContext)
+            local tensor = sources.tensor("sample")
+            local props = assert(ctx.props)
+            assert(tensor ~= nil and tensor.dtype == props.expected, "raw tensor type mismatch")
+        end }
+    )"));
+    caliper_ui::test::Backend backend;
+    for (auto type : {DType::u8, DType::i8, DType::u16, DType::i16, DType::u32, DType::i32, DType::u64,
+                      DType::i64, DType::f16, DType::f32, DType::f64, DType::boolean}) {
+        const std::string name = caliper_builder::dtype_name(type);
+        CAPTURE(name);
+        DType decoded;
+        REQUIRE(caliper_builder::dtype_from_name(name, &decoded));
+        REQUIRE(decoded == type);
+        caliper_ui::UiFrameInput input;
+        input.props = {{"expected", name}};
+        auto& raw = input.raw_sources["sample"];
+        const std::uint8_t bytes[sizeof(double)]{};
+        raw.data = bytes;
+        raw.shape = {1};
+        raw.byte_len = caliper_builder::dtype_size(type);
+        raw.dtype = map_builder_dtype(decoded);
+        const auto result = vm.frame(input, backend);
+        CHECK_MESSAGE(result.error.ok(), result.error.message);
+    }
 }
 
 TEST_CASE("prepare: scalar history snapshots remain readable as UI series") {

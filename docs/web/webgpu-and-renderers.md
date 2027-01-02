@@ -70,6 +70,8 @@ The app and browser use `PieceSources` in `src/runtime/blueprint_runtime/piece_s
 
 The session gives the step with the source binding. A standalone host can supply a step on a raw tensor if the tensor has no binding. A binding without a step takes precedence over a step on the tensor.
 
+The session loader declares the raw tensor names in `dtype_name`. The browser reads them with `dtype_from_name`. Both hosts use `map_builder_dtype` in `blueprint_prepare.cpp` before a script reads a raw tensor with `sources.tensor`.
+
 ## Package Bundles and Builds
 
 Caliper JS supplies browser files in `sdk/python/caliper/_web/`. The documentation uses the replay bundle at `web/docs-embed/caliper-replay.js`.
