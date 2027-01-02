@@ -295,14 +295,24 @@ namespace {
 
 namespace stock = caliper_host::stock;
 
+enum class Probe { defaults, properties, commands };
+
 struct ControlBackend : caliper_ui::test::Backend {
+    bool activate = false;
+    std::vector<caliper_ui::UiCommandCall> commands;
+    bool button(std::string_view, float, float) override { return activate; }
+    bool item_deactivated_after_edit() const override { return activate; }
+    std::pair<int, bool> combo(std::string_view, int current, const std::vector<std::string>&) override {
+        return {activate ? 1 : current, activate};
+    }
+
     std::optional<stock::SliderValues> slider_values;
     float title_width = 0;
 
     std::pair<double, bool> slider_ex(std::string_view, double value, double lo, double hi,
                                       const caliper_ui::UiSliderOptions& options) override {
         slider_values = stock::SliderValues{lo, hi, value, options.logarithmic};
-        return {value, false};
+        return {activate ? hi : value, activate};
     }
 
     void text_within(std::string_view label, bool, bool, float width) override {
@@ -312,24 +322,27 @@ struct ControlBackend : caliper_ui::test::Backend {
 
 // Each pinned script can also run without the blueprint host. Observe the actual
 // reads of the script through a proxy, including optional properties when set.
-ControlBackend draw_stock(blueprint::ControlKind kind, json props, float width, bool check_keys) {
+ControlBackend draw_stock(blueprint::ControlKind kind, json props, float width, Probe probe) {
     const auto* piece = caliper_host::find_library_ui_component(caliper_host::control_component_name(kind));
     REQUIRE(piece);
     std::string source = piece->ui_source;
-    if (check_keys) {
+    if (probe == Probe::properties) {
         // The button and transport carry the host id without a script binding to it.
         if (kind != blueprint::ControlKind::slider) CHECK(props.erase("id") == 1);
         source = "local piece = (function()\n" + source + R"(
             end)()
-            return { draw = function(ctx)
-                local read = {}
-                local props = setmetatable({}, { __index = function(_, key)
-                    assert(ctx.props[key] ~= nil, "missing property " .. key)
+            return { draw = function(ctx: UiContext)
+                local original = assert(ctx.props)
+                local read: { [string]: boolean } = {}
+                local props: any = setmetatable({}, { __index = function(_: any, key: string): any
+                    assert(original[key] ~= nil, "missing property " .. key)
                     read[key] = true
-                    return ctx.props[key]
+                    return original[key]
                 end })
-                piece.draw({ width = ctx.width, height = ctx.height, props = props })
-                for key in pairs(ctx.props) do assert(read[key], "unused property " .. key) end
+                local input = table.clone(ctx)
+                input.props = props
+                piece.draw(input)
+                for key in pairs(original) do assert(read[key], "unused property " .. key) end
             end }
         )";
     }
@@ -340,8 +353,10 @@ ControlBackend draw_stock(blueprint::ControlKind kind, json props, float width, 
     input.height = 32;
     input.props = std::move(props);
     ControlBackend backend;
-    const auto result = vm.frame(input, backend);
+    backend.activate = probe == Probe::commands;
+    auto result = vm.frame(input, backend);
     REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+    backend.commands = std::move(result.commands);
     return backend;
 }
 
@@ -355,14 +370,14 @@ TEST_CASE("component kit: stock scripts read the properties of each control") {
     const auto slider = stock::slider_props(control, *control.title, "value", control.id, {}, false, "");
     const auto button = stock::button_props(control, "Start", "action", "start", "example", "");
     const auto transport = stock::transport_props(control, true, {}, true, true, false);
-    draw_stock(blueprint::ControlKind::slider, slider, 480, true);
-    draw_stock(blueprint::ControlKind::button, button, 480, true);
-    draw_stock(blueprint::ControlKind::transport, transport, 480, true);
+    draw_stock(blueprint::ControlKind::slider, slider, 480, Probe::properties);
+    draw_stock(blueprint::ControlKind::button, button, 480, Probe::properties);
+    draw_stock(blueprint::ControlKind::transport, transport, 480, Probe::properties);
 }
 
 TEST_CASE("component kit: an omitted slider property has the host default") {
     for (const auto& props : {json::object(), json{{"min", 3}}, json{{"min", -2}}}) {
-        const auto backend = draw_stock(blueprint::ControlKind::slider, props, 480, false);
+        const auto backend = draw_stock(blueprint::ControlKind::slider, props, 480, Probe::defaults);
         const auto expected = props.empty() ? stock::SliderValues{} : stock::SliderValues{props.at("min").get<double>()};
         REQUIRE(backend.slider_values);
         CHECK(backend.slider_values->min == expected.min);
@@ -375,10 +390,66 @@ TEST_CASE("component kit: an omitted slider property has the host default") {
 TEST_CASE("component kit: transport uses the stock slider title width in narrow and wide rows") {
     const json props = {{"title", "Control"}};
     for (const float width : {120.f, 480.f}) {
-        const auto slider = draw_stock(blueprint::ControlKind::slider, props, width, false);
-        const auto transport = draw_stock(blueprint::ControlKind::transport, props, width, false);
+        const auto slider = draw_stock(blueprint::ControlKind::slider, props, width, Probe::defaults);
+        const auto transport = draw_stock(blueprint::ControlKind::transport, props, width, Probe::defaults);
         REQUIRE(slider.title_width > 0);
         CHECK(transport.title_width == slider.title_width);
+    }
+}
+
+TEST_CASE("component kit: the transport reads each stock button and speed command") {
+    cb::CursorState cursor;
+    cursor.live = false;
+    const auto props = stock::transport_props({}, false, cursor, true, true, false);
+    const auto calls = draw_stock(blueprint::ControlKind::transport, props, 640, Probe::commands).commands;
+    using Action = stock::TransportAction;
+    std::vector<Action> actions;
+    std::vector<double> speeds;
+    for (const auto& call : calls) {
+        if (const auto action = stock::transport_action(call)) actions.push_back(*action);
+        else if (const auto speed = stock::transport_speed(call)) speeds.push_back(*speed);
+        else FAIL("Unknown transport command");
+    }
+    CHECK(actions == std::vector<Action>{Action::back, Action::play_hold, Action::forward, Action::live});
+    CHECK(speeds == std::vector<double>{1});
+}
+
+TEST_CASE("component kit: a slider supplies an edit and the host supplies its target") {
+    for (bool parameter : {true, false}) {
+        const auto props = stock::slider_props({}, "Gain", parameter ? "param" : "state", "gain", {}, false, "");
+        auto calls = draw_stock(blueprint::ControlKind::slider, props, 480, Probe::commands).commands;
+        REQUIRE(calls.size() == 1);
+        auto& call = calls.front();
+        const char* target = parameter ? "name" : "key";
+        CHECK(call.args.at(target) == "gain");
+        if (parameter) {
+            CHECK(call.args.at("changed") == true);
+            CHECK(call.args.at("committed") == true);
+        }
+        call.args[target] = "other";
+        const auto edit = stock::slider_edit(call, parameter);
+        REQUIRE(edit);
+        CHECK(edit->value == stock::SliderValues{}.max);
+        CHECK(edit->committed);
+        CHECK(edit->changed == parameter);
+        CHECK_FALSE(stock::slider_edit(call, !parameter));
+    }
+}
+
+TEST_CASE("component kit: a button cannot redirect its bound action or run operation") {
+    using Kind = blueprint::ControlTarget::Kind;
+    for (const std::string name : {"start", "pause", "resume"}) {
+        const bool action = name == "start";
+        const auto props = stock::button_props({}, "Control", action ? "action" : "run_pause", name, "example", "");
+        auto calls = draw_stock(blueprint::ControlKind::button, props, 480, Probe::commands).commands;
+        REQUIRE(calls.size() == 1);
+        auto& call = calls.front();
+        const char* field = action ? "name" : "op";
+        CHECK(call.args.at(field) == name);
+        call.args[field] = "other";
+        const blueprint::ControlTarget target{action ? Kind::action : Kind::run_pause, action ? name : ""};
+        CHECK(stock::button_args(call, target, name == "pause").at(field) == name);
+        CHECK(stock::button_args(call, {Kind::state, "other"}, false).is_null());
     }
 }
 

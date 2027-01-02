@@ -119,6 +119,8 @@ Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `tr
 
 The stock scripts declare the properties that each control reads. The host supplies these properties through the functions in `src/runtime/blueprint_runtime/control_props.h`. The button and transport also carry the control ID for the host. The slider uses the unit interval and a linear scale when no bounds or scale apply. Its initial display value is the lower bound when no value exists. The transport uses the title width rule of the stock slider.
 
+The control scripts supply commands to the readers in `control_props.h`. A slider supplies its value and the state of the edit. The blueprint determines the target of the slider or button. The run state determines whether a click pauses or resumes the run. The transport supplies a cursor action or a positive speed.
+
 In the table, `…` stands for a name or an ID. Each kind also accepts the extension table `x`.
 
 <!-- BEGIN generated schemas controls -->

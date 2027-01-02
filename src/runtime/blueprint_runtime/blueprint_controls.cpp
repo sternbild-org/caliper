@@ -296,16 +296,11 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     if (param) {
         bool changed = false;
         for (const caliper_ui::UiCommandCall& cmd : out.commands) {
-            if (cmd.name != "run.set_param" || !cmd.args.is_object()) continue;
-            if (!cmd.args.contains("value") || !cmd.args["value"].is_number()) continue;
-            const double v = cmd.args["value"].get<double>();
-            if (!std::isfinite(v)) continue;
+            const auto edit = stock::slider_edit(cmd, true);
+            if (!edit || (!edit->changed && !edit->committed)) continue;
             // Keep the live preview during a drag. The release records its final value once.
-            const bool commit = cmd.args.value("committed", false);
-            const bool moved = cmd.args.value("changed", true);
-            if (commit || moved)
-                changed |= submit(host, c, cmd.name, {{"name", t.name}, {"value", to_sent(edited(v, moved, commit))}},
-                                  !commit);
+            const auto value = to_sent(edited(edit->value, edit->changed, edit->committed));
+            changed |= submit(host, c, cmd.name, {{"name", t.name}, {"value", value}}, !edit->committed);
         }
         return changed;
     }
@@ -319,10 +314,7 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     }
     std::optional<double> committed_val;
     for (const caliper_ui::UiCommandCall& cmd : out.commands) {
-        if (cmd.name != "control.commit" || !cmd.args.is_object()) continue;
-        if (!cmd.args.contains("value") || !cmd.args["value"].is_number()) continue;
-        const double v = cmd.args["value"].get<double>();
-        if (std::isfinite(v)) committed_val = v;
+        if (const auto edit = stock::slider_edit(cmd, false)) committed_val = edit->value;
     }
     if (committed_val) {
         write(host, c, to_sent(edited(*committed_val, written_val.has_value(), true)), true);
@@ -371,16 +363,31 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
 
     bool acted = false;
     for (const caliper_ui::UiCommandCall& cmd : out.commands) {
-        if (cmd.name == "run.action" && t.kind == blueprint::ControlTarget::Kind::action) {
-            acted |= submit(host, c, cmd.name, {{"name", t.name}});
-        } else if (cmd.name == "run.pause" && t.kind == blueprint::ControlTarget::Kind::run_pause) {
-            acted |= submit(host, c, cmd.name, {{"op", pause ? "pause" : "resume"}});
-        }
+        auto args = stock::button_args(cmd, t, pause);
+        if (!args.is_null()) acted |= submit(host, c, cmd.name, std::move(args));
     }
     return acted;
 }
 
 }  // namespace
+
+std::optional<stock::SliderEdit> stock::slider_edit(const caliper_ui::UiCommandCall& call, bool parameter) {
+    if (call.name != (parameter ? "run.set_param" : "control.commit")) return std::nullopt;
+    const auto it = call.args.find("value");
+    if (it == call.args.end() || !it->is_number()) return std::nullopt;
+    const double value = it->get<double>();
+    if (!std::isfinite(value)) return std::nullopt;
+    if (!parameter) return SliderEdit{value, false, true};
+    return SliderEdit{value, call.args.value("changed", true), call.args.value("committed", false)};
+}
+
+nlohmann::json stock::button_args(const caliper_ui::UiCommandCall& call, const blueprint::ControlTarget& target,
+                                 bool pause) {
+    using Kind = blueprint::ControlTarget::Kind;
+    if (call.name == "run.action" && target.kind == Kind::action) return {{"name", target.name}};
+    if (call.name == "run.pause" && target.kind == Kind::run_pause) return {{"op", pause ? "pause" : "resume"}};
+    return nullptr;
+}
 
 nlohmann::json stock::slider_props(const blueprint::Control& c, const std::string& title,
                                     const std::string& bind_kind, const std::string& bind_name, SliderValues values,
