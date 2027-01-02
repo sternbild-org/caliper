@@ -42,6 +42,10 @@ Both travel on the stream as messages of the Caliper Net wire protocol version 3
 [](){#caliper.param}
 ### `param`
 
+Caliper Py declares the control defaults in `sdk/python/caliper/_controls_types.py`.
+The public calls and the control records use the same defaults.
+Caliper Py uses `None` for absent choices and help. Caliper C++ uses an empty list and an empty string.
+
 ::: caliper.param
     options:
       show_root_heading: false

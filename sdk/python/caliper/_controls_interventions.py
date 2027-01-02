@@ -13,6 +13,7 @@ from ._codes_gen import (
     INTERVENE_NO_CONTROLLER,
 )
 from ._controls_types import (
+    NO_RESOURCE,
     ERR_BAD_RANGE,
     ERR_NOT_SUPPORTED,
     ERR_UNKNOWN_POINT,
@@ -88,8 +89,8 @@ class Interventions:
             with self._ctl._outside_lock():
                 self.executor.invalidate_cache()
 
-    def configure(self, *, dictionary=None, tokenizer=None, dictionary_id=None,
-                  resource_guard=None, backend=None):
+    def configure(self, *, dictionary=NO_RESOURCE, tokenizer=NO_RESOURCE, dictionary_id=NO_RESOURCE,
+                  resource_guard=NO_RESOURCE, backend=NO_RESOURCE):
         """Bind resources and end prior interventions after validation succeeds."""
         with self._ctl.lock:
             if self._ctl._iv_model is not self:

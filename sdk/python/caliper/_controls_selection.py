@@ -13,6 +13,7 @@ from ._controls_types import (
     MAX_DETAIL_ITEMS,
     MAX_ITEM_SPACES,
     MAX_SELECTION,
+    NO_AXES,
     TEXT_MAX,
     _FIRST,
     _INT_EXACT,
@@ -262,7 +263,7 @@ def _axis_rows(axis: dict, positions) -> list:
             if isinstance(i, numbers.Integral) and 0 <= i < size]
 
 
-def _event_items(m: dict, detail: dict, axes=None):
+def _event_items(m: dict, detail: dict, axes=NO_AXES):
     spaces = set(m.values())
     if not detail:
         return [(s, [], False) for s in sorted(spaces)]
@@ -390,7 +391,7 @@ class _SelectionMixin:
                 out[k] = space
         return out
 
-    def _on_select(self, meta, axes=None) -> None:
+    def _on_select(self, meta, axes=NO_AXES) -> None:
         if not isinstance(meta, dict) or meta.get("type") != "select":
             return
         view, detail = meta.get("view"), meta.get("detail")

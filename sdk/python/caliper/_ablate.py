@@ -18,6 +18,7 @@ import weakref
 
 from . import _intervention_protocol as metadata
 from ._autorelease_mac import autorelease_scope
+from ._controls_types import NO_RESOURCE
 from ._machine_budget import CleanStop
 from ._codes_gen import (
     INTERVENE_BAD_RANGE,
@@ -675,8 +676,8 @@ class InterventionExecutor:
     def rows(self, indices):
         return rows(self.model, indices)
 
-    def configure(self, *, dictionary=None, tokenizer=None, dictionary_id=None,
-                  resource_guard=None, backend=None) -> None:
+    def configure(self, *, dictionary=NO_RESOURCE, tokenizer=NO_RESOURCE, dictionary_id=NO_RESOURCE,
+                  resource_guard=NO_RESOURCE, backend=NO_RESOURCE) -> None:
         if resource_guard is not None and not callable(getattr(resource_guard, "check", None)):
             raise InterventionError("resource_guard must provide check(stage, **kwargs)")
         if dictionary is None and dictionary_id is not None:
