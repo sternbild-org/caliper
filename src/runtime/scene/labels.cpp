@@ -5,7 +5,7 @@
 
 namespace caliper_scene {
 std::vector<LabelAnchor> project_labels(const SceneTree& tree, const ViewCamera& camera, uint32_t width,
-                                        uint32_t height) {
+                                        uint32_t height, float pixel_ratio) {
     std::vector<LabelAnchor> out;
     const CameraMatrices cm = camera_matrices(camera, tree, width, height);
     if (!cm.ok || width == 0 || height == 0) return out;
@@ -25,6 +25,14 @@ std::vector<LabelAnchor> project_labels(const SceneTree& tree, const ViewCamera&
             const uint64_t step = n > kMaxLabelsPerBatch ? (n + kMaxLabelsPerBatch - 1) / kMaxLabelsPerBatch : 1;
             const Mat4 m = overlay ? cm.pixel_to_clip * tree.pixel_local(e) : cm.proj * cm.view * tree.world(e);
             const uint32_t comps = pos->format == caliper_gfx::VertexFormat::F32x3 ? 3 : 2;
+            const BatchArray* radii = b->array(Role::Radii);
+            const float diameter = b->size_px > 0 ? b->size_px : default_point_size(n);
+            float radius_scale = 0;
+            if (radii && radii->cpu) {
+                const Mat4 vm = overlay ? tree.pixel_local(e) : cm.view * tree.world(e);
+                const double fx = overlay ? tree.camera(pcam)->fx : 0;
+                radius_scale = float(point_radius_scale(vm, int(comps), overlay, fx));
+            }
             for (uint64_t k = 0; k < n; k += step) {
                 std::string text;
                 if (b->labels.size() == n) text = b->labels[k];
@@ -52,6 +60,17 @@ std::vector<LabelAnchor> project_labels(const SceneTree& tree, const ViewCamera&
                 a.y = float((1 - y) * 0.5 * height);
                 a.depth = overlay ? 0.0f : float(length(transform_point(tree.world(e), local) - cm.eye));
                 a.text = std::move(text);
+                if (p == Primitive::Points && !radii) {
+                    a.radius_x = a.radius_y = 0.5f * diameter * pixel_ratio;
+                } else if (radii && radii->cpu) {
+                    float radius;
+                    const auto* data = static_cast<const uint8_t*>(radii->cpu);
+                    std::memcpy(&radius, data + (radii->count == 1 ? 0 : k * radii->stride), sizeof radius);
+                    // points/1/draw.wgsl projects scene radii with a minimum diameter of one pixel.
+                    const float r = radius * radius_scale;
+                    a.radius_x = 0.5f * std::max(1.0f, r * float(std::fabs(cm.proj.at(0, 0))) * width / float(h[3]));
+                    a.radius_y = 0.5f * std::max(1.0f, r * float(std::fabs(cm.proj.at(1, 1))) * height / float(h[3]));
+                }
                 out.push_back(std::move(a));
             }
         }

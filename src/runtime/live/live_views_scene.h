@@ -10,6 +10,7 @@
 
 #include "compute/gfx/gfx.h"
 #include "runtime/live/live_panel_store.h"
+#include "runtime/live/scene_overlays.h"
 #include "runtime/scene/camera.h"   // StartingCamera, the option view_camera
 
 #include <functional>
@@ -175,6 +176,7 @@ struct SceneRectState {
     float rect[4] = {0, 0, 0, 0};   // where the rectangle was drawn last: x, y, width, height in points
     // The labels drawn at the last draw, for a test that compares them as text apart from the picture.
     std::vector<DrawnLabel> labels;
+    PointLabelPositions label_positions;
     // Local program hover state. It owns no GPU object and never enters the selection sink.
     std::shared_ptr<SceneProgramHover> program_hover;
 };
