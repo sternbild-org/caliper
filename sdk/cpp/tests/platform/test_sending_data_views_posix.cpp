@@ -8,11 +8,14 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -299,6 +302,36 @@ TEST_CASE("multi-source offer and VIEW_REQUEST switch sources, indices, and mosa
 
     viewer.close();
     sess.close();
+}
+
+TEST_CASE("image pooling uses the nearest even channel byte from caliper._dataview.apply") {
+    std::ifstream file(std::string(CALIPER_WIRE_FIXTURES_DIR) + "/image_pool.txt");
+    REQUIRE(file.good());
+    // Four RGBA pixels, then the single pixel from the Caliper Py view.
+    const std::vector<uint8_t> rgba((std::istream_iterator<unsigned>(file)), std::istream_iterator<unsigned>());
+    REQUIRE(rgba.size() == 20);
+
+    Run sess;
+    caliper::ServeOptions server;
+    server.port = 0;
+    sess.serve(server);
+    caliper::ShowOptions opts;
+    opts.data_view_json = R"({"budget":{"max_extent":1}})";
+    REQUIRE(sess.show(caliper::TensorView::from_cpu(rgba.data(), caliper::DType::U8, {2, 2, 4}), "tile", opts));
+
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+    wire::Subscribe sub;
+    sub.sub = 1;
+    sub.request_id = 1;
+    sub.view = "tile";
+    REQUIRE(viewer.send(sub));
+    wire::Snapshot snap;
+    std::shared_ptr<const caliper_net::Bytes> raw;
+    REQUIRE(viewer.wait_for<wire::Snapshot>(&snap, [&](const wire::Snapshot& s) { return s.sub == sub.sub; }, &raw));
+    REQUIRE(snap.data.shape == std::vector<int64_t>{1, 1, 4});
+    REQUIRE(snap.data.size == 4);
+    CHECK(std::equal(rgba.begin() + 16, rgba.end(), snap.data.data));
 }
 
 TEST_CASE("regression: non-square HWC/CHW images, range slice data_view, and 4-D image batch") {

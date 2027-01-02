@@ -4,6 +4,7 @@
 // state writes, and formats diagnostic JSON for Module["caliperStats"]["ui"].
 #pragma once
 
+#include "web_input.h"
 #include "runtime/live/ui_scene_host.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_panel_host.h"
@@ -29,6 +30,13 @@ bool parse_ui_audio(const char* audio_json, caliper_ui::UiAudioInfo* out);
 
 // Sends published actions to Module.onUiAudio for the panel.
 void emit_ui_audio(const std::string& panel, const std::vector<caliper_ui::UiAudioAction>& actions);
+
+// Common fields of the session and standalone frame reports. The displayed
+// widgets can belong to a held frame. The session gives its CSS scale and
+// the standalone host keeps draw coordinates with the default UnitSize.
+nlohmann::json ui_frame_stats(const caliper_ui::UiPanelDrawOutput* out, const caliper_ui::UiPanelDrawOutput* displayed,
+                              const caliper_ui::UiDiagnostic& diag, const char* state, std::uint64_t frames,
+                              std::size_t commands, UnitSize unit);
 
 class WebUiPieceController {
 public:

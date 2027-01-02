@@ -44,6 +44,8 @@ A data view is a dict in which every field is optional:
 | `tile` | `"<dim>"` | Heatmaps only: lays out a kept dimension as a mosaic of cells |
 | `budget` | `{"max_extent": n, "pool": op, "max_points": n}` | The largest heatmap or image extent (default 512, at most 4096), how a heatmap is pooled to meet it (`"mean"`, `"max"` or `"min"`, and an image always by mean), and the largest number of points (default 100,000, at most 1,000,000) |
 
+When an image exceeds the view budget, each output channel uses the mean of its input bytes. A mean halfway between two bytes rounds to the even byte.
+
 Indices count from 0, and a negative index counts from the end, as in Python. A field that a request names replaces the field of the default as a whole. `budget` is the exception, because its keys are taken one by one. Thus `{}` is the default and `{"index": {}}` is the default without its indexing.
 
 The remaining dimensions must fit the live view: two for a heatmap (three with `tile`) or an image, one for points (the point dimension), and any number for a histogram. A budget value under 1 is refused, and a value over the limit is taken as the limit.
