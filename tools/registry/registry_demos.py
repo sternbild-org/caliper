@@ -456,8 +456,6 @@ def check_demos_copies(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         names.update(profile["tensors"].values())
         names.update(profile["raw_files"])
         names.add(profile["class_prefix"] + profile["history_suffix"])
-        # The embedding key in the model output is distinct from the view name.
-        names.update(value for key, value in profile["views"].items() if key != "embedding")
         for file in ("sdk/python/caliper/examples/mnist.py", "tools/bench/bench_load.py"):
             tree = ast.parse((root / file).read_text(encoding="utf-8"))
             for value in names & {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)}:
@@ -790,9 +788,8 @@ def render_demos_python(data: Mapping[str, Any]) -> str:
         ])
         for key, value in (params["defaults"] | params["python"]).items():
             lines.append(f"MNIST_{key.upper()} = {value!r}")
-        for group, kind in (("views", "VIEW"), ("tensors", "TENSOR")):
-            for key, value in params[group].items():
-                lines.append(f"MNIST_{key.upper()}_{kind} = {value!r}")
+        for key, value in params["tensors"].items():
+            lines.append(f"MNIST_{key.upper()}_TENSOR = {value!r}")
         prefix = params["class_prefix"]
         for name in params["class_views"]:
             lines.append(f"MNIST_CLASS_{name.upper()} = {prefix + name!r}")

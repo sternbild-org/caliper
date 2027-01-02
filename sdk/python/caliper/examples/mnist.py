@@ -427,12 +427,12 @@ def train(
 
     # A callable source gives the present state, thus a paused or finished run shows its own step.
     # --8<-- [start:offers]
-    caliper.offer(_demo.MNIST_FILTERS_VIEW, lambda: model.conv1.weight.squeeze(1),
+    caliper.offer("conv1.filters", lambda: model.conv1.weight.squeeze(1),
                   dims=("filter", "height", "width"), data_view={"tile": "filter"}, cmap="rdbu")
-    caliper.offer(_demo.MNIST_WEIGHTS_VIEW, lambda: model.fc1.weight, "histogram", dims=("unit", "input"))
-    caliper.offer(_demo.MNIST_ACTIVATION_VIEW, lambda: probe()["conv1"],
+    caliper.offer("fc1.weight.hist", lambda: model.fc1.weight, "histogram", dims=("unit", "input"))
+    caliper.offer("conv1.act", lambda: probe()["conv1"],
                   dims=("filter", "height", "width"), data_view={"tile": "filter"})
-    caliper.offer(_demo.MNIST_EMBEDDING_VIEW, lambda: probe()["embedding"], "points", dims=("digit",),
+    caliper.offer("embedding", lambda: probe()["embedding"], "points", dims=("digit",),
                   labels=probe_y, classes=10)
     # --8<-- [end:offers]
 
@@ -451,8 +451,8 @@ def train(
 
     def publish_probe() -> None:
         probe_out = probe()["logits"]
-        caliper.update(_demo.MNIST_ACTIVATION_VIEW)
-        caliper.update(_demo.MNIST_EMBEDDING_VIEW)
+        caliper.update("conv1.act")
+        caliper.update("embedding")
         publish_probe_tensor(_demo.MNIST_LOGITS_TENSOR, probe_out)
         archive_probe(probe_out)
         # Keep the initial buffer intact until its first subscriber can receive it.
@@ -484,7 +484,7 @@ def train(
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             accuracy = (output.argmax(dim=1) == target).float().mean()
-            caliper.series(accuracy, _demo.MNIST_ACCURACY_VIEW)
+            caliper.series(accuracy, "accuracy")
             optimizer.step()
 
             step += 1
@@ -493,8 +493,8 @@ def train(
                 if joined:
                     publish_initial(joined)
             # --8<-- [start:views]
-            caliper.update(_demo.MNIST_FILTERS_VIEW)
-            caliper.update(_demo.MNIST_WEIGHTS_VIEW)
+            caliper.update("conv1.filters")
+            caliper.update("fc1.weight.hist")
             # A run that holds after this step shows the probe of this step.
             if (step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps)
                     or caliper._CTL.holds_next()):
@@ -544,11 +544,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stop after this many optimizer steps (default: full epochs)")
     ap.add_argument("--device", default=_demo.MNIST_DEVICE, help="compute device name or auto")
     ap.add_argument("--epochs", type=int, default=_demo.MNIST_EPOCHS,
-                    help=f"number of epochs when --steps is not set (PyTorch default: {_demo.MNIST_EPOCHS})")
+                    help="number of epochs when --steps is not set (PyTorch default: 14)")
     ap.add_argument("--batch-size", type=int, default=_demo.MNIST_BATCH_SIZE)
     ap.add_argument("--test-batch-size", type=int, default=_demo.MNIST_TEST_BATCH_SIZE)
-    ap.add_argument("--lr", type=float, default=_demo.MNIST_LR, help=f"Adadelta learning rate (PyTorch default: {_demo.MNIST_LR})")
-    ap.add_argument("--gamma", type=float, default=_demo.MNIST_GAMMA, help=f"StepLR decay per epoch (PyTorch default: {_demo.MNIST_GAMMA})")
+    ap.add_argument("--lr", type=float, default=_demo.MNIST_LR, help="Adadelta learning rate (PyTorch default: 1.0)")
+    ap.add_argument("--gamma", type=float, default=_demo.MNIST_GAMMA, help="StepLR decay per epoch (PyTorch default: 0.7)")
     ap.add_argument("--seed", type=int, default=_demo.MNIST_SEED)
     ap.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR,
                     help="cache folder for the MNIST dataset")

@@ -20,13 +20,6 @@ labels = "probe.labels"
 logits = "probe.logits"
 draws = "robust.draws"
 
-[mnist.views]
-filters = "conv1.filters"
-weights = "fc1.weight.hist"
-activation = "conv1.act"
-embedding = "embedding"
-accuracy = "accuracy"
-
 # The shared defaults also appear in mnist_common.hpp of the C++ example.
 [mnist.defaults]
 batch_size = 64
