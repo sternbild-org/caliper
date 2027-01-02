@@ -36,7 +36,7 @@ if(APPLE)
     # --8<-- [start:frameworks]
     target_link_libraries(embed_host PRIVATE
         caliper::embed
-        "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+        ${CALIPER_VIEWER_FRAMEWORKS})
     # --8<-- [end:frameworks]
 elseif(WIN32)
     add_executable(embed_host main_win32.cpp)

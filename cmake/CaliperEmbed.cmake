@@ -7,7 +7,7 @@
 #   lib/libcaliper_embed.dylib            The embedding library (macOS).
 #   bin/caliper_embed.dll,
 #   lib/caliper_embed.lib                 The same, and its import library (Windows).
-#   include/caliper-embed/caliper/        embed.h, live.h and live_views.h, plus
+#   include/caliper-embed/caliper/        embed.h, live.h, live_net.h and live_views.h, plus
 #                                         the SDK's C headers they include and the
 #                                         service tables caliper_core_get_service
 #                                         returns (tensor.h, arrow_c.h, services/).
@@ -40,8 +40,6 @@ if(NOT (APPLE OR WIN32))
     return()
 endif()
 
-set(_embed_include "${CMAKE_SOURCE_DIR}/sdk/c/include/caliper")
-
 function(_caliper_embed_define header name out)
     file(STRINGS "${header}" line REGEX "^#define ${name}[ \t]+[0-9]+")
     string(REGEX REPLACE "^#define ${name}[ \t]+([0-9]+).*" "\\1" value "${line}")
@@ -54,8 +52,8 @@ if(NOT DEFINED CALIPER_EMBED_API_VERSION)
     include("${CMAKE_CURRENT_LIST_DIR}/caliper_versions.gen.cmake")
 endif()
 set(_embed_major "${CALIPER_EMBED_API_VERSION}")
-_caliper_embed_define("${_embed_include}/embed.h" CALIPER_EMBED_VERSION_MINOR _embed_minor)
-_caliper_embed_define("${_embed_include}/embed.h" CALIPER_EMBED_VERSION_PATCH _embed_patch)
+_caliper_embed_define("${CMAKE_SOURCE_DIR}/${CALIPER_EMBED_HEADER}" CALIPER_EMBED_VERSION_MINOR _embed_minor)
+_caliper_embed_define("${CMAKE_SOURCE_DIR}/${CALIPER_EMBED_HEADER}" CALIPER_EMBED_VERSION_PATCH _embed_patch)
 set(CALIPER_EMBED_PACKAGE_VERSION "${_embed_major}.${_embed_minor}.${_embed_patch}")
 
 # The exported functions are the ones the headers declare. A declaration starts
@@ -63,9 +61,9 @@ set(CALIPER_EMBED_PACKAGE_VERSION "${_embed_major}.${_embed_minor}.${_embed_patc
 # and never match. The caliper_embed_install test compares the result with the
 # C functions that libcaliper.a defines, so a declaration this misses fails it.
 set(_embed_symbols "")
-foreach(_header embed.h live.h live_views.h)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_embed_include}/${_header}")
-    file(STRINGS "${_embed_include}/${_header}" _decls
+foreach(_header IN LISTS CALIPER_EMBED_API)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_header}")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/${_header}" _decls
         REGEX "^[A-Za-z_][A-Za-z0-9_ \t*]*[ \t*]caliper_[a-z0-9_]+[ \t]*\\(")
     foreach(_decl IN LISTS _decls)
         string(REGEX MATCH "caliper_[a-z0-9_]+[ \t]*\\(" _name "${_decl}")
@@ -129,11 +127,9 @@ install(TARGETS caliper_embed EXPORT CaliperEmbedTargets
     LIBRARY DESTINATION lib COMPONENT embed
     ARCHIVE DESTINATION lib COMPONENT embed
     RUNTIME DESTINATION bin COMPONENT embed)
-install(DIRECTORY sdk/c/include/caliper/
+install(FILES ${CALIPER_SENDER_HEADER} ${CALIPER_EMBED_HEADERS}
     DESTINATION include/caliper-embed/caliper COMPONENT embed)
-install(FILES sdk/instrument/include/caliper/tensor.h sdk/instrument/include/caliper/arrow_c.h
-    DESTINATION include/caliper-embed/caliper COMPONENT embed)
-install(DIRECTORY sdk/instrument/include/caliper/services/
+install(DIRECTORY ${CALIPER_SERVICE_HEADERS}
     DESTINATION include/caliper-embed/caliper/services COMPONENT embed)
 install(EXPORT CaliperEmbedTargets NAMESPACE caliper::
     DESTINATION lib/cmake/caliper-embed COMPONENT embed)

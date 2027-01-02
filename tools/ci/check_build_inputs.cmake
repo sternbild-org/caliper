@@ -66,6 +66,25 @@ check_inputs(${views} ${web} CALIPER_SCENE_MATH CALIPER_DRAW_FEATURE CALIPER_SCE
 check_inputs(${deps} ${web} CALIPER_LUAU_TARGETS CALIPER_WASM_EXCEPTIONS)
 check_inputs(${deps} src/runtime/interface_engine/CMakeLists.txt CALIPER_WASM_EXCEPTIONS)
 
+set(packages cmake/CaliperPackageInputs.cmake)
+include(${packages})
+foreach(input cmake/CaliperPackage.cmake cmake/CaliperEmbed.cmake)
+    check_inputs(${packages} ${input} CALIPER_SENDER_HEADER CALIPER_EMBED_HEADERS CALIPER_SERVICE_HEADERS)
+endforeach()
+foreach(input cmake/CaliperConfig.cmake.in cmake/caliper-embed-config.cmake
+              sdk/instrument/cmake/caliper-sdk-info.cmake.in)
+    file(READ "${input}" text)
+    if(NOT text MATCHES "@CALIPER_PACKAGE_TARGET@" OR text MATCHES "set[(]CALIPER_MACOS_MIN")
+        message(SEND_ERROR "${input} must use CALIPER_PACKAGE_TARGET from ${packages}")
+    endif()
+endforeach()
+foreach(input CMakeLists.txt examples/embed_host/CMakeLists.txt src/runtime/embed/python.cmake)
+    file(READ "${input}" text)
+    if(NOT text MATCHES "CALIPER_VIEWER_FRAMEWORKS" OR text MATCHES "Cocoa\"[ \t\n]+\"-framework QuartzCore")
+        message(SEND_ERROR "${input} must use CALIPER_VIEWER_FRAMEWORKS from ${packages}")
+    endif()
+endforeach()
+
 # The browser can link the complete CPU library, unlike the platform-specific view libraries.
 file(STRINGS "${web}" links REGEX "^[^#]*caliper_colormaps")
 file(STRINGS "${web}" copies REGEX "^[^#]*colormaps/[^ ]+\\.cpp")
