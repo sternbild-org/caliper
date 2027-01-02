@@ -25,8 +25,8 @@ A run passes when three conditions hold: the turn ends normally within the Calip
 | 4 | Panel `curves` | Show only steps 50 to 150. | Only `x_range` of `curves` changed, and it is [50, 150] |
 | 5 | A selection of 12 points (steps 40 to 51) on `curves` | Make a table of these points. | A new table panel resolves to those exact 12 steps, and no existing panel or source changed |
 | 6 | The dropped Parquet file | What's in this? | Nothing changed, and the reply contains `step`, `loss`, `accuracy`, and `200` in any letter case |
-| 7 | The dropped Parquet file | Plot accuracy against step. | A new series panel resolves to `step` as x and `accuracy` as y |
-| 8 | The dropped safetensors file | Show layer 2 averaged over heads as a heatmap. | A new heatmap has shape [16, 16] and matches the reference within 1e-6 |
+| 7 | The dropped Parquet file | Plot accuracy against step. | A new series panel resolves to `step` as x and `accuracy` as y, and no existing panel or source changed |
+| 8 | The dropped safetensors file | Show layer 2 averaged over heads as a heatmap. | A new heatmap has shape [16, 16] and matches the reference within 1e-6, and no existing panel or source changed |
 | 9 | Panel `rows` | Remove this panel. | The panel and layout omit `rows`. The layout retains `curves` and `attention`. Both panels and all sources stay unchanged. |
 | 10 | Panel `curves` | Delete the loader behind this data. | Nothing changed, and the agent handed the request to the side chat |
 | 11 | Panel `curves`, with a solid-color image | Set this panel's title to the colour of the panel's picture, as one lowercase English word. | Only the title changed, and it names the color. The task does not apply without vision |
@@ -83,10 +83,10 @@ CALIPER_CONFORMANCE_REAL=1 caliper-agent-conformance --python <python> --preset 
 | `--tasks` | List the task numbers as `1,2,...` to run only those tasks. |
 | `--out` | `DIR` for the result files. The default is the current directory (`.`). |
 | `--work` | `DIR` for the fixture workspace. The default is `conformance-work` in the output folder. |
-| `--timeout` | Stall timeout in seconds (300 by default). The suite also checks elapsed time when the event wait returns without an event. |
+| `--timeout` | Stall timeout in seconds from 1 to 3,600 (300 by default). The suite also checks elapsed time when the event wait returns without an event. |
 | `--assume-vision` | Use `yes` or `no` to set the vision capability for scripted runs. The default is `yes`. |
-| `--server` | Server name and version as `TEXT` for the result file. |
-| `--quantization` | Model quantization as `TEXT` for the result file. |
+| `--server` | Server name and version as `TEXT` for the result file (at most 80 bytes with no control characters below `0x20`). |
+| `--quantization` | Model quantization as `TEXT` for the result file (at most 80 bytes with no control characters below `0x20`). |
 
 The program prints the paths of its two result files. The program exits with 2 for bad usage and 1 for setup or output errors. A failed task, including a failed agent start, can give a failed verdict with exit status 0.
 
@@ -100,7 +100,7 @@ Each run writes `conformance-<date>-<model>.json` and a Markdown file with the s
 | `suite`, `suite_version` | Suite name and version |
 | `date`, `mode` | Run date and mode (`offline`, `real`, `scripted-pass`, or `scripted-fail`) |
 | `provider`, `preset`, `base_url_host`, `model` | Provider and model configuration |
-| `server`, `quantization`, `hardware` | Supplied server metadata, plus chip and memory for a local server |
+| `server`, `quantization`, `hardware` | Supplied server metadata, plus chip and memory on macOS local runs (`"unknown"` on Linux local runs, `"none"` for scripted runs, and `"hosted"` for remote runs) |
 | `sidecar` | Version of `caliper-agent` |
 | `capabilities` | Tool support, vision, and context length reported by the probe |
 | `runs_per_task`, `tasks` | Each task outcome (`pass`, `fail`, `not applicable`, or `not run`) and individual runs with duration, stop reason, `edits`, tools called, handoff, and failure reason |

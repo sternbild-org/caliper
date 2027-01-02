@@ -6,7 +6,7 @@ The side chat is a pane in Caliper App where your own agent works with you over 
 
 Click **Chat** in the page bar of a blueprint or live page to open or close the pane. When the control moves into the overflow, click **Actions** first. The button shows a bronze outline while the chat stays open. The chat occupies the right column of the window. It takes 28 % of the window width and at least 300 points, and the minimum grows with the text scale. The page bar, run bar, status bar, jobs tray, and approval cards keep their places, and the page fills the space beside the column.
 
-The chat stays open when the page changes. For each un-staged `blueprint.new`, `blueprint.open`, and `instrument.open` from the chat agent, the app shows the blueprint page. When the agent stages a draft with `staged: true`, the app holds it offscreen until `blueprint.check` passes and reveals the verified instrument. Thus you see the verified blueprint beside the same conversation. A library instrument page is the exception, because an agent never closes it. There the blueprint opens in the session, the page stays, and Activity says how to switch to it ([Caliper CLI](../reference/cli.md)).
+The chat stays open when the page changes. For each un-staged `blueprint.new`, `blueprint.open`, and `instrument.open` from the chat agent, the app shows the blueprint page. When the agent stages a draft with `staged: true`, the app holds it offscreen until `blueprint.check` passes and reveals the verified instrument. Thus you see the verified blueprint beside the same conversation. A library instrument page is the exception, because an agent never closes it. There the blueprint opens in the session, the page stays, and the Event Log says how to switch to it ([Caliper CLI](../reference/cli.md)).
 
 The app stores chat settings in `side-chat.json` in the app-data folder ([Folders and Environment](../reference/folders-and-environment.md)). The file holds the chosen agent, the custom agent name and command line, and whether the app offers the "always allow" options of an agent. It also holds the agent ids marked as local (`local_model_agents`) and whether the chat is open. It never stores a key.
 
@@ -27,7 +27,9 @@ The first program in each command must be on `PATH`. The adapters that use `npx`
 
 A custom agent has a name and one command line. The app splits the line into words as a POSIX shell does, with single quotes, double quotes, and backslashes only. It supports no variables, globbing, or redirection, and it executes the program without a shell. The chosen agent and the custom command belong to app settings, never to a workspace.
 
-Caliper AI (`caliper-agent`), which powers ⌘K ([Caliper AI](inline-chat.md#side-chat-use)), can also run in the side chat. When no provider is set up and local Ollama answers on its default loopback address, the side chat offers **Use Ollama** in the NO AGENT view and in the agent picker. That action runs Caliper AI on the Ollama preset and an installed model with no settings-file edit. The same offer appears when settings already select the Ollama preset with a model.
+Caliper AI (`caliper-agent`), which powers ⌘K ([Caliper AI](inline-chat.md#side-chat-use)), can also run in the side chat. At each visible launch with no provider preset in settings, the app probes local Ollama on `http://localhost:11434` over loopback. Settings and ⌘K offer **Use Ollama** when local Ollama answers, with or without a selected model. To select a model, the probe prefers the first named model with tool support. If no model lists tool support, it selects the first named model without a capability list. It ignores models with a capability list that does not include tool support, and it selects no model when no entry matches.
+
+The side chat applies stricter rules before it offers **Use Ollama** in the NO AGENT view and in the agent picker. It requires a selected model, usable Python, and, when set, a valid source tree. With no preset in settings, the local probe must select a model. When settings select the Ollama preset, the offer requires a valid endpoint and a model. **Use Ollama** selects Ollama in `side-chat.json`. On a local probe offer, it also saves the Ollama preset in provider settings and stores the probed model when settings hold no Ollama model.
 
 You can also configure Caliper AI manually as a custom agent. It needs a Python interpreter with its dependencies and an Ollama model that supports tool calls. The command line is:
 
@@ -68,7 +70,7 @@ Outside build mode, the pane fills the right column, and Selection sits to its l
 | LOGIN | The agent needs a login | Restart |
 | EXITED | The agent process ended. The tag shows the exit status and the last line of standard error | Restart |
 | FAILED | The agent failed to start, for example because it speaks another protocol version or because the app cannot write its [connection file](#agent-startup) | Restart |
-| NO AGENT | No agent was found and no custom command is set | Use Ollama (when local Ollama answers), Custom command |
+| NO AGENT | No agent was found and no custom command is set | Use Ollama (when available), Custom command. Use Ollama requires usable Python, a valid source tree when set, and a selected model. The model comes from a local probe on a visible launch with no preset, or from the Ollama preset with a valid endpoint |
 
 The app stops an agent that closes its input or its output and continues to run. The tag stays the same until the process ends. Then it shows EXITED with the exit status, and the FAULTS chip names the closed pipe.
 
