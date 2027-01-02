@@ -409,24 +409,20 @@ json pick_mask_stats(const caliper_host::BlueprintRuntime& runtime, std::string_
 }
 
 json ui_stats(const caliper_ui::UiPanelDrawOutput& out) {
-    json widgets = json::array(), guard = json::object();
-    for (const auto& w : out.widgets) widgets.push_back({{"kind", w.kind}, {"label", w.label},
-                                                      {"rect", css_rect(w.rect[0], w.rect[1], w.rect[2], w.rect[3])}});
+    json guard = json::object();
     for (const auto& [name, usage] : out.guard_usage)
         guard[name] = {{"used", usage.used}, {"limit", usage.limit}, {"ratio", usage.ratio}};
     const char* state = out.stopped ? "stopped" : out.running ? "held" : out.error_card ? "error" :
                         out.empty_state ? "empty" : out.loading ? "loading" : "ready";
-    return {{"state", state}, {"frames", out.frames}, {"errorCard", out.error_card},
-            {"loading", out.loading}, {"emptyState", out.empty_state},
-            {"code", out.error.code}, {"message", out.error.message}, {"line", out.error.line}, {"column", out.error.column},
-            {"running", out.running}, {"stopped", out.stopped}, {"published", out.published},
-            {"heldMark", out.held_mark}, {"keptLastGoodFrame", out.kept_last_good_frame}, {"partialFrame", out.partial_frame},
-            {"shownStep", out.shown_step ? json(*out.shown_step) : json()}, {"elapsedMs", out.elapsed_ms},
-            {"memoryBytes", out.memory_bytes}, {"frameMs", out.frame_ms}, {"slowFrame", out.slow_frame},
-            {"widgetsDrawn", out.widgets_drawn}, {"plotPointsDrawn", out.plot_points_drawn},
-            {"canvasPrimitivesDrawn", out.canvas_primitives_drawn}, {"sceneViewsDrawn", out.scene_views_drawn},
-            {"commandsQueued", out.commands_queued}, {"sourcesReady", out.source_gate.ready},
-            {"sourcesBound", out.source_gate.total}, {"guardUsage", std::move(guard)}, {"widgets", std::move(widgets)}};
+    auto stats = ui_frame_stats(&out, &out, out.error, state, out.frames, out.commands_queued, input_unit_size());
+    stats["loading"] = out.loading;
+    stats["emptyState"] = out.empty_state;
+    stats["column"] = out.error.column;
+    stats["running"] = out.running;
+    stats["stopped"] = out.stopped;
+    stats["published"] = out.published;
+    stats["guardUsage"] = std::move(guard);
+    return stats;
 }
 
 template <class T>

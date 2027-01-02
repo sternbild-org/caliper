@@ -1185,19 +1185,45 @@ bool WebUiPieceController::draw(ImVec2 content_min, ImVec2 content_max, float dt
     return stats_json_ != prev;
 }
 
-void WebUiPieceController::rebuild_stats(const caliper_ui::UiPanelDrawOutput* out) {
-    nlohmann::json widgets = nlohmann::json::array();
-    const auto* displayed = activity_ ? &*activity_ : out;
+nlohmann::json ui_frame_stats(const caliper_ui::UiPanelDrawOutput* out, const caliper_ui::UiPanelDrawOutput* displayed,
+                              const caliper_ui::UiDiagnostic& diag, const char* state, std::uint64_t frames,
+                              std::size_t commands, UnitSize unit) {
+    auto widgets = nlohmann::json::array();
     if (displayed) {
-        for (const auto& w : displayed->widgets) {
-            widgets.push_back({
-                {"kind", w.kind},
-                {"label", w.label},
-                {"rect", {w.rect[0], w.rect[1], w.rect[2], w.rect[3]}},
-            });
+        for (const auto& widget : displayed->widgets) {
+            const auto& r = widget.rect;
+            widgets.push_back({{"kind", widget.kind}, {"label", widget.label},
+                               {"rect", {r[0] * unit.x, r[1] * unit.y, r[2] * unit.x, r[3] * unit.y}}});
         }
     }
+    return {
+        {"state", state},
+        {"code", diag.code},
+        {"message", diag.message},
+        {"line", diag.line},
+        {"frames", frames},
+        {"memoryBytes", out ? out->memory_bytes : std::size_t(0)},
+        {"widgetsDrawn", out ? out->widgets_drawn : std::size_t(0)},
+        {"plotPointsDrawn", out ? out->plot_points_drawn : std::size_t(0)},
+        {"canvasPrimitivesDrawn", out ? out->canvas_primitives_drawn : std::size_t(0)},
+        {"sceneViewsDrawn", out ? out->scene_views_drawn : std::size_t(0)},
+        {"commandsQueued", commands},
+        {"frameMs", out ? out->frame_ms : 0.0},
+        {"slowFrame", out ? out->slow_frame : false},
+        {"errorCard", out ? out->error_card : !diag.ok()},
+        {"sourcesReady", out ? out->source_gate.ready : 0},
+        {"sourcesBound", out ? out->source_gate.total : 0},
+        {"partialFrame", out && out->partial_frame},
+        {"keptLastGoodFrame", displayed && displayed->kept_last_good_frame},
+        {"heldMark", displayed && displayed->held_mark},
+        {"elapsedMs", displayed ? displayed->elapsed_ms : 0.0},
+        {"shownStep", out && out->shown_step ? nlohmann::json(*out->shown_step) : nlohmann::json(nullptr)},
+        {"widgets", std::move(widgets)},
+    };
+}
 
+void WebUiPieceController::rebuild_stats(const caliper_ui::UiPanelDrawOutput* out) {
+    const auto* displayed = activity_ ? &*activity_ : out;
     const caliper_ui::UiDiagnostic& diag = out ? out->error : host_.diagnostic();
     const bool error_card = out ? out->error_card : !diag.ok();
     const char* state_str = !has_piece_ ? "waiting" :
@@ -1211,37 +1237,14 @@ void WebUiPieceController::rebuild_stats(const caliper_ui::UiPanelDrawOutput* ou
         if (pit != selections_.end()) pick_value = *pit;
     }
 
-    nlohmann::json s = {
-        {"id", program_id_},
-        {"state", state_str},
-        {"code", diag.code},
-        {"message", diag.message},
-        {"line", diag.line},
-        {"frames", frames},
-        {"memoryBytes", out ? out->memory_bytes : std::size_t(0)},
-        {"widgetsDrawn", out ? out->widgets_drawn : std::size_t(0)},
-        {"plotPointsDrawn", out ? out->plot_points_drawn : std::size_t(0)},
-        {"canvasPrimitivesDrawn", out ? out->canvas_primitives_drawn : std::size_t(0)},
-        {"sceneViewsDrawn", out ? out->scene_views_drawn : std::size_t(0)},
-        {"commandsQueued", out ? out->commands.size() : std::size_t(0)},
-        {"frameMs", out ? out->frame_ms : 0.0},
-        {"slowFrame", out ? out->slow_frame : false},
-        {"errorCard", error_card},
-        {"canEvaluate", can_evaluate_},
-        {"runState", run_state_ ? nlohmann::json(*run_state_) : nlohmann::json(nullptr)},
-        {"sourcesReady", out ? out->source_gate.ready : 0},
-        {"sourcesBound", out ? out->source_gate.total : 0},
-        {"partialFrame", out && out->partial_frame},
-        {"keptLastGoodFrame", displayed && displayed->kept_last_good_frame},
-        {"heldMark", displayed && displayed->held_mark},
-        {"elapsedMs", displayed ? displayed->elapsed_ms : 0.0},
-        {"shownStep", out && out->shown_step ? nlohmann::json(*out->shown_step) : nlohmann::json(nullptr)},
-        {"stateValues", states_.is_object() ? states_ : nlohmann::json::object()},
-        {"cursorState", cursor_info_json(cursor_)},
-        {"pickValue", std::move(pick_value)},
-        {"selections", selections_.is_object() ? selections_ : nlohmann::json::object()},
-        {"widgets", std::move(widgets)},
-    };
+    auto s = ui_frame_stats(out, displayed, diag, state_str, frames, out ? out->commands.size() : 0, UnitSize{});
+    s["id"] = program_id_;
+    s["canEvaluate"] = can_evaluate_;
+    s["runState"] = run_state_ ? nlohmann::json(*run_state_) : nlohmann::json(nullptr);
+    s["stateValues"] = states_.is_object() ? states_ : nlohmann::json::object();
+    s["cursorState"] = cursor_info_json(cursor_);
+    s["pickValue"] = std::move(pick_value);
+    s["selections"] = selections_.is_object() ? selections_ : nlohmann::json::object();
     if (!activity_) {
         displayed_masks_.clear();
         if (const auto* masks = scene_host_.key_masks())

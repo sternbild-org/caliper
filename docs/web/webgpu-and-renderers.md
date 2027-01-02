@@ -58,6 +58,12 @@ Three WebGPU constraints shape the WebAssembly renderer while visual parity with
 - **Instanced quad points.** WebGPU draws point primitives at one pixel. The points view draws each point as an instanced quad through `points@1` in the scene core. In 3-D, it applies depth test, size attenuation, and distance fade. The vertex shader uses the instance index to read the position and value from the points buffer.
 - **Per-mount instances with shared compilation.** `caliper-views-loader.js` fetches and compiles `caliper-views.wasm` once per `assetBase` URL and shares the compiled module across every mount on the page. Each mount has its own canvas, WebGPU device and heap. Live stream mounts also have a WebSocket.
 
+## UI Frame Statistics
+
+The session page and a standalone piece share the frame statistics in `ui_frame_stats` in `web/wasm/src/web_interface_engine.cpp`. Each widget has a kind, a label and a rectangle. The rectangle gives the left edge, top edge, width and height. The session uses CSS pixels. The standalone piece uses draw coordinates.
+
+The session adds the publication state and guard usage. The standalone piece adds its run state, evaluation permission and selections. When the piece holds a frame, the widget list describes the frame on display.
+
 ## Memory and Limits
 
 Each WebAssembly mount starts with a 16 MiB linear heap and grows on demand up to 2 GiB. That limit covers 512 MiB of retained piece resources and two resource assemblies of up to 256 MiB each, plus pick copies and frame decode. The module retains multiple resource versions within the memory budget. Each series holds its newest 65,536 values in a fixed ring.

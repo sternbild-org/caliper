@@ -8,6 +8,11 @@ type UiPieceInput = { panel: string } & (
 );
 
 export async function drawUiPiece(page: Page, origin: string, input: UiPieceInput) {
+  const { frame } = await readUiFrame(page, origin, input);
+  return { frameBudgetMs: frame.frameBudgetMs as number };
+}
+
+export async function readUiFrame(page: Page, origin: string, input: UiPieceInput) {
   await page.goto(origin);
   const mounted = await page.evaluateHandle(async ({ loader, input }) => {
     const { mountCaliperViews } = await import(loader);
@@ -27,10 +32,11 @@ export async function drawUiPiece(page: Page, origin: string, input: UiPieceInpu
       read() {
         const stats = mount.stats;
         if (stats.error) throw new Error(stats.error);
-        const frame = input.feed === 'ui' ? stats.ui && JSON.parse(stats.ui) : mount.pageStats()?.uiPieces?.[input.panel];
+        const session = input.feed === 'session' ? mount.pageStats() : null;
+        const frame = input.feed === 'ui' ? stats.ui && JSON.parse(stats.ui) : session?.uiPieces?.[input.panel];
         if (frame?.errorCard) throw new Error(frame.message);
         if (frame?.state === 'ready' && frame.frames > 0 && !frame.partialFrame) {
-          return { frameBudgetMs: frame.frameBudgetMs as number };
+          return { frame, unit: session ? session.unit : 1 };
         }
       },
       destroy() { mount.destroy(); },
