@@ -31,6 +31,12 @@ A new revision cancels earlier checks of the same pull request except in Layout.
 
 ## Workflow Selection and Merging
 
+GitHub reads action revisions, runner images and event filters before it starts a job. The Docs check compares these inputs in `tests/commands/tools/test_workflow_inputs.py`. A failure names the file that declares the input.
+
+The Build workflow declares the review events for jobs that skip drafts and the push exclusions for native builds. It also declares the checkout, download and setup revisions, the Node version and the Torch version for acceptance. The `main-cache` and `upload-report` actions declare their respective revisions. The Python version comes from `project.requires-python` in `pyproject.toml`.
+
+The `RUNNERS` map in `tools/ci/queue_run.py` selects the image for each platform. A cache transfer needs the same archive format on the original runner and the queue runner.
+
 GitHub checks identity, layout, boundaries, unused code, native scope and docs scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and the checks of Docs because links cross both sites.
 
 All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. Build and Sanitizers run their Linux jobs on drafts with native changes. Boundaries and Docs also check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job needs inventories from the same run. A merge group checks the combined revision.
