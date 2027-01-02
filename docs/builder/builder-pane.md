@@ -154,9 +154,7 @@ With a source selected, Properties shows its id, its catalog id and its shape. F
 
 A slice's or a reduce's axis is a choice of every axis of the step's input, each with its index range, such as `axis 1 · 0–3` for an axis of 4. Where the source carries names, the axis also has its name, as in `axis 0 layer · 0–3`. A tensor from a safetensors file has no names. While the shape is not known, as for a live view before its first snapshot, the axis is a number. A slice takes one axis. A reduce takes a list of axes, and a click on an axis adds it or takes it out. The last axis stays, because a reduce over no axis is not a reduce.
 
-A slice accepts an index or a range. A reduction can use each axis only once.
-The maximum number of axes equals the maximum tensor rank.
-The blueprint and the loader use the same messages for these errors. Each identifies the field in its own input.
+A slice takes an index or a range of `start`, `stop` and `step`, not both. A reduce lists each axis only once. A blueprint and a loader that break one of these rules give the same message, and the error names the field.
 
 When you add, change or remove a transform, Properties keeps all fields of the other transforms. These fields include state references and `x` extensions.
 
