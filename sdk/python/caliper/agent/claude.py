@@ -42,6 +42,7 @@ from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.providers.anthropic import AnthropicProvider
 
+from . import provider
 from .keyguard import Secret
 from .offline import check_provider, trust_env
 from .provider import Capabilities, ModelInfo, Settings
@@ -55,9 +56,9 @@ MODELS: tuple[ModelInfo, ...] = (
     ModelInfo("claude-haiku-5-5", "Claude Haiku 5.5", "The fastest and cheapest, for small changes."),
     ModelInfo("claude-fable-5-2", "Claude Fable 5.2", "The most capable, and the most expensive."),
 )
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = provider.DEFAULT_MODEL
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-DEFAULT_EFFORT = "high"
+DEFAULT_EFFORT = provider.DEFAULT_EFFORT
 
 # Server-side refusal fallbacks. Off: Pydantic AI drops the reply's `fallback`
 # block, which the next request needs after a fallback in the middle of a
@@ -96,7 +97,7 @@ def claude_settings(model_id: str, effort: str, *, compaction: bool = True) -> A
 class ClaudeProvider:
     """The Claude API through Pydantic AI, with the user's key."""
 
-    name = "Claude API"
+    name = provider.CLAUDE_API_NAME
     models = MODELS
     default_model = DEFAULT_MODEL
 

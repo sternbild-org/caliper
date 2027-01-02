@@ -12,6 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+# Command help needs the general session defaults before the provider libraries load.
+DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_EFFORT = "high"
+CLAUDE_API_NAME = "Claude API"
+
 
 @dataclass(frozen=True)
 class ModelInfo:
