@@ -183,14 +183,6 @@ std::string manifest_id_for(const std::string& workspace_id) {
     return out;
 }
 
-bool plain_file_name(const std::string& name) {
-    if (name.empty() || name == "." || name == ".." || name.size() > 255) return false;
-    for (unsigned char c : name)
-        if (c == '/' || c == '\\' || c < 0x20 || c == 0x7F || c == ':') return false;
-    return true;
-}
-
-
 static Error read_bundled_files(const fs::path& workspace, nlohmann::json& files) {
     const auto path = workspace / caliper_workspace::kBundledFiles;
     std::error_code ec;
@@ -270,29 +262,47 @@ Error writable_instrument(const fs::path& workspace, const std::string& id) {
     return {};
 }
 
+Error ManifestInfo::blueprint_error(const std::string& instrument_id, const std::string& where) const {
+    if (names_blueprint()) return {};
+    if (kind != "blueprint")
+        return Error(caliper_codes::kInstrumentNotBlueprint,
+                     "The instrument " + instrument_id + " is not written as a blueprint, so it cannot be edited here.", where);
+    return Error(caliper_codes::kInstrumentNotBlueprint, caliper_workspace::invalid_blueprint_name(blueprint), where);
+}
+
 Error parse_saved_manifest(SavedInstrument& out, const std::string& path) {
     auto info = manifest_info(out.manifest, path);
     if (info.error) return info.error;
-    if (info.kind != "blueprint" || !plain_file_name(info.blueprint) || info.blueprint == out.id + ".caliper.toml")
+    if (Error e = info.blueprint_error(out.id, out.id)) return e;
+    if (info.blueprint == out.id + ".caliper.toml")
         return Error(caliper_codes::kInstrumentNotBlueprint, "The manifest must name a blueprint in the instrument folder.", out.id);
     out.manifest_id = info.id;
     out.blueprint_name = info.blueprint;
     return {};
 }
 
-static Error read_pair(const fs::path& workspace, const fs::path& folder, const std::string& id, SavedInstrument& out) {
+Error find_instrument_manifest(const fs::path& folder, const std::string& id, fs::path& manifest) {
     std::error_code ec;
     if (!fs::is_directory(fs::symlink_status(folder, ec)))
         return Error(caliper_codes::kInstrumentNotFound, "The workspace has no instrument folder for " + id + ".", id);
-    const auto manifest = folder / (id + ".caliper.toml");
+    manifest = folder / fs::u8path(id + ".caliper.toml");
     if (!fs::is_regular_file(fs::symlink_status(manifest, ec)))
         return Error(caliper_codes::kInstrumentNotFound, "The workspace has no regular instrument manifest for " + id + ".", id);
+    return {};
+}
+
+static Error read_pair(const fs::path& workspace, const fs::path& folder, const std::string& id, SavedInstrument& out) {
+    fs::path manifest;
+    if (Error e = find_instrument_manifest(folder, id, manifest)) return e;
     out.id = id;
     if (Error e = read_instrument_text(workspace, manifest, kMaxManifestBytes, out.manifest, caliper_codes::kSessionTooLarge)) return e;
     if (Error e = parse_saved_manifest(out, manifest.u8string())) return e;
     const auto file = folder / fs::u8path(out.blueprint_name);
-    if (!fs::is_regular_file(fs::symlink_status(file, ec)))
-        return Error(caliper_codes::kBlueprintNotFound, "The instrument has no regular blueprint file.", id);
+    std::error_code ec;
+    const auto status = fs::symlink_status(file, ec);
+    if (auto why = caliper_workspace::blueprint_file_problem(status, out.blueprint_name, manifest.filename().u8string());
+        !why.empty())
+        return Error(caliper_codes::kBlueprintNotFound, std::move(why), id);
     return read_instrument_text(workspace, file, blueprint::limits::kTextBytes, out.blueprint, caliper_codes::kBlueprintTooLarge);
 }
 

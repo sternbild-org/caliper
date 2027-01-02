@@ -38,13 +38,6 @@ bool is_valid_instrument_id(const std::string& id) {
     return seg > 0;                       // no trailing dot
 }
 
-bool is_plain_file_name(const std::string& name) {
-    if (name.empty() || name.size() > 255 || name == "." || name == "..") return false;
-    for (unsigned char c : name)
-        if (c == '/' || c == '\\' || c == ':' || c < 0x20 || c == 0x7F) return false;
-    return true;
-}
-
 const char* instrument_kind_word(InstrumentKind kind) {
     return kind == InstrumentKind::Blueprint ? "blueprint" : "library";
 }
@@ -78,8 +71,7 @@ ManifestResult parse_blueprint_kind(const toml::table& root, const toml::table& 
     if (!blueprint) return fail("manifest missing instrument.blueprint, the blueprint file of a kind = \"blueprint\" instrument");
     const auto file = blueprint.value<std::string>();
     if (!blueprint.is_string() || !file || !is_plain_file_name(*file))
-        return fail("instrument.blueprint is not a plain file name in the instrument's folder: " +
-                    (file ? *file : std::string("(not a string)")));
+        return fail(caliper_workspace::invalid_blueprint_name(file.value_or("(not a string)")));
     r.manifest.blueprint = *file;
 
     r.manifest.guide = instrument_guide(root, r.manifest.name);
