@@ -1447,3 +1447,26 @@ TEST_CASE("piece.save extracts the requested whole decimal version and keeps the
     REQUIRE(pieces.size() == 1);
     CHECK(pieces.front().version == 2);
 }
+
+TEST_CASE("pieces: a missing comparison prevents both file and blueprint changes") {
+    std::string ws;
+    auto s = piece_session("piece_missing_review", &ws);
+    ok(*s, "piece.update", {{"piece", uv_field()}});
+    ok(*s, "program.create", {{"id", "field"}, {"piece", {{"name", "uv_field"}, {"from", "workspace"}}}, {"panel", "world"}});
+    ok(*s, "program.create", {{"id", "inline"}, {"inline", uv_field("inline_field")}, {"panel", "world"}});
+    s->registry().set_approval_review({});
+    const auto before = s->open_blueprint()->text;
+    const auto history = ok(*s, "history.list");
+    json next = uv_field();
+    next["description"] = "Second version";
+    const auto update = invoke(*s, "piece.update", {{"piece", next}, {"base_version", 1}}, CommandOrigin::agent);
+    const auto save = invoke(*s, "piece.save", {{"name", "inline_field"}}, CommandOrigin::mcp);
+    for (const auto* edit : {&update, &save}) {
+        REQUIRE(edit->error.code == "command.needs_approval");
+        CHECK(s->registry().approve(edit->approval).error.code == "history.conflict");
+    }
+    CHECK(s->open_blueprint()->text == before);
+    CHECK(ok(*s, "history.list") == history);
+    CHECK_FALSE(fs::exists(ws + "/pieces/uv_field/2"));
+    CHECK_FALSE(fs::exists(ws + "/pieces/inline_field"));
+}

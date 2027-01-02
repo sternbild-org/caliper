@@ -843,10 +843,8 @@ CommandOutput Session::Impl::blueprint_edit(const CommandContext& ctx) {
     };
     if (!doc) return refused(no_open_blueprint());
     // An edit the person reviewed runs only as it was shown.
-    const std::optional<Reviewed> shown = dry ? std::nullopt : take_reviewed(ctx.invocation);
     BlueprintEdit e = edit_blueprint(doc->blueprint, ctx.invocation.name, args);
-    if (shown)
-        if (Error changed = reviewed_conflict(*shown, e.error, e.blueprint)) return CommandOutput::fail(changed);
+    if (Error changed = reviewed_conflict(ctx, e.error, e.blueprint)) return CommandOutput::fail(changed);
     if (e.error) return refused(CommandOutput::fail(e.error));
     const std::string before_text = blueprint::to_toml(doc->blueprint);
     const std::string after_text = blueprint::to_toml(e.blueprint);

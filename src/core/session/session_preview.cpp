@@ -66,30 +66,21 @@ std::optional<Session::Impl::ProposedEdit> Session::Impl::proposed_edit(const Co
     return ProposedEdit{std::move(e.after), std::move(e.result["messages"]), std::move(files)};
 }
 
-// The review of an invocation, or null when it needs none: review is off
-// for its origin, it is a dry run or names a preview, or it would fail or
-// leave the open blueprint as it is. A review is kept for the handler, which
-// runs the edit only as it was shown.
-json Session::Impl::review_of(const CommandInvocation& inv) {
-    if (!review_for(inv.origin) || !inv.preview.empty() || bool_arg(inv.args, "dry_run", false)) return nullptr;
-    Reviewed kept;
-    json review;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (!doc) return nullptr;
-        std::optional<ProposedEdit> e = proposed_edit(inv);
-        if (!e) return nullptr;
-        const std::string before = blueprint::to_toml(doc->blueprint);
-        const std::string after = blueprint::to_toml(e->after);
-        const std::string label = blueprint_label();
-        review = {{"diff", unified_line_diff(before, after, "a/" + label, "b/" + label) + e->files_diff},
-                  {"warnings", std::move(e->warnings)}};
-        kept = Reviewed{invocation_key(inv), doc->id, change_lines(before, after)};
-    }
-    reviewed.push_back(std::move(kept));
-    while (reviewed.size() > 256) reviewed.pop_front();
-    last_review = {invocation_key(inv), review};
-    return review;
+// Derive the card and its comparison from the same document under the lock.
+bool Session::Impl::prepare_edit_review(const CommandInvocation& inv) {
+    if (!review_for(inv.origin) || !inv.preview.empty() || bool_arg(inv.args, "dry_run", false)) return false;
+    std::lock_guard<std::mutex> lock(doc_mutex);
+    if (!doc) return false;
+    std::optional<ProposedEdit> e = proposed_edit(inv);
+    if (!e) return false;
+    const std::string before = blueprint::to_toml(doc->blueprint);
+    const std::string after = blueprint::to_toml(e->after);
+    const std::string label = blueprint_label();
+    ApprovalContent content({{"diff", unified_line_diff(before, after, "a/" + label, "b/" + label) + e->files_diff},
+                             {"warnings", std::move(e->warnings)}});
+    content.edit = EditComparison{doc->id, change_lines(before, after)};
+    last_review = {invocation_key(inv), std::move(content)};
+    return true;
 }
 
 // What the registry keeps with a parked invocation.
@@ -139,21 +130,13 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
     return out;
 }
 
-std::optional<Session::Impl::Reviewed> Session::Impl::take_reviewed(const CommandInvocation& inv) {
-    const std::string key = invocation_key(inv);
-    const auto it = std::find_if(reviewed.begin(), reviewed.end(), [&](const Reviewed& r) { return r.key == key; });
-    if (it == reviewed.end()) return std::nullopt;
-    Reviewed out = std::move(*it);
-    reviewed.erase(it);
-    return out;
-}
-
-// Why an edit that the person was shown does not apply as it was shown, or no
-// error: another blueprint is open, the edit fails now with `failed`, or the
-// blueprint `after` it holds another change. The caller holds doc_mutex.
-Error Session::Impl::reviewed_conflict(const Reviewed& shown, const Error& failed,
+// The caller holds doc_mutex. A direct command or redo has no card. An
+// approval always has a review pointer, even if the review callback failed.
+Error Session::Impl::reviewed_conflict(const CommandContext& ctx, const Error& failed,
                                        const blueprint::Blueprint& after) const {
-    if (!doc || doc->id != shown.doc)
+    if (!ctx.approved_review) return {};
+    const EditComparison* shown = ctx.approved_edit;
+    if (!doc || (shown && doc->id != shown->doc))
         return Error(caliper_codes::kHistoryConflict,
                      "Another blueprint was opened after the person was shown this change, so it was not applied; read "
                      "the open blueprint and send the edit again.");
@@ -162,7 +145,7 @@ Error Session::Impl::reviewed_conflict(const Reviewed& shown, const Error& faile
                      "The open blueprint or a saved piece changed after the person was shown this change, and it no longer applies: " +
                          failed.message + " (" + failed.code + ")",
                      failed.where);
-    if (change_lines(blueprint::to_toml(doc->blueprint), blueprint::to_toml(after)) != shown.change)
+    if (!shown || change_lines(blueprint::to_toml(doc->blueprint), blueprint::to_toml(after)) != shown->change)
         return Error(caliper_codes::kHistoryConflict,
                      "The open blueprint or a saved piece changed after the person was shown this change, and the "
                      "change it would make now differs from the one they approved, so it was not applied; read the "

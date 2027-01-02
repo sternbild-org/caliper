@@ -411,17 +411,8 @@ struct Session::Impl {
     // person gave. Bounded, oldest first out.
     std::mutex python_mutex;
     std::deque<std::string> python_asked;
-    // Review of blueprint edits: whether it is on for each origin, the edits parked
-    // for review (by invocation key, with the document and the lines the
-    // shown change removes and adds), oldest first out, and the review the
-    // policy computed last, which the registry keeps with the parked call.
-    struct Reviewed {
-        std::string key;
-        std::uint64_t doc = 0;
-        std::string change;
-    };
     std::array<std::atomic<bool>, 6> review_on{};  // by CommandOrigin
-    std::deque<Reviewed> reviewed;
+    // The registry takes this review when it parks the invocation.
     std::pair<std::string, ApprovalContent> last_review;
     // Whether the newest piece.update moved a pin of the open blueprint. The journal's hook reads it.
     bool update_moved_pins = false;
@@ -621,10 +612,9 @@ struct Session::Impl {
     bool review_for(CommandOrigin o) const;
     static std::string change_lines(const std::string& before, const std::string& after);
     std::optional<ProposedEdit> proposed_edit(const CommandInvocation& inv);
-    nlohmann::json review_of(const CommandInvocation& inv);
+    bool prepare_edit_review(const CommandInvocation& inv);
     ApprovalContent parked_review(const CommandInvocation& inv);
-    std::optional<Reviewed> take_reviewed(const CommandInvocation& inv);
-    Error reviewed_conflict(const Reviewed& shown, const Error& failed, const blueprint::Blueprint& after) const;
+    Error reviewed_conflict(const CommandContext& ctx, const Error& failed, const blueprint::Blueprint& after) const;
     CommandOutput review_status(const CommandContext& ctx);
     CommandOutput approval_cancel(const CommandContext& ctx);
     CommandOutput approval_result(const CommandContext& ctx);
