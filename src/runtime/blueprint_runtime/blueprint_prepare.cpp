@@ -36,6 +36,26 @@ using caliper_builder::SlotData;
 using caliper_builder::TensorData;
 using nlohmann::json;
 
+caliper_ui::UiRawDType map_builder_dtype(caliper_builder::DType dt) {
+    using D = caliper_builder::DType;
+    using R = caliper_ui::UiRawDType;
+    switch (dt) {
+        case D::f16: return R::f16;
+        case D::f32: return R::f32;
+        case D::f64: return R::f64;
+        case D::i8: return R::i8;
+        case D::u8: return R::u8;
+        case D::i16: return R::i16;
+        case D::u16: return R::u16;
+        case D::i32: return R::i32;
+        case D::u32: return R::u32;
+        case D::i64: return R::i64;
+        case D::u64: return R::u64;
+        case D::boolean: return R::boolean;
+    }
+    return R::f32;
+}
+
 namespace {
 
 const char* const kTimes = "\xC3\x97";          // U+00D7

@@ -2,6 +2,7 @@
 #include "web_interface_engine.h"
 #include <core/session/panel_feed.h>
 #include "compute/live/audio_gate.h"
+#include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/draw/key_mask.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
@@ -590,18 +591,12 @@ bool WebUiPieceController::feed_data(const char* data_json) {
             if (!value.is_object()) continue;
             const auto text = value.find(feed::kBase64);
             if (text == value.end() || !text->is_string() || text->get_ref<const std::string&>().size() > kMaxBase64Bytes) continue;
-            static const std::map<std::string, caliper_ui::UiRawDType> types{
-                {"f32", caliper_ui::UiRawDType::f32}, {"f64", caliper_ui::UiRawDType::f64},
-                {"f16", caliper_ui::UiRawDType::f16}, {"i8", caliper_ui::UiRawDType::i8},
-                {"u8", caliper_ui::UiRawDType::u8}, {"i16", caliper_ui::UiRawDType::i16},
-                {"u16", caliper_ui::UiRawDType::u16}, {"i32", caliper_ui::UiRawDType::i32},
-                {"u32", caliper_ui::UiRawDType::u32}, {"i64", caliper_ui::UiRawDType::i64},
-                {"u64", caliper_ui::UiRawDType::u64}, {"bool", caliper_ui::UiRawDType::boolean}};
             const std::string dtype = string_field(value, feed::kDtype);
-            const auto type = types.find(dtype);
-            if (type == types.end() || !value.contains(feed::kShape) || !value[feed::kShape].is_array()) continue;
+            caliper_builder::DType type;
+            if (!caliper_builder::dtype_from_name(dtype, &type) ||
+                !value.contains(feed::kShape) || !value[feed::kShape].is_array()) continue;
             caliper_ui::UiRawSource source;
-            source.dtype = type->second;
+            source.dtype = caliper_host::map_builder_dtype(type);
             const std::size_t element_size = caliper_ui::ui_raw_dtype_size(source.dtype);
             std::uint64_t bytes = element_size;
             bool valid = true;

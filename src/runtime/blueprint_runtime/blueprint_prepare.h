@@ -150,6 +150,10 @@ struct PreparedText {
     nlohmann::json value_json;
 };
 
+// The tensor loader declares the names in dtype_name. Both the native
+// host and the page use this conversion for the raw Luau source.
+caliper_ui::UiRawDType map_builder_dtype(caliper_builder::DType dtype);
+
 struct PreparedUiRawSource {
     std::string source_id;
     std::uint64_t serial = 0;
