@@ -1,6 +1,11 @@
 # Caliper Web reads the blueprint and the page state. Files that need
 # a local workspace or command server stay in the native targets.
 set(_core_dir "${CMAKE_CURRENT_LIST_DIR}")
+# The page computes layout and formats bound text without the native validator.
+set(CALIPER_PAGE_LAYOUT ${_core_dir}/blueprint/layout.cpp)
+set(CALIPER_PAGE_TEXT ${_core_dir}/text/bound_text.cpp)
+# Platforms without event timestamps use the same empty sample.
+set(CALIPER_MOUSE_FALLBACK ${_core_dir}/platform/mouse_latency_unsupported.cpp)
 set(CALIPER_BLUEPRINT_READER_SOURCES
     ${_core_dir}/blueprint/annotation.cpp
     ${_core_dir}/blueprint/colormaps.cpp

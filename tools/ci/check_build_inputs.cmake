@@ -1,0 +1,51 @@
+# Run from the source root. Let CMake evaluate each source list with its own paths.
+cmake_minimum_required(VERSION 3.18)
+include(src/core/page_sources.cmake)
+include(src/runtime/view_sources.cmake)
+set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
+include(cmake/Dependencies.cmake)
+
+# The file API reports final paths. It cannot distinguish a second literal from
+# a reference to the list, even when the paths agree on this platform.
+function(check_inputs declaration consumer)
+    file(READ "${consumer}" text)
+    string(REGEX REPLACE "#[^\n]*" "" text "${text}")
+    string(REGEX MATCHALL "[^ \t\r\n()\"/;]+" words "${text}")
+    foreach(name IN LISTS ARGN)
+        # foreach(IN LISTS ...) takes the variable name without expansion.
+        if(NOT "${name}" IN_LIST words AND NOT "\${${name}}" IN_LIST words)
+            message(SEND_ERROR "${consumer} must use ${name} from ${declaration}")
+        endif()
+        foreach(input IN LISTS ${name})
+            get_filename_component(unit "${input}" NAME)
+            if("${unit}" IN_LIST words)
+                message(SEND_ERROR "${consumer} repeats ${unit} from ${name} in ${declaration}")
+            endif()
+        endforeach()
+    endforeach()
+endfunction()
+
+set(page src/core/page_sources.cmake)
+set(views src/runtime/view_sources.cmake)
+set(deps cmake/Dependencies.cmake)
+set(web web/wasm/CMakeLists.txt)
+check_inputs(${page} src/core/blueprint/CMakeLists.txt CALIPER_PAGE_LAYOUT)
+check_inputs(${page} src/core/text/CMakeLists.txt CALIPER_PAGE_TEXT)
+check_inputs(${page} src/core/services.cmake CALIPER_MOUSE_FALLBACK)
+check_inputs(${page} ${web} CALIPER_PAGE_LAYOUT CALIPER_PAGE_TEXT CALIPER_MOUSE_FALLBACK)
+foreach(project CMakeLists.txt ${web})
+    check_inputs(${views} ${project}
+        CALIPER_EMBED_VIEWS CALIPER_LIVE_FALLBACK CALIPER_TENSOR_BRIDGE
+        CALIPER_DRAW_HOST CALIPER_SCENE_PIECES CALIPER_LIBRARY_PIECES
+        CALIPER_DRAW_FEATURES CALIPER_SCENE_FP)
+endforeach()
+check_inputs(${views} ${web} CALIPER_SCENE_MATH CALIPER_DRAW_FEATURE CALIPER_SCENE_FEATURE CALIPER_LIBRARY_FEATURE)
+check_inputs(${deps} ${web} CALIPER_LUAU_TARGETS CALIPER_WASM_EXCEPTIONS)
+check_inputs(${deps} src/runtime/interface_engine/CMakeLists.txt CALIPER_WASM_EXCEPTIONS)
+
+# The browser can link the complete CPU library, unlike the platform-specific view libraries.
+file(STRINGS "${web}" links REGEX "^[^#]*caliper_colormaps")
+file(STRINGS "${web}" copies REGEX "^[^#]*colormaps/[^ ]+\\.cpp")
+if(NOT links OR copies)
+    message(SEND_ERROR "${web} must link caliper_colormaps from src/gpu/colormaps/targets.cmake")
+endif()

@@ -1,14 +1,30 @@
 # The browser and native views use the same scene arithmetic, draw code
 # and UI. The browser supplies its own window and panel data.
 set(_runtime_dir "${CMAKE_CURRENT_LIST_DIR}")
+# The browser builds a view without the native loader or a local live session.
+set(CALIPER_EMBED_VIEWS ${_runtime_dir}/embed/embed_views.cpp)
+set(CALIPER_LIVE_FALLBACK ${_runtime_dir}/live/live_unsupported.cpp)
+set(CALIPER_TENSOR_BRIDGE ${_runtime_dir}/tensor_bridge/tensor_bridge.cpp)
+# The page owns the draw host. Individual views also need the piece converters.
+set(CALIPER_DRAW_HOST ${_runtime_dir}/draw/draw_host.cpp)
+set(CALIPER_SCENE_PIECES ${_runtime_dir}/draw/scene_pieces.cpp)
+set(CALIPER_LIBRARY_PIECES ${_runtime_dir}/draw/library_pieces.cpp)
+set(CALIPER_DRAW_FEATURE CALIPER_HAVE_DRAW=1)
+set(CALIPER_SCENE_FEATURE CALIPER_HAVE_SCENE_PIECES=1)
+set(CALIPER_LIBRARY_FEATURE CALIPER_HAVE_LIBRARY_PIECES=1)
+set(CALIPER_DRAW_FEATURES ${CALIPER_DRAW_FEATURE} ${CALIPER_SCENE_FEATURE} ${CALIPER_LIBRARY_FEATURE})
+# Scalar WebAssembly has no fused multiply-add. Keep the same camera arithmetic on the host.
+set(CALIPER_SCENE_FP -ffp-contract=off)
 # The interface engine of the app cuts its texts with this part and links no graphics layer.
 set(CALIPER_LABEL_SOURCES ${_runtime_dir}/scene/label_layout.cpp)
-set(CALIPER_SCENE_SOURCES
-    ${_runtime_dir}/scene/path.cpp
+set(CALIPER_SCENE_MATH
     ${_runtime_dir}/scene/scene_tree.cpp
     ${_runtime_dir}/scene/camera.cpp
     ${_runtime_dir}/scene/labels.cpp
-    ${_runtime_dir}/scene/pick.cpp
+    ${_runtime_dir}/scene/pick.cpp)
+set(CALIPER_SCENE_SOURCES
+    ${_runtime_dir}/scene/path.cpp
+    ${CALIPER_SCENE_MATH}
     ${_runtime_dir}/scene/scale_bar.cpp)
 # The graphics tests also compile this part with a fixture canvas.
 set(CALIPER_SCENE_VIEW_SOURCES

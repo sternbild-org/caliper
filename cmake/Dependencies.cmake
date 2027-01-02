@@ -26,6 +26,10 @@ set(CALIPER_NLOHMANN_JSON_VERSION 3.11.3)
 set(CALIPER_NLOHMANN_JSON_SHA256 d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 set(CALIPER_LUAU_VERSION 0.748)
 set(CALIPER_LUAU_SHA256 810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5)
+# These libraries enter the native UI and browser builds. The browser also configures EqSat.
+set(CALIPER_LUAU_TARGETS Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.Config Luau.Analysis Luau.VM)
+# A Luau error must unwind C++ objects across the module boundary at compile and link time.
+set(CALIPER_WASM_EXCEPTIONS -fwasm-exceptions)
 set(CALIPER_DOCTEST_TAG v2.5.3)
 set(CALIPER_DOCTEST_SHA256 174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331)
 set(STERNBILD_TOKENS_REPOSITORY https://github.com/sternbild-org/organization)
@@ -204,14 +208,7 @@ function(caliper_fetch_luau)
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         ${_caliper_luau_exclude})
     FetchContent_MakeAvailable(luau)
-    foreach(_caliper_luau_target
-            Luau.Common
-            Luau.Ast
-            Luau.Bytecode
-            Luau.Compiler
-            Luau.Config
-            Luau.Analysis
-            Luau.VM)
+    foreach(_caliper_luau_target IN LISTS CALIPER_LUAU_TARGETS)
         if(TARGET ${_caliper_luau_target})
             set_target_properties(${_caliper_luau_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
             get_target_property(_caliper_luau_inc ${_caliper_luau_target} INTERFACE_INCLUDE_DIRECTORIES)
@@ -220,7 +217,7 @@ function(caliper_fetch_luau)
                     INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_caliper_luau_inc}")
             endif()
             if(EMSCRIPTEN)
-                target_compile_options(${_caliper_luau_target} PRIVATE -fwasm-exceptions)
+                target_compile_options(${_caliper_luau_target} PRIVATE ${CALIPER_WASM_EXCEPTIONS})
             endif()
         endif()
     endforeach()
