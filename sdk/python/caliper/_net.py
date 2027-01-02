@@ -2031,7 +2031,8 @@ class NetServer:
         self._end_message = ""
         self._ending = threading.Event()
         self._aborting = threading.Event()
-        self._ended = threading.Event()
+        self._ended = _platform.drain_event()
+        self._term_status = None
         self._last_close = None
         self._events_lock = threading.Lock()
         self._events_closed = False
@@ -2355,7 +2356,23 @@ class NetServer:
         self._end(_wire.BYE_SHUTDOWN, abort=True)
 
     def _end(self, reason, message="", *, abort=False):
+        import caliper
+
         _close_admission(self)
+        if threading.current_thread() in (self._thread, self._events_thread):
+            self._start_end(reason, message, abort)
+            return
+        try:
+            with _platform.drain_signals(self, caliper._terminate):
+                self._start_end(reason, message, abort)
+                self._ended.wait()
+                self._thread.join()
+        finally:
+            caliper._update_sigterm()
+        if self._term_status is not None and not getattr(self, "_exiting", False):
+            raise SystemExit(self._term_status)
+
+    def _start_end(self, reason, message, abort):
         with self._end_lock:
             first = self._end_reason is None
             if first:
@@ -2376,11 +2393,6 @@ class NetServer:
             elif first:
                 self._wake_end()
         self._stop_events(wait=False)
-        if threading.current_thread() not in (self._thread, self._events_thread):
-            self._ended.wait()
-            self._thread.join()
-            import caliper
-            caliper._update_sigterm()
 
     def _request_abort(self):
         self._aborting.set()
