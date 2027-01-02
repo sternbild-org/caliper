@@ -6,10 +6,10 @@
 import { colormapLut, lutCss } from '../colors/colormap.js';
 import { Heatmap2D } from './heatmap-2d.js';
 import { COLORMAPS, snapshotRange, type PayloadAxis, type SnapshotMsg } from '../protocol/messages.js';
-import { NO_2D_CONTEXT, linkedIn, type LinkAxis, type LiveView, type ViewHost } from './base.js';
+import { NO_2D_CONTEXT, RedrawLayer, linkedIn, type LinkAxis, type LiveView, type ViewHost } from './base.js';
 import { heatmapInfo, imageInfo } from './info.js';
-import { attachGestures } from './interact.js';
-import { drawAxes, fitCanvas, Plot2D } from './plot.js';
+import { attachGestures, SelectionPhase } from './interact.js';
+import { drawAxes, fitCanvas, Plot2D, SELECTION_DASH } from './plot.js';
 import { C, FONT_TEXT, fmt } from './theme.js';
 
 interface Cell { r: number; c: number }
@@ -46,24 +46,24 @@ export class HeatmapView implements LiveView {
       leave: () => this.onHover(NaN, NaN),
       drag: (dx, dy) => {
         this.plot.pan(dx, dy);
-        this.host.request('data');
+        this.host.request(RedrawLayer.Data);
       },
       press: () => {
         const plot = this.plot.keep();
         return () => {
           plot();
-          this.host.request('data');
+          this.host.request(RedrawLayer.Data);
         };
       },
       wheel: (x, y, k) => {
         const reg = this.plot.region(x, y);
         if (reg === 'none') return;
         this.plot.zoom(x, y, k, reg === 'plot' ? 'xy' : reg);
-        this.host.request('data');
+        this.host.request(RedrawLayer.Data);
       },
       dblclick: () => {
         this.fit();
-        this.host.request('data');
+        this.host.request(RedrawLayer.Data);
       },
       select: (phase, x, y) => this.onSelect(phase, x, y),
       click: (x, y) => {
@@ -168,7 +168,7 @@ export class HeatmapView implements LiveView {
   /** A linked selection on the rows or columns (3.1). */
   link(axis: LinkAxis | null, items: readonly number[]): void {
     this.linked = axis === 'rows' || axis === 'columns' ? { axis, items } : null;
-    this.host.request('overlay');
+    this.host.request(RedrawLayer.Overlay);
   }
 
   // --- interaction ------------------------------------------------------------
@@ -198,16 +198,16 @@ export class HeatmapView implements LiveView {
       this.host.tooltip(`${parts.join('  ')}\n${val}`, x, y);
       if (changed) this.host.report('hover', d);
     }
-    if (changed) this.host.request('overlay');
+    if (changed) this.host.request(RedrawLayer.Overlay);
   }
 
-  private onSelect(phase: 'start' | 'move' | 'end', x: number, y: number): void {
-    if (phase === 'start') {
+  private onSelect(phase: SelectionPhase, x: number, y: number): void {
+    if (phase === SelectionPhase.Start) {
       this.dragSel = { x0: this.plot.pxToX(x), y0: this.plot.pxToY(y), x1: this.plot.pxToX(x), y1: this.plot.pxToY(y) };
-    } else if (this.dragSel && phase === 'move') {
+    } else if (this.dragSel && phase === SelectionPhase.Move) {
       this.dragSel.x1 = this.plot.pxToX(x);
       this.dragSel.y1 = this.plot.pxToY(y);
-    } else if (this.dragSel && phase === 'end') {
+    } else if (this.dragSel && phase === SelectionPhase.End) {
       const s = this.dragSel;
       this.dragSel = null;
       let r0 = 0, r1 = 0, c0 = 0, c1 = 0;
@@ -241,7 +241,7 @@ export class HeatmapView implements LiveView {
         this.host.report('select', {});
       }
     }
-    this.host.request('overlay');
+    this.host.request(RedrawLayer.Overlay);
   }
 
   // --- drawing ----------------------------------------------------------------
@@ -321,7 +321,7 @@ export class HeatmapView implements LiveView {
     }
     if (this.dragSel) {
       const s = this.dragSel;
-      ctx.setLineDash([4, 3]);
+      ctx.setLineDash(SELECTION_DASH);
       box(s.y0, s.y1, s.x0, s.x1, C.bronze, 'rgba(179,139,89,0.12)');
       ctx.setLineDash([]);
     }

@@ -6,11 +6,11 @@
 import { PALETTE } from '../colors/colormap.js';
 import type { SeriesMsg, SnapshotMsg } from '../protocol/messages.js';
 import {
-  NO_2D_CONTEXT, FOLLOW_TITLE, LOG_Y_TITLE, toggle, type LinkAxis, type LiveView, type ViewHost,
+  NO_2D_CONTEXT, RedrawLayer, FOLLOW_TITLE, LOG_Y_TITLE, toggle, type LinkAxis, type LiveView, type ViewHost,
 } from './base.js';
 import { seriesInfo } from './info.js';
-import { attachGestures } from './interact.js';
-import { drawAxes, fitCanvas, Plot2D } from './plot.js';
+import { attachGestures, SelectionPhase } from './interact.js';
+import { drawAxes, fitCanvas, Plot2D, SELECTION_DASH } from './plot.js';
 import { C, fmt } from './theme.js';
 
 /** Values by absolute append index; keeps the newest `cap`. */
@@ -93,12 +93,12 @@ export class SeriesView implements LiveView {
     toggle(host, 'log', LOG_Y_TITLE, false, (on) => {
       this.plot.logY = on;
       this.autoY = true;
-      host.request('data');
+      host.request(RedrawLayer.Data);
     });
     this.followBtn = toggle(host, 'follow', FOLLOW_TITLE, true, (on) => {
       this.follow = on;
       if (on) this.autoY = true;
-      host.request('data');
+      host.request(RedrawLayer.Data);
     });
     this.detach = attachGestures(host.overlay, {
       hover: (x, y) => this.onHover(x, y),
@@ -106,7 +106,7 @@ export class SeriesView implements LiveView {
       drag: (dx, dy) => {
         this.release();
         this.plot.pan(dx, dy);
-        host.request('data');
+        host.request(RedrawLayer.Data);
       },
       press: () => {
         const plot = this.plot.keep(), follow = this.follow, autoY = this.autoY;
@@ -115,7 +115,7 @@ export class SeriesView implements LiveView {
           this.follow = follow;
           this.autoY = autoY;
           this.followBtn.set(follow);
-          host.request('data');
+          host.request(RedrawLayer.Data);
         };
       },
       wheel: (x, y, k) => {
@@ -123,13 +123,13 @@ export class SeriesView implements LiveView {
         if (reg === 'none') return;
         this.release();
         this.plot.zoom(x, y, k, reg === 'plot' ? 'xy' : reg);
-        host.request('data');
+        host.request(RedrawLayer.Data);
       },
       dblclick: () => {
         this.follow = true;
         this.autoY = true;
         this.followBtn.set(true);
-        host.request('data');
+        host.request(RedrawLayer.Data);
       },
       select: (phase, x) => this.onSelect(phase, x),
       click: (x) => {
@@ -142,7 +142,7 @@ export class SeriesView implements LiveView {
   /** A linked selection on the steps (3.1). */
   link(axis: LinkAxis | null, items: readonly number[]): void {
     this.linkSteps = axis === 'steps' ? items : null;
-    this.host.request('overlay');
+    this.host.request(RedrawLayer.Overlay);
   }
 
   private release(): void {
@@ -178,8 +178,7 @@ export class SeriesView implements LiveView {
   }
 
   private layout(): void {
-    const { w, h } = this.host.size();
-    this.plot.area = { x: 54, y: 14, w: Math.max(10, w - 54 - 12), h: Math.max(10, h - 14 - 30) };
+    this.plot.layoutChart(this.host.size());
     if (this.follow) {
       const b = this.bounds();
       const span = Math.max(1, b.hi - 1 - b.lo);
@@ -242,16 +241,16 @@ export class SeriesView implements LiveView {
       this.host.tooltip(lines.join('\n'), x, y);
       if (changed) this.host.report('hover', this.stepDetail(i));
     }
-    if (changed) this.host.request('overlay');
+    if (changed) this.host.request(RedrawLayer.Overlay);
   }
 
-  private onSelect(phase: 'start' | 'move' | 'end', x: number): void {
-    if (phase === 'start') {
+  private onSelect(phase: SelectionPhase, x: number): void {
+    if (phase === SelectionPhase.Start) {
       const v = this.plot.pxToX(x);
       this.dragSel = { x0: v, x1: v };
-    } else if (this.dragSel && phase === 'move') {
+    } else if (this.dragSel && phase === SelectionPhase.Move) {
       this.dragSel.x1 = this.plot.pxToX(x);
-    } else if (this.dragSel && phase === 'end') {
+    } else if (this.dragSel && phase === SelectionPhase.End) {
       const s = this.dragSel;
       this.dragSel = null;
       const b = this.bounds();
@@ -265,7 +264,7 @@ export class SeriesView implements LiveView {
         this.host.report('select', {});
       }
     }
-    this.host.request('overlay');
+    this.host.request(RedrawLayer.Overlay);
   }
 
   // --- drawing ----------------------------------------------------------------
@@ -381,7 +380,7 @@ export class SeriesView implements LiveView {
       ctx.fillStyle = 'rgba(179,139,89,0.16)';
       ctx.fillRect(Math.min(x0, x1), a.y, Math.abs(x1 - x0), a.h);
       ctx.strokeStyle = C.bronze;
-      ctx.setLineDash(dashed ? [4, 3] : []);
+      ctx.setLineDash(dashed ? SELECTION_DASH : []);
       ctx.beginPath();
       ctx.moveTo(x0, a.y);
       ctx.lineTo(x0, a.y + a.h);

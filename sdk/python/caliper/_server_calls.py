@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+# CSS pixels for the complete view, as in sdk/js/elements.json.
+_DEFAULT_VIEW_HEIGHT = 320
 
-def widget(name: str, kind: str | None = None, *, height: int = 320):
+
+def widget(name: str, kind: str | None = None, *, height: int = _DEFAULT_VIEW_HEIGHT):
     """Show the live view `name` in a notebook cell, as an anywidget widget.
 
     The widget reads the WebSocket stream of the server directly, not the message channel of the

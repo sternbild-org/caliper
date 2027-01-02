@@ -3,10 +3,10 @@
 // range selection.
 
 import type { SnapshotMsg } from '../protocol/messages.js';
-import { NO_2D_CONTEXT, LOG_COUNTS_TITLE, toggle, type LiveView, type ViewHost } from './base.js';
+import { NO_2D_CONTEXT, RedrawLayer, LOG_COUNTS_TITLE, toggle, type LiveView, type ViewHost } from './base.js';
 import { histogramInfo } from './info.js';
-import { attachGestures } from './interact.js';
-import { drawAxes, fitCanvas, Plot2D } from './plot.js';
+import { attachGestures, SelectionPhase } from './interact.js';
+import { drawAxes, fitCanvas, Plot2D, SELECTION_DASH } from './plot.js';
 import { C, fmt } from './theme.js';
 
 export class HistogramView implements LiveView {
@@ -37,7 +37,7 @@ export class HistogramView implements LiveView {
     toggle(host, 'log', LOG_COUNTS_TITLE, false, (on) => {
       this.plot.logY = on;
       this.auto = true;
-      host.request('data');
+      host.request(RedrawLayer.Data);
     });
     this.detach = attachGestures(host.overlay, {
       hover: (x, y) => this.onHover(x, y),
@@ -45,14 +45,14 @@ export class HistogramView implements LiveView {
       drag: (dx, dy) => {
         this.auto = false;
         this.plot.pan(dx, dy);
-        host.request('data');
+        host.request(RedrawLayer.Data);
       },
       press: () => {
         const plot = this.plot.keep(), auto = this.auto;
         return () => {
           plot();
           this.auto = auto;
-          host.request('data');
+          host.request(RedrawLayer.Data);
         };
       },
       wheel: (x, y, k) => {
@@ -60,11 +60,11 @@ export class HistogramView implements LiveView {
         if (reg === 'none') return;
         this.auto = false;
         this.plot.zoom(x, y, k, reg === 'plot' ? 'xy' : reg);
-        host.request('data');
+        host.request(RedrawLayer.Data);
       },
       dblclick: () => {
         this.auto = true;
-        host.request('data');
+        host.request(RedrawLayer.Data);
       },
       select: (phase, x) => this.onSelect(phase, x),
       click: (x, y) => {
@@ -98,8 +98,7 @@ export class HistogramView implements LiveView {
   }
 
   private layout(): void {
-    const { w, h } = this.host.size();
-    this.plot.area = { x: 54, y: 14, w: Math.max(10, w - 54 - 12), h: Math.max(10, h - 14 - 30) };
+    this.plot.layoutChart(this.host.size());
     if (!this.auto) return;
     let max = 0, minPos = Infinity;
     for (const c of this.counts) {
@@ -135,16 +134,16 @@ export class HistogramView implements LiveView {
       this.host.tooltip(`bin ${b}  [${fmt(a)}, ${fmt(z)})\ncount ${fmt(this.counts[b], 6)}`, x, y);
       if (changed) this.host.report('hover', this.binDetail(b));
     }
-    if (changed) this.host.request('overlay');
+    if (changed) this.host.request(RedrawLayer.Overlay);
   }
 
-  private onSelect(phase: 'start' | 'move' | 'end', x: number): void {
-    if (phase === 'start') {
+  private onSelect(phase: SelectionPhase, x: number): void {
+    if (phase === SelectionPhase.Start) {
       const v = this.plot.pxToX(x);
       this.dragSel = { x0: v, x1: v };
-    } else if (this.dragSel && phase === 'move') {
+    } else if (this.dragSel && phase === SelectionPhase.Move) {
       this.dragSel.x1 = this.plot.pxToX(x);
-    } else if (this.dragSel && phase === 'end') {
+    } else if (this.dragSel && phase === SelectionPhase.End) {
       const s = this.dragSel;
       this.dragSel = null;
       const n = this.counts.length, wd = this.width;
@@ -158,7 +157,7 @@ export class HistogramView implements LiveView {
         this.host.report('select', {});
       }
     }
-    this.host.request('overlay');
+    this.host.request(RedrawLayer.Overlay);
   }
 
   draw(data: boolean): void {
@@ -212,7 +211,7 @@ export class HistogramView implements LiveView {
       ctx.fillStyle = 'rgba(179,139,89,0.16)';
       ctx.fillRect(Math.min(X0, X1), a.y, Math.abs(X1 - X0), a.h);
       ctx.strokeStyle = C.bronze;
-      ctx.setLineDash(dashed ? [4, 3] : []);
+      ctx.setLineDash(dashed ? SELECTION_DASH : []);
       ctx.strokeRect(Math.min(X0, X1), a.y, Math.abs(X1 - X0), a.h);
       ctx.setLineDash([]);
     };

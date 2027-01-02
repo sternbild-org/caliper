@@ -43,6 +43,8 @@ Both renderers draw 3-D points inside a box around the data. The edges of the bo
 
 ### Renderer Selection
 
+The Canvas views use the selection phases in `sdk/js/views/interact.ts` and the redraw layers in `sdk/js/views/base.ts`. The file `sdk/js/views/plot.ts` sets the dash pattern for a selection drag. It also sets the plot margins for series and histograms.
+
 The element decides once the kind of the view is known. With `renderer="auto"`, the default, the WebAssembly views draw the view when the server of the stream serves their loader, the loader lists the kind of the view and the WebGPU of the browser gives an adapter. With `renderer="wasm"`, the WebAssembly views draw the kinds their loader lists, whatever the adapter.
 
 In every other case the views of the element draw with Canvas 2D. This happens with `renderer="ts"`, without WebGPU or an adapter in `auto` mode, or when no loader lists the kind. It also happens for a `source` stream other than `ReplaySource`, for several series in one plate, or when the WebAssembly views fail to mount.
@@ -58,6 +60,8 @@ Caliper JS and the WebAssembly views keep the current session while the hub list
 Without a match, the viewer chooses the newest of two or more live runs. If the start times are equal, it chooses the first one on the list. With one live run, the viewer sends no request. The [hub attaches a new viewer by default](../reference/wire-protocol.md#session-choice). This default stops after the viewer requests a session.
 
 ### Stream Reconnection
+
+The live client and a replay start in the `connecting` state. The live client reports the package version from `sdk/js/package.json` when it opens a connection.
 
 When the server confirms a different session, Caliper JS subscribes again to each requested stream. A [stream ID](../reference/data-messages.md#views) belongs to one session. Thus a new session can reuse the same name and ID.
 
@@ -159,6 +163,8 @@ A view can start before its first snapshot. The plate stays empty until the sele
 
 ### Replay Properties and Methods
 
+Both scrubbers use the index range of `ReplaySource` in `sdk/js/client/replay.ts`. An index selects a position in the list of recorded steps. A seek outside the range selects the first or last position.
+
 <!-- BEGIN checked interfaces members docs-embed CaliperReplay -->
 | Member | Return Type | Meaning |
 |---|---|---|
@@ -172,5 +178,9 @@ A view can start before its first snapshot. The plate stays empty until the sele
 <!-- END checked interfaces members docs-embed CaliperReplay -->
 
 ## Viewer Page and Widgets
+
+The file `sdk/js/elements.json` declares the event names for replies, view readiness, selection and data views. It also gives the default view height and the notebook traits. Both widgets use the panel traits. The view adds its own traits for the view name, kind, data view and selection.
+
+The notebook supplies the model in `sdk/js/widget-model.ts`. Each widget stops its observers when the notebook removes it. Only the view writes a data view or selection to the model.
 
 The Caliper JS browser page shows a `<caliper-controls>` panel above its grid when the producer announces a run state, parameter, or action. The page gives every view `link` and `details`. When the shared socket drops, the page header shows `reconnecting` beside a `Retry` button that opens a fresh connection at once. The notebook widget of `caliper.widget()` (`caliper-widget.js`) is a `<caliper-view>` with `link`, `details`, and `run-controls`. The module `caliper-controls-widget.js` is the `anywidget` module of a controls panel, with the traits `src` and `height`.
