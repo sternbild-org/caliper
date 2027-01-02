@@ -50,7 +50,8 @@ def test_help_lists_presets_and_names_the_default(monkeypatch, capsys):
 def test_help_uses_the_context_for_each_role(monkeypatch, capsys):
     preset = presets.PRESETS["ollama"]
     context = preset.context_length
-    changed = replace(preset, name="Local", context_length={"widget": context["general"], "general": context["widget"]})
+    swapped = dict(zip(context, reversed(context.values())))
+    changed = replace(preset, name="Local", context_length=swapped)
     monkeypatch.setitem(presets.PRESETS, preset.id, changed)
     help_text = _help(capsys)
     assert f"for the {changed.name} preset" in help_text
