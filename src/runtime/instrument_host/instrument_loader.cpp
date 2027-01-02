@@ -300,13 +300,7 @@ std::string blueprint_file_problem(const std::string& blueprint_path,
     const std::string name = p.filename().string();
     std::error_code ec;
     const fs::file_status st = fs::symlink_status(p, ec);
-    if (ec || !fs::exists(st)) return "blueprint file " + name + " not found next to " + manifest_file;
-    // A plain file name cannot leave the folder; a link could, so none is
-    // followed, wherever it points.
-    if (fs::is_symlink(st))
-        return "blueprint file " + name + " is a symbolic link; an instrument's blueprint is a "
-               "regular file in its folder";
-    if (!fs::is_regular_file(st)) return "blueprint file " + name + " is not a regular file";
+    if (auto why = caliper_workspace::blueprint_file_problem(st, name, manifest_file); !why.empty()) return why;
     const std::uintmax_t size = fs::file_size(p, ec);
     if (ec) return "blueprint file " + name + " could not be read";
     if (size > kMaxBlueprintFileBytes) return oversized_blueprint_file(name);

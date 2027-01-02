@@ -1,5 +1,6 @@
 // The manifest parser reads and validates the description of a library or blueprint instrument.
 #pragma once
+#include "core/workspace/instrument_paths.h"
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -63,10 +64,7 @@ bool is_valid_semver(const std::string& v);
 // at most 128 chars. The id doubles as the instrument's data folder name, so this
 // is what keeps a crafted manifest ("../../x") inside the data root.
 bool is_valid_instrument_id(const std::string& id);
-// A file name with no folder part: not empty, not "." or "..", at most 255
-// bytes, and no '/', '\\', ':' or control character. instrument.blueprint must be one,
-// so a blueprint file is always a file directly in the instrument's folder.
-bool is_plain_file_name(const std::string& name);
+using caliper_workspace::is_plain_file_name;
 // "library" or "blueprint", as the manifest writes the kind.
 const char* instrument_kind_word(InstrumentKind kind);
 

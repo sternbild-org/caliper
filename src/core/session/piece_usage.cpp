@@ -45,7 +45,7 @@ Error each_saved_blueprint(const std::string& workspace,
         const ManifestInfo info = read_manifest(root.parent_path(), manifest);
         if (info.error) return info.error;
         if (info.kind != "blueprint") return {};
-        if (!plain_file_name(info.blueprint)) return unreadable(manifest);
+        if (!is_plain_file_name(info.blueprint)) return unreadable(manifest);
         const auto path = dir / fs::u8path(info.blueprint);
         if (!fs::is_regular_file(status(path, file_ec)) || file_ec) return unreadable(path);
         std::string text;
