@@ -464,6 +464,10 @@ bool check_values(const json& v, const std::string& path, int depth, std::size_t
 
 namespace caliper_builder::blueprint {
 
+std::string unknown_control_option(const std::string& key) {
+    return detail::unknown_panel_option(key, "control", detail::control_option_names());
+}
+
 std::string source_transform_path(std::size_t i) {
     return detail::transform_path(detail::index_path("source", i));
 }

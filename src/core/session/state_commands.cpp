@@ -14,6 +14,7 @@
 
 #include <core/session/interactive_commands.h>
 
+#include <core/blueprint/format.h>
 #include <core/blueprint/state.h>
 #include <core/session/values.h>
 
@@ -67,8 +68,7 @@ Error set_key(blueprint::StateVar& s, const std::string& key, const json& v, con
     if (key == "type") {
         const auto t = v.is_string() ? blueprint::state_type_from_name(v.get<std::string>()) : std::nullopt;
         if (!t)
-            return Error(caliper_codes::kBlueprintBadValue,
-                         "A state variable's type is number, integer, boolean, text, range or list.", where);
+            return Error(caliper_codes::kBlueprintBadValue, blueprint::state_type_requirement() + ".", where);
         s.type = *t;
     } else if (key == "title") {
         if (v.is_null()) s.title.reset();
@@ -84,9 +84,9 @@ Error set_key(blueprint::StateVar& s, const std::string& key, const json& v, con
     } else if (key == "choices") {
         if (v.is_null()) s.choices.clear();
         else if (v.is_array()) s.choices.assign(v.begin(), v.end());
-        else return wrong("a list of values");
+        else return wrong(blueprint::kStateChoicesType);
     } else if (key == "x") {
-        if (!v.is_null() && !v.is_object()) return wrong("an extension table");
+        if (!v.is_null() && !v.is_object()) return wrong(blueprint::kExtensionType);
         s.x = v;
     } else if (key == "id") {
         return Error(caliper_codes::kStateIdImmutable,
