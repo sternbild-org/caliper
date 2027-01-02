@@ -6,6 +6,9 @@ import { C, FONT_MONO, fmt } from './theme.js';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
+// Dashes distinguish a drag in progress from a retained selection.
+export const SELECTION_DASH = [4, 3];
+
 interface Range { lo: number; hi: number }
 
 export class Plot2D {
@@ -16,6 +19,13 @@ export class Plot2D {
   /** y is drawn on a log10 scale (lo and hi stay in data units). */
   logY = false;
   area: Rect = { x: 0, y: 0, w: 1, h: 1 };
+
+  // Series and histograms reserve the same space for tick labels. A small
+  // host still needs a positive plot extent for the inverse transforms.
+  layoutChart({ w, h }: { w: number; h: number }): void {
+    const left = 54, top = 14, right = 12, bottom = 30, minimum = 10;
+    this.area = { x: left, y: top, w: Math.max(minimum, w - left - right), h: Math.max(minimum, h - top - bottom) };
+  }
 
   private ty(v: number): number {
     return this.logY ? Math.log10(v) : v;

@@ -38,7 +38,7 @@ import type { LinkAxis, LiveView, ViewHost } from './views/base.js';
 import { HeatmapView } from './views/heatmap.js';
 import { HistogramView } from './views/histogram.js';
 import { RunBar } from './controls/run.js';
-import { FOLLOW_TITLE, LOG_COUNTS_TITLE, LOG_Y_TITLE, PLAY_LABEL, ROTATE_TITLE, toggle } from './views/base.js';
+import { FOLLOW_TITLE, LOG_COUNTS_TITLE, LOG_Y_TITLE, PLAY_LABEL, ROTATE_TITLE, RedrawLayer, toggle } from './views/base.js';
 import { Picker } from './views/picker.js';
 import { PointsView } from './views/points.js';
 import { SeriesView } from './views/series.js';
@@ -438,7 +438,7 @@ export class CaliperView extends HTMLElement {
       : n > shown ? `${n}${sel.truncated ? '+' : ''} items selected, the first ${shown} shown` : '';
     if (more.textContent) box.append(more);
     box.hidden = false;
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private replied(r: ControlReplyMsg): void {
@@ -517,10 +517,10 @@ export class CaliperView extends HTMLElement {
     this.root.append(style, plate);
     this.ro = new ResizeObserver(() => {
       this.live?.resize();
-      this.request('data');
+      this.request(RedrawLayer.Data);
     });
     this.ro.observe(p.body);
-    document.fonts?.ready.then(() => this.request('data'));
+    document.fonts?.ready.then(() => this.request(RedrawLayer.Data));
   }
 
   private applyHeight(): void {
@@ -906,7 +906,7 @@ export class CaliperView extends HTMLElement {
     }
     const k = this.kind() ?? kindName(s.kind);
     if (k) this.ensureLive(k);
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private seriesDelta(d: SeriesMsg): void {
@@ -919,7 +919,7 @@ export class CaliperView extends HTMLElement {
     }
     this.ensureLive('series');
     this.live?.series?.(d, curve);
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private status(): void {
@@ -973,7 +973,7 @@ export class CaliperView extends HTMLElement {
     this.liveKind = kind;
     this.applyLink();
     if (this.current && !this.pending) this.pending = this.current;
-    this.request('data');
+    this.request(RedrawLayer.Data);
   }
 
   private destroyLive(): void {
@@ -1014,8 +1014,8 @@ export class CaliperView extends HTMLElement {
     };
   }
 
-  private request(what: 'data' | 'overlay'): void {
-    if (what === 'data') this.dirtyData = true;
+  private request(what: RedrawLayer): void {
+    if (what === RedrawLayer.Data) this.dirtyData = true;
     if (!this.raf) this.raf = requestAnimationFrame(() => this.frame());
   }
 

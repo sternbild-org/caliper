@@ -8,6 +8,13 @@ const elementNames = Object.values(elements.events).map(name => ({
   selector: `Literal[value=${JSON.stringify(name)}]`,
   message: 'Use the shared event in sdk/js/elements.json.',
 }));
+const selectionRules = [{
+  selector: 'CallExpression[callee.property.name=setLineDash] ArrayExpression[elements.length>0]',
+  message: 'Use SELECTION_DASH in sdk/js/views/plot.ts.',
+}, {
+  selector: 'BinaryExpression[left.name=phase] > Literal.right',
+  message: 'Use SelectionPhase in sdk/js/views/interact.ts.',
+}];
 
 export default [{
   files: ['{sdk/js,web}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
@@ -36,6 +43,17 @@ export default [{
     }, {
       selector: 'AssignmentExpression[left.object.property.name=/^(range|scrubRange)$/][left.property.name=/^(min|max)$/] :matches(BinaryExpression, Literal)',
       message: 'Use FIRST_INDEX and ReplaySource.lastIndex in sdk/js/client/replay.ts.',
+    }],
+  },
+}, {
+  files: ['sdk/js/views/{heatmap,points}.ts'],
+  rules: { 'no-restricted-syntax': ['error', ...selectionRules] },
+}, {
+  files: ['sdk/js/views/{series,histogram}.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...selectionRules, {
+      selector: 'AssignmentExpression[left.property.name=area] > ObjectExpression.right',
+      message: 'Use Plot2D.layoutChart in sdk/js/views/plot.ts.',
     }],
   },
 }];

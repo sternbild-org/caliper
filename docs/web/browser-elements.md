@@ -43,6 +43,8 @@ Both renderers draw 3-D points inside a box around the data. The edges of the bo
 
 ### Renderer Selection
 
+The Canvas views use the selection phases in `sdk/js/views/interact.ts` and the redraw layers in `sdk/js/views/base.ts`. The file `sdk/js/views/plot.ts` sets the dash pattern for a selection drag. It also sets the plot margins for series and histograms.
+
 The element decides once the kind of the view is known. With `renderer="auto"`, the default, the WebAssembly views draw the view when the server of the stream serves their loader, the loader lists the kind of the view and the WebGPU of the browser gives an adapter. With `renderer="wasm"`, the WebAssembly views draw the kinds their loader lists, whatever the adapter.
 
 In every other case the views of the element draw with Canvas 2D. This happens with `renderer="ts"`, without WebGPU or an adapter in `auto` mode, or when no loader lists the kind. It also happens for a `source` stream other than `ReplaySource`, for several series in one plate, or when the WebAssembly views fail to mount.
