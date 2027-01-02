@@ -411,27 +411,35 @@ def _check_blueprint_fields(defs: dict[str, Any], fragments: dict[str, Any]) -> 
             return defs[field["$ref"].removeprefix("#/$defs/")]
         return field
 
-    for name, key in (("transform", "op"), ("panel", "primitive")):
-        choices = [resolve(v)["properties"][key]["const"] for v in defs[name]["oneOf"]]
-        if sorted(choices) != sorted(fragments[name]["properties"][key]["enum"]):
+    for name in ("transform", "panel"):
+        # One required constant names each variant.
+        variants = [resolve(v) for v in defs[name]["oneOf"]]
+        choices = [(k, v["properties"][k]["const"]) for v in variants
+                   for k in v["required"] if "const" in v["properties"][k]]
+        key = choices[0][0]
+        if sorted(choices) != sorted((key, value) for value in fragments[name]["properties"][key]["enum"]):
             issues.append(f"{BLUEPRINT_REL}: {key} choices differ from {SOURCE_REL} fragments.{name}.{key}")
     for fragment, record, key in (("transform", "transform_reduce", "fn"), ("transform", "transform_normalise", "mode"),
                                   ("transform", "transform_surface", "pool"), ("control", "control", "kind")):
         check(f"{fragment}.{key}", fragments[fragment]["properties"][key],
               {"type": "string", **defs[record]["properties"][key]})
 
+    def camera(field: dict) -> dict:
+        """Return the fields of the camera that an option holds, or nothing."""
+        forms = [field, field.get("items", {}), *field.get("anyOf", ())]
+        return next((form["properties"] for form in forms if "elevation" in form.get("properties", {})), {})
+
+    # A scene panel has a starting camera and a list of named cameras.
     scene = defs["panel_scene"]["properties"]["options"]["properties"]
-    options = fragments["options"]["properties"]
-    camera = options["view_camera"]["anyOf"][0]["properties"]
-    saved_camera = resolve(scene["view_camera"])["anyOf"][1]["properties"]
-    views = options["views"]["items"]["properties"]
-    saved_views = scene["views"]["items"]["properties"]
-    check("options.view_camera.target", camera["target"], defs["vec3"], saved_camera["target"])
-    check("options.views.target", views["target"], defs["vec3"])
-    if saved_views["target"] != {"$ref": "#/$defs/vec3"}:
-        issues.append(f"{BLUEPRINT_REL}: saved view targets must refer to vec3")
-    for name, field in (("view_camera", camera), ("views", views)):
-        check(f"options.{name}.elevation", field["elevation"], saved_camera["elevation"], saved_views["elevation"])
+    saved = {name: camera(resolve(field)) for name, field in scene.items()}
+    cameras = {name: fields for name, fields in saved.items() if fields}
+    if len(cameras) != 2:
+        issues.append(f"{BLUEPRINT_REL}: panel_scene has {len(cameras)} options with a camera, expected 2")
+    for name in cameras:
+        command = camera(fragments["options"]["properties"][name])
+        check(f"options.{name}.target", command["target"], defs["vec3"],
+              *(resolve(fields["target"]) for fields in cameras.values()))
+        check(f"options.{name}.elevation", command["elevation"], *(fields["elevation"] for fields in cameras.values()))
 
     # The command selects a tabs record by name. Only the edit admits null to clear a ratio.
     split = defs["layout_split"]["properties"]

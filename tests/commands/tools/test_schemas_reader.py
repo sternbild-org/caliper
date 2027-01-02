@@ -57,12 +57,13 @@ class SchemaTables(unittest.TestCase):
         source = native_tables.source(ROOT, "src/core/blueprint/blueprint.cpp")
         _, panels = schemas.panel_records(defs)
         directions = defs["layout_split"]["properties"]["split"]["enum"]
-        for name, enum, choices in (("kOps", "TransformOp", ops), ("kPrimitives", "Primitive", panels),
-                                    ("kSplits", "SplitDirection", directions)):
-            self.assertCountEqual(choices, native_tables.members(header, enum), enum)
+        for name, choices in (("kOps", ops), ("kPrimitives", panels), ("kSplits", directions)):
             table = re.search(rf"^constexpr Name {name}\[\] = \{{(.*?)^\}};", source, re.M | re.S)[1]
-            pairs = re.findall(rf'\{{"(\w+)",\s*static_cast<int>\({enum}::(\w+)\)\}}', table)
-            self.assertCountEqual(pairs, [(key, key) for key in choices], f"blueprint.cpp {name}")
+            rows = re.findall(r'\{"(\w+)",\s*static_cast<int>\((\w+)::(\w+)\)\}', table)
+            # The table of names states its enum.
+            enum = rows[0][1]
+            self.assertCountEqual(rows, [(key, enum, key) for key in choices], f"blueprint.cpp {name}")
+            self.assertCountEqual(choices, native_tables.members(header, enum), enum)
         control = native_tables.source(ROOT, "src/core/blueprint/control.h")
         self.assertCountEqual(defs["control"]["properties"]["kind"]["enum"], native_tables.members(control, "ControlKind"))
 
