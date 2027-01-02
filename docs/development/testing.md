@@ -1046,6 +1046,7 @@ The final project presses another tab of the page. The test requires the cover u
 
 The entry has the same prerequisites as [Dashboard Viewer Acceptance](#dashboard-viewer-acceptance). It has the labels `programmable_graphics` and `acceptance`. It uses the `gpu` and `mnist` resource locks and sets `TIMEOUT 0`.
 
+<!-- recipe -->
 ```sh
 CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
   -R '^caliper_browser_session_acceptance$' --no-tests=error --output-on-failure -V
@@ -1328,9 +1329,11 @@ The items of a program with `atomicAdd` are a set, because that function gives t
 
 `caliper-chat-shot` is a development tool, and the install does not include it. It draws an instrument with the blueprint runtime beside the side chat on the offscreen canvas. It writes a PNG at each state of a scripted conversation with a stub agent.
 
-```bash
-caliper-chat-shot --workspace <dir> --agent <stub agent> --out-dir <dir> [--size WxH] [--prefix NAME]
-                  [--frames N] [--review on|off] [--mcp PATH] [--inputs DIR]
+<!-- output: The usage text of caliper-chat-shot. -->
+```text
+usage: caliper-chat-shot --workspace <dir> --agent <stub agent> --out-dir <dir>
+                         [--size WxH] [--prefix NAME] [--frames N] [--review on|off] [--mcp PATH]
+                         [--inputs DIR]
 ```
 
 In an empty workspace, the tool builds the instrument from `run42_metrics.parquet` and `attn.safetensors` in `--inputs`. Without `--inputs`, it writes `data/run42_metrics.csv` and `data/attn.safetensors` itself. It starts Caliper API on `127.0.0.1` and runs the agent as a custom command with the name "Stub agent".

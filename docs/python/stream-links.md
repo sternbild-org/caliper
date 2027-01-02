@@ -80,12 +80,14 @@ When a hub holds multiple sessions, append `&session=<session id>` to select one
 1. In Caliper App, click **Attach Session**, select a listed stream row, and press Enter. Or paste a link below the session list and click `Attach link`.
 2. To open Caliper App directly on a stream, put the link into a private file and pass `--url -`. The app reads the link from standard input:
 
+<!-- recipe -->
 ```sh
 caliper --url - < "$LINK_FILE"
 ```
 
 3. To attach Caliper Viewer (`caliper-viewer`) or run a headless CI check, pass `--url -` in the same way:
 
+<!-- recipe -->
 ```sh
 caliper-viewer --headless --url - --exit-after 5 --stats < "$LINK_FILE"
 ```
@@ -108,6 +110,7 @@ Use the same Caliper version on both computers. Install [the Linux CUDA producer
 
 In a private terminal on the Spark, start the producer with the desktop demo settings. The private run directory holds the checkpoints and stream link. The pace gives you time to use the controls during the run.
 
+<!-- recipe -->
 ```sh
 (
   umask 077
@@ -121,12 +124,14 @@ In a private terminal on the Spark, start the producer with the desktop demo set
 
 Keep the producer terminal open. The producer writes its private HTTP link, with the right to control, to `link.txt` in the run directory and prints no link. In a second private terminal on the Spark, show this file with `cat`, and find the port in the link. On the Mac, replace both instances of `8765` with that port. Replace `ssh.example.invalid` with your SSH host. Keep the tunnel open.
 
+<!-- recipe -->
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 ssh.example.invalid
 ```
 
 In another Mac terminal, enter this block in zsh or Bash. Paste the full HTTP link at the hidden prompt.
 
+<!-- recipe -->
 ```sh
 (
   set +ax
@@ -161,12 +166,14 @@ flowchart LR
 
 Start the hub on loopback port `7340` (or pass `--port <n>`, with `--port 0` for any free port):
 
+<!-- recipe -->
 ```sh
 caliper serve
 ```
 
 To keep the same viewer URL, reuse the port and store the token in a mode `0600` file. Pass that file with `--token-file` instead of putting the secret in process arguments:
 
+<!-- recipe -->
 ```sh
 python3 -c "import secrets; print(secrets.token_urlsafe(24))" > ~/.caliper-hub-token
 chmod 600 ~/.caliper-hub-token
@@ -175,6 +182,7 @@ caliper serve --token-file ~/.caliper-hub-token
 
 To serve the Caliper Web page from the hub, pass `--assets` with the `_web` folder inside Caliper Py:
 
+<!-- recipe -->
 ```sh
 caliper serve --assets "$(python3 -c 'import caliper, os; print(os.path.join(os.path.dirname(caliper.__file__), "_web"))')"
 ```
@@ -186,9 +194,7 @@ At startup, the hub tries to write a mode `0600` hub file (`hub.json` in the app
 In Python, call `caliper.connect()` to stream a script into the running hub:
 
 ```python
-import caliper
-
-hub = caliper.connect()
+--8<-- "examples/python/hub_streaming.py:script"
 ```
 
 Without an argument, `caliper.connect()` reads `CALIPER_HUB_URL` and then the hub file. You can also pass the link `url` of the hub file explicitly. The hub refuses a producer on the printed viewer link, and `hub.stats()["error"]` then gives the reason. The call returns immediately and connects on a background thread through `caliper._netio` ([Native Modules](native-modules.md)). A script can run both `caliper.serve()` and `caliper.connect()` at once. Use `hub.close()` to drain the hub connection or `hub.abort()` to end it without a write wait. Both calls keep the local listener open.
@@ -205,6 +211,7 @@ All retained hub state shares a default budget of 2 percent of physical RAM with
 
 Hub control forwarding is disabled by default. Without `--allow-control` the hub advertises read-only access. It permits supported read-only interpretation requests and refuses attempts to change the run. Start the hub with `--allow-control` to enable pause, step, parameters, actions, and interventions through the hub:
 
+<!-- recipe -->
 ```sh
 caliper serve --allow-control
 ```

@@ -102,6 +102,16 @@ def test_open_writes_session_file(root, tr):
     assert live.data_root() == str(root)
 
 
+def test_the_session_list_names_the_script_and_counts_its_views(tr, capsys):
+    # --8<-- [start:sessions]
+    from caliper import live
+
+    for entry in live.list_sessions():
+        print(entry["pid"], entry["script"], entry["session"], entry["view_count"])
+    # --8<-- [end:sessions]
+    assert capsys.readouterr().out.split() == [str(os.getpid()), "unit_session.py", tr.session, "0"]
+
+
 def test_attached_false_and_near_free(tr):
     assert tr.attached() is False
     n = 10_000

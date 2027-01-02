@@ -877,6 +877,7 @@ At a checkpoint, the run serves every key that waits, with one evaluation each, 
 
 An external call with key `scan` publishes `live:eval.reply.scan`. For this `cmd.run` call the app derives the key from the instrument and `scan`.
 
+<!-- fragment: Supply the normalized digit in `normalized` and an integer tag in `request_tag` before this call from `draw`. -->
 ```luau
 cmd.run("run.eval", {
     shape = { 1, 1, 28, 28 },
@@ -1021,15 +1022,24 @@ Two AST pre-checks run before type analysis starts. First, the checker rejects `
 
 Before it freezes `globalTypes`, the checker removes all forbidden globals (`os`, `debug`, `coroutine`, `require`, `print`, `getfenv`, `setfenv`, `gcinfo`, and `newproxy`) from `frontend.globals.globalScope`. It then loads the embedded `.d.luau` declarations for `UiContext`, `AreaOpts`, `CoordSpace`, `MarkKey`, `DragOpts`, `DragState`, `BrushOpts`, `LassoOpts`, `RegionGestureState`, `CursorInfo`, `CursorSetOpts`, `AnimCurve`, `AnimOpts`, `CanvasRect`, `CanvasInput`, `CanvasLocalPointer`, `FillOpts`, `StrokeOpts`, and `CanvasTextOpts`. It also loads `ImageInput`, `SceneOpts`, `ScenePointsOpts`, `SceneLinesOpts`, `SceneInput`, `PlotLimits`, and every v1 module. It also loads strict `read`-qualified declarations for `axis`, `colorbar`, `legend`, `class_bars`, `tensor_view`, and `state_typed`. Every diagnostic maps into a `Verdict` with 1-based line, 1-based column, and plain message for `piece.check` and the panel error card. Only a clean check proceeds to bytecode compilation through `Luau::compileOrThrow`.
 
-```text
-Registered UI piece refusal, lint, and runtime codes (registry/codes.toml):
-  piece.ui_parse_error      Luau syntax/compile error, source over 256 KiB, or rejected directive / type function
-  piece.ui_type_error       Strict Luau type-check diagnostic with 1-based line and column
-  piece.ui_lint_slow_frame  Panel or control frame exceeded its quality budget (16.0 ms or [ui].frame_ms) in blueprint.check
-  program.ui_error          Runtime Luau error or missing draw export caught by UiCheckpoint
-  program.ui_over_memory    Luau heap passed the 64 MiB heap guard, or native frame data passed the 128 MiB frame guard
-  program.ui_over_limits    Frame exceeded a per-frame resource guard (source reads, commands, command arrays and buffers, scene views, source textures and scenes, area depth, pick masks)
-```
+A script that fails these checks gets one of two codes.
+
+<!-- BEGIN generated registry codes piece src/runtime/interface_engine/ui_piece_check.cpp -->
+| Code | Cause |
+|---|---|
+| `piece.ui_parse_error` | A `ui.luau` script exceeds the 256 KiB cap, fails Luau parsing or compilation, or uses `--!nocheck`, `--!nonstrict`, or `type function`. |
+| `piece.ui_type_error` | A `ui.luau` script fails Luau strict static type checking against the built-in Caliper UI declarations. |
+<!-- END generated registry codes piece src/runtime/interface_engine/ui_piece_check.cpp -->
+
+A script that compiles can still fail in a frame. `UiVm` then stops the frame with one of these codes.
+
+<!-- BEGIN generated registry codes program src/runtime/interface_engine/ui_vm.cpp -->
+| Code | Cause |
+|---|---|
+| `program.ui_error` | A sandboxed UI piece raises a runtime Luau error or omits a callable `draw` export. |
+| `program.ui_over_limits` | A sandboxed UI piece frame exceeds a per-frame resource guard: source reads, outbound commands, command arrays and buffers, scene views, source textures and scenes, area depth, or pick masks. |
+| `program.ui_over_memory` | A sandboxed UI piece passes a memory limit: its Luau VM heap, or the native memory of one frame (draw lists, textures, staged scene data, state values). |
+<!-- END generated registry codes program src/runtime/interface_engine/ui_vm.cpp -->
 
 ## Offscreen Gesture Replay and Gallery
 
