@@ -12,7 +12,4 @@ set(CALIPER_TORCH_DIR "@CALIPER_TORCH_DIR@" CACHE PATH
 # the project, -DCMAKE_OSX_DEPLOYMENT_TARGET or MACOSX_DEPLOYMENT_TARGET chose
 # one; CMake reads the variable per directory when it generates, so setting it
 # after project() still applies to the instrument's targets.
-set(CALIPER_MACOS_MIN "@CMAKE_OSX_DEPLOYMENT_TARGET@")
-if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND "$ENV{MACOSX_DEPLOYMENT_TARGET}" STREQUAL "")
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "${CALIPER_MACOS_MIN}")
-endif()
+@CALIPER_PACKAGE_TARGET@

@@ -36,7 +36,7 @@ if(APPLE)
     # --8<-- [start:frameworks]
     target_link_libraries(embed_host PRIVATE
         caliper::embed
-        "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+        ${CALIPER_VIEWER_FRAMEWORKS})
     # --8<-- [end:frameworks]
 elseif(WIN32)
     add_executable(embed_host main_win32.cpp)
@@ -63,7 +63,7 @@ if(NOT CALIPER_WITH_TORCH)
     # no libtorch rpath
 elseif(APPLE OR UNIX)
     set_target_properties(embed_host PROPERTIES
-        BUILD_RPATH "${LIBTORCH_DIR}/lib")
+        BUILD_RPATH "${LIBTORCH_DIR}/${_caliper_torch_lib}")
 endif()
 
 # Windows has no rpath: embed_host lands in its own dir (build/examples/
@@ -73,7 +73,7 @@ endif()
 if(MSVC AND CALIPER_WITH_TORCH)
     add_custom_command(TARGET embed_host POST_BUILD
         COMMAND ${CMAKE_COMMAND}
-            "-DSRC_DIR=${LIBTORCH_DIR}/lib"
+            "-DSRC_DIR=${LIBTORCH_DIR}/${_caliper_torch_lib}"
             "-DDST_DIR=$<TARGET_FILE_DIR:embed_host>"
             -P "${CMAKE_SOURCE_DIR}/cmake/copy_torch_dlls.cmake"
         COMMENT "Copying PyTorch DLLs to embed_host directory")

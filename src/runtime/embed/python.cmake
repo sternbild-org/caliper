@@ -24,9 +24,7 @@ if(APPLE)
         caliper_device
         caliper::sdk
         glfw
-        "-framework Cocoa"
-        "-framework QuartzCore"
-        "-framework Metal"
+        ${CALIPER_VIEWER_FRAMEWORKS}
         "-framework IOKit")
 
     # Export ONLY the module init. libcaliper's static deps (DuckDB, ImGui, GLFW, ...)

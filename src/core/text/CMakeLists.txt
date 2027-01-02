@@ -2,7 +2,7 @@
 # (design/instrument-interface.md, Bound Text; include/caliper_builder/text/bound_text.h).
 # It needs only the standard library and nlohmann_json, so that the browser's
 # blueprint runtime can build it to WebAssembly.
-add_library(caliper_builder_text STATIC bound_text.cpp)
+add_library(caliper_builder_text STATIC ${CALIPER_PAGE_TEXT})
 target_include_directories(caliper_builder_text PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
 target_link_libraries(caliper_builder_text PUBLIC nlohmann_json::nlohmann_json)
 target_compile_features(caliper_builder_text PUBLIC cxx_std_17)

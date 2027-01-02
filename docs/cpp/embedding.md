@@ -47,6 +47,8 @@ under `include/caliper-embed/caliper/` and the CMake package under
 the library and the include root. Nothing else of Caliper needs linking,
 because the core's dependencies (DuckDB, ImGui, GLFW and the rest) live inside
 the library. The library exports only the C functions of the embed headers.
+The standalone package and the C++ package use the C header lists in `cmake/CaliperPackageInputs.cmake`. Both include `live_net.h`. The example links Cocoa, QuartzCore and Metal through `CALIPER_VIEWER_FRAMEWORKS` on macOS.
+
 Copy `examples/embed_host/` and run CMake in that folder. These sections select the package and link the macOS window code in `main.mm`.
 
 ```cmake
