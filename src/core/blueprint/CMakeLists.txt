@@ -3,7 +3,7 @@
 # it back and applies merge patches to one panel, source or control.
 add_library(caliper_builder_blueprint STATIC
     ${CALIPER_BLUEPRINT_READER_SOURCES}
-    layout.cpp
+    ${CALIPER_PAGE_LAYOUT}
     patch.cpp
     validate.cpp
     validate_additions.cpp

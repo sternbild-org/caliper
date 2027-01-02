@@ -430,8 +430,8 @@ set_target_properties(caliper_scene PROPERTIES
 # without fused multiply-adds its arithmetic is the same IEEE sequence natively as in WebAssembly,
 # which has none. Camera matrices use the same floating-point rules on each backend.
 if(NOT MSVC)
-    target_compile_options(caliper_scene PRIVATE -ffp-contract=off)
-    target_compile_options(caliper_label_layout PRIVATE -ffp-contract=off)
+    target_compile_options(caliper_scene PRIVATE ${CALIPER_SCENE_FP})
+    target_compile_options(caliper_label_layout PRIVATE ${CALIPER_SCENE_FP})
 endif()
 
 # ============================================================================
@@ -443,7 +443,7 @@ target_compile_features(caliper_tensor_extent PUBLIC cxx_std_17)
 set_target_properties(caliper_tensor_extent PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The tensor bridge uploads the pixels from the shared CPU conversions.
-add_library(caliper_tensor_bridge STATIC src/runtime/tensor_bridge/tensor_bridge.cpp)
+add_library(caliper_tensor_bridge STATIC ${CALIPER_TENSOR_BRIDGE})
 target_include_directories(caliper_tensor_bridge PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_tensor_bridge PUBLIC caliper_colormaps caliper_device PRIVATE caliper_tensor_extent)
 set_target_properties(caliper_tensor_bridge PROPERTIES
@@ -603,16 +603,14 @@ if(APPLE)
     )
 elseif(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN AND NOT SKBUILD))
     # The Linux display target supplies the attachment when it builds the renderer.
-    list(APPEND CALIPER_LIVE_SOURCES
-        src/runtime/live/live_unsupported.cpp
-    )
+    list(APPEND CALIPER_LIVE_SOURCES ${CALIPER_LIVE_FALLBACK})
 endif()
 add_library(libcaliper STATIC
     src/runtime/instrument_host/host_services.cpp
     src/runtime/embed/core_lifecycle.cpp
     src/runtime/renderer/renderer_factory.cpp
     src/runtime/embed/embed_core.cpp
-    src/runtime/embed/embed_views.cpp
+    ${CALIPER_EMBED_VIEWS}
     ${CALIPER_LIVE_SOURCES}
 )
 # stb_image_write (vendored, third_party/stb) backs the host's PNG writers
@@ -718,16 +716,10 @@ if(CALIPER_WITH_BUILDER)
     # The app's host of draw halves (src/runtime/draw/draw_host.h): the programs of a blueprint for the
     # scene views, their resources, params and events. The scene view of the live views draws
     # programs where the build has it (CALIPER_HAVE_DRAW).
-    add_library(caliper_draw_host STATIC src/runtime/draw/draw_host.cpp src/runtime/draw/scene_pieces.cpp)
+    add_library(caliper_draw_host STATIC
+        ${CALIPER_DRAW_HOST} ${CALIPER_SCENE_PIECES} ${CALIPER_LIBRARY_PIECES})
     target_link_libraries(caliper_draw_host PUBLIC caliper_draw caliper_builder_blueprint caliper_scene caliper_net)
-    # The scene view draws its shapes with the library pieces (draw/scene_pieces.h) wherever it is
-    # compiled with the draw layer and linked with this library; the browser module compiles the same
-    # converter (web/wasm/CMakeLists.txt).
-    target_sources(caliper_draw_host PRIVATE src/runtime/draw/library_pieces.cpp)
-    target_compile_definitions(caliper_draw_host PUBLIC
-        CALIPER_HAVE_DRAW=1
-        CALIPER_HAVE_SCENE_PIECES=1
-        CALIPER_HAVE_LIBRARY_PIECES=1)
+    target_compile_definitions(caliper_draw_host PUBLIC ${CALIPER_DRAW_FEATURES})
     set_target_properties(caliper_draw_host PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(libcaliper PUBLIC caliper_draw_host)

@@ -40,7 +40,7 @@ target_link_libraries(caliper_ui_vm
     PRIVATE caliper_audio_config caliper_system ${CALIPER_VM_LIBS}
 )
 if(EMSCRIPTEN)
-    target_compile_options(caliper_ui_vm PUBLIC -fwasm-exceptions)
+    target_compile_options(caliper_ui_vm PUBLIC ${CALIPER_WASM_EXCEPTIONS})
 endif()
 set_target_properties(caliper_ui_vm PROPERTIES
     CXX_STANDARD 17
@@ -67,7 +67,7 @@ target_include_directories(caliper_ui_vector PUBLIC ${_CALIPER_UI_PIECE_ROOT}/sr
 target_link_libraries(caliper_ui_vector PUBLIC ${_ui_stack} caliper_thread_role)
 if(EMSCRIPTEN)
     # The browser and its callers must use the same WebAssembly exception ABI.
-    target_compile_options(caliper_ui_vector PUBLIC -fwasm-exceptions)
+    target_compile_options(caliper_ui_vector PUBLIC ${CALIPER_WASM_EXCEPTIONS})
 endif()
 add_library(caliper_ui_imgui STATIC ${CALIPER_PANEL_SOURCES})
 target_link_libraries(caliper_ui_imgui PUBLIC caliper_ui_vm caliper_ui_vector sternbild::tokens)

@@ -69,6 +69,7 @@ def main():
     action.add_argument("--check", type=Path, nargs="+", help="Check the combined path lists.")
     args = parser.parse_args()
     if args.build:
+        subprocess.run(["cmake", "-P", "tools/ci/check_build_inputs.cmake"], cwd=ROOT, check=True)
         for file in sorted(set(members(args.build))):
             print(file.as_posix())
         return

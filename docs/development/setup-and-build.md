@@ -359,6 +359,12 @@ Pass `--check` to exit with status 1 on drift without edits. Pass `--no-install`
 
 ### WebAssembly Views
 
+The native build and Caliper Web use the page sources in `src/core/page_sources.cmake` and the view sources in `src/runtime/view_sources.cmake`.
+Both builds link `caliper_colormaps` for the same CPU conversions.
+The page uses all draw features, but each browser view selects only the features it needs.
+The browser adds EqSat to the Luau targets in `cmake/Dependencies.cmake` and uses the same exception mode for compilation and linkage.
+The CMake membership check reports a repeated input and names its declaration.
+
 The Emscripten project in `web/wasm/` compiles Caliper's C++ view layer (`caliper_view_layer`, `caliper_wire`, and `caliper-views`) to WebAssembly with WebGPU via `--use-port=emdawnwebgpu`. See `web/wasm/README.md` for architecture, memory budgets, and Playwright checks.
 
 Two scripts place the three git-ignored outputs (`caliper-views-loader.js`, `caliper-views.js`, and `caliper-views.wasm`) into `sdk/python/caliper/_web/` and any installed `caliper` package.

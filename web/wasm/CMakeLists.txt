@@ -18,14 +18,18 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+get_filename_component(CALIPER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
+include("${CALIPER_ROOT}/cmake/Dependencies.cmake")
+unset(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY)
 # Native WebAssembly exception handling across Luau, UI bindings, and the module
 # so luaL_error, LUA_ERRMEM, and Luau::ParseError unwind C++ RAII cleanly.
-add_compile_options(-fwasm-exceptions)
+add_compile_options(${CALIPER_WASM_EXCEPTIONS})
 
-get_filename_component(CALIPER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(TP "${CALIPER_ROOT}/third_party")
 include("${CALIPER_ROOT}/src/runtime/view_sources.cmake")
 include("${CALIPER_ROOT}/src/core/page_sources.cmake")
+include("${CALIPER_ROOT}/src/gpu/colormaps/targets.cmake")
 add_subdirectory("${CALIPER_ROOT}/src/compute/device" device)
 
 option(CALIPER_WEB_CLOSURE "Run the Closure compiler over the JavaScript glue (Release)" ON)
@@ -38,12 +42,11 @@ option(CALIPER_WEB_CLOSURE "Run the Closure compiler over the JavaScript glue (R
 # ImPlot. live_unsupported.cpp is the existing
 # stand-in for the shared-memory attach, which a browser does not have.
 add_library(caliper_view_layer STATIC
-    ${CALIPER_ROOT}/src/core/platform/mouse_latency_unsupported.cpp
+    ${CALIPER_MOUSE_FALLBACK}
     ${CALIPER_VIEW_SOURCES}
-    ${CALIPER_ROOT}/src/runtime/live/live_unsupported.cpp
-    ${CALIPER_ROOT}/src/runtime/embed/embed_views.cpp
-    ${CALIPER_ROOT}/src/gpu/colormaps/colormap_ref.cpp
-    ${CALIPER_ROOT}/src/runtime/tensor_bridge/tensor_bridge.cpp
+    ${CALIPER_LIVE_FALLBACK}
+    ${CALIPER_EMBED_VIEWS}
+    ${CALIPER_TENSOR_BRIDGE}
     ${CALIPER_ROOT}/src/runtime/renderer/webgpu_renderer.cpp
     ${CALIPER_ROOT}/src/compute/gfx/webgpu_backend.cpp
     ${CALIPER_ROOT}/src/compute/gfx/core.cpp
@@ -77,19 +80,16 @@ target_sources(caliper_view_layer PRIVATE ${CALIPER_LABEL_SOURCES} ${CALIPER_SCE
 # graph, composer, prelude and lib modules as the app, from one source each.
 # The runtime reads a PROGRAM's declaration with nlohmann/json, declared in
 # cmake/Dependencies.cmake.
-if(NOT COMMAND caliper_fetch_nlohmann_json)
-    set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
-    include("${CALIPER_ROOT}/cmake/Dependencies.cmake")
-    unset(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY)
-endif()
 caliper_fetch_nlohmann_json()
 caliper_fetch_luau()
-foreach(_luau_target Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Luau.Analysis Luau.Config Luau.EqSat)
+# EqSat also participates in exception handling in the browser.
+foreach(_luau_target IN LISTS CALIPER_LUAU_TARGETS ITEMS Luau.EqSat)
     if(TARGET ${_luau_target})
-        target_compile_options(${_luau_target} PRIVATE -fwasm-exceptions)
+        target_compile_options(${_luau_target} PRIVATE ${CALIPER_WASM_EXCEPTIONS})
     endif()
 endforeach()
-target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE caliper_device ${CALIPER_VM_LIBS})
+target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json
+    PRIVATE caliper_device caliper_colormaps ${CALIPER_VM_LIBS})
 target_sources(caliper_view_layer PRIVATE
     ${CALIPER_VM_SOURCES}
     ${CALIPER_ROOT}/src/protocol/base/thread_role.cpp
@@ -111,7 +111,7 @@ target_include_directories(caliper_view_layer PUBLIC ${CALIPER_ROOT}/src)
 # rectangle (live_views_scene.cpp) needs the same definition: without it, a click's frame pick gives
 # no item and the programs' text tables give no labels.
 set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_ROOT}/src/runtime/live/scene_legacy.cpp ${CALIPER_ROOT}/src/runtime/live/live_views_scene.cpp ${CALIPER_UI_SCENE_SOURCES}
-    APPEND PROPERTY COMPILE_DEFINITIONS CALIPER_HAVE_DRAW=1)
+    APPEND PROPERTY COMPILE_DEFINITIONS ${CALIPER_DRAW_FEATURE})
 # The scene view also draws every shape of its scene with the library pieces, through the app's
 # converter (src/runtime/draw/scene_pieces.cpp, CALIPER_HAVE_SCENE_PIECES as the app's caliper_draw_host
 # defines it). Unsupported input reports a scene error.
@@ -122,27 +122,26 @@ set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_RO
 caliper_fetch_tomlplusplus()
 add_library(caliper_blueprint_reader STATIC ${CALIPER_BLUEPRINT_READER_SOURCES})
 target_include_directories(caliper_blueprint_reader PUBLIC ${CALIPER_ROOT}/src)
-target_compile_options(caliper_blueprint_reader PRIVATE -fwasm-exceptions)
+target_compile_options(caliper_blueprint_reader PRIVATE ${CALIPER_WASM_EXCEPTIONS})
 target_link_libraries(caliper_blueprint_reader PUBLIC nlohmann_json::nlohmann_json PRIVATE tomlplusplus::tomlplusplus)
-target_sources(caliper_view_layer PRIVATE ${CALIPER_ROOT}/src/runtime/draw/scene_pieces.cpp)
-set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_ROOT}/src/runtime/live/scene_legacy.cpp ${CALIPER_ROOT}/src/runtime/draw/scene_pieces.cpp
-    APPEND PROPERTY COMPILE_DEFINITIONS CALIPER_HAVE_SCENE_PIECES=1)
+target_sources(caliper_view_layer PRIVATE ${CALIPER_SCENE_PIECES})
+set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_ROOT}/src/runtime/live/scene_legacy.cpp ${CALIPER_SCENE_PIECES}
+    APPEND PROPERTY COMPILE_DEFINITIONS ${CALIPER_SCENE_FEATURE})
 target_link_libraries(caliper_view_layer PUBLIC caliper_blueprint_reader)
 target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
 # The scene core's arithmetic without contraction, as natively (the root CMakeLists.txt's caliper_scene),
 # so that both compute the same uniform bytes; WebAssembly has no fused multiply-add, so this only
 # states it.
-set_source_files_properties(${CALIPER_ROOT}/src/runtime/scene/scene_tree.cpp ${CALIPER_ROOT}/src/runtime/scene/camera.cpp
-    ${CALIPER_ROOT}/src/runtime/scene/labels.cpp ${CALIPER_ROOT}/src/runtime/scene/pick.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+set_source_files_properties(${CALIPER_SCENE_MATH} PROPERTIES COMPILE_OPTIONS "${CALIPER_SCENE_FP}")
 # The WebGPU port must be named when compiling too: it provides webgpu.h.
-target_compile_options(caliper_view_layer PUBLIC --use-port=emdawnwebgpu -fwasm-exceptions)
+target_compile_options(caliper_view_layer PUBLIC --use-port=emdawnwebgpu ${CALIPER_WASM_EXCEPTIONS})
 # The points view draws its points with the library piece points@1 (live_points.cpp with
 # CALIPER_HAVE_DRAW and CALIPER_HAVE_LIBRARY_PIECES), as the app's points view does. The pieces come
 # from their piece.toml through src/runtime/draw/library_pieces.cpp and the blueprint library's reader above,
 # which the scene view's converter also reads its pieces with.
-target_sources(caliper_view_layer PRIVATE ${CALIPER_ROOT}/src/runtime/draw/library_pieces.cpp)
+target_sources(caliper_view_layer PRIVATE ${CALIPER_LIBRARY_PIECES})
 set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_points.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-    CALIPER_HAVE_DRAW=1 CALIPER_HAVE_LIBRARY_PIECES=1)
+    ${CALIPER_DRAW_FEATURE} ${CALIPER_LIBRARY_FEATURE})
 
 # ---- the wire protocol v3 codec (shared with the native NetSource) ---------------
 include(${CALIPER_ROOT}/src/protocol/net/wire.cmake)
@@ -167,12 +166,11 @@ add_library(caliper_page_runtime STATIC
     ${CALIPER_PAGE_TENSORS}
     ${CALIPER_SANDBOX_SOURCES}
     ${CALIPER_PAGE_STATE}
-    ${_builder}/blueprint/layout.cpp
-    ${_builder}/text/bound_text.cpp
-    ${CALIPER_ROOT}/src/runtime/draw/draw_host.cpp)
+    ${CALIPER_PAGE_LAYOUT}
+    ${CALIPER_PAGE_TEXT}
+    ${CALIPER_DRAW_HOST})
 target_include_directories(caliper_page_runtime PRIVATE ${_builder}/session ${CALIPER_ROOT}/src)
-target_compile_definitions(caliper_page_runtime PRIVATE
-    CALIPER_HAVE_DRAW=1 CALIPER_HAVE_SCENE_PIECES=1 CALIPER_HAVE_LIBRARY_PIECES=1)
+target_compile_definitions(caliper_page_runtime PRIVATE ${CALIPER_DRAW_FEATURES})
 target_link_libraries(caliper_page_runtime PUBLIC caliper_view_layer PRIVATE tomlplusplus::tomlplusplus)
 
 # ---- the module ----------------------------------------------------------------
@@ -193,11 +191,11 @@ add_library(caliper_views_module OBJECT
 set_source_files_properties(src/fonts.cpp PROPERTIES
     COMPILE_OPTIONS "--embed-dir=${_sternbild_fonts_dir};-Wno-c23-extensions"
     OBJECT_DEPENDS "${_sternbild_fonts_dir}/IBMPlexSansCondensed-Regular.ttf;${_sternbild_fonts_dir}/SourceCodePro-Regular.ttf")
-target_compile_options(caliper_views_module PRIVATE -fwasm-exceptions)
+target_compile_options(caliper_views_module PRIVATE ${CALIPER_WASM_EXCEPTIONS})
 target_link_libraries(caliper_views_module PUBLIC caliper_page_runtime caliper_view_layer caliper_wire caliper_system caliper_audio_config websocket.js)
 target_link_options(caliper_views_module PUBLIC
     --use-port=emdawnwebgpu
-    -fwasm-exceptions
+    ${CALIPER_WASM_EXCEPTIONS}
     -sMODULARIZE=1
     -sEXPORT_ES6=1
     -sEXPORT_NAME=createCaliperViews
