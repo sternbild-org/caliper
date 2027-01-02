@@ -224,6 +224,15 @@ def test_watch_without_optimizer_starts_nothing(run_env):
     assert R.SCENE_NAME not in _scene.SCENES
 
 
+@pytest.mark.parametrize("start, upper", [(0.05, 2.0), (0.5, 5.0)])
+def test_watched_learning_rate_range(run_env, start, upper):
+    net = Mlp()
+    opt = torch.optim.SGD(net.parameters(), lr=start)
+    with caliper.watch(net, opt, scene=False):
+        lr = run_env.params["lr"]
+        assert (lr.value, lr.min, lr.max, lr.log) == (start, start / 1000, upper, True)
+
+
 def test_watch_with_optimizer_publishes_the_names(run_env, monkeypatch):
     net = Mlp()
     opt = torch.optim.SGD(net.parameters(), lr=0.05)
@@ -235,8 +244,6 @@ def test_watch_with_optimizer_publishes_the_names(run_env, monkeypatch):
     try:
         assert caliper._ROUTES.server() is not None and caliper._ROUTES.auto_tried()
         assert caliper._ROUTES.session() is None
-        lr = run_env.params["lr"]
-        assert (lr.value, lr.min, lr.max, lr.log) == (0.05, 0.05 / 1000, 0.05 * 10, True)
         assert h.modules == ["fc1", "act", "fc2"] and R.SCENE_NAME in _scene.SCENES
         assert len(opt._optimizer_step_pre_hooks) == 1 and len(opt._optimizer_step_post_hooks) == 1
         losses = [_train_step(net, opt) for _ in range(3)]

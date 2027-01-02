@@ -91,7 +91,9 @@ The call makes `optimizer.step()` the checkpoint of the run. A step pre-hook pub
 
 `pace` slows a run for viewing. With `pace=seconds`, each checkpoint holds for that time before the weights change, in place of a `time.sleep` in the training loop. During the hold, the run serves model evaluations, actions and new parameter values as they arrive, as it does in a pause. The hold lets the script handle requests before the next step. A pause ends the hold, and so does the removal of the watch. `pace` needs an optimizer, and its default `0` holds nothing.
 
-The call registers the parameter `lr` on a log scale, from the start rate divided by 1,000 to the start rate multiplied by 10. If group 0 lacks a finite positive start rate, the call warns and skips registration.
+The call registers `lr` on a log scale with the same [range as Caliper C++](../cpp/model-watching.md).
+The lower bound is the start rate divided by 1,000. The upper bound is the larger of 2 and ten times the start rate.
+If group 0 lacks a finite positive start rate, the call warns and skips registration.
 
 When group 0 has `initial_lr`, the hook scales the scheduled rates for the optimizer step. It divides the requested rate by the current rate of group 0, or by the start rate if the current rate is invalid. Without `initial_lr`, the hook scales all groups directly if the current rate of group 0 is finite and positive. Otherwise, it sets each group to the requested rate.
 
