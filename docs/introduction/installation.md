@@ -275,6 +275,8 @@ Select optional extras with bracket syntax, such as `pip install "caliper[exampl
 
 The root `pyproject.toml` file splits optional Python dependencies by workflow, and base installs stay small. User extras cover PyTorch, shipped examples, Jupyter notebooks, interpretability tools, and Caliper AI. The `[test]`, `[docs]`, and `[site]` extras serve **Contributors only** and never ship as user runtime dependencies.
 
+Caliper CLI uses the same extras as the wheel. Without a local wheel, `caliper setup` reads the requirements from the copy of `pyproject.toml` in the executable.
+
 <!-- BEGIN checked build extras -->
 | Extra | Audience | What It Adds | When to Install |
 |---|---|---|---|

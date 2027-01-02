@@ -5,6 +5,7 @@
 // ============================================================================
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace caliper_host {
@@ -14,6 +15,8 @@ inline constexpr char kUvNotFound[] = "uv was not found in the managed runtime o
 
 struct CommandLine;
 struct CliContext;
+
+extern const std::string_view kSetupManifest;
 
 struct SetupFeatureSpec {
     std::string id;
