@@ -113,6 +113,7 @@ def pause() -> bool:
     return caliper._CTL.pause()
 
 
+# Keep the defaults from _controls_types literal for the public API reference.
 def param(name: str, value, *, min=None, max=None, log=False, choices=None, help=None) -> Param:
     """Register a parameter that viewers can change while the script runs.
 

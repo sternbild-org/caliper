@@ -43,6 +43,16 @@ ERR_NOT_SUPPORTED = INTERVENE_NOT_SUPPORTED
 IV_PENDING, IV_ACTIVE, IV_ENDED = "pending", "active", "ended"
 
 _DEFAULT_CONTROLS_HEIGHT = 160  # CSS pixels for the notebook panel.
+
+# A parameter has no bounds, choices or help until the script supplies them.
+NO_BOUND = None
+NO_CHOICES = None
+NO_HELP = None
+LOG_SCALE = False
+# A broadcast can go out immediately unless it must follow a snapshot.
+AFTER_DATA = False
+NO_AXES = None  # A selection can arrive before a subscription supplies the axes.
+NO_RESOURCE = None  # A model can accept interventions without external resources.
 _ITEM_KINDS = ("heatmap", "image", "points", "series")
 _INT_EXACT = 1 << 53
 _LIFECYCLE_HEADROOM = 1280
@@ -354,7 +364,7 @@ class Route:
     def on_control(self, conn, meta, *, acknowledge=None, sections=()):
         return self.ctl._on_control(self, conn, meta, acknowledge=acknowledge, sections=sections)
 
-    def on_select(self, conn, meta, axes=None) -> None:
+    def on_select(self, conn, meta, axes=NO_AXES) -> None:
         try:
             self.ctl._on_select(meta, axes)
         except Exception:
@@ -384,7 +394,7 @@ class Route:
             except Exception:
                 _log.debug("a reply failed", exc_info=True)
 
-    def _broadcast(self, type_, meta, after_data: bool = False, points_rev=None) -> None:
+    def _broadcast(self, type_, meta, after_data: bool = AFTER_DATA, points_rev=None) -> None:
         if self.attached:
             try:
                 if int(type_) == _w().MsgType.CONTROLS and hasattr(self.transport, "broadcast_controls"):

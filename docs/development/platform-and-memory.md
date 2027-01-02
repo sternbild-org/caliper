@@ -367,6 +367,8 @@ Client calls run from one thread at a time per client and serialize under the Py
 
 This section summarizes measured host, Python, and GPU costs alongside the explicit memory budgets for DuckDB stores and interpretability workloads.
 
+`src/protocol/base/machine_budget.h` declares the inputs of the memory probes, and Caliper Py uses the same inputs. On macOS the system reports physical RAM through `hw.memsize`. On Linux only the `0::` record identifies the unified cgroup hierarchy. The native reader and Caliper Py accept unsigned 64-bit byte counts. A count of zero is valid. An invalid amount supplies no limit.
+
 [](){#python-calls}
 ### Host and Python Call Cost
 

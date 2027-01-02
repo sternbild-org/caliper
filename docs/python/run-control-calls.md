@@ -51,6 +51,8 @@ Both travel on the stream as messages of the Caliper Net wire protocol version 3
     options:
       members: [value, pending, set, remove]
 
+`sdk/python/caliper/_controls_types.py` declares the defaults of `param` and `action`, and the public calls and the control records use the same values. Caliper Py uses `None` for absent choices and help. Caliper C++ uses an empty list and an empty string.
+
 [](){#caliper.action}
 ### `action`
 

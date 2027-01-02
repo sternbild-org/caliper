@@ -9,6 +9,19 @@ from .system_other import (
 from .system_posix import app_folder, parent_pid, private_folder
 
 
+# Linux inputs from machine_budget_detail in machine_budget.h. Limits are unsigned byte counts.
+MEMBERSHIP = "/proc/self/cgroup"
+UNIFIED = "0::"
+GROUP_ROOT = "/sys/fs/cgroup"
+GROUP_LIMIT = "memory.max"
+GROUP_USAGE = "memory.current"
+MEM_INFO = "/proc/meminfo"
+AVAILABLE = "MemAvailable:"
+MEMORY_UNIT = "kB"
+UNIT_BYTES = 1024
+_UINT64_MAX = (1 << 64) - 1
+
+
 def probe_device(device, active):
     # Only a shared pool keeps the ordinal of its memory decision.
     if active and device.index is None:
@@ -25,25 +38,25 @@ def parse_cgroup_memory_max(text: str) -> int | None:
     """Return a numeric cgroup v2 limit, including zero, or None for max or invalid input."""
     if not isinstance(text, str):
         return None
-    stripped = text.strip()
+    stripped = text.strip(" \t\r\n")
     if not stripped.isascii() or not stripped.isdigit():
         return None
     try:
-        return int(stripped)
+        value = int(stripped.lstrip("0") or "0")
+        return value if value <= _UINT64_MAX else None
     except ValueError:
         return None
 
 
 def _linux_cgroup_dirs() -> tuple[Path, ...]:
-    root = Path("/sys/fs/cgroup")
+    root = Path(GROUP_ROOT)
     try:
-        proc_cgroup = Path("/proc/self/cgroup").read_text(encoding="utf-8")
+        proc_cgroup = Path(MEMBERSHIP).read_text(encoding="utf-8")
     except OSError:
         proc_cgroup = ""
     for line in proc_cgroup.splitlines():
-        parts = line.split(":", 2)
-        if len(parts) == 3 and parts[0] == "0":
-            rel = parts[2].strip().lstrip("/")
+        if line.startswith(UNIFIED):
+            rel = line.removeprefix(UNIFIED).lstrip("/")
             cur = root / rel if rel else root
             directories = []
             while cur != root:
@@ -59,7 +72,7 @@ def _linux_cgroup_memory_max(cgroup_max_text: str | None = None) -> int | None:
     limits: list[int] = []
     for path in _linux_cgroup_dirs():
         try:
-            parsed = parse_cgroup_memory_max((path / "memory.max").read_text(encoding="utf-8"))
+            parsed = parse_cgroup_memory_max((path / GROUP_LIMIT).read_text(encoding="utf-8"))
         except OSError:
             continue
         if parsed is not None:
@@ -69,15 +82,13 @@ def _linux_cgroup_memory_max(cgroup_max_text: str | None = None) -> int | None:
 
 def _parse_linux_mem_available(text: str) -> int | None:
     for line in text.splitlines():
-        name, _, rest = line.partition(":")
-        if name != "MemAvailable":
+        if not line.startswith(AVAILABLE):
             continue
-        parts = rest.split()
-        if len(parts) == 2 and parts[1] == "kB" and parts[0].isascii() and parts[0].isdigit():
-            try:
-                return int(parts[0]) * 1024
-            except ValueError:
-                break
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == AVAILABLE and parts[2] == MEMORY_UNIT:
+            amount = parse_cgroup_memory_max(parts[1])
+            if amount is not None and amount <= _UINT64_MAX // UNIT_BYTES:
+                return amount * UNIT_BYTES
         break
     return None
 
@@ -86,21 +97,21 @@ def _linux_available_memory_bytes() -> int | None:
     """Read room for additional allocations in the Linux shared pool."""
     try:
         available = _parse_linux_mem_available(
-            Path("/proc/meminfo").read_text(encoding="ascii", errors="replace")
+            Path(MEM_INFO).read_text(encoding="ascii", errors="replace")
         )
     except OSError:
         available = None
 
     for directory in _linux_cgroup_dirs():
         try:
-            limit = parse_cgroup_memory_max((directory / "memory.max").read_text(encoding="ascii"))
+            limit = parse_cgroup_memory_max((directory / GROUP_LIMIT).read_text(encoding="ascii"))
             if limit is None:
                 continue
             if limit == 0:
                 return 0
-            current = (directory / "memory.current").read_text(encoding="ascii").strip()
-            if current.isascii() and current.isdigit():
-                room = max(0, limit - int(current))
+            current = parse_cgroup_memory_max((directory / GROUP_USAGE).read_text(encoding="ascii"))
+            if current is not None:
+                room = max(0, limit - current)
                 available = room if available is None else min(available, room)
         except (OSError, ValueError):
             continue
@@ -112,7 +123,7 @@ def ram_capacity(cgroup_max_text: str | None = None) -> int | None:
     try:
         pages = os.sysconf("SC_PHYS_PAGES")
         page_size = os.sysconf("SC_PAGE_SIZE")
-        if pages > 0 and page_size > 0:
+        if pages > 0 and page_size > 0 and pages <= _UINT64_MAX // page_size:
             host_ram = int(pages) * int(page_size)
     except (AttributeError, OSError, ValueError):
         host_ram = 0
