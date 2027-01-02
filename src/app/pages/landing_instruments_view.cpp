@@ -7,6 +7,7 @@
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -216,8 +217,7 @@ void LandingInstrumentsView::draw_row_status(const InstrumentEntry& entry, const
         return;
     }
     std::string status = status_word(entry.status);
-    if (saved && saved->original) status += " · Original";
-    if (saved && saved->dirty) status += " · unsaved";
+    if (saved) caliper_ui::append_instrument_marks(status, saved->original, saved->dirty);
     const ImU32 live = selected ? col::parchment : col::live_mark;
     cell_text(status.c_str(), sternbild::fonts().ui, font_size::ui,
               entry.status == InstrumentStatus::Active ? live : col::secondary);

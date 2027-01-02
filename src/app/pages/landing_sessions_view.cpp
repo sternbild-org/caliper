@@ -95,11 +95,12 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
     if (list_table("##sessions", 5, ImVec2(0.0f, table_h),
                                ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Script", ImGuiTableColumnFlags_WidthFixed, 150.0f);
-        ImGui::TableSetupColumn(">Pid", ImGuiTableColumnFlags_WidthFixed, 56.0f);
-        ImGui::TableSetupColumn("Started", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-        ImGui::TableSetupColumn("Views", ImGuiTableColumnFlags_WidthStretch);
+        static const std::string pid_heading = std::string(">") + caliper_live::kPidColumn;
+        ImGui::TableSetupColumn(caliper_live::kScriptColumn, ImGuiTableColumnFlags_WidthFixed, 150.0f);
+        ImGui::TableSetupColumn(pid_heading.c_str(), ImGuiTableColumnFlags_WidthFixed, 56.0f);
+        ImGui::TableSetupColumn(caliper_live::kStartedColumn, ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn(caliper_live::kStateColumn, ImGuiTableColumnFlags_WidthFixed, 110.0f);
+        ImGui::TableSetupColumn(caliper_live::kViewsColumn, ImGuiTableColumnFlags_WidthStretch);
         sternbild::table_header_row(/*top_rule=*/false);   // the heading's rule stands in for it
 
         for (int i = 0; i < (int)rows.size(); ++i) {
@@ -168,7 +169,7 @@ void LandingSessionsView::draw_sessions(const LandingScreen::Context& ctx) const
     const bool cancel_link = sessions_.cancel_link();
     ImGui::BeginDisabled(!(can && shown) && !cancel_row);
     const char* action = cancel_row ? "session:cancel" : "session:attach";
-    const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : "Attach";
+    const char* label = cancel_row ? "Cancel" : cur_attached ? "Live Page" : caliper_live::kAttachLabel;
     const bool pressed = caliper_ui::pressed(action, sternbild::primary_button(label, ImVec2(0.0f, kPlate), "Enter"));
     remember_rect(observations_, action);
     ImGui::EndDisabled();

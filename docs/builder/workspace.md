@@ -33,6 +33,8 @@ The saved instruments of a project are the tabs of its workspace ([Project Tabs]
 
 An original is a bundled instrument, such as a demo's part. An original permits both copy actions, and its tab menu has no **Rename** or **Remove**. The tooltip of its tab says "Original. Make a copy to rename or remove it."
 
+On Home, the status of a saved instrument includes **Original** for a bundled instrument and **unsaved** for changes that you did not save.
+
 In Build mode, **Save** on an original offers **Save as Copy**. Enter an unused ID to save the current edits and open the copy. Home keeps the draft open. If you replace the modified original or quit the app, the save prompt offers **Save as Copy**.
 
 ## Session Recovery

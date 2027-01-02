@@ -19,6 +19,18 @@
 
 namespace caliper_ui {
 
+// Home starts with the status of the instrument. A tab reports only the marks.
+inline constexpr char kUnsavedMark[] = "unsaved";
+
+inline void append_instrument_marks(std::string& text, bool original, bool unsaved) {
+    const auto append = [&](const char* mark) {
+        if (!text.empty()) text += " · ";
+        text += mark;
+    };
+    if (original) append("Original");
+    if (unsaved) append(kUnsavedMark);
+}
+
 // The controls that this frame drew, by name.
 using BarItems = std::map<std::string, ImRect>;
 
