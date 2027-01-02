@@ -56,13 +56,14 @@ void push_cursor_event(EventSink* events, const CursorState& c, const std::strin
 
 }  // namespace
 
-CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) {
+CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic, const CursorEncoder& encode) {
     const std::string& name = ctx.invocation.name;
     const json& args = ctx.invocation.args;
     InstrumentHistory& history = ic.history;
     if (name == "cursor.get") {
-        const CursorState c = history.cursor();
-        return CommandOutput::ok({{"cursor", cursor_json(c)}, {"sources", sources_json(history)}});
+        const auto retained = history.history().read_view();
+        const InstrumentHistory view(*retained, history.key());
+        return CommandOutput::ok({{"cursor", encode(view.cursor())}, {"sources", sources_json(view)}});
     }
     if (name == "cursor.step") {
         const json count = args.value("count", json());
@@ -74,7 +75,7 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
         if (history.kept_steps().empty()) return CommandOutput::fail(no_history());
         const CursorState c = history.step_cursor(count.get<std::int64_t>());
         push_cursor_event(ic.events, c, "moved", ctx.invocation.origin);
-        return CommandOutput::ok({{"cursor", cursor_json(c)}});
+        return CommandOutput::ok({{"cursor", encode(c)}});
     }
     if (name != "cursor.set") return CommandOutput::fail(not_implemented(name));
 
@@ -105,7 +106,7 @@ CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic) 
     else if (!c.live && before.live) change = "held";
     else if (!c.playing && before.playing) change = "held";
     if (!change.empty()) push_cursor_event(ic.events, c, change, ctx.invocation.origin);
-    return CommandOutput::ok({{"cursor", cursor_json(c)}});
+    return CommandOutput::ok({{"cursor", encode(c)}});
 }
 
 }  // namespace caliper_builder

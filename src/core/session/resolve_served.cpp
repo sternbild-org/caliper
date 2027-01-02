@@ -57,6 +57,16 @@ thread_local DataSources::Frame* t_frame = nullptr;
 
 DataSources::Frame::Frame(DataSources& sources) : sources_(sources), previous_(t_frame) { t_frame = this; }
 
+DataSources::Frame::Frame(DataSources& sources, const StepHistory& history)
+    : sources_(sources), history_(history.read_view()), previous_(t_frame) {
+    t_frame = this;
+}
+
+StepHistory* DataSources::frame_history() const {
+    Frame* active = frame();
+    return active ? active->history_.get() : nullptr;
+}
+
 DataSources::Frame::~Frame() { t_frame = previous_; }
 
 DataSources::Frame::Set& DataSources::Frame::set_of(CatalogKind kind, std::shared_ptr<CatalogDataSource> source) {

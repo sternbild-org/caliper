@@ -16,6 +16,7 @@
 //
 // A command that is not built yet answers command.not_implemented. Each
 // function is defined in the file named beside it. Nothing here throws.
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -69,6 +70,7 @@ CommandOutput state_command(const CommandContext& ctx, InteractiveContext& ic);
 // selection_commands.cpp: selection.set and selection.get.
 CommandOutput selection_command(const CommandContext& ctx, InteractiveContext& ic);
 // cursor_commands.cpp: cursor.get, cursor.set and cursor.step.
-CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic);
+using CursorEncoder = std::function<nlohmann::json(const CursorState&)>;
+CommandOutput cursor_command(const CommandContext& ctx, InteractiveContext& ic, const CursorEncoder& encode = cursor_json);
 
 }  // namespace caliper_builder

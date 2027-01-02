@@ -11,6 +11,8 @@ namespace {
 bool frame_due = false;
 }
 
+void set_frame_due(bool due) { frame_due = due; }
+
 const LiveSchedule live_schedule = LiveSchedule::Sliced;
 AnalysisLock::AnalysisLock() = default;
 AnalysisLock::~AnalysisLock() = default;
