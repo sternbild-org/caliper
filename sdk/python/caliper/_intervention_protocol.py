@@ -31,6 +31,7 @@ MAX_VECTOR = 16384
 MAX_POSITIONS = 32
 MAX_BYTES = 262144
 METADATA_LIMIT_ERROR = "intervention metadata exceeds the wire limit"
+REQUEST_ERROR = "invalid intervention request"
 FIELDS = {"ablate": set(), "add": {"vector", "coefficient", "positions"},
           "scale": {"feature", "multiplier", "positions", "dictionary"},
           "clamp": {"feature", "value", "positions", "dictionary"},
@@ -73,7 +74,8 @@ def finite(value):
         return False
 
 
-def specification(value, *, lifecycle=False):
+def valid_fields(value, *, lifecycle=False):
+    """Check each field of an intervention. The byte limit is a separate check."""
     if type(value) is not dict:
         return False
     op, kind = value.get("op"), value.get("kind")
@@ -121,6 +123,13 @@ def specification(value, *, lifecycle=False):
             return False
         if "source_position" in value and not integer(value["source_position"], 0, 31):
             return False
+    return True
+
+
+def specification(value, *, lifecycle=False):
+    """Check the fields and the serialized size of an intervention."""
+    if not valid_fields(value, lifecycle=lifecycle):
+        return False
     try:
         return len(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")) <= MAX_BYTES
     except (ValueError, UnicodeError, TypeError):

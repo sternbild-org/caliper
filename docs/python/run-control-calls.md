@@ -122,9 +122,7 @@ An input is `live:<name>`. The name is a parameter name of the watched model, a 
 
 The script lists named modules as intervention points. It also lists individual heads for supported attention layers. The `intervene` operation can set or clear an intervention. [Live Interventions](run-control.md#live-interventions) describes the operations, step bounds and effect of controller loss. The wire messages are in [Caliper Net 3.2](../reference/wire-protocol-3-2.md#gpu-programs-and-interventions).
 
-The request and the active control entry use the same limit for intervention metadata.
-The control entry also reserves space for a change of state.
-If the metadata exceeds the wire limit, reduce the size of the request.
+The request and the active control entry use the same limit for intervention metadata. The control entry also reserves space for a change of state. If the metadata exceeds the wire limit, reduce the size of the request.
 
 ## Watch in a Managed Run
 

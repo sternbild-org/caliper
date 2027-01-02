@@ -797,7 +797,8 @@ class InterventionExecutor:
                 and spec["until_step"] <= spec["from_step"]):
             raise InterventionError("until_step must exceed from_step", INTERVENE_BAD_RANGE)
         if not metadata.specification(spec):
-            raise InterventionError(metadata.METADATA_LIMIT_ERROR)
+            raise InterventionError(metadata.METADATA_LIMIT_ERROR if metadata.valid_fields(spec)
+                                    else metadata.REQUEST_ERROR)
         if not resources:
             return spec
         if kind == "ablate":
