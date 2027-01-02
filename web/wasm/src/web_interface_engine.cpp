@@ -513,9 +513,9 @@ bool WebUiPieceController::feed_data(const char* data_json) {
     if (const auto it = j.find("run_state"); it != j.end() && it->is_string())
         run_state_ = it->get<std::string>();
     if (const auto it = j.find(feed::kBoundSources); it != j.end() && it->is_array()) {
-        bound_sources_.clear();
+        sources_.bound_sources.clear();
         for (const auto& value : *it) {
-            if (value.is_object()) bound_sources_.push_back(feed::read_bound_source(value));
+            if (value.is_object()) sources_.bound_sources.push_back(feed::read_bound_source(value));
         }
     }
 
@@ -544,7 +544,7 @@ bool WebUiPieceController::feed_data(const char* data_json) {
             }
             next_series[slot] = std::move(sd);
         }
-        series_ = std::move(next_series);
+        sources_.series = std::move(next_series);
     }
 
     const auto ten_it = j.find("tensors");
@@ -581,11 +581,11 @@ bool WebUiPieceController::feed_data(const char* data_json) {
             }
             next_tensors[slot] = std::move(td);
         }
-        tensors_ = std::move(next_tensors);
+        sources_.tensors = std::move(next_tensors);
     }
 
     if (const auto raw = j.find(feed::kRawSources); raw != j.end() && raw->is_object()) {
-        raw_sources_.clear();
+        sources_.raw_sources.clear();
         for (const auto& [slot, value] : raw->items()) {
             if (!value.is_object()) continue;
             const auto text = value.find(feed::kBase64);
@@ -617,8 +617,8 @@ bool WebUiPieceController::feed_data(const char* data_json) {
             if (storage->size() != bytes) continue;
 
             // Use tensor metadata from this payload to complete a stamped window.
-            const auto tensor = has_tensors ? tensors_.find(slot) : tensors_.end();
-            if (tensor != tensors_.end()) {
+            const auto tensor = has_tensors ? sources_.tensors.find(slot) : sources_.tensors.end();
+            if (tensor != sources_.tensors.end()) {
                 auto& td = tensor->second;
                 const std::size_t count = storage->size() / element_size;
                 if (td.truncated && !td.steps.empty() && td.dtype == dtype &&
@@ -633,16 +633,17 @@ bool WebUiPieceController::feed_data(const char* data_json) {
             }
 
             source.source_id = string_field(value, feed::kSource, slot);
-            const auto binding = std::find_if(bound_sources_.begin(), bound_sources_.end(),
+            const auto& bindings = sources_.bound_sources;
+            const auto binding = std::find_if(bindings.begin(), bindings.end(),
                 [&slot_name = slot](const auto& bound) { return bound.slot == slot_name; });
             // The session gives the step on the binding. A standalone host
             // can include it in the raw record when there is no binding.
-            source.step = binding == bound_sources_.end() ? int64_field(value, feed::kStep, 0) : binding->step.value_or(0);
-            source.serial = ++source_serial_;
+            source.step = binding == bindings.end() ? int64_field(value, feed::kStep, 0) : binding->step.value_or(0);
+            source.serial = raw_serials_.next();
             source.data = storage->data();
             source.byte_len = storage->size();
             source.owner = std::move(storage);
-            raw_sources_[slot] = std::move(source);
+            sources_.raw_sources[slot] = std::move(source);
         }
     }
 
@@ -674,7 +675,7 @@ bool WebUiPieceController::feed_data(const char* data_json) {
             td.total_rows = uint64_field(entry, "total_rows", static_cast<std::uint64_t>(td.rows.size()));
             next_tables[slot] = std::move(td);
         }
-        tables_ = std::move(next_tables);
+        sources_.tables = std::move(next_tables);
     }
 
     if (const auto res_it = j.find("resources"); res_it != j.end() && res_it->is_object()) {
@@ -771,7 +772,7 @@ bool parse_ui_audio(const char* audio_json, caliper_ui::UiAudioInfo* out) {
 }
 
 bool WebUiPieceController::feed_audio(const char* audio_json) {
-    return parse_ui_audio(audio_json, &audio_);
+    return parse_ui_audio(audio_json, &sources_.audio);
 }
 
 void emit_ui_audio(const std::string& panel, const std::vector<caliper_ui::UiAudioAction>& actions) {
@@ -800,7 +801,7 @@ std::string WebUiPieceController::cursor_json() const {
 
 caliper_ui::UiFrameInput WebUiPieceController::frame_input(ImVec2 content_min, ImVec2 content_max, float dt) {
     caliper_ui::UiFrameInput input;
-    input.bound_sources = bound_sources_;
+    input.bound_sources = sources_.bound_sources;
     input.source_revision = source_revision_;
     input.panel_id = panel_id_;
     input.width = std::max(0.0f, content_max.x - content_min.x);
@@ -813,10 +814,10 @@ caliper_ui::UiFrameInput WebUiPieceController::frame_input(ImVec2 content_min, I
     input.run_state = run_state_;
     input.states = states_.is_object() ? states_ : nlohmann::json::object();
     input.params = params_;
-    input.series = series_;
-    input.tensors = tensors_;
-    input.raw_sources = raw_sources_;
-    input.tables = tables_;
+    input.series = sources_.series;
+    input.tensors = sources_.tensors;
+    input.raw_sources = sources_.raw_sources;
+    input.tables = sources_.tables;
     input.resources = resources_;
     if (!cursor_.live) {
         input.step = cursor_.step;
@@ -862,9 +863,9 @@ caliper_ui::UiFrameInput WebUiPieceController::frame_input(ImVec2 content_min, I
     input.picks_next_seq = picks_next_seq_;
     input.cursor = cursor_;
     if (caliper_audio::enabled()) {
-        input.audio = audio_;
+        input.audio = sources_.audio;
         input.audio.enabled = true;
-        if (!bound_sources_.empty()) {
+        if (!sources_.bound_sources.empty()) {
             for (auto it = input.audio.clips.begin(); it != input.audio.clips.end();) {
                 const bool bound = std::any_of(
                     input.bound_sources.begin(), input.bound_sources.end(),

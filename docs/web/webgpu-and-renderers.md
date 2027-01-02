@@ -66,6 +66,8 @@ The graphics layer reuses released power-of-two GPU buffers across snapshots and
 
 The session and the WebAssembly reader use the UI piece and source fields in `src/core/session/panel_feed.h`. The raw tensor limit in [Limits](../reference/limits.md) sets the base64 limit. Each group of three bytes needs four characters, with padding for a short last group.
 
+The app and browser use `PieceSources` in `src/runtime/blueprint_runtime/piece_sources.h`. The app keeps the tensor and gets resources from history. The standalone controller keeps the decoded bytes and receives resources with the feed. A raw source serial starts at one in each sequence. Zero identifies a source without a serial.
+
 The session gives the step with the source binding. A standalone host can supply a step on a raw tensor if the tensor has no binding. A binding without a step takes precedence over a step on the tensor.
 
 ## Package Bundles and Builds

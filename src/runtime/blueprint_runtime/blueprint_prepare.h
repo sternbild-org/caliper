@@ -22,6 +22,7 @@
 #include <core/session/resolve.h>
 #include <core/blueprint/blueprint.h>
 
+#include "runtime/blueprint_runtime/piece_sources.h"
 #include "runtime/scene/camera.h"   // StartingCamera
 #include "runtime/interface_engine/ui_vm.h"
 
@@ -162,14 +163,8 @@ struct PreparedUiRawSource {
     nlohmann::json table_rows;                 // array of row arrays for tabular slots
 };
 
-struct PreparedUi {
-    std::vector<caliper::BoundSource> bound_sources;
-    std::map<std::string, caliper_ui::UiSeriesData> series;
-    std::map<std::string, caliper_ui::UiTensorData> tensors;
-    std::map<std::string, caliper_ui::UiTableData> tables;
-    std::map<std::string, PreparedUiRawSource> raw_sources;
-    caliper_ui::UiAudioInfo audio;
-};
+// History supplies the resources when the frame receives these sources.
+using PreparedUi = PieceSources<PreparedUiRawSource>;
 
 // The ids of the first four colormaps of the format, as the live views number theirs, plus
 // greys. All sixteen names map to ids 0 to 15 (caliper_builder::blueprint::colormap_id).

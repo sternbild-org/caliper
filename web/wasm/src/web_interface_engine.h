@@ -7,6 +7,7 @@
 #include "runtime/live/ui_scene_host.h"
 #include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_panel_host.h"
+#include "runtime/blueprint_runtime/piece_sources.h"
 
 #include <cstdint>
 #include <map>
@@ -109,17 +110,13 @@ private:
     std::uint64_t picks_global_version_ = 0;
     std::uint64_t picks_next_seq_ = 0;
     std::map<std::string, double> params_;
-    std::map<std::string, caliper_ui::UiSeriesData> series_;
-    std::map<std::string, caliper_ui::UiTensorData> tensors_;
-    std::map<std::string, caliper_ui::UiRawSource> raw_sources_;
-    std::uint64_t source_serial_ = 0;
-    std::map<std::string, caliper_ui::UiTableData> tables_;
+    caliper_host::PieceSources<caliper_ui::UiRawSource> sources_;
+    caliper_host::RawSourceSerials raw_serials_;
+    // Standalone feeds supply resources directly, without a session history.
     std::map<std::string, caliper_ui::UiResourceData> resources_;
-    std::vector<caliper::BoundSource> bound_sources_;
     std::uint64_t source_revision_ = 0;
     std::optional<std::int64_t> step_;
     caliper_ui::UiCursorInfo cursor_;
-    caliper_ui::UiAudioInfo audio_;
     bool can_evaluate_ = true;
     std::optional<std::string> run_state_;
     caliper_ui::UiPanelDrawOutput last_output_;
