@@ -97,6 +97,10 @@ In the app, the blueprint page draws the panel from the live scene of the attach
 
 ## Controls
 
+The component kit reads names from the built-in `piece.toml` manifests.
+The text after `control_` identifies the control kind, and the text after `panel_` identifies the panel primitive.
+The kit selects the newest version with a UI script.
+
 The array `control` holds the controls of the blueprint. A control acts on one target. A question mark identifies an optional key in a nested table.
 
 <!-- BEGIN checked schemas fields control -->

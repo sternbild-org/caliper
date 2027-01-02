@@ -1,3 +1,4 @@
+// Library resolution and panel draws through the component kit.
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
@@ -9,6 +10,7 @@
 #include <core/blueprint/format.h>
 #include <core/blueprint/validate.h>
 #include <core/session/piece_commands.h>
+#include <core/session/piece_library.h>
 #include <core/session/values.h>
 
 #include <doctest/doctest.h>
@@ -130,6 +132,25 @@ TEST_CASE("component kit: panel and control naming covers every frozen primitive
     CHECK(caliper_host::control_component_name(blueprint::ControlKind::slider) == "control_slider");
     CHECK(caliper_host::control_component_name(blueprint::ControlKind::button) == "control_button");
     CHECK(caliper_host::control_component_name(blueprint::ControlKind::transport) == "control_transport");
+}
+
+TEST_CASE("component names borrow the newest manifest in the library cache") {
+    const auto check = [](std::string_view name) {
+        CAPTURE(name);
+        const auto* component = caliper_host::find_library_ui_component(name);
+        REQUIRE(component);
+        // Equal text in a second string cannot prove that the cache owns this view.
+        CHECK(static_cast<const void*>(name.data()) == static_cast<const void*>(component->name.data()));
+    };
+    for (auto primitive : blueprint::kFrozenPanelPrimitives) check(caliper_host::panel_component_name(primitive));
+    for (const auto& piece : cb::PieceLibrary::builtin().pieces()) {
+        constexpr std::string_view prefix = "control_";
+        if (!piece.ui || piece.name.compare(0, prefix.size(), prefix) != 0) continue;
+        const auto kind = blueprint::control_kind_from_name(std::string_view(piece.name).substr(prefix.size()));
+        REQUIRE(kind.has_value());
+        CHECK(caliper_host::control_component_name(*kind) == piece.name);
+        check(caliper_host::control_component_name(*kind));
+    }
 }
 
 TEST_CASE("component kit: find_library_ui_component resolves and caches all eleven stock panel and control components") {

@@ -29,12 +29,10 @@ struct ProgramDesc;
 
 namespace caliper_host {
 
-// Standard-library component name for a blueprint panel primitive:
-// "panel_<primitive>" for the eight declarative primitives, or "" for Primitive::ui.
+// Both views borrow the name from the newest cached piece.toml manifest.
+// A custom UI panel has its own program and returns an empty view.
 std::string_view panel_component_name(caliper_builder::blueprint::Primitive primitive);
 
-// Standard-library component name for a blueprint control kind:
-// "control_<kind>".
 std::string_view control_component_name(caliper_builder::blueprint::ControlKind kind);
 
 // Resolved built-in UI component from PieceLibrary::builtin().
