@@ -10,6 +10,11 @@
     "section_count": 4,
     "type": 116
   },
+  "lines": [
+    "epoch 1 starts",
+    "loss rose\nto 2.5",
+    "pas de données é"
+  ],
   "meta": {
     "sections": [
       {

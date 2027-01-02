@@ -285,6 +285,7 @@ def describe(name: str, buf: bytes) -> dict:
     return {
         "name": name,
         "type_name": type_name,
+        **({"lines": w.decode(buf).lines()} if f.type == w.MsgType.TEXT else {}),
         "header": {"magic": h[0], "major": h[1], "minor": h[2], "type": h[3], "flags": h[4],
                    "frame_len": h[5], "meta_len": h[6], "section_count": h[7], "reserved": h[8]},
         "section_lengths": lens,
