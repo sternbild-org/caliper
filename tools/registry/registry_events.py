@@ -77,6 +77,7 @@ def header(data: dict[str, Any]) -> str:
     lines = ["// Event producers use these event kinds, field names and record types.",
              f"// {BANNER}", "#pragma once", "#include <cstdint>", "#include <string>",
              "", "namespace caliper_builder {", "",
+             f"inline constexpr std::uint64_t kFirstEventSequence = {data['envelope']['seq']['minimum']};", "",
              "enum class EventKind { " + ", ".join(tags) + " };",
              "inline constexpr const char* kEventKinds[] = {" + json.dumps(list(tags))[1:-1] + "};", "",
              "// Why a job, a run, a connection or a session ended.",
@@ -112,6 +113,18 @@ def codec(data: dict[str, Any]) -> str:
     for keys in data["kinds"].values():
         lines.append("        {" + json.dumps(keys)[1:-1] + "},")
     lines.extend(["    };", "    return keys[static_cast<unsigned>(kind)];", "}", ""])
+    # The session owns the event type. The codec also builds in the command layer without it.
+    lines.extend(["template<class EventRecord>",
+                  "void write_event_envelope(nlohmann::json& out, const EventRecord& event) {"])
+    for name, field in data["envelope"].items():
+        value = f"event.{name}"
+        if name == "kind":
+            value = f"event_kind_name({value})"
+        elif any(option.get("type") == "null" for option in field.get("anyOf", ())):
+            # An empty optional name means the event has no panel or view.
+            value = f"{value}.empty() ? nlohmann::json(nullptr) : nlohmann::json({value})"
+        lines.append(f"    out[event_field::{cpp_const_name(name)}] = {value};")
+    lines.extend(["}", ""])
     for kind, fields in records(data, common_only=True):
         for name, spec in fields.items():
             if "enum" not in spec or name == "end":

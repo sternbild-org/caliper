@@ -27,6 +27,16 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
     return keys[static_cast<unsigned>(kind)];
 }
 
+template<class EventRecord>
+void write_event_envelope(nlohmann::json& out, const EventRecord& event) {
+    out[event_field::kSeq] = event.seq;
+    out[event_field::kTime] = event.time;
+    out[event_field::kKind] = event_kind_name(event.kind);
+    out[event_field::kPanel] = event.panel.empty() ? nlohmann::json(nullptr) : nlohmann::json(event.panel);
+    out[event_field::kView] = event.view.empty() ? nlohmann::json(nullptr) : nlohmann::json(event.view);
+    out[event_field::kOrigin] = event.origin;
+}
+
 NLOHMANN_JSON_SERIALIZE_ENUM(ApprovalState, {
     {ApprovalState::Requested, "requested"},
     {ApprovalState::Allowed, "allowed"},

@@ -49,12 +49,7 @@ EventReply event_reply(const Event& event, const CommandInvocation* reader) {
     if (event.owner && !answered && out.contains("label")) out["label"] = event.fields.at("command");
     // A cleared selection names no entity.
     if (event.kind == EventKind::select && !out.contains(event_field::kEntities)) out[event_field::kEntities] = json::array();
-    out[event_field::kSeq] = event.seq;
-    out[event_field::kTime] = event.time;
-    out[event_field::kKind] = event_kind_name(event.kind);
-    out[event_field::kPanel] = event.panel.empty() ? json(nullptr) : json(event.panel);
-    out[event_field::kView] = event.view.empty() ? json(nullptr) : json(event.view);
-    out[event_field::kOrigin] = event.origin;
+    write_event_envelope(out, event);
     return {std::move(out), answered && event.end && event.end->ok ? event.end : nullptr};
 }
 
