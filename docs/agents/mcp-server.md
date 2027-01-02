@@ -21,6 +21,8 @@ caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent
 caliper-mcp --version | --help
 ```
 
+The `--version` option and the initialization response use the same server version. The `CALIPER_MCP_VERSION` declaration in `src/agent/mcp/server.cpp` supplies this value.
+
 <!-- by hand: The options are literals in usage_text() in src/agent/mcp/main.cpp. -->
 | Option | Argument | Meaning |
 |---|---|---|
