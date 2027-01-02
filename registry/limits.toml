@@ -4867,22 +4867,24 @@ copies = [
 
 [limit.operator_surface_default_cells]
 summary = "Default output cell count for the built-in surface operator kernel."
-source = "32,768-cell default in src/compute/programs/operator_kernels.h."
+source = "The max_cells default in surface/1/piece.toml must agree with kMaxCellsDefault when the caller omits the parameter."
 status = "active"
 class = "tuning"
 value = 32768
 copies = [
     { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxCellsDefault = (?P<value>\d+);' },
+    { file = "src/compute/programs/library/pieces/surface/1/piece.toml", pattern = '^name = "max_cells"\s+type = "u32"\s+default = (?P<value>\d+)$' },
 ]
 
 [limit.operator_path_default_points]
 summary = "Default output point count for the built-in path operator kernel."
-source = "65,536-point default in src/compute/programs/operator_kernels.h."
+source = "The max_points default in path/1/piece.toml must agree with kMaxPointsDefault when the caller omits the parameter."
 status = "active"
 class = "tuning"
 value = 65536
 copies = [
     { file = "src/compute/programs/operator_kernels.h", pattern = 'kMaxPointsDefault = (?P<value>\d+);' },
+    { file = "src/compute/programs/library/pieces/path/1/piece.toml", pattern = '^name = "max_points"\s+type = "u32"\s+default = (?P<value>\d+)$' },
 ]
 
 [limit.operator_workgroup_size]
@@ -6114,12 +6116,13 @@ copies = [
 
 [limit.py_scene_piece_pixels_max]
 summary = "Maximum decoded texels accepted for an encoded scene image in Caliper Py."
-source = "Equals 8,192 by 8,192 texels from WebGPU default 2D texture limits in `sdk/python/caliper/_scene_pieces.py`."
+source = "The pixels resource in image/1/piece.toml fits one texture at the default WebGPU limit for each dimension. Caliper Py checks the decoded image against this capacity."
 status = "active"
 class = "input_safety"
 value = 67108864
 copies = [
     { file = "sdk/python/caliper/_scene_pieces.py", pattern = '^PIXELS_MAX = (?P<value>\d+)\b' },
+    { file = "src/compute/programs/library/pieces/image/1/piece.toml", pattern = '^id = "pixels"(?:\n\w+ = .+)*\ntexels = (?P<value>\d+)$' },
 ]
 
 [limit.agent_acp_max_line_bytes]
