@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import parse_qs
 
 from . import _interpret_protocol, _load_log, _net_programs, _wire
+from ._eval_frame import FRAME_FORMAT, FRAME_RANK
 from ._env_gen import (
     CALIPER_DATA_DIR,
     CALIPER_HIDDEN,
@@ -232,7 +233,7 @@ def _full_occlusion_id(name, args) -> str | None:
         return None
     frame = args[0]
     if (not _device.tensor(frame).host
-            or str(frame.dtype) != "torch.float32" or frame.ndim != 2 or not frame.is_contiguous()):
+            or str(frame.dtype) != "torch.float32" or frame.ndim != FRAME_RANK or not frame.is_contiguous()):
         return None
     flat = frame.view(-1)
     try:
@@ -242,7 +243,7 @@ def _full_occlusion_id(name, args) -> str | None:
         header = json.loads(bytes(int(value) for value in flat[1:count + 1].tolist()))
     except (IndexError, TypeError, ValueError, OverflowError):
         return None
-    if (isinstance(header, dict) and header.get("format") == "instrument_eval/1"
+    if (isinstance(header, dict) and header.get("format") == FRAME_FORMAT
             and header.get("single") is True and isinstance(header.get("id"), str)
             and isinstance(header.get("views"), list)
             and any(isinstance(role, list) and len(role) == 2 and role[0] == "occlusion"
