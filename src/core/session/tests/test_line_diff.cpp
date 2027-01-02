@@ -4,7 +4,9 @@
 #include <core/session/line_diff.h>
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
+#include <fstream>
 #include <string>
 
 using caliper_builder::unified_line_diff;
@@ -18,6 +20,18 @@ std::string lines(int from, int to, const std::string& prefix = "line ") {
 }
 
 }  // namespace
+
+TEST_CASE("the sidecar applies the blueprint preview format") {
+    std::ifstream input(CALIPER_TEST_SOURCE_ROOT "/src/core/session/tests/unified_diff.json");
+    REQUIRE(input.is_open());
+    const auto cases = nlohmann::json::parse(input);
+    REQUIRE_FALSE(cases.empty());
+    for (const auto& sample : cases) {
+        const auto before = sample.at("old").get<std::string>();
+        const auto after = sample.at("new").get<std::string>();
+        CHECK(unified_line_diff(before, after) == sample.at("diff").get<std::string>());
+    }
+}
 
 TEST_CASE("identical texts give no diff") {
     CHECK(unified_line_diff("", "").empty());
@@ -37,7 +51,6 @@ TEST_CASE("one changed line has three lines of context on each side") {
 TEST_CASE("additions at the start and the end, and to an empty text") {
     CHECK(unified_line_diff("b\n", "a\nb\n") == "--- before\n+++ after\n@@ -1 +1,2 @@\n+a\n b\n");
     CHECK(unified_line_diff("a\n", "a\nb\n") == "--- before\n+++ after\n@@ -1 +1,2 @@\n a\n+b\n");
-    CHECK(unified_line_diff("", "x\ny\n") == "--- before\n+++ after\n@@ -0,0 +1,2 @@\n+x\n+y\n");
     CHECK(unified_line_diff("x\ny\n", "") == "--- before\n+++ after\n@@ -1,2 +0,0 @@\n-x\n-y\n");
 }
 

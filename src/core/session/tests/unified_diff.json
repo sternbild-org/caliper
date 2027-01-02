@@ -1,0 +1,17 @@
+[
+    {
+        "old": "",
+        "new": "a\nb\n",
+        "diff": "--- before\n+++ after\n@@ -0,0 +1,2 @@\n+a\n+b\n"
+    },
+    {
+        "old": "a\n",
+        "new": "b\n",
+        "diff": "--- before\n+++ after\n@@ -1 +1 @@\n-a\n+b\n"
+    },
+    {
+        "old": "a\nb",
+        "new": "a\nc",
+        "diff": "--- before\n+++ after\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n"
+    }
+]
