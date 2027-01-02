@@ -437,7 +437,6 @@ std::uint64_t CommandRegistry::journal_do(const CommandInvocation& inv, bool ok,
     }
     e.ok = ok;
     e.group = inv.group;
-    e.event = "do";
     e.error = error;
     // The browser session's commands (origin ui, client browser) say so; an
     // agent's client stays out of the journal, as before.
@@ -457,7 +456,7 @@ void CommandRegistry::journal_history(const CommandInvocation& inv, bool undo, c
     e.args = json::object();
     e.ok = ok;
     e.group = group;
-    e.event = undo ? "undo" : "redo";
+    e.event = undo ? event_verb::kUndo : event_verb::kRedo;
     e.error = error;
     e.seqs = std::move(seqs);
     const auto appended = journal_->append(std::move(e));

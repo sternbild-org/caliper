@@ -214,7 +214,7 @@ json journal_event_to_json(const JournalEvent& e) {
                 {"group", e.group.empty() ? json(nullptr) : json(e.group)},
                 {"event", e.event}};
     if (!e.ok) out["error"] = e.error;
-    if (e.event != "do") out["seqs"] = e.seqs;
+    if (e.event != event_verb::kDo) out["seqs"] = e.seqs;
     if (!e.allowed_by.empty()) out["allowed_by"] = e.allowed_by;
     if (!e.client.empty()) out["client"] = e.client;
     return out;
@@ -259,7 +259,8 @@ JournalEventParse journal_event_from_json(const json& v) {
     }
     if (!v["event"].is_string()) return fail("event is do, undo or redo.", "event");
     e.event = v["event"].get<std::string>();
-    if (e.event != "do" && e.event != "undo" && e.event != "redo") return fail("event is do, undo or redo.", "event");
+    if (e.event != event_verb::kDo && e.event != event_verb::kUndo && e.event != event_verb::kRedo)
+        return fail("event is do, undo or redo.", "event");
     if (v.contains("error")) {
         if (!v["error"].is_string()) return fail("error is a code.", "error");
         e.error = v["error"].get<std::string>();
@@ -275,7 +276,7 @@ JournalEventParse journal_event_from_json(const json& v) {
         e.client = v["client"].get<std::string>();
     }
     if (v.contains("seqs")) {
-        if (e.event == "do") return fail("Only an undo or redo event lists seqs.", "seqs");
+        if (e.event == event_verb::kDo) return fail("Only an undo or redo event lists seqs.", "seqs");
         if (!v["seqs"].is_array()) return fail("seqs is a list of seq numbers.", "seqs");
         for (const auto& s : v["seqs"]) {
             if (!s.is_number_unsigned()) return fail("seqs is a list of seq numbers.", "seqs");
@@ -512,10 +513,10 @@ JournalReplay replay_journal(const std::vector<JournalEvent>& events,
             return out;
         }
         if (!e.ok) continue;
-        if (e.event == "do") {
+        if (e.event == event_verb::kDo) {
             active[e.seq] = true;
         } else {
-            const bool on = e.event == "redo";
+            const bool on = e.event == event_verb::kRedo;
             for (const auto s : e.seqs) {
                 const auto it = active.find(s);
                 if (it != active.end()) it->second = on;
@@ -523,7 +524,7 @@ JournalReplay replay_journal(const std::vector<JournalEvent>& events,
         }
     }
     for (const auto& e : events) {
-        if (e.event != "do" || !e.ok) continue;
+        if (e.event != event_verb::kDo || !e.ok) continue;
         const auto it = active.find(e.seq);
         if (it == active.end() || !it->second) continue;
         if (journal_args_redacted(e.args)) {
