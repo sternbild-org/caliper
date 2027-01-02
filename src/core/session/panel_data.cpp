@@ -248,7 +248,8 @@ std::string slot_name(const blueprint::Blueprint& s, const SlotData& slot) {
 
 void encode_series(Encoded& e, const blueprint::Blueprint& blueprint, const blueprint::Panel& panel, const PanelData& d,
                    const PanelDataLimits& lim) {
-    const bool x_log = panel.options.x_log.value_or(false), y_log = panel.options.y_log.value_or(false);
+    const bool x_log = panel.options.x_log.value_or(kPanelLogDefault);
+    const bool y_log = panel.options.y_log.value_or(kPanelLogDefault);
     std::vector<double> xs;
     const SlotData* xslot = slot(d, "x");
     if (xslot && !vector_of(*xslot, &xs)) return mismatch(e, xslot->binding);

@@ -21,6 +21,9 @@ struct View;
 // The frame thread owns the plot buffers, axes and selected range of each panel.
 class Plots {
 public:
+    // The stock histogram labels its vertical axis with the number of samples in a bin.
+    static constexpr const char* kHistogramYLabel = "count";
+
     // The host sets switches without a return event.
     void set_follow(bool on);
     void set_log(bool on);

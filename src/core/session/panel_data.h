@@ -40,6 +40,9 @@
 
 namespace caliper_builder {
 
+// A linear axis keeps zero and negative samples unless the panel requests a log scale.
+inline constexpr bool kPanelLogDefault = false;
+
 // The clip description shared by panel.data and page.snapshot. The browser reads its samples
 // through the audio route.
 struct PanelAudioSource {
