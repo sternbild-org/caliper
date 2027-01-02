@@ -70,8 +70,8 @@ The type and shape of the `data` section depend on the view kind. The table afte
 | `stats` | array, optional | At most 64 numbers from the producer, which can compute them on the CPU or on its device, by kind below. A non-finite value is `null` |
 | `axes` | array of objects | How the payload maps onto the source, as [Payload Axes](data-view-messages.md#payload-axes) describes. Empty for a histogram |
 | `tile` | object, optional | For a tiled heatmap, `{"dim", "rows", "cols"}` |
-| `points_dims` | integer | Points only: 2 or 3, equal to the second dimension of `data` |
-| `label_count` | integer | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap |
+| `points_dims` | integer, optional | Points only: 2 or 3, equal to the second dimension of `data`. A sender can omit it, and a decoder infers it from the `data` shape. |
+| `label_count` | integer, optional | Points only: more than 0 when `aux` holds categorical labels 0 to `label_count` − 1, and 0 when `aux` holds values to colormap. A sender can omit it. |
 | `colors` | section, optional | One RGBA color per bar. [Since 3.2](wire-protocol-3-2.md#bar-charts). |
 | `labels` | array of strings, optional | One label per bar. [Since 3.2](wire-protocol-3-2.md#bar-charts). |
 | `horizontal` | boolean, optional | True for horizontal bars. [Since 3.2](wire-protocol-3-2.md#bar-charts). |
@@ -80,7 +80,7 @@ The type and shape of the `data` section depend on the view kind. The table afte
 | `cursor` | integer, optional | The generation of TIME_STATE that the snapshot answers. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
 | `empty` | boolean, optional | True when the snapshot has no sections. [Since 3.2](wire-protocol-3-2.md#recording-messages). |
 | `cadence` | object, optional | The cadence of the pass that produced the snapshot. [Since 3.2](wire-protocol-3-2.md#snapshot-cadence). |
-| `sample_rate` | integer | Audio snapshots require the sample rate in hertz. [Since 3.2](wire-protocol-3-2.md#audio-snapshot-payload). |
+| `sample_rate` | integer, optional | Audio snapshots require the sample rate in hertz. Other kinds omit it. [Since 3.2](wire-protocol-3-2.md#audio-snapshot-payload). |
 <!-- END checked messages keys Snapshot -->
 
 <!-- by hand: No common declaration specifies the payload shapes and statistics for this subset of snapshot kinds. -->
@@ -117,7 +117,7 @@ In Caliper Net 3.1, SERIES has only the `values` section. The message carries M 
 | `sub` | integer | The subscription |
 | `view` | string | The name of the view |
 | `start` | integer | The absolute index of the first value: the number of values appended to the series before it |
-| `total` | integer | The number of values appended so far. `start` + M ≤ `total` |
+| `total` | integer | The number of values appended so far. Decoders enforce `start` + M ≤ `total` only when `indices` is absent. |
 | `stamp_ns` | integer | The monotonic clock of the producer at the newest append |
 | `values` | section | The values as `f32` with shape `(M,)`, where 1 ≤ M ≤ 262,144. |
 | `stamp` | section, optional | One stamp for all values. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
