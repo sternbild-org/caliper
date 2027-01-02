@@ -194,7 +194,7 @@ private:
     void extension(const nlohmann::json& x, const std::string& path) {
         if (x.is_null()) return;
         if (!x.is_object()) {
-            sink_.error(caliper_codes::kBlueprintWrongType, path + " must be a table.", path);
+            sink_.error(caliper_codes::kBlueprintWrongType, path + " must be " + kExtensionType + ".", path);
             return;
         }
         int depth = 1;

@@ -2,9 +2,15 @@
 // value that a state variable starts with.
 #include <core/blueprint/state.h>
 
+#include <array>
 #include <cmath>
 
 namespace caliper_builder::blueprint {
+
+namespace {
+constexpr std::array kStateTypes{StateType::number, StateType::integer, StateType::boolean,
+                                 StateType::text, StateType::range, StateType::list};
+}  // namespace
 
 const char* state_type_name(StateType type) {
     switch (type) {
@@ -19,10 +25,18 @@ const char* state_type_name(StateType type) {
 }
 
 std::optional<StateType> state_type_from_name(std::string_view name) {
-    for (StateType t : {StateType::number, StateType::integer, StateType::boolean, StateType::text, StateType::range,
-                        StateType::list})
+    for (StateType t : kStateTypes)
         if (name == state_type_name(t)) return t;
     return std::nullopt;
+}
+
+std::string state_type_requirement() {
+    std::string text = "A state variable's type is ";
+    for (StateType t : kStateTypes) {
+        if (t != kStateTypes.front()) text += t == kStateTypes.back() ? " or " : ", ";
+        text += state_type_name(t);
+    }
+    return text;
 }
 
 bool operator==(const StateVar& a, const StateVar& b) {

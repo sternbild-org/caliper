@@ -17,6 +17,7 @@
 #include <core/session/blueprint_edit.h>
 
 #include <core/blueprint/control.h>
+#include <core/blueprint/format.h>
 
 #include <cmath>
 #include <utility>
@@ -302,10 +303,10 @@ Error merge_options(blueprint::ControlOptions& options, const json& patch, const
         } else if (key == "value") {
             if (!set_number(options.value, v)) return wrong(key, "a number");
         } else if (key == "x") {
-            if (!v.is_null() && !v.is_object()) return wrong(key, "an extension table");
+            if (!v.is_null() && !v.is_object()) return wrong(key, blueprint::kExtensionType);
             options.x = v;
         } else {
-            return fail(caliper_codes::kBlueprintUnknownOption, "A control has no option " + key + ".", at);
+            return fail(caliper_codes::kBlueprintUnknownOption, blueprint::unknown_control_option(key), at);
         }
     }
     return {};

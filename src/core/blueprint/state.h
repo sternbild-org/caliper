@@ -36,9 +36,11 @@ inline constexpr const char* kCursorState = "cursor";
 
 enum class StateType { number, integer, boolean, text, range, list };
 
-// "number", "integer", "boolean", "text", "range", "list".
+// The parser and diagnostics use the names of the same types.
 const char* state_type_name(StateType type);
 std::optional<StateType> state_type_from_name(std::string_view name);
+std::string state_type_requirement();
+inline constexpr char kStateChoicesType[] = "a list of values";
 
 // One entry of the `state` array.
 struct StateVar {
