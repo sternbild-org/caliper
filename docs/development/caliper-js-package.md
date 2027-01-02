@@ -51,7 +51,7 @@ Both npm commands run offline. TypeScript checks a consumer file with the instal
 Node runs the same file and resolves each package entry point. The script removes the project and archive when the check ends.
 
 Use `node tools/package/check-js.mjs --browser` to include the browser check.
-The test in `tests/install/js-package.mjs` uses the Chromium headless shell from the [browser tests](testing.md#views-suite).
+The test in `tests/install/js-package.mjs` uses the Chromium headless shell from the [browser tests](testing.md#suite-reference).
 It loads the installed module into a page and checks both element registrations.
 Then `tests/install/js-scene.spec.ts` serves only the temporary project.
 The checker resolves symbolic links in the project path before it makes the module URL relative to the server root.

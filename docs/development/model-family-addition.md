@@ -6,7 +6,7 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 
 `sdk/python/caliper/interp/_backend.py` provides `load_backend()`, `Backend`, and `DictionaryView` as the unified entry point over `transformer-lens`, `circuit-tracer`, and `sae-lens`. At import time, the module sets `os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")` so TransformerLens permits Apple Silicon MPS execution. `default_device()` selects CUDA, MPS, or CPU explicitly.
 
-`load_backend()` currently supports two model families, two sparse dictionary adapters, and two offline CPU test fixtures:
+`load_backend()` supports two load paths (transcoder circuits and standalone SAEs) and the `tiny-lm` fixture, while `make_tiny_sae_backend()` builds the offline SAE fixture directly:
 
 <!-- by hand: In sdk/python/caliper/interp/_backend.py, load_backend selects the model, dictionary and load sequence. make_tiny_backend and make_tiny_sae_backend construct the offline fixtures. -->
 | Load Path | Model Class | Dictionary Class | Staging Rule |
@@ -82,13 +82,13 @@ The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` f
 `_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.
 `HostedInference.start()` registers `HostedService` from `_hosted_service.py` before the weights load.
 Thus viewers receive progress through `output.status` and `output.progress`.
-The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
+The service exposes writable parameters (`prompt`, `selected_node`, `clamp`, `retrace`), read-only output parameters (`clamp.status`, `output.baseline`, `output.steered`), and actions (`run`, `generate`, `reset`, `apply_clamp`). It also registers `dallas.cell<n>` preset actions when `CALIPER_PRESET_MANIFEST` names a manifest file on a 26-layer transcoder with at least 16,384 latents.
 
 Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
 At each step boundary, the run updates traces, output bars, examples and generated text.
 
-The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
+The deterministic CPU fixture suite in `tests/commands/interp/` (zero network downloads) covers model families and interpretability. This command runs it:
 
 <!-- recipe -->
 ```bash

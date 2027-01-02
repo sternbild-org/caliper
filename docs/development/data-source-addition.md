@@ -47,7 +47,7 @@ A new provider for an existing `CatalogKind` edits three to five files under `sr
 
 ## Live Transport and Telemetry Feeds
 
-To add a live streaming transport in Caliper App, subclass `caliper_live::Source` in `src/compute/live/live_source.h`. Implementations provide metadata (`label()`, `script()`, `producer_alive()`) and view updates (`sync()`). They also implement wait-free snapshot ownership (`take()`, `release_prev()`, `unclaim()`, `drew()`, `heartbeat()`) and follow the two-claim invariant (`current` and `previous`). Interactive transports override `send_event()`, `request_data_view()`, `controls()`, `control_access()`, `send_control()`, `take_control_replies()`, and `supports_interpretation()`.
+To add a live streaming transport in Caliper App, subclass `caliper_live::Source` in `src/compute/live/live_source.h`. Implementations provide metadata (`label()`, `script()`, `start_unix_ms()`, `producer_pid()`, `producer_alive()`) and view updates (`sync()`). They also implement wait-free snapshot ownership (`take()`, `release_prev()`, `unclaim()`, `drew()`, `producer_dropped()`, `heartbeat()`) and follow the two-claim invariant (`current` and `previous`). Interactive transports override `send_event()`, `request_data_view()`, `controls()`, `control_access()`, `send_control()`, `take_control_replies()`, and `supports_interpretation()`.
 
 To add a system sensor, select its provider in `src/core/platform/`. The providers are `feed_provider_mac.mm`, `feed_provider_linux.cpp` and `feed_provider_win.cpp`. Use the common channel descriptions in `system_feed.h` for the Mac and Linux providers.
 

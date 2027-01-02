@@ -59,6 +59,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `ui_drivers.cpp` | Hidden input scripts, pointer events and scene probes |
 | `window_input.h` | Pointer state for `CaliperApp` |
 | `workspace.cpp` | Workspace selection, session setup, paths and recent workspaces |
+| `workspace_change.h` | Pending project or demo workspace change and its open callback |
 
 <!-- by hand: The table selects related targets across platforms and layers. -->
 | Folder | CMake Targets | Role |
