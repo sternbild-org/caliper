@@ -14,7 +14,7 @@ In a target, `…` stands for a name or an ID. The option `x` holds extensions.
 | `transport` | `cursor` | `speed, keys, x` | The cursor | `control_transport@2` |
 <!-- END checked schemas stock-controls -->
 
-If the file reader or the editor finds an unknown option, its message lists the control options.
+An option that no control has is `blueprint.unknown_option`, and the message lists the options.
 
 A button with the target `run:pause` reads **Pause** while the run goes on and **Resume** in the states `pausing` and `paused`. A press on **Resume** in the state `pausing` cancels the pause.
 
