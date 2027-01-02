@@ -250,6 +250,10 @@ function seriesAt(s: RecordedSeries, step: number): Pick<SeriesMsg, 'start' | 't
   return { start, total, stamp_ns: s.stamp_ns, values };
 }
 
+// Each scrubber addresses the zero-based array of recorded steps. Before
+// the recording arrives the disabled range has only its first position.
+export const FIRST_INDEX = 0;
+
 export class ReplaySource implements StreamClient {
   state: ConnectionState = 'connecting';
   session: SessionIdentity | null = null;
@@ -260,7 +264,7 @@ export class ReplaySource implements StreamClient {
 
   private recording: ParsedRecording | null = null;
   private error_: string | null = null;
-  private stepIndex_ = 0;
+  private stepIndex_ = FIRST_INDEX;
   private seekGen = 1;
   private playing_ = false;
   private playFrame: number | null = null;
@@ -293,9 +297,13 @@ export class ReplaySource implements StreamClient {
     return this.stepIndex_;
   }
 
+  get lastIndex(): number {
+    return Math.max(FIRST_INDEX, this.steps.length - 1);
+  }
+
   get currentStep(): number {
     const s = this.steps;
-    return s.length ? s[Math.min(this.stepIndex_, s.length - 1)] : 0;
+    return s.length ? s[Math.min(this.stepIndex_, this.lastIndex)] : 0;
   }
 
   /** A backward seek can leave a later snapshot in the renderer. */
@@ -390,7 +398,7 @@ export class ReplaySource implements StreamClient {
   seekIndex(index: number): void {
     const s = this.steps;
     if (!s.length) return;
-    const clamped = Math.max(0, Math.min(s.length - 1, Math.trunc(index)));
+    const clamped = Math.max(FIRST_INDEX, Math.min(this.lastIndex, Math.trunc(index)));
     if (clamped === this.stepIndex_ && this.seekGen > 1) return;
     this.stepIndex_ = clamped;
     this.seekGen++;
@@ -413,14 +421,14 @@ export class ReplaySource implements StreamClient {
   play(): void {
     const s = this.steps;
     if (s.length <= 1 || this.playing_ || this.closed) return;
-    if (this.stepIndex_ >= s.length - 1) this.seekIndex(0);
+    if (this.stepIndex_ >= this.lastIndex) this.seekIndex(FIRST_INDEX);
     this.playing_ = true;
     this.notifyTimeline();
     const tick = () => {
       this.playFrame = null;
       if (this.closed || !this.playing_) return;
       this.seekIndex(this.stepIndex_ + 1);
-      if (this.stepIndex_ + 1 >= this.steps.length) this.pause();
+      if (this.stepIndex_ >= this.lastIndex) this.pause();
       else this.playFrame = requestAnimationFrame(tick);
     };
     this.playFrame = requestAnimationFrame(tick);
@@ -446,7 +454,7 @@ export class ReplaySource implements StreamClient {
   reset(): void {
     this.pause();
     if (!this.steps.length || this.closed) return;
-    this.stepIndex_ = 0;
+    this.stepIndex_ = FIRST_INDEX;
     this.seekGen++;
     this.deliverAll();
     this.notifyTimeline();
@@ -620,16 +628,16 @@ export class ReplaySource implements StreamClient {
       this.session = rec.session;
       this.views = rec.views;
       if (rec.steps.length) {
-        if (this.initialStep === 'first') this.stepIndex_ = 0;
+        if (this.initialStep === 'first') this.stepIndex_ = FIRST_INDEX;
         else if (typeof this.initialStep === 'number') {
           let best = 0;
           for (let i = 0; i < rec.steps.length; i++) if (rec.steps[i] <= this.initialStep) best = i;
           this.stepIndex_ = best;
         } else {
-          this.stepIndex_ = rec.steps.length - 1;
+          this.stepIndex_ = this.lastIndex;
         }
       } else {
-        this.stepIndex_ = 0;
+        this.stepIndex_ = FIRST_INDEX;
       }
       this.state = 'open';
       emit(this.listeners, 'onStatus', 'open');

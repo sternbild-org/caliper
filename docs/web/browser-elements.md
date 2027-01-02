@@ -59,6 +59,8 @@ Without a match, the viewer chooses the newest of two or more live runs. If the 
 
 ### Stream Reconnection
 
+The live client and a replay start in the `connecting` state. The live client reports the package version from `sdk/js/package.json` when it opens a connection.
+
 When the server confirms a different session, Caliper JS subscribes again to each requested stream. A [stream ID](../reference/data-messages.md#views) belongs to one session. Thus a new session can reuse the same name and ID.
 
 If the WebSocket connection drops or fails to open, `<caliper-view>` retries indefinitely with exponential backoff from 0.5 seconds to a 30-second cap. Reconnection stops only when the server sends a final close code, when the session states its end in `BYE`, or when the client closes. After a `BYE` with the reason `shutdown` or `replaced`, the element connects again. While reconnection runs, the status dot changes to `reconnecting`, and the header shows `Reconnecting` beside a `Retry` button. A drawn view keeps its last canvas visible while an empty view shows `Reconnecting to stream…`. Click `Retry` or call `retry()` to cancel the current backoff timer and open a fresh connection at once.
@@ -158,6 +160,8 @@ A view can start before its first snapshot. The plate stays empty until the sele
 <!-- END checked browser attributes docs-embed -->
 
 ### Replay Properties and Methods
+
+Both scrubbers use the index range of `ReplaySource` in `sdk/js/client/replay.ts`. An index selects a position in the list of recorded steps. A seek outside the range selects the first or last position.
 
 <!-- BEGIN checked interfaces members docs-embed CaliperReplay -->
 | Member | Return Type | Meaning |
