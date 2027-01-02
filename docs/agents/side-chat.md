@@ -94,7 +94,9 @@ The conversation holds your messages, the agent text, its thoughts as one line, 
 
 **Agent permission requests** appear as cards with the file, the change, and one button for each option that the agent offers. For a `*.blueprint.toml` file, the change appears as the compact diff of the approval cards, and Diff shows the full diff. For any other file, the change appears as a unified diff. The "always allow" option of an agent appears only when settings allow it.
 
-**Command approvals.** A command that needs your approval, such as an edit of the open blueprint while review is on, waits on an approval card at the bottom of the window. The conversation shows one row for it, APPROVAL with the command and "waiting". After you decide, the row folds into the group of its call. If the content that a card showed changes while it waits, your approval no longer holds. Then a new card replaces the old one, and the row keeps waiting.
+**Command approvals.** A command that needs your approval waits on a card at the bottom of the window. The conversation shows APPROVAL with the command and "waiting". After you decide, the row folds into the group of its call.
+
+For a blueprint edit, the card keeps the document ID and the lines that the edit removes and adds. If the app cannot verify the same change on the same document, it refuses the edit with `history.conflict`. If a command requires a new card after a change to its content, the row stays open until you decide again.
 
 **Turn Undo.** When you send a prompt, the app opens an undo group for the token of that chat. The group ends when ACP reports that the turn ended. Undo appears below the prompt while its step is the newest step. Click Undo to reverse all edits in that step, including edits you approved on separate cards. The queue checks the step when it executes Undo. If another step comes first, the chat reports the conflict. If you edit the instrument during a turn, subsequent agent edits form a new step. An explicit command group takes precedence over the turn group.
 
