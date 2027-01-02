@@ -2,6 +2,10 @@
 // each primitive over known data, the options, the states in place of data,
 // and the bounds with the record of each that applied.
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
+#include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/interface_engine/ui_vm.h"
+#include "support/interface_engine/test_backend.h"
+#include <core/session/panel_data.h>
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/interface_engine/ui_limits.h"
@@ -43,7 +47,86 @@ void check_noun_phrase(const std::string& label) {
 const char* kMetrics = "[[source]]\nid = \"m\"\ncatalog = \"table:run\"";
 const char* kTensor = "[[source]]\nid = \"w\"\ncatalog = \"tensor:w\"";
 
+struct AxisBackend : caliper_ui::test::Backend {
+    std::optional<caliper_ui::UiPlotOptions> axes;
+    int cols = 0, rows = 0;
+    float left = 0, bottom = 0;
+    std::vector<std::string> x_ticks, y_ticks;
+
+    bool plot_begin(std::string_view, const caliper_ui::UiPlotOptions& options) override {
+        axes = options;
+        return false;
+    }
+
+    void canvas_image(float x, float y, float, float h, int w_pixels, int h_pixels, const std::uint32_t*, bool) override {
+        left = x;
+        bottom = y + h;
+        cols = w_pixels;
+        rows = h_pixels;
+    }
+
+    void canvas_text(float x, float y, std::string_view label, std::uint32_t, bool) override {
+        if (x < left) y_ticks.emplace_back(label);
+        else if (y > bottom) x_ticks.emplace_back(label);
+    }
+};
+
+AxisBackend stock_axes(blueprint::Primitive kind, nlohmann::json props) {
+    const auto* piece = find_library_ui_component(panel_component_name(kind));
+    REQUIRE(piece);
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(piece->ui_source), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    // Leave space for every index of the example grid on each axis.
+    input.width = 960;
+    input.height = 640;
+    input.props = std::move(props);
+    AxisBackend backend;
+    const auto result = vm.frame(input, backend);
+    REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+    return backend;
+}
+
 }  // namespace
+
+TEST_CASE("prepare: the stock series and panel.data use the same default axes") {
+    const auto kind = blueprint::Primitive::series;
+    const auto bp = one_panel(kTensor, R"(primitive = "series"
+bind = { y = "w" })");
+    const auto input = data({f32("y", "w", {3}, {1, -1, 2})}, kind);
+    const auto native = prep(bp, input);
+    REQUIRE(native.series.lines.size() == 1);
+    const auto stock = stock_axes(kind, nlohmann::json::object());
+    REQUIRE(stock.axes);
+    CHECK(stock.axes->x_log == native.x_log);
+    CHECK(stock.axes->y_log == native.y_log);
+    // A log x axis drops the first point. A log y axis drops the second.
+    const auto page = caliper_builder::panel_data_result(bp, input, 0).at("data");
+    CHECK(page.at("lines").at(0).at("x").at("shape").at(0) == native.series.lines.front().x.size());
+}
+
+TEST_CASE("prepare: the stock histogram uses the default count axis") {
+    const auto kind = blueprint::Primitive::histogram;
+    const auto bp = one_panel(kTensor, R"(primitive = "histogram"
+bind = { values = "w" })");
+    const auto native = prep(bp, data({f32("values", "w", {2}, {1, 2})}, kind));
+    const auto stock = stock_axes(kind, nlohmann::json::object());
+    REQUIRE(stock.axes);
+    CHECK(stock.axes->y_log == native.y_log);
+}
+
+TEST_CASE("prepare: the heatmap example uses the stock image grid and labels every cell") {
+    const auto image = stock_axes(blueprint::Primitive::image, nullptr);
+    const auto heatmap = stock_axes(blueprint::Primitive::heatmap, nullptr);
+    REQUIRE(image.cols > 0);
+    REQUIRE(image.rows > 0);
+    CHECK(heatmap.cols == image.cols);
+    CHECK(heatmap.rows == image.rows);
+    CHECK(heatmap.x_ticks == image.x_ticks);
+    CHECK(heatmap.y_ticks == image.y_ticks);
+    CHECK(image.x_ticks.size() == static_cast<std::size_t>(image.cols));
+    CHECK(image.y_ticks.size() == static_cast<std::size_t>(image.rows));
+}
 
 TEST_CASE("prepare: a series of two columns over an x column") {
     const blueprint::Blueprint s = one_panel(kMetrics, "primitive = \"series\"\nbind = { x = \"m.step\", y = [\"m.loss\", \"m.acc\"] }\n"

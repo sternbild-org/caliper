@@ -49,6 +49,8 @@ A saved blueprint-based instrument in a workspace loads when its blueprint state
 
 ## Frozen Panel Primitives
 
+The series and histogram use linear axes unless the blueprint selects a log scale. The session and the app use `kPanelLogDefault` in `src/core/session/panel_data.h`. The heatmap example uses the grid dimensions of the stock image example. Each axis shows cell indices.
+
 The eight declarative panel primitives (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, and `scene`) are frozen in `blueprint::kFrozenPanelPrimitives`, and Caliper adds no new declarative primitive. At runtime, Caliper lowers each frozen primitive to the newest version of its stock Luau UI piece ([Frozen Primitive Lowering](../development/panel-kind-addition.md#frozen-primitive-lowering)). The primitive `ui` hosts custom scripted panels ([UI Pieces](../development/piece-interfaces.md#panel-and-control-library-mapping)).
 
 ## Scene Panel

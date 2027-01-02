@@ -12,6 +12,7 @@
 #include "runtime/tensor_bridge/tensor_bridge.h"   // colormap_lut, map_f32_to_rgba8: the live views' colours
 
 #include <caliper/services/tensor_bridge_v1.h>
+#include <core/session/panel_data.h>
 
 #include <algorithm>
 #include <atomic>
@@ -988,8 +989,8 @@ PreparedPanel prepare_panel(const blueprint::Blueprint& s, const blueprint::Pane
     p.x_label = o.x_label.value_or("");
     p.y_label = o.y_label.value_or("");
     p.z_label = o.z_label.value_or("");
-    p.x_log = o.x_log.value_or(false);
-    p.y_log = o.y_log.value_or(false);
+    p.x_log = o.x_log.value_or(caliper_builder::kPanelLogDefault);
+    p.y_log = o.y_log.value_or(caliper_builder::kPanelLogDefault);
     if (o.x_range) {
         p.has_x_range = true;
         p.x_range[0] = (*o.x_range)[0];
