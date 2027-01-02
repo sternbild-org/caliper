@@ -388,8 +388,14 @@ TEST_CASE("transform records are parsed strictly") {
     CHECK(e.where == "stride");
     CHECK(transform_from_json({{"op", "slice"}}, &t).code == "transform.missing_key");
     CHECK(transform_from_json({{"op", "slice"}, {"axis", 0}, {"step", 0}}, &t).code == "transform.bad_value");
-    CHECK(transform_from_json({{"op", "slice"}, {"axis", 0}, {"index", 0}, {"start", 1}}, &t).code ==
-          "transform.bad_value");
+    e = transform_from_json({{"op", "slice"}, {"axis", 0}, {"index", 0}, {"start", 1}}, &t);
+    CHECK(e.code == "transform.bad_value");
+    CHECK(e.where == "index");
+    const std::vector<int> too_many(kMaxTensorRank + 1, 0);
+    e = transform_from_json({{"op", "reduce"}, {"axis", too_many}, {"fn", "sum"}}, &t);
+    CHECK(e.code == "transform.bad_value");
+    CHECK(e.where == "axis");
+    CHECK(e.message == "`axis` lists at most " + std::to_string(kMaxTensorRank) + " axes.");
     CHECK(transform_from_json({{"op", "slice"}, {"axis", json::array({0})}}, &t).code == "transform.bad_value");
     CHECK(transform_from_json({{"op", "slice"}, {"axis", 1.5}}, &t).code == "transform.bad_value");
     CHECK(transform_from_json({{"op", "reduce"}, {"axis", 0}}, &t).code == "transform.missing_key");

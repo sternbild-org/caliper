@@ -15,6 +15,7 @@
 #include "core/blueprint/internal.h"
 #include "core/blueprint/luau_checks.h"
 #include "core/blueprint/validate_additions.h"
+#include "core/transform_checks.h"
 #include "protocol/caliper_codes.gen.h"
 
 namespace caliper_builder::blueprint {
@@ -739,8 +740,9 @@ private:
         auto axis_range = [&](std::int64_t a, const std::string& p) {
             if (a < -limits::kMaxRank || a >= limits::kMaxRank)
                 sink_.error(caliper_codes::kBlueprintOutOfRange,
-                            p + " is " + std::to_string(a) + "; an axis is from -8 to 7, since a tensor has at most 8 "
-                                "dimensions.",
+                            p + " is " + std::to_string(a) + "; an axis is from " + std::to_string(-limits::kMaxRank) +
+                                " to " + std::to_string(limits::kMaxRank - 1) + ", since a tensor has at most " +
+                                std::to_string(limits::kMaxRank) + " dimensions.",
                             p);
         };
         // The integer places of the step (blueprint.h, integer_places()): the
@@ -763,24 +765,24 @@ private:
                 } else {
                     axis_range(t.axis[0], ap);
                 }
-                if (t.index && (t.start || t.stop || t.step))
+                if (transform_checks::mixed_slice(t))
                     sink_.error(caliper_codes::kBlueprintBadTransform,
-                                "A slice has either index or a range of start, stop and step, not both.", path);
+                                transform_checks::kMixedSlice, path);
                 break;
             case TransformOp::reduce: {
                 if (t.axis.empty()) {
                     sink_.error(caliper_codes::kBlueprintMissingKey, "A reduce transform needs the key \"axis\".", ap);
-                } else if (t.axis.size() > limits::kReduceAxes) {
-                    sink_.error(caliper_codes::kBlueprintTooMany, ap + " lists more than 8 axes.", ap);
+                } else if (t.axis.size() > static_cast<std::size_t>(limits::kMaxRank)) {
+                    sink_.error(caliper_codes::kBlueprintTooMany,
+                                transform_checks::axis_limit(ap, limits::kMaxRank), ap);
                 } else {
                     std::set<std::int64_t> seen;
                     for (std::size_t k = 0; k < t.axis.size(); ++k) {
                         const std::string p = t.axis_list ? index_path(ap, k) : ap;
                         axis_range(t.axis[k], p);
                         if (!seen.insert(t.axis[k]).second)
-                            sink_.error(caliper_codes::kBlueprintBadTransform, ap + " names the axis " + std::to_string(t.axis[k]) +
-                                                                  " twice.",
-                                        p);
+                            sink_.error(caliper_codes::kBlueprintBadTransform,
+                                        transform_checks::duplicate_axis(t.axis[k]), p);
                     }
                 }
                 if (!t.fn) {
@@ -969,8 +971,7 @@ private:
                 if (t.index) {
                     if (n >= 0 && (*t.index < -n || *t.index >= n)) {
                         sink_.error(caliper_codes::kBlueprintBadTransform,
-                                    "The index " + std::to_string(*t.index) + " is out of range for an axis of size " +
-                                        std::to_string(n) + ".",
+                                    transform_checks::index_out_of_range(*t.index, n),
                                     path + ".index");
                         return false;
                     }
@@ -992,7 +993,7 @@ private:
                         if (!norm_axis(t.axis[k], rank, p, a)) return false;
                         if (reduced[a]) {
                             sink_.error(caliper_codes::kBlueprintBadTransform,
-                                        "The axes of this reduce name the axis " + std::to_string(a) + " twice.", p);
+                                        transform_checks::duplicate_axis(a), p);
                             return false;
                         }
                         reduced[a] = true;
