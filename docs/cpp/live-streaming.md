@@ -11,7 +11,7 @@ flowchart TD
     call["Session::show() or series()"] --> router["Session Router"]
     router -->|open_local| shm[("POSIX Shared Memory (macOS and Linux)")]
     router -->|serve or connect| net["Network Sender (WebSocket 3.2)"]
-    shm -->|Linux| reader["Headless Session Reader"]
+    shm -->|Linux| reader["Caliper App (Vulkan and CUDA) or Headless Session Reader"]
     shm -->|macOS| viewer["Caliper App or Caliper Viewer"]
     net -->|binary frames| remote["Caliper Web, Caliper App, or Hub"]
     shm -->|macOS attach_session| emb["caliper::embed::Core"]
@@ -30,7 +30,9 @@ Create explicit `caliper::Session` objects when one process runs multiple isolat
 
 A call to `session.open_local()` creates POSIX shared-memory segments on macOS and Linux. The sender needs no graphics framework. The segments have no name, and a socket in the `live/` folder of the Caliper data directory gives them to the viewer. The session writes a discovery file in the same folder unless `LocalOptions::write_session_file` is `false` ([Folders and Environment](../reference/folders-and-environment.md)). The session list shows only a session with a discovery file, but a viewer can attach to each token.
 
-On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::Core::attach_session()` connect to that socket and map the control segment and each view segment. The viewer needs the data folder of the session. That call takes it as its second argument, and `Session::local_data_dir()` returns it. Both sides follow the shared-memory layout in [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout). On Linux, a headless reader can use the same protocol. For example, `mnist_train --mode attach --device cpu` waits for a local reader. It does not start a viewer. The trainer also starts a network server for run controls.
+On macOS, Caliper App, Caliper Viewer (`caliper-viewer`), and `caliper::embed::Core::attach_session()` connect to that socket and map the control and view segments. The viewer needs the data folder of the session. The call to attach `Core` takes that folder as its second argument, and `Session::local_data_dir()` returns it. Both sides follow the shared-memory layout in [Platform and Memory](../development/platform-and-memory.md#live-shared-memory-session-layout).
+
+On Linux, Caliper App lists local sessions in **Sessions** and connects to that socket with Vulkan and CUDA. Caliper Viewer and `caliper::embed::Core` support local shared memory on macOS only. A headless reader can also use the same protocol. For example, `mnist_train --mode attach --device cpu` waits for a local reader. It does not start a viewer. The trainer also starts a network server for run controls.
 
 ### Viewer Attachment and Heartbeats
 
@@ -42,7 +44,7 @@ The calls `close_local()` and `close()` mark the session closed, end the connect
 
 ## Latest-Wins Rings
 
-Each local heatmap, image, point cloud, or histogram allocates a snapshot ring in its shared-memory segment. A series allocates one slot with a ring buffer of `kSeriesLocalCapacity` floats. See [Package Constants](caliper-cpp-api.md#package-constants) for the capacity.
+Each local view other than a series allocates a snapshot ring in its shared-memory segment. A series allocates one slot with a ring buffer of `kSeriesLocalCapacity` floats. See [Package Constants](caliper-cpp-api.md#package-constants) for the capacity.
 
 When a view call writes a local snapshot, the client selects a slot that is free under these checks:
 

@@ -1,10 +1,10 @@
 # Caliper C++ Reference
 
-Caliper C++ provides two C++17 CMake targets (`Caliper::Caliper` and `Caliper::Embed`) plus the installable `caliper-embed` C view library (`caliper::embed`). `Caliper::Caliper` exposes `<caliper/caliper.hpp>` and `<caliper/torch.hpp>` for headless export, run control, and model watch. `Caliper::Embed` adds `<caliper/embed.hpp>` for in-process window and offscreen views. See [CMake Setup](cmake-setup.md) and [Package Linking](linking.md) for build and link steps.
+Caliper C++ provides two C++17 CMake targets (`Caliper::Caliper` and `Caliper::Embed`) plus the installable `caliper-embed` C view library (`caliper::embed`). `Caliper::Caliper` exposes `<caliper/caliper.hpp>`, `<caliper/torch.hpp>`, and `<caliper/live_net.h>` for headless export, run control, and model watch. `Caliper::Embed` adds `<caliper/embed.hpp>` for in-process window and offscreen views. See [CMake Setup](cmake-setup.md) and [Package Linking](linking.md) for build and link steps.
 
 The reference pages cover every public call and option struct:
 
-- [View and Data Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `offer`, `update_source`, `set_data_view`, and `publish`.
+- [View and Data Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `audio`, `offer`, `update_source`, `set_data_view`, and `publish`.
 - [Session and Transport Calls](transport-calls.md): `Session`, `default_session`, `open_local`, `serve`, `connect`, and status queries.
 - [Run Control Calls](run-control-calls.md): `step`, `pause`, `resume`, `param`, `action`, `items`, and handle classes.
 - [Scene Calls](scene-calls.md): `Scene` geometry batches, cameras, transforms, class tables, and clears.
@@ -91,4 +91,4 @@ TensorView::from_vector(vec, shape = {});  // float, int32_t, or uint8_t
 
 The session and its handles use locks for shared state. Finish calls on an object before you move or destroy it. Call `Session::step()` from your worker thread. Actions and pause waits then stay aligned with loop iterations. Viewer selections call `ItemSpaceOptions::on_select` on the network pump thread. The `select()` and `clear()` methods call it on the caller's thread. A helper thread runs `details_json`.
 
-`caliper::embed::Core` follows the Caliper C++ view part C thread contract ([Threading](embedding-api.md#threading)). Call every `Core` member on one frame thread. The free functions `caliper::embed::api_version()` and `caliper::embed::colormap_lut()` run on any thread. Any-thread service tables from `get_service()` also run on any thread.
+`caliper::embed::Core` follows the Caliper C++ view part C thread contract ([Threading](embedding-api.md#threading)). Call every `Core` member on one frame thread. `caliper::embed::api_version()`, `caliper::embed::colormap_lut()`, `encode_png()`, `write_png()`, and `RgbaImage::save_png()` run on any thread. `CoreOptions::on_log` runs on the frame thread for core diagnostics and on any thread for instrument logs. Service tables from `get_service()` follow their C service thread rules.
