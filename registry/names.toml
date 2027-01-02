@@ -89,7 +89,12 @@ site_id = "caliper-sdk"
 site_summary = "Write instruments that run inside Caliper App."
 menu_summary = "Write instruments for Caliper App"
 site_doc = "docs/instruments/sdk-package.md"
-copies = []
+copies = [
+    { file = "CMakeLists.txt", pattern = '^install\(EXPORT CaliperSDKTargets\s+NAMESPACE caliper::\s+DESTINATION "lib/cmake/\$\{CALIPER_SDK_PACKAGE\}"' },
+    { file = "CMakeLists.txt", pattern = '^write_basic_package_version_file\(\s*"\$\{CMAKE_BINARY_DIR\}/\$\{CALIPER_SDK_PACKAGE\}-config-version\.cmake"' },
+    { file = "CMakeLists.txt", pattern = '^install\(FILES\s+"\$\{CMAKE_SOURCE_DIR\}/sdk/instrument/cmake/\$\{CALIPER_SDK_PACKAGE\}-config\.cmake"' },
+    { file = "CMakeLists.txt", pattern = '"\$\{CMAKE_BINARY_DIR\}/\$\{CALIPER_SDK_PACKAGE\}-config-version\.cmake"\s+DESTINATION "lib/cmake/\$\{CALIPER_SDK_PACKAGE\}"' },
+]
 
 [products.instrument_abi]
 title = "Instrument ABI"
@@ -116,6 +121,12 @@ site_summary = "Stream from C++ programs and show Caliper's views in them; its C
 menu_summary = "Stream and show views in C++ and C"
 site_doc = "docs/cpp/index.md"
 copies = [
+    { file = "sdk/cpp/CMakeLists.txt", pattern = 'add_library\("\$\{CALIPER_CPP_TARGET\}" ALIAS caliper_cpp\)' },
+    { file = "sdk/cpp/CMakeLists.txt", pattern = 'EXPORT_NAME "\$\{CALIPER_CPP_EXPORT\}"' },
+    { file = "sdk/cpp/CMakeLists.txt", pattern = 'add_library\("\$\{CALIPER_CPP_EMBED_TARGET\}" ALIAS caliper_cpp_embed\)' },
+    { file = "cmake/CaliperPackage.cmake", pattern = 'NAMESPACE "\$\{CALIPER_CPP_NAMESPACE\}"' },
+    { file = "cmake/CaliperConfig.cmake.in", pattern = 'add_library\(@CALIPER_CPP_EMBED_TARGET@ INTERFACE IMPORTED\)' },
+    { file = "cmake/CaliperConfig.cmake.in", pattern = 'INTERFACE_LINK_LIBRARIES "Caliper::_embed_core;@CALIPER_CPP_TARGET@"' },
     { file = "sdk/c/include/caliper/embed.h", pattern = '^ \* caliper/embed\.h - the embed C ABI of libcaliper$' },
 ]
 
