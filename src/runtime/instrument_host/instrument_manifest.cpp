@@ -1,5 +1,6 @@
 #include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/instrument_host/instrument_guide.h"
+#include "core/parse_diagnostics.h"
 #include <toml++/toml.hpp>
 #include <cctype>
 #include <cstdint>
@@ -113,7 +114,7 @@ ManifestResult parse_manifest_text(const std::string& toml_text) {
     try {
         root = toml::parse(toml_text);
     } catch (const toml::parse_error& e) {
-        return fail(std::string("manifest parse error: ") + e.what());
+        return fail(caliper::parse_diagnostics::invalid_manifest(e.description()));
     }
 
     ManifestResult r;
@@ -212,7 +213,7 @@ ManifestResult parse_manifest_file(const std::string& path) {
     try {
         root = toml::parse_file(path);
     } catch (const toml::parse_error& e) {
-        return fail(std::string("manifest parse error: ") + e.what());
+        return fail(caliper::parse_diagnostics::invalid_manifest(e.description()));
     } catch (...) {
         return fail(detail::kManifestUnreadablePrefix + path);
     }
