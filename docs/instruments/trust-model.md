@@ -57,7 +57,9 @@ These in-process restart rules do not apply to the macOS app. Its Restart action
 
 ### UI Unwinding
 
-An in-process instrument draws into the ImGui, ImPlot, and ImPlot3D contexts of its host. A fault in the middle of `frame()` or `initialize()` can leave windows, tab bars, style pushes and an open plot behind. The instrument host records the UI stack sizes before each instrument frame and launch. After a failed call, it unwinds to those sizes with the error recovery of ImGui, pops the style and colormap pushes of the plot libraries, and drops any half-built plot. One stderr line reports the result. This is best effort. A fault inside an ImGui call can leave the state of that call half-written.
+An in-process instrument draws into the ImGui, ImPlot, and ImPlot3D contexts of its host. A fault in the middle of `frame()` or `initialize()` can leave windows, tab bars, style pushes and an open plot behind. In-process Caliper App and `caliper shot` record the UI stack sizes before each instrument frame and launch. After a failed call, they run ImGui error recovery, pop plot style and colormap pushes, and drop any half-built plot. One stderr line reports the result.
+
+Embed hosts do not unwind UI stacks and instead skip built-in tensor views on a fault frame. UI unwinding is best effort. A fault inside an ImGui call can leave the state of that call half-written.
 
 The macOS app does not share UI contexts with an instrument. Host exit destroys the faulted contexts with the process.
 

@@ -39,7 +39,7 @@ The Sessions section of Caliper App and the "Live sessions" window of Caliper Vi
 | Session State | Meaning and Attachment |
 |---|---|
 | `Running` | The list shows `running` when the script runs without a viewer. You can attach. |
-| `Viewed` | Another viewer holds the session. The label `viewed by <pid>` identifies its process. You cannot attach. |
+| `Viewed` | Another viewer holds the session. The list shows `viewed by <pid>` when a process ID exists, or `viewed` otherwise. You cannot attach. |
 | `Incompatible` | The label protocol v`N` gives the protocol version of the incompatible session. You cannot attach. |
 <!-- END checked native_tables session states -->
 
@@ -61,7 +61,9 @@ The live page of Caliper App has four parts.
 
 The state in the status bar is a filled, breathing diamond and `live` while the script runs. It is `waiting for the script to answer` before that, or `waiting for the session to start` for a stream. After the script stops, it is an outlined diamond and `SESSION ENDED`, or `SESSION LOST` if a local script stopped without a close. The grid fills the page and lays itself out again when the page narrows. The layout of the windows that you move, resize or dock is kept in `imgui.ini`.
 
-For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A stream can supply a session name or address in place of the script name. The app adds ` - session ended` or ` - session lost` after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate. Activity on the landing screen logs `attached`, `session ended`, `session lost` and `detached` with the script and its pid. It logs `attach failed` with the reason when a session refuses the app, because one more viewer holds it, it closed, or the renderer is not Metal.
+For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A stream can supply a session name or address in place of the script name. The app adds ` - session ended` or ` - session lost` after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate.
+
+The Event Log on the landing screen logs `attached`, `session ended`, `session lost` and `detached` with the script and its pid. It logs `attach failed` with the reason when another viewer holds the session, the session closed, or its protocol mismatches. Attach also fails if the renderer has no device, or on Linux if Vulkan and CUDA devices differ or CUDA stream setup fails.
 
 ### Status Window
 
@@ -104,8 +106,8 @@ With `CALIPER_VIEWS_DEBUG=1`, a line under each header also shows the diagnostic
 | Image | Keeps equal aspect | Same as a heatmap | Row, column and RGBA value |
 | Points, 2-D | Points on a plane | Drag pans. Wheel zooms about the cursor. | Same as 3-D |
 | Points, 3-D | Points in a box with tick labels on three edges and a faint floor grid. Nearer points are larger. Points behind the target of the camera are dimmer. | Left drag orbits. Right or middle drag pans. Wheel zooms. Double click or the F key fits the default three-quarter view. `rotate` turns the view until a drag. | Index and position of the frontmost point under the cursor or the closest point within range. A label or value appears if available. Large sets can use a sample. |
-| Series | A line over the append index, with the latest value printed | None | Step and value |
-| Histogram | Bars at the bin centers | None | Bin range and count |
+| Series | A line over the append index, with the latest value printed | Drag pans, wheel zooms, double click follows, click picks, Shift-drag selects steps | Step and value |
+| Histogram | Bars at the bin centers | Drag pans, wheel zooms, double click fits, click picks, Shift-drag selects bins | Bin range and count |
 
 A heatmap and an image have axes of the source row and column indices. The axes carry the names of the dims as titles, and they follow a pan or a zoom. A heatmap cell uses nearest sampling when it covers a pixel, and thus each cell stays a cell.
 
@@ -113,7 +115,7 @@ The hover value of a heatmap comes from the shared slot. As a result, it can com
 
 ### Scene Windows
 
-A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and Caliper Viewer on a stream, never through a shared-memory session. The viewer announces the `scenes` capability of [Caliper Net 3.2](../reference/wire-protocol-3-2.md), so the script lists its scenes and sends their messages. The window of a scene shows the scene drawn on the GPU: its batches of points, lines and meshes, with depth, under an orbit camera about the up axis of the scene. The camera frames the scene once, when the scene first has bounds. The entity transforms and the class table of a scene are not drawn, and the window lists each in its notes.
+A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and Caliper Viewer on a stream, never through a shared-memory session. The viewer announces the `scenes` capability of [Caliper Net 3.2](../reference/wire-protocol-3-2.md), so the script lists its scenes and sends their messages. The scene window draws supported geometry batches, images, camera frustums, entity transforms, and class colors on the GPU with an orbit or planar camera. The camera frames the scene once, when the scene first has bounds.
 
 <!-- by hand: The scene handlers in live_views_scene.cpp and ui_scene_host.cpp use camera_input.h and camera_drag.h to interpret keys and pointer gestures. -->
 | Input | Effect |
@@ -155,7 +157,7 @@ The run bar is under the page bar and above the views.
 | Actions | One button for each registered action, then `queued` or `running`, and the result for 15 s after it ends, or `FAILED:` and the reason |
 | Right edge | The last refused request and its reason for 10 s, or the reason why the controls are off |
 
-The script sends state changes and periodic reports during a run. For a paused or finished run, the bar shows the step if the script supplies one. A parameter with a number or an integer with a range is a slider, on a log scale if the script asks for one, with a field beside it that shows and takes the exact value. A parameter without a range is a field, a boolean is a box and a choice is a menu.
+The script sends state changes and periodic reports during a run. For a paused or finished run, the bar shows the step if the script supplies one. A parameter with a number or an integer with a range is a slider, on a log scale if the script asks for one, with a field beside it that shows and takes the exact value. A numeric parameter without a range or a text parameter is a field, a boolean is a box and a choice is a menu.
 
 A value that you set shows at once with the mark `pending`. Before the first checkpoint, the script can accept a value immediately. During a run it applies a pending value at a checkpoint. The viewer clears the local edit when a newer `CONTROLS` revision arrives after the reply and no unsent edit remains. The mark stays if the script still reports a pending value. A value out of range comes back clamped. A refused value returns to the value of the script, with the reason at the right edge. While a request is active, the viewer can combine slider edits at 30 updates per second. With no active request, it can send a change immediately. It can omit the final update if the value did not change.
 
@@ -181,7 +183,7 @@ When the script gives details for the space, such as a few fields of each select
 
 ## Session End
 
-The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the status bar of its live page, `session ended` in its title, and a `session ended` row in Activity.
+The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the status bar of its live page and `session ended` in its title. It also logs a `session ended` row in the Event Log.
 
 A local script that stops without a close, for example after a crash or a kill, is a lost session. The viewer and the app then say `lost` in place of `ended` in each of these places, and the app adds that the script stopped unexpectedly. The last frames stay in both cases. A network stream that loses its script without a stated end keeps its last frames and waits for the script.
 

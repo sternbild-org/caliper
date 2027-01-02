@@ -27,7 +27,7 @@ flowchart TB
         py --> prod
     end
 
-    subgraph instproc["Instrument Host Process (macOS)"]
+    subgraph instproc["Instrument Host Process"]
         insthost["caliper-instrument-host (src/runtime/instrument_process/)"]
     end
 
@@ -38,7 +38,7 @@ flowchart TB
     acp -->|"ACP v1 stdio"| host
     mcp -->|"Caliper API /v0"| host
     acp -->|"Caliper API /v0"| host
-    host <-->|"Unix Socket, IOSurface, Arrow IPC"| insthost
+    host <-->|"Unix Socket, Shared Surface, Arrow IPC"| insthost
     runner -->|"Child Process Contract"| py
     py -->|"Caliper Net wire protocol 3.2 or Shared Memory"| host
     host -->|"Caliper Net wire protocol 3.2 and /v0/blueprint"| web
@@ -50,7 +50,7 @@ Caliper separates host UI rendering, agent work, model computation, and untruste
 | Process | Launcher or Owner | Transport | State Held |
 |---|---|---|---|
 | `caliper` | User or Caliper CLI starts Caliper App | Window UI, Caliper API on `127.0.0.1`, wire protocol hub | Window, renderer, DuckDB stores, session, live view caches |
-| `caliper-instrument-host` | `InstrumentLoader` on macOS (`src/runtime/instrument_process/`) | Unix socket, `IOSurface` frames, Arrow IPC service channel | One C++ library instrument, UI contexts, jobs, and Metal device |
+| `caliper-instrument-host` | `InstrumentLoader` (`src/runtime/instrument_process/`) | Unix socket, shared surface, Arrow IPC channel | One C++ library instrument, UI contexts, jobs, and GPU device |
 | `caliper-mcp` | External agent or side chat starts Caliper MCP | Model Context Protocol JSON-RPC on stdio, loopback HTTP `/v0/commands` | Tool definitions, bearer token, stateless request relay |
 | `caliper-agent` | `AcpClient` inside `caliper` starts Caliper AI or an external ACP agent | ACP v1 JSON-RPC on stdio, loopback HTTP `/v0/commands` | Conversation state, model provider client, scoped tool session |
 
@@ -60,7 +60,7 @@ The Python loader in `src/core/loaders/python_loader.cpp` passes subprocess argu
 
 Caliper JS runs in the default browser or Jupyter. It uses HTTP `/v0/blueprint`, `page.snapshot` and WebSocket `/v3/stream`. The instrument page uses WebGPU, and stream views use WebGPU or Canvas 2D.
 
-On macOS, `src/runtime/instrument_process/` runs every C++ library instrument inside a separate `caliper-instrument-host` process. Each child loads one library with `dlopen`, owns its UI contexts, jobs, and Metal device, and sends frames through `IOSurface`. Caliper App owns the metrics, artifact, data, and feed stores and serves them over `caliper_process_services`. A `kqueue` parent watcher exits the child if the app terminates.
+On macOS and on Linux with Vulkan, `src/runtime/instrument_process/` runs each C++ library instrument in a separate `caliper-instrument-host` process. Each child loads one library and owns its UI contexts, jobs, and GPU device. On macOS, the child uses Metal and shares frames with the app through `IOSurface`. On Linux, it uses Vulkan and shares frames as Vulkan memory descriptors over the Unix socket. Caliper App owns the metrics, artifact, data, and feed stores and serves them over `caliper_process_services`. A parent watcher exits the child if the app terminates.
 
 `ModelRunner` in `src/core/runner/` manages child run lifetimes for both training scripts (`kind = "script"`) and hosted inference runs (`kind = "inference"`). For a training run, `ModelRunner` launches the workspace Python interpreter on the verified workspace script path. For an inference run, `ModelRunner` runs the module `caliper.interp._entry` with `python -E -P -u -m`. That entry point calls `sdk/python/caliper/interp/_hosted.py` and loads the requested model and sparse dictionary inside the child process. Every managed child receives `CALIPER_RUN_ID`, `CALIPER_RUN_DIR`, `CALIPER_RUN_LINK_FILE`, `CALIPER_RUN_APP_PID`, and optional parameter, prompt, resume, or intervention variables. Output writes to `<run dir>/output.log` and rotates to `output.log.1` at 8 MiB.
 
@@ -109,7 +109,7 @@ Only the frame thread drains the queue because it owns the renderer and the sess
 A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
-Only a headless caller can wait for the queue.
+A caller can wait for a reply if another thread drains the queue.
 A headless client with a separate drain thread waits for each reply in the context bundle.
 The window reads the replies in later frames.
 The frame can make an immediate call if the command needs no readback.
@@ -185,8 +185,11 @@ A later success of the blueprint control removes its refusal.
 The app hub checks the viewer, the stream and the producer before it submits a run control.
 The hub keeps the packet, and the command claims the route as its last step.
 If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
-A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
-The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
+The packet of a claimed route keeps its place in the send queue of the producer.
+A viewer disconnect keeps the claimed control active, but a producer disconnect ends the session and removes the routes.
+
+For an active route, the end of the command wakes the hub.
+The hub then sends the packet or returns the reason of the refusal to the viewer.
 The hub thread owns the socket and returns the reply with the viewer's request ID.
 A stand-alone relay has no workspace or journal.
 
@@ -211,7 +214,7 @@ Every other client follows the same job states without the answer, live and in a
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
 
 Only the owner of a headless queue can call `Session::follow_job` between drain turns.
-The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+If the worker detects cancellation before the first leg, it posts its reply without `Started`. When the worker starts an accepted job, it publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
 The drain publishes the end before the follower reads the result.
 If cancellation withdraws the job before pickup, the drain publishes the end itself.
 After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
@@ -311,7 +314,7 @@ Caliper App checks the pins before it starts the Stroke Evidence controller. The
 
 The ink of Stroke Evidence belongs to the pad of the app window. A browser page sends pen input with `stroke.input`, and the session puts all pen input into one order. The frame snapshot gives the pad the input that it did not paint yet. After the draw, `Session::set_page_ink` takes the ink with the last input that it has, and the next snapshot gives this ink to each window of the person. A page paints its own input over the ink until the ink has it (`PagePen` in `src/runtime/blueprint_runtime/page_pen.h`). Two windows can draw at the same time. For each open stroke the pad also keeps the ink without that stroke, thus a cancel removes one stroke and keeps the other one.
 
-The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has, and it does not send a refused value again while the piece asks for the same value.
+The queue numbers each command that it completes, except a command with the effect `read`. A refused command also gets a number. Each frame has the number of the last command that it includes. A window keeps the value that its newest `state.set` asked for until a frame includes that command, or until the command fails. During that time its pieces read this value and not the older value of the frame. A window sends no command for a value that it has. It does not send a refused value again while the piece repeats the request and the value in the frame stays the same.
 
 The cursor has the same rule for the transport and for a step slider. The next request of the window starts from the cursor that it asked for. The other parts of a piece read the cursor of the frame.
 

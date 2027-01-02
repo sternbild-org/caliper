@@ -21,7 +21,7 @@ Each Caliper surface uses one title in documentation and one or more tokens in c
 | Caliper API | `/v0/…` | Loopback HTTP interface (`/v0/...`) to Caliper App for instrument launch, data streams, and view inspection. |
 | Caliper Net | — | WebSocket binary wire protocol (`version 3.2`, `/v3/stream`) that carries live views, selections, and run controls. |
 | Caliper Viewer | `caliper-viewer` | Standalone viewer window (`caliper-viewer`) that attaches to a live session in a separate process. |
-| Caliper AI | `caliper-agent`, `caliper.agent` | Agent executable (`caliper-agent`) that powers inline widget sessions and runs in the side chat of Caliper App. |
+| Caliper AI | `caliper-agent`, `caliper.agent` | Agent for inline chats and the side chat in Caliper App. Its command is `caliper-agent`. |
 
 ## Identifier Rules
 

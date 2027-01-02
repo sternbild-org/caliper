@@ -6,7 +6,7 @@ A library piece has a manifest and code for computation, graphics or a user inte
 
 Place a new version 1 library piece inside `src/compute/programs/library/pieces/<name>/1/`. The folder holds `piece.toml` and the files that the piece needs. These can include `ui.luau`, `common.wgsl`, `derive.wgsl`, and `draw.wgsl`. Shared WGSL modules live under `src/compute/programs/library/lib/`, which provides `camera`, `colormap`, `easing`, and `pick`.
 
-At configure time, `src/compute/programs/programs_text.cmake` runs `caliper_programs_text_source` with `CONFIGURE_DEPENDS` globs over `library/lib/` and `library/pieces/`. That function writes `caliper_programs_text.cpp`, which defines `draw_prelude()`, `lib_modules()`, `lib_module()`, and `library_files()`. Both the headless builder library and Caliper JS (`web/wasm/`) link that generated source, and every host reads one copy.
+At configure time, `src/compute/programs/programs_text.cmake` runs `caliper_programs_text_source` with `CONFIGURE_DEPENDS` globs over `library/lib/` and `library/pieces/`. That function writes `caliper_programs_text.cpp`, which defines `draw_prelude()`, `pick_region_source()`, `lib_modules()`, `lib_module()`, and `library_files()`. Both the headless builder library and Caliper JS (`web/wasm/`) link that generated source, and every host reads one copy.
 
 Follow these steps to add a standalone library piece:
 

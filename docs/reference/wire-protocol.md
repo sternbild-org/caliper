@@ -57,10 +57,10 @@ No command waits for the history. During such a history job, each command that c
 
 Caliper App assigns a job ID before it starts a worker.
 A job reports `accepted`, then `started`, then `progress` when the worker reports it.
-A refusal before the worker starts goes directly from `accepted` to `failed`.
+Before the worker starts, a refusal goes directly from `accepted` to `failed`, and cancellation of a command job goes directly from `accepted` to `cancelled`.
 Exactly one of `done`, `failed` and `cancelled` ends the job.
 A cancel request alone cannot confirm an end because the worker can still fail.
-A worker that returns without a cancellation check reports success unless it fails.
+For a host or instrument job, a worker that returns without a cancellation check reports `done` unless it fails. For a command job, cancellation before commit ends the job as `cancelled` even without a cancellation check.
 A session close waits for each worker to report its end.
 A clear or eviction sends `removed` because the tray no longer contains that job.
 
@@ -131,7 +131,7 @@ The pages use these terms with one meaning each:
 - A **session** is the stream of one producer process. A **session id** such as `clp-4242-a1b2c3` names it in lists. The session id is not secret. (The local live protocol calls the same string the session token.)
 - The **session token** is the secret of one server. A client must present it to open a connection. The server of a run has two: the **watch token** gives the right to watch, and the **control token** gives the right to watch and to control the run.
 - A **view** is one named stream of a producer, such as `fc1.weight` or `loss`, of one kind.
-- A **live view** decides how the viewer draws a view: heatmap, image, points, series or histogram. The kind of a view names its live view.
+- A **live view** decides how the viewer draws a view. The kind of a view names its live view, and [View Kinds](data-messages.md#view-kinds) lists every base and 3.2 kind.
 - A **data view** decides which data travels: a source, an index selection, a reduction and a size budget. [Data Views](data-view-messages.md#data-views) defines it.
 - A **subscription** is a request of a viewer for one view under one data view. The viewer chooses its number, `sub`.
 - A **snapshot** is the reduced payload of a view at one moment, sent for one subscription.
@@ -332,7 +332,7 @@ The major version is 3. The default wire minor version is 1 (`CALIPER_NET_PROTOC
 - A receiver that sees another major version closes with code 4001 and sends nothing else. The close reason may say which major version it speaks.
 - Within major 3, a receiver ignores message types, metadata keys, capabilities, frame flags and sections it does not know. A minor version only adds such things and never changes the meaning of existing ones.
 - A sender uses an addition only when the peer knows it. The peer announces support with its capabilities in HELLO or WELCOME. A flag that changes how a frame decodes goes out only after a capability announced it.
-- Capabilities are strings in HELLO, WELCOME and the session list. Version 3.0 defines `events` and reserves `arrow_ipc`. Version 3.1 defines `controls` and `selection`. Version 3.2 adds `scenes`, `scene_pieces`, `timelines`, `programs`, `interventions`, `resources`, `text_params`, `interpretation`, `finished_runs`, `session_control`, and `session_capabilities`.
+- Capabilities are strings in HELLO, WELCOME and the session list. Version 3.0 defines `events` and reserves `arrow_ipc`. Version 3.1 defines `controls` and `selection`. [Caliper Net 3.2](wire-protocol-3-2.md) defines the 3.2 capabilities from the [Header Listing](#header-listing).
 - A viewer and a hub announce what they understand. A producer and a hub announce what they implement.
 - A capability counts for a connection from its handshake. Only the capabilities `programs`, `resources` and `interventions` of a producer can start and end later, and the session list states the [change](connection-messages.md#capability-change). A peer keeps what it announced at the handshake, thus the other peer needs no new announcement from it.
 
@@ -409,7 +409,9 @@ Every 3.0 message keeps its meaning and its encoding. As a result, a 3.0 peer an
 
 Network streaming stays on the local machine, on the loopback interface and with the session token. A server listens on 127.0.0.1 only. Before every upgrade, it checks the `Host` header, the `Origin` header, and the session token. The token appears in a URL, so it can reach the history of a browser. It protects against other pages and other users on the machine, but not against someone who can read the files of the user. The server of a run makes its watch token and its control token independently, thus nobody can compute one from the other. `caliper serve` makes its control token and the watch token of its printed link in the same way. A connection with the watch token changes nothing in the run. A connection with the control token may control it, unless the script turns controls off.
 
-The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. A CONTROL can only name a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and an action takes no argument from the viewer. The only code that a message makes a producer run is such a registered action, at a checkpoint on the training thread. One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, only from a connection with its control token, and only to the producer of the session of the viewer.
+The stream carries data, viewer events and, from 3.1, control requests. It never carries host commands or the command layer, and no message carries code. In version 3.1, a `set` or `run` CONTROL names only a parameter or an action that the script registered, matched exactly. The producer checks and clamps every value, and a registered action takes no argument from the viewer. Under 3.2 capabilities, CONTROL also accepts intervention and interpretation requests with bounded parameters and optional binary inputs ([Control Extensions](wire-protocol-3-2.md#control-extensions)). The producer runs registered actions, interventions, model evaluation, and interpretation work at checkpoints on the training thread.
+
+One exception exists in the 3.2 draft: PROGRAM, under the capability `programs`, carries the WGSL source of a GPU program. A producer that announces `programs` runs the program only on the GPU after sandbox checks, never on the CPU. It binds every tensor read-only ([Caliper Net 3.2](wire-protocol-3-2.md#gpu-programs-and-interventions)). A hub forwards controls only when it starts with `--allow-control`, only from a connection with its control token, and only to the producer of the session of the viewer.
 
 ## Golden Frames
 

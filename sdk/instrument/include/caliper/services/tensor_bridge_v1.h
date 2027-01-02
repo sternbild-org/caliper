@@ -1,11 +1,12 @@
 #pragma once
-/* caliper.tensor_bridge.v1 - a CaliperTensor becomes a live texture in the current frame. The texture stays
- * GPU-resident on the native backends and is staged through the CPU only on the OpenGL fallback. The ABI never
- * names a graphics API. Textures cross as opaque CaliperTextureId values, and the host keeps a table from each
- * id to a backend handle. The service is frozen once published, and the host never links torch.
+/* caliper.tensor_bridge.v1 - a CaliperTensor becomes a live texture in the current frame. Compatible device
+ * tensors stay GPU-resident on native backends, while CPU tensors stage through the CPU. The ABI never names a
+ * graphics API. Textures cross as opaque CaliperTextureId values, and the host keeps a table from each id to a
+ * backend handle. The service is frozen once published, and the host never links torch.
  *
- * A violation of the acceptance rules returns 0 or false and writes one caliper.log.v1 line, and it never
- * produces a misinterpreted texture. The acceptance rules are in docs/instruments/services/caliper-tensor-bridge-v1.md. */
+ * A violation of the acceptance rules returns 0 or false and never produces a misinterpreted texture. Bridge
+ * checks write the reason to caliper.log.v1 in an in-process host or to stderr in an instrument process. The
+ * acceptance rules are in docs/instruments/services/caliper-tensor-bridge-v1.md. */
 #include <stdint.h>
 #include <stdbool.h>
 #include <caliper/tensor.h>
@@ -46,9 +47,9 @@ typedef struct CaliperTensorBridgeV1 {
     /** `sizeof(CaliperTensorBridgeV1)` as the host built it. */
     uint32_t struct_size;
     /**
-     * Mirror a 3-D `(H,W,C<=4)` u8 tensor as a texture. The texture stays GPU-resident on the native backends,
-     * with zero copy where the layout permits and a device-side blit otherwise. The OpenGL fallback uploads
-     * through the CPU. The function returns 0 on failure and writes the reason to `caliper.log.v1`.
+     * Mirror a 3-D `(H,W,C<=4)` u8 tensor as a texture. Compatible device tensors update on the GPU on native
+     * backends, while CPU tensors upload staged RGBA8 pixels. The function returns 0 on failure. Bridge checks
+     * write the reason to `caliper.log.v1` in an in-process host or to stderr in an instrument process.
      */
     CaliperTextureId (*texture_from_tensor)(const CaliperTensor* t, uint32_t flags);
     /** Upload `t` again into the existing texture `tex`, which must have the same shape and dtype. Return `false` on failure. */
@@ -57,18 +58,19 @@ typedef struct CaliperTensorBridgeV1 {
     void (*release_texture)(CaliperTextureId tex);
     /**
      * Colormap a 2-D `(H,W)` f32 tensor through the built-in table `colormap`, which scales `[vmin,vmax]` to
-     * `[0,1]`, and mirror the result as a texture. The function returns 0 on failure and writes the reason to
-     * `caliper.log.v1`.
+     * `[0,1]`, and mirror the result as a texture. The function returns 0 on failure. Bridge checks write the
+     * reason to `caliper.log.v1` in an in-process host or to stderr in an instrument process.
      */
     CaliperTextureId (*texture_from_tensor_mapped)(const CaliperTensor* t,
                                                    int32_t colormap,
                                                    float vmin, float vmax,
                                                    uint32_t flags);
     /**
-     * Allocate tensor memory that is the backing store of a texture. The instrument wraps `out_tensor->data`, for
-     * example with `torch::from_blob`, and writes into it. The texture sees the result after at most a layout
-     * transition. In v1 the function returns a unified-memory CPU-device tensor, which is zero-copy for CPU
-     * writers, and device writers stage through `update_texture`. It returns `false` on failure.
+     * Allocate a tensor buffer paired with a texture. The instrument wraps `out_tensor->data`, for example with
+     * `torch::from_blob`, writes into it, and calls `update_texture` to update the texture. Paired Vulkan with
+     * CUDA returns a `CALIPER_DEV_CUDA` device buffer when shared allocation succeeds. Otherwise, including on
+     * Metal and unpaired Vulkan, it returns a `CALIPER_DEV_CPU` buffer that `update_texture` stages into the
+     * texture. It returns `false` on failure.
      */
     bool (*alloc_shared)(CaliperDType dtype, int32_t ndim, const int64_t* shape,
                          CaliperTensor* out_tensor, CaliperTextureId* out_texture);

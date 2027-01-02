@@ -118,7 +118,7 @@ lopts.script = "trainer";
 session.open_local(lopts);
 ```
 
-On macOS, **Sessions** in Caliper App lists that local session from its session file. On Linux, use a [headless reader](live-streaming.md#local-shared-memory) on the same machine. Call `session.close_local()` or `session.close()` to unlink all segments cleanly.
+On macOS, and on Linux with Vulkan and CUDA, **Sessions** in Caliper App lists the session from its file. Select it to attach, or use a [headless reader](live-streaming.md#local-shared-memory) on Linux without Vulkan and CUDA. Call `session.close_local()` or `session.close()` to close the session and end viewer connections. Those calls release producer mappings and remove the session, lock, and socket files. Unnamed shared-memory segments stay in memory only while a process holds them.
 
 ## Error Reference
 

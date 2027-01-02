@@ -38,7 +38,7 @@ Build live-visualization tables as `TEMP` tables instead:
 --8<-- "tests/support/fixtures/embed_points.sql"
 ```
 
-A `TEMP` table lives in memory and disappears when Caliper App exits. As a result, nothing reaches the log. The service keeps one connection, so every later call from any thread sees a `TEMP` table that one call made. Use an ordinary table only for data that must outlive the session.
+A `TEMP` table lives in memory, and nothing reaches the log. An in-process host keeps one connection, thus every later call from any thread sees a `TEMP` table until Caliper App exits. Each [instrument process](#instrument-process) uses its own connection, thus its `TEMP` tables stay on that connection and disappear when that process exits. Use an ordinary table only for data that must outlive the session.
 
 Run the rebuild on a thread that the instrument owns, never on the frame thread. A query is file and catalog work with a cost that differs by platform, and a slow query on the frame thread stalls every window. See [Frame Loop](../../introduction/architecture.md#frame-loop).
 
@@ -75,7 +75,9 @@ The memory limit caps DuckDB's buffer manager and reserves nothing up front. A q
 | `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT` | Sets the DuckDB memory limit for `artifacts.duckdb` and overrides `CALIPER_DUCKDB_MEMORY_LIMIT`. |
 <!-- END generated registry env CALIPER_DUCKDB -->
 
-For each setting, the per-store variable wins, then the all-stores variable, then the computed default. An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
+In the three service stores, the per-store variable wins, then `CALIPER_DUCKDB_THREADS` or `CALIPER_DUCKDB_MEMORY_LIMIT`, then the computed default. For `workspace.duckdb`, the caller sets the thread count and ignores the thread variables. When the caller supplies no memory limit, `workspace.duckdb` reads `CALIPER_DUCKDB_DATA_MEMORY_LIMIT`, then `CALIPER_DUCKDB_MEMORY_LIMIT`, then its computed default.
+
+An empty variable counts as unset. An invalid value falls back to the computed default, not to the other variable. A thread count outside 1 to 1024 is invalid, and so is a size that DuckDB rejects. The app prints one line on stderr, and the store still opens:
 
 <!-- output: Caliper App DuckDB thread configuration diagnostic. -->
 ```
@@ -86,7 +88,7 @@ This example caps metrics and artifacts at 1 GB and gives the data store 8 GB:
 
 <!-- recipe -->
 ```bash
-CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./build/caliper
+CALIPER_DUCKDB_MEMORY_LIMIT=1GB CALIPER_DUCKDB_DATA_MEMORY_LIMIT=8GB ./cmake-build-release/caliper
 ```
 
 ### C++ Sugar
@@ -96,7 +98,7 @@ The [`caliper::Data`](../cpp-sugar.md) wrapper is falsy-inert when Caliper App d
 <!-- fragment: Use an instrument callback with its host and the Caliper SDK and Arrow declarations. Insert rows into `embed_points` in the same store before the second query. -->
 ```cpp
 caliper::Data data(host);                       // falsy if the app does not vend it
-// DDL and INSERT still hand back an empty stream, so release it:
+// DDL returns an empty stream, and INSERT returns a count or rows. Release the returned stream:
 ArrowArrayStream ddl{};
 if (data.query("CREATE OR REPLACE TABLE embed_points(label INT, x REAL, y REAL, z REAL)", &ddl)
     && ddl.release)
@@ -116,4 +118,6 @@ The app interrupts an active query when the child disconnects or the call times 
 
 Each instrument process uses its own connection to the app database. Committed tables and datasets are available to other connections. Temporary tables and their datasets stay on the connection that created them. If the process exits with an open transaction, the app rolls it back. If the app cannot encode the result of an insert, update, or delete, it rolls back the transaction. If the connection ends after commit, check the stored data before you retry a write.
 
-A SQL batch returns the first table result, as it does on a local connection. The same byte limit applies to that table. In autocommit mode, the app commits batch writes after it encodes the result. A statement error rolls back that batch. Send each explicit transaction command in a separate call. A commit inside a batch could persist a write before the app checks the result size.
+A SQL batch returns the first table result, as it does on a local connection. The same byte limit applies to that table. In autocommit mode, the app commits batch writes after it encodes the result. A statement error rolls back that batch.
+
+Send each explicit transaction command in a separate call. A commit inside a batch could persist a write before the app checks the result size. Thus the app refuses any multi-statement batch with a transaction command before it runs any statement, and `query` returns `false`.

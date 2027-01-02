@@ -1,6 +1,6 @@
 # caliper.metrics.v1 and v1_1
 
-Service id `caliper.metrics.v1` is a write-only metrics log that uses the TensorBoard vocabulary. `caliper.metrics.v1_1` adds one read entry, `query()`, and is described [below](#calipermetricsv1_1). The tables below come from the headers.
+Service id `caliper.metrics.v1` is a write-only metrics log that uses the TensorBoard vocabulary. `caliper.metrics.v1_1` adds two entries, `query()` and `last_error()` (see [`caliper.metrics.v1_1`](#calipermetricsv1_1)). The tables below come from the headers.
 
 ## Calls
 
@@ -22,7 +22,7 @@ Every entry point is callable from an instrument job thread, which is where trai
 
 ### Resource Limits
 
-The metrics store (`metrics.duckdb`) opens with its own DuckDB thread count and memory limit. Caliper App sizes both from the RAM and cores of the machine. Override them with `CALIPER_DUCKDB_METRICS_THREADS` and `CALIPER_DUCKDB_METRICS_MEMORY_LIMIT`, or with the all-stores `CALIPER_DUCKDB_THREADS` and `CALIPER_DUCKDB_MEMORY_LIMIT`. The defaults and the precedence are in [`caliper.data.v1`: Resource limits](caliper-data-v1.md#resource-limits).
+The metrics store (`metrics.duckdb`) opens with its own DuckDB thread count and memory limit. Caliper App sizes both from the RAM and cores of the machine. Override them with `CALIPER_DUCKDB_METRICS_THREADS` and `CALIPER_DUCKDB_METRICS_MEMORY_LIMIT`, or with `CALIPER_DUCKDB_THREADS` and `CALIPER_DUCKDB_MEMORY_LIMIT`. `CALIPER_DUCKDB_THREADS` applies only to the three service stores (`metrics.duckdb`, `data.duckdb`, and `artifacts.duckdb`), not to `workspace.duckdb`. `CALIPER_DUCKDB_MEMORY_LIMIT` applies to those three stores, and to `workspace.duckdb` when the caller supplies no memory limit. The defaults and the precedence are in [`caliper.data.v1`: Resource limits](caliper-data-v1.md#resource-limits).
 
 ### Image Limitation
 

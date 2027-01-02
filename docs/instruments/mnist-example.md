@@ -16,7 +16,7 @@ For the smallest torch-free instrument, see [Hello World](hello-world.md). The C
 
 ## Model and Data
 
-The model, optimizer, loss, and dataset pipeline live in `examples/mnist/mnist_common.hpp` and follow the published PyTorch MNIST reference in C++ (`pytorch/examples/cpp/mnist/mnist.cpp`). `NetImpl` defines two convolution layers (`conv1`, `conv2`), a 2-D dropout layer (`conv2_drop`), and two linear layers (`fc1`, `fc2`). The forward pass applies 2x2 max pooling and ReLU after each convolution, then flattens to 320 units. Next it applies `fc1`, ReLU, dropout (`p = 0.5`), and `fc2`, and returns `log_softmax` over 10 classes. Two helper methods (`conv1_activations` and `hidden`) expose intermediate feature maps and the 50-D `fc1` output for live inspection.
+The model, optimizer, loss, and dataset pipeline live in `examples/mnist/mnist_common.hpp` and follow the published PyTorch MNIST reference in C++ (`pytorch/examples/cpp/mnist/mnist.cpp`). `NetImpl` defines two convolution layers (`conv1`, `conv2`), a 2-D dropout layer (`conv2_drop`), and two linear layers (`fc1`, `fc2`). The forward pass applies 2x2 max pooling and ReLU after `conv1`. It applies `conv2_drop`, 2x2 max pooling, and ReLU after `conv2`, then flattens to 320 units. Next it applies `fc1`, ReLU, dropout (`p = 0.5`), and `fc2`, and returns `log_softmax` over 10 classes. Two helper methods (`conv1_activations` and `hidden`) expose intermediate feature maps and the 50-D `fc1` output for live inspection.
 
 ```cpp title="examples/mnist/mnist_common.hpp (model)"
 --8<-- "examples/mnist/mnist_common.hpp:model"
@@ -67,7 +67,7 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/caliper-sdk" -DCMAKE_BUILD_TYPE=R
 cmake --build build
 ```
 
-Validate the built library and stamped manifest with Caliper CLI (`caliper check`), then launch it with `caliper dev`:
+Check the stamped manifest and library file presence with Caliper CLI (`caliper check`), then launch the instrument with `caliper dev`:
 
 <!-- recipe -->
 ```bash
@@ -103,7 +103,7 @@ When [`caliper.metrics.v1`](services/caliper-metrics-v1.md) is present, `train_j
 
 `publish_step()` and `publish_probe()` prepare snapshots outside the mutex to prevent frame contention. Each function detaches tensors, moves them to CPU float32, and builds the 2-D mosaics first. Then it locks `st->mtx` briefly, swaps the snapshots into `MnistState`, and increments a generation counter:
 
-- **`filter_gen`:** Increments on every training step after `publish_step()` updates `loss_hist`, `acc_hist`, and `filter_mosaic`.
+- **`filter_gen`:** Increments on the initial step 0 filter snapshot and on every training step after `publish_step()` updates `loss_hist`, `acc_hist`, and `filter_mosaic`.
 - **`probe_gen`:** Increments at step 0, step 1, every 10 steps (`kProbeEvery = 10`), and at the end of each epoch after `publish_probe()` updates `act_mosaic`, `fc1_weights`, and the 512-digit 3-D embedding.
 
 ### Worker and Texture Lifetime
@@ -116,7 +116,7 @@ Caliper App requests cancellation and joins the worker before it calls `on_clean
 
 ## Live Views
 
-`on_frame` takes one mutex snapshot per frame, uploads updated textures on the frame thread, and docks three windows through `caliper::ui::dock_hint` ([`caliper.ui.v1_1`](services/caliper-ui-v1-1.md)). These windows render the same live views as `sdk/python/caliper/examples/mnist.py`:
+`on_frame` takes one mutex snapshot per frame, uploads updated textures on the frame thread, and docks three windows through `caliper::ui::dock_hint` ([`caliper.ui.v1_1`](services/caliper-ui-v1-1.md)). These windows show core live views parallel to `sdk/python/caliper/examples/mnist.py` (curves, `fc1` weights, `conv1` mosaics, and 3-D embeddings):
 
 <!-- by hand: In examples/mnist/mnist.cpp, on_frame assigns the windows, dock roles and views. The functions publish_step and publish_probe supply the updates. -->
 | Window | Dock Role | Views | Update Source |

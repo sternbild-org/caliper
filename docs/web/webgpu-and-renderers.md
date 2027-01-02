@@ -102,6 +102,6 @@ python3 tools/package/build_wasm.py
 python3 tools/package/fetch_wasm.py
 ```
 
-If Caliper App finds no loader, **Open in browser** opens no page. Its tooltip and Activity then name `python3 tools/package/build_wasm.py`.
+If Caliper App finds no loader, **Open in browser** opens no page. Its tooltip and a `browser refused` row in the Event Log then name `python3 tools/package/build_wasm.py`.
 
 Set `CALIPER_WEB_DIR` to point `caliper.serve()` or Caliper App at another folder of built assets, such as a local build output folder. The module uses no threads and no `SharedArrayBuffer`, so pages need no cross-origin isolation headers.

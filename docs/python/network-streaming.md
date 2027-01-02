@@ -52,7 +52,7 @@ The producer computes tensor reductions. See the MPS measurements in [Platform a
 
 Each snapshot carries the newest state of one view together with a sequence number. The sender delivers one data frame at a time per connection and keeps at most one pending snapshot per subscription. When a newer snapshot arrives before the previous one leaves, the newer snapshot replaces the pending one. A slow viewer receives fewer frames rather than stale frames, and producer memory stays bounded.
 
-Producer state updates for controls, selections, view lists, program states, and session lists also coalesce in place while a slow socket drains. Slow viewers thus stay connected instead of a disconnect with close code 1008.
+Producer state updates also coalesce in place while a slow socket drains. They cover controls, selections per item space, view lists, unrequested program states, and session lists. Slow viewers thus stay connected instead of a disconnect with close code 1008.
 
 Series use deltas. Scene resources also have their own delivery order. Each series message carries an absolute start index and a bounded chunk of values. A hub can send part of a series again after a change to a value with a step stamp. The sender combines pending values, but a slow subscriber can miss values that expire from the ring.
 
@@ -68,18 +68,19 @@ A view call does not wait for the operations of an MPS or CUDA device. The train
 - A list or tuple holds device tensors in place of numbers. Python reads each number, and each read waits. Pass one tensor to avoid this.
 - Caliper Py has no adapter for the device of a tensor. The call then copies the tensor to the CPU and waits for that copy.
 - `caliper.series()` also writes to a [local CUDA session](zero-copy-tensors.md#linux-cuda-session). The call then copies the value to the CPU and waits for that copy.
+- `caliper.audio()` runs with `CALIPER_AUDIO=1` on a GPU tensor. The call copies the samples to CPU and reads summary values, and thus waits for the device.
 
 On CUDA, the operations run on the current stream of the calling thread. If a script writes a tensor on another stream, it must order the two streams, as for each PyTorch operation.
 
 Encoding and socket I/O run outside the training thread. A slow viewer or a disconnect never blocks training. Pass `loss.detach()` or `loss` directly to avoid the GPU synchronization in `loss.item()`.
 
-To minimize GIL contention, `caliper._netio` moves HTTP serving, framing, coalescing, and socket sends onto a C++ thread ([Native Modules](native-modules.md)). Due views snapshot together on a shared tick. When a watched script calls `caliper.step()` with GPU programs active, the adaptive cadence controller sets those ticks. Fast loops typically tick a few times per second while every series value arrives in batches ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). Scripts without `caliper.step()` tick on the clock at up to 60 Hz. If checkpoints stop, the next view call after the idle interval returns to clock control.
+To minimize GIL contention, `caliper._netio` moves HTTP serving, framing, coalescing, and socket sends onto a C++ thread ([Native Modules](native-modules.md)). Due views snapshot together on a shared tick. When a script calls `caliper.step()` while a network viewer subscribes, the adaptive cadence controller sets those ticks, even without `caliper.watch()` or GPU programs. Fast loops typically tick a few times per second while every series value arrives in batches ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). Scripts without `caliper.step()` tick on the clock at up to 60 Hz. If checkpoints stop, the next view call after the idle interval returns to clock control.
 
-Individual view rates and viewer `max_rate` settings throttle subscriptions down without raising the tick rate. When a new server falls back to Python because `caliper._netio` is absent, it announces the fallback once per process. Set `CALIPER_NETIO=0` before server creation to select Python without the notice. An existing sender stays in use. Measured overhead for both senders appears in [Platform and Memory](../development/platform-and-memory.md#live-streaming).
+Individual view rates and viewer `max_rate` settings throttle subscriptions down without raising the tick rate. When a new server falls back to Python because `caliper._netio` is absent, it announces the fallback once per process. Set `CALIPER_NETIO=0` before server creation to select Python without the notice. An existing sender stays in use. Without `caliper._netio`, the fallback notice reports roughly 5 to 9 percent step overhead for the pure-Python sender. Benchmark instructions for network streaming live in `tools/bench/README-net.md`.
 
 ## Remote CUDA Streams
 
-A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to macOS over an SSH tunnel. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
+A training script on a remote Linux machine with CUDA or NVIDIA GB10 streams to Caliper App or Caliper Web over an SSH tunnel. Caliper App attaches on macOS and on Linux with Vulkan and CUDA. Start `caliper.serve()` inside the remote training script, or start `caliper serve` on that machine and call `caliper.connect()`. Both modes bind only to `127.0.0.1` and print a private HTTP URL with a token. Because traffic travels over SSH to local loopback, the remote server never exposes a public network port.
 
 <!-- recipe -->
 ```sh
@@ -116,7 +117,7 @@ Browsers draw snapshots and run no model code or library instruments. Browsers c
 
 A canvas with focus accepts pointer, wheel, keyboard and text input. It has no support for the clipboard, multi-touch or screen readers.
 
-One WebSocket delivers frames in order. A large snapshot delays subsequent frames. With one or two viewers, MPS kept 95.4 to 99.0 percent of the throughput of a control with the same commits. See [Platform and Memory](../development/platform-and-memory.md#live-streaming).
+One WebSocket delivers frames in order. A large snapshot delays subsequent frames. With one or two viewers, MPS kept 95.4 to 99.0 percent of the throughput of a control with the same commits. The benchmark harness is in `tools/bench/README-net.md` (`tools/bench/bench_net_pairs.py`), and [Platform and Memory](../development/platform-and-memory.md#live-streaming) explains the commit-matched control.
 
 ## Security
 

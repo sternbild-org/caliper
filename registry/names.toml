@@ -219,8 +219,8 @@ copies = [
 [products.agent]
 title = "Caliper AI"
 code_names = ["caliper-agent", "caliper.agent"]
-summary = "Agent executable (`caliper-agent`) that powers inline widget sessions and runs in the side chat of Caliper App."
-glossary = "Agent executable (`caliper-agent`) that powers inline widget sessions and runs as a custom agent in the side chat of Caliper App. See [Caliper AI](../agents/inline-chat.md)."
+summary = "Agent for inline chats and the side chat in Caliper App. Its command is `caliper-agent`."
+glossary = "Agent for inline chats in Caliper App. It also runs in the side chat as the built-in Ollama choice or as a custom agent. Its command is `caliper-agent`. See [Caliper AI](../agents/inline-chat.md)."
 source = "pyproject.toml defines the `caliper-agent` script entry point for `sdk/python/caliper/agent`."
 status = "active"
 site_order = 6

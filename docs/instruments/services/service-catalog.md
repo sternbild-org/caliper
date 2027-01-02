@@ -14,7 +14,7 @@ A revision of a service is a new id with a `_N` suffix after the version, for ex
 | `caliper.artifacts.v1` | Content-addressed files such as checkpoints | [artifacts](caliper-artifacts-v1.md) | | Instrument job threads. The app serializes internally. |
 | `caliper.data.v1` | SQL over the embedded DuckDB store, results as Arrow streams | [data](caliper-data-v1.md) | | Instrument job threads. `last_error()` is per thread. |
 | `caliper.device.v1` | The compute device that the app found: CPU, CUDA, or Metal | [device](caliper-device-v1.md) | | Not stated in the header |
-| `caliper.feed.v1` | Machine telemetry channels read by pull | [feed](caliper-feed-v1.md) | | Any thread, non-blocking, stated in the header |
+| `caliper.feed.v1` | Machine telemetry channels read by pull | [feed](caliper-feed-v1.md) | | Any thread. No call waits for a provider, the model, a file, or the network. The only wait is for a lock during channel, sample, or ring access. |
 | `caliper.jobs.v1` | Background work with progress and cancellation | [jobs](caliper-jobs-v1.md) | | A job runs on a host worker thread and polls `cancelled()` |
 | `caliper.log.v1` | Pre-formatted log lines into the app console | [log](caliper-log-v1.md) | | Any thread. Resolve the table in `initialize` (`on_init` in C++ sugar) and cache it. |
 | `caliper.metrics.v1` | Scalars, histograms and images per run, tag and step | [metrics](caliper-metrics-v1.md) | | Instrument job threads. The app serializes internally. |

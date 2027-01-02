@@ -73,7 +73,7 @@ The five layers use separate version schemes. [Current Versions](#current-versio
 | [Instrument ABI Epoch and Service Revisions](#instrument-abi-epoch-and-service-revisions) | Entry points, `CaliperHost` layout, UI-stack pin, and each service table | An integer epoch, plus a service ID with a revision suffix | `[compat].abi_epoch` and `[services]` |
 | [Caliper SDK Version](#caliper-sdk-version) | The installed `caliper-sdk` package | Semver | `[build].sdk`, written by the build |
 | [Instrument Versions and Requirements](#instrument-versions-and-requirements) | The instrument and what it requires | Semver, chosen by the instrument's author | `[instrument].version`, `[compat]` and `[services]` |
-| [Stored Data Versions](#stored-data-versions) | The instrument's data folder | An integer of at least 1, chosen by the instrument's author | `[data].schema` |
+| [Stored Data Versions](#stored-data-versions) | The instrument's data folder | An integer from 1 to 2147483647, chosen by the instrument's author | `[data].schema` |
 | [Blueprint Format](../builder/blueprint-format.md#version-rules) | Blueprint documents for `kind = "blueprint"` instruments | An integer version. See [Version Rules](../builder/blueprint-format.md#version-rules) for retired versions. | `caliper_blueprint` |
 
 Caliper App has a host compatibility version, a semver value that an instrument compares against in `[compat].min_host`. It is not the Caliper version that the start screen, the app bundle and the release show. [Manifest](../instruments/manifest.md#schema) lists the keys.
@@ -138,7 +138,7 @@ The package version file uses the CMake `SameMajorVersion` rule. The call `find_
 
 The build records how it built an instrument. `caliper_add_instrument()` copies the manifest that the author writes to the folder beside the built library and adds a `[build]` table to the copy ([Stamped Manifest](../instruments/sdk-package.md#stamped-manifest)). Nobody writes the `[build]` table by hand. It holds two keys:
 
-- `[build].sdk` is the Caliper SDK version that built the instrument. It is a record for diagnosis, and Caliper App never compares it. The epoch, the UI-stack hash, and service negotiation decide compatibility.
+- `[build].sdk` is the Caliper SDK version that built the instrument. It is a record for diagnosis, and Caliper App never compares it. Compatibility checks run in fixed order: Instrument ABI epoch, minimum host version, UI-stack hash, LibTorch version, required services, and stored data schema.
 - `[build].ui_stack` is a hash of the ImGui version number, the checked-out commits of ImGui, ImPlot, ImPlot3D and ImGuiFileDialog, the `imconfig.h` and the UI-stack definitions that the instrument used ([UI-Stack Hash](../instruments/sdk-package.md#ui-stack-hash)). Uncommitted edits to those sources do not change it. The epoch number does not catch a mismatch such as a changed `imconfig`, and such a mismatch crashes the shared ImGui context. If the key is present and differs from the hash of the app, the app refuses the instrument before it opens the library. A manifest without the key, or a host built without a hash, is not checked.
 
 ### Instrument Versions and Requirements
@@ -168,6 +168,7 @@ The app searches in this order:
 2. The `instruments/` folder of the open workspace, which holds [blueprint-based instruments](../instruments/manifest.md#blueprint-based-instruments) only.
 3. The user instruments folder.
 4. The app bundle uses `Contents/PlugIns` if present. Otherwise the app checks `instruments/` beside the executable.
+5. In a build with the builder, Caliper App and `caliper dev` search `repo/instruments/` inside each installed external demo.
 
 Instruments written as blueprints and instruments with libraries share one set of ids, and the same rule compares their copies. An instrument written as a blueprint has no library. It passes when its blueprint file is in place and the app meets its `min_host` and blueprint format version (`4`).
 
@@ -175,7 +176,7 @@ The loader compares the three version fields as signed C++ integers, from major 
 
 ### Stored Data Versions
 
-Each library instrument owns a data folder, `data/<id>/` under the app-data root, which Caliper App passes to it as `instrument_data_dir`. `[data].schema` is an integer of at least 1 that versions what the instrument stores there.
+Each library instrument owns a data folder, `data/<id>/` under the app-data root, which Caliper App passes to it as `instrument_data_dir`. `[data].schema` is an integer from 1 to 2147483647 that versions what the instrument stores there.
 
 - The instrument migrates its own data upward in `initialize()`. A version that finds data written under a lower schema converts it before use. The app never migrates the data.
 - For a declared schema, the app reads the stamp during discovery and before it opens the library. If the data folder does not exist, there is no stamp to check. A rename publishes the whole stamp. Thus on macOS and Linux, a read opens `.caliper-data.lock` but does not wait for a process that writes the stamp. On Windows, a read takes a shared lock on that file.

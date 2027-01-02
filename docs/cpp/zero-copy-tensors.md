@@ -9,7 +9,7 @@ Caliper C++ describes host and device buffers through `caliper::TensorView`. Pro
 ```mermaid
 flowchart LR
     tensor["CPU Buffer, MTLBuffer, or torch::Tensor"] -->|wrap without copy| view["caliper::TensorView"]
-    view -->|publish live:name| prog["GPU Derive Program (Zero-Copy Metal)"]
+    view -->|publish live:name| prog["GPU Program (Zero-Copy Metal)"]
     view -->|Caliper::Embed view_tensor| gpu["Metal Texture Pass (Zero-Copy)"]
     view -->|network or shm snapshot| stage["Lazy to_cpu() or Buffer Read"]
 ```
@@ -37,7 +37,7 @@ On Apple silicon, unified memory places CPU and GPU storage in one physical pool
 Two consumers read that Metal handle directly on the GPU:
 
 - **Embedded views:** `caliper::embed::Core::view_tensor()` and `show_heatmap()` put `native_handle` in `CaliperTensor::data` and pass `byte_offset` in a separate field for Metal texture conversion.
-- **GPU derive programs:** `Session::publish(name, view)` exposes the buffer to sandboxed Metal compute kernels as `live:<name>` read-only storage.
+- **GPU programs:** `Session::publish(name, view)` exposes the buffer to sandboxed Metal compute kernels as `live:<name>` read-only storage.
 
 When a network subscription or local shared-memory snapshot needs host bytes from a Metal or CUDA `TensorView`, `libcaliper_cpp` invokes `to_cpu()` lazily. On macOS, if `libcaliper_producer.dylib` is already loaded and `to_cpu` is empty, `libcaliper_cpp` reads shared `MTLBuffer` contents directly through the producer helper.
 
@@ -67,10 +67,10 @@ The header-only adapter `<caliper/torch.hpp>` provides `caliper::from_torch(cons
 
 For non-contiguous MPS tensors, `from_torch()` calls `.contiguous()` once on the GPU before it reads `storage().data()`. It never calls `.cpu()` or `.item()` during conversion.
 
-## Lazy GPU Derive Programs
+## Lazy GPU Programs
 
 A program publishes named tensors with `session.publish("fc1.weight", view)` and removes them with `session.unpublish("fc1.weight")`. When a viewer sends `PROGRAM` over the Caliper Net wire protocol 3.2, `libcaliper_cpp` loads `libcaliper_producer.dylib` and compiles the passes ([GPU Programs](../agents/gpu-programs.md)).
 
-At each `session.step()` checkpoint, the program manager invokes the optional callback from `session.set_pre_program_sync(fn)` before it runs due GPU passes. When you link LibTorch on macOS, `caliper::watch(model, optimizer)` installs `torch::mps::commit()`. Metal thus sees finished model writes before derive shaders execute.
+At each `session.step()` checkpoint, the program manager invokes the optional callback from `session.set_pre_program_sync(fn)` before it runs due GPU passes. When you link LibTorch on macOS, `caliper::watch(model, optimizer)` installs `torch::mps::commit()`. Metal thus sees finished model writes before one-pass GPU programs and piece derive passes execute.
 
 The producer imports each published Metal buffer read-only in place and never copies model tensors into a second buffer. If a published tensor reallocates or changes offset, the program manager rebinds the new handle automatically at the next step.

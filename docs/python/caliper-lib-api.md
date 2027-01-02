@@ -1,15 +1,15 @@
 # Caliper Py Reference
 
-Caliper Py gives a PyTorch script live views of its tensors, run control, and model interpretability. The package version is `0.1.0`, and `caliper.__version__` is `"0.1.0"`. The Apple Silicon wheel uses the `macosx_14_0_arm64` tag. The Linux aarch64 source build supplies a wheel for headless CUDA training and network streaming. Both wheels require Python 3.12 or later. See [Installation](../introduction/installation.md) and [Linux Training Build](../development/setup-and-build.md#linux-training-build).
+Caliper Py gives a PyTorch script live views of its tensors, run control, and model interpretability. The package version is `0.1.0`, and `caliper.__version__` is `"0.1.0"`. The Apple Silicon wheel uses the `macosx_14_0_arm64` tag. The Linux aarch64 source build supplies a wheel for CUDA training with local POSIX sessions, GPU programs, and network streams. Both wheels require Python 3.12 or later. See [Installation](../introduction/installation.md) and [Linux Training Build](../development/setup-and-build.md#linux-training-build).
 
 The calls of Caliper Py and `caliper.live` live on these pages:
 
-- [View Calls](view-calls.md): `show`, `points`, `series`, `histogram`, and `watch`, with the rate limit.
+- [View Calls](view-calls.md): `show`, `points`, `series`, `histogram`, `audio`, and `watch`, with the rate limit.
 - [Routes and Inspection](routes-and-inspection.md): routing, `session`, `window`, `offscreen`, `run`, `spin`, `flush`, `close`, `remove`, the inspection helpers, and `caliper.live`.
 - [Network Streaming Calls](network-streaming-calls.md): `serve`, `connect`, and `widget`.
 - [Scene Calls](scene-calls.md): `scene` and its calls for points, lines, arrows, boxes, meshes, images, depth, segmentation, cameras, entity transforms, the class table, and clears.
 - [Data View Calls](data-view-calls.md): `dims`, `data_view`, `set_data_view`, `offer`, and `update`.
-- [Run Control Calls](run-control-calls.md): `step`, `pause`, `param`, `action`, `items`, and `controls`.
+- [Run Control Calls](run-control-calls.md): `step`, `finish`, `pause`, `param`, `action`, `items`, and `controls`.
 - [Interpretability Calls](interpretability-calls.md): `publish`, `load_backend`, `Tracer`, `Graph`, `FeatureIndex`, `LiveFeatureIndex`, `patch_sweep`, and test backend builders in `caliper.interp`.
 
 [Live Sessions](live-streaming.md) explains the design, and [MNIST](../examples/mnist.md) walks through a complete training script.
@@ -41,11 +41,11 @@ View names in a session are 1 to 63 bytes, and a session holds at most 64 views.
 | `CALIPER_SESSION` | `0` stops the first view call from opening a session (default `1`) |
 | `CALIPER_VIEWER` | Path of `caliper-viewer` for `auto_launch` and `viewer_executable()` |
 | `CALIPER_PY_LOG` | Non-empty and not `0`: echo the log lines of the in-process core to stderr |
-| `CALIPER_PY_LIVE_APPLY` | `0`: in-process heatmaps and images use the Caliper C++ view part v1.2 view path (`view_tensor` with `WAIT_GPU` on the frame thread) instead of typed live views |
+| `CALIPER_PY_LIVE_APPLY` | `0`: in-process heatmaps and images use the direct tensor path (`view_tensor` with `WAIT_GPU` on the frame thread) instead of typed live views |
 <!-- END checked registry variables sdk/python/caliper/_inproc.py sdk/python/caliper/_route_registry.py sdk/python/caliper/live.py sdk/python/src/_native.mm -->
 
 For `python -m caliper.agent probe`, set `CALIPER_PROBE_HEARTBEAT=1` to send progress reports to standard error. Standard output retains the JSON result. The first token of each stream starts a new interval. Later tokens can trigger more reports as each interval ends.
 
 ## Threading
 
-Any thread may call the view calls (`show`, `points`, `series`, `histogram` and the hooks of `watch`), `flush`, `remove` and `stats`. A module lock serializes them. `window()` and `offscreen()` must be called from the main thread. `run()`, `frame()` and `spin()` must also be called from the main thread while a real window is open. They raise `RuntimeError` otherwise.
+Any thread may call the view calls (`show`, `points`, `series`, `histogram`, `audio`, and the hooks of `watch`), `flush`, `remove`, and `stats`. A module lock serializes them. `window()` and `offscreen()` must be called from the main thread. `run()`, `frame()` and `spin()` must also be called from the main thread while a real window is open. They raise `RuntimeError` otherwise.

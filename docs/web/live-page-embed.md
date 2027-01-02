@@ -32,7 +32,7 @@ When an element receives a custom non-replay `source` property instead of a `src
 
 Add `link` to share item selections across views that share an item space ([Linked Selection Messages](../reference/linked-selection-messages.md#linked-selection)). Add `details` beside `link` to render producer item fields below the view where the selection occurred.
 
-Add `run-controls` to request Pause or Resume and Step in the view header. The buttons appear when the client shows control access. The run state and permissions determine which controls you can use. During a pending pause, Stop requests cancellation. Listen for DOM events on any view or controls element to connect page logic:
+Add `run-controls` to request Pause or Resume and Step in the view header. The buttons appear when the client shows control access. The run state and permissions determine which controls you can use. During a pending pause, Resume requests cancellation. Listen for DOM events on any view or controls element to connect page logic:
 
 ```js
 const view = document.querySelector('caliper-view[view="embedding"]');

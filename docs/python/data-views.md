@@ -30,7 +30,7 @@ The table lists common view calls and the views they produce. One call can produ
 | `caliper.points()` | Points | Interactive 2-D plane or 3-D point cloud colored by class or scalar | Hidden-layer embeddings, latent projections |
 | `caliper.series()` | Series | Append-only curve over step index with retained history | Loss, accuracy, learning rate, scalar metrics |
 | `caliper.histogram()` | Histogram | Distribution bars over value ranges | Weight, activation, and gradient distributions |
-| `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
+| `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, arrows, boxes, meshes, cameras, images, depth maps, and segmentations | Model graphs, spatial geometry, camera rigs |
 
 Use `caliper.watch()` to monitor the whole model during training or inference. It can combine grouped tensor views, the `model` scene and the `loss` and `lr` series.
 

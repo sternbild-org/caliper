@@ -20,7 +20,7 @@ sequenceDiagram
     S->>F: remove file at close
 ```
 
-Local attachment uses shared memory on macOS Metal, while in-process windows and notebook widgets provide self-contained views inside the script or Jupyter interface.
+Local sessions use shared memory on macOS and Linux. Caliper App attaches to them with Metal on macOS and with Vulkan and CUDA on Linux. In-process windows on macOS and notebook widgets provide views inside the script or Jupyter interface.
 
 ## Session List
 
@@ -62,7 +62,7 @@ CALIPER_AUTOATTACH=41222 CALIPER_WINDOW_SIZE=1440x900 caliper
 
 ## Standalone Caliper Viewer
 
-The Caliper Viewer binary (`caliper-viewer`) ships inside the package, and `caliper.live.viewer_executable()` returns its path (`$CALIPER_VIEWER` overrides it). Without flags, `caliper-viewer` opens a session picker window. With `--session <token>`, it attaches at once and exits with status 2 if no session matches:
+On macOS, the Caliper Viewer binary (`caliper-viewer`) ships inside the package, and `caliper.live.viewer_executable()` returns its path (`$CALIPER_VIEWER` overrides it). Linux packages omit `caliper-viewer`, thus `viewer_executable()` raises `FileNotFoundError` unless `CALIPER_VIEWER` or an explicit path names a binary. Without flags, `caliper-viewer` opens a session picker window. With `--session <token>`, it attaches at once and exits with status 2 if no session matches:
 
 ```sh
 caliper-viewer --session clp-41222-9f03ab
@@ -112,7 +112,7 @@ print(emb_w.selection)
 filters_w.data_view = {"index": {"filter": 3}}
 ```
 
-Because Jupyter delivers widget traits between cell executions, `emb_w.selection` updates after a running cell finishes. To read selections while a cell runs, register an item space with `caliper.items()` and read `space.selection` ([Script Control](script-control.md)). Call `server.close()` when finished to stop the stream server.
+Because Jupyter delivers widget traits between cell executions, `emb_w.selection` updates after a running cell finishes. To read selections while a cell runs, register an item space with `caliper.items()` and read `space.selection` ([Script Control](script-control.md)). Call `caliper.close()` to stop the stream server and close any open session, window, offscreen canvas, or hub connection.
 
 ## Detachment
 
@@ -128,7 +128,7 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 | `attach failed` in the Event Log | Another viewer holds the session, the session closed, or the renderer has no device | Detach the active viewer or select another session |
 | `caliper-viewer` exits with status 2 | The data folder has no such session, another viewer holds it, or the connection failed | Check the session token, `--data-dir` or `CALIPER_DATA_DIR`, and the reported error |
 | Session missing from list | Script and viewer use different `CALIPER_DATA_DIR` values | Start the viewer with the same data directory |
-| `Attach` button disabled | No selection, or the row shows `viewed by <pid>` or `protocol vN` | Select an available row. See [Caliper Viewer](viewer.md#session-list). |
+| `Attach` button disabled | No selection, or the row shows `viewed`, `viewed by <pid>`, or `protocol vN` | Select an available row. See [Caliper Viewer](viewer.md#session-list). |
 | `widget.selection` stays empty during training | Jupyter syncs widget traits only between cells | Wait for cell completion or read `ItemSpace.selection` |
 
 Shared-memory attachment works on macOS with Metal and on Linux with Vulkan and CUDA ([Live Sessions](live-streaming.md#limits)). It runs on the local machine for the same user, with one viewer per session. Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host. For a page with an HTTP or HTTPS `Origin`, the server requires `localhost`, `127.0.0.1` or `[::1]`.
