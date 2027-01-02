@@ -604,10 +604,10 @@ export interface PanelCreateArgsOptionsViewCamera {
 
 export interface PanelCreateArgsOptionsViewsItem {
   name: string;
-  target?: number[];
-  distance?: number;
-  azimuth?: number;
-  elevation?: number;
+  target: number[];
+  distance: number;
+  azimuth: number;
+  elevation: number;
 }
 
 export interface PanelCreateArgsOptionsSelect {
