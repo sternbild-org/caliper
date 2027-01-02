@@ -385,6 +385,67 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
     return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
 
 
+def _check_blueprint_fields(defs: dict[str, Any], fragments: dict[str, Any]) -> list[str]:
+    """Compare command fields with the corresponding saved values, without command help."""
+    issues = []
+
+    def check(name: str, command: dict, *saved: dict) -> None:
+        expected = {k: v for k, v in command.items() if k != "description"}
+        if any(field != expected for field in saved):
+            issues.append(f"{BLUEPRINT_REL}: {name} differs from {SOURCE_REL} fragments.{name}")
+
+    # The pattern requires a leading letter. The command also gives explicit lengths.
+    identifier = fragments["id"]
+    check("id", identifier, {"minLength": 1, "maxLength": identifier["maxLength"], **defs["id"]})
+    if not identifier["pattern"].endswith(f"{{0,{identifier['maxLength'] - 1}}}$"):
+        issues.append(f"{SOURCE_REL}: fragments.id pattern disagrees with blueprint_max_id_chars")
+    check("binding", fragments["binding"], {"minLength": 1, **defs["binding"]})
+    for name in ("label", "range", "axis", "entity_path", "safe_integer"):
+        check(name, fragments[name], defs[name])
+
+    catalog = fragments["source"]["properties"]["catalog"]
+    check("source.catalog", catalog, {"minLength": 3, **defs["catalog_id"]})
+
+    def resolve(field: dict) -> dict:
+        if "$ref" in field:
+            return defs[field["$ref"].removeprefix("#/$defs/")]
+        return field
+
+    for name, key in (("transform", "op"), ("panel", "primitive")):
+        choices = [resolve(v)["properties"][key]["const"] for v in defs[name]["oneOf"]]
+        if sorted(choices) != sorted(fragments[name]["properties"][key]["enum"]):
+            issues.append(f"{BLUEPRINT_REL}: {key} choices differ from {SOURCE_REL} fragments.{name}.{key}")
+    for fragment, record, key in (("transform", "transform_reduce", "fn"), ("transform", "transform_normalise", "mode"),
+                                  ("transform", "transform_surface", "pool"), ("control", "control", "kind")):
+        check(f"{fragment}.{key}", fragments[fragment]["properties"][key],
+              {"type": "string", **defs[record]["properties"][key]})
+
+    scene = defs["panel_scene"]["properties"]["options"]["properties"]
+    options = fragments["options"]["properties"]
+    camera = options["view_camera"]["anyOf"][0]["properties"]
+    saved_camera = resolve(scene["view_camera"])["anyOf"][1]["properties"]
+    views = options["views"]["items"]["properties"]
+    saved_views = scene["views"]["items"]["properties"]
+    check("options.view_camera.target", camera["target"], defs["vec3"], saved_camera["target"])
+    check("options.views.target", views["target"], defs["vec3"])
+    if saved_views["target"] != {"$ref": "#/$defs/vec3"}:
+        issues.append(f"{BLUEPRINT_REL}: saved view targets must refer to vec3")
+    for name, field in (("view_camera", camera), ("views", views)):
+        check(f"options.{name}.elevation", field["elevation"], saved_camera["elevation"], saved_views["elevation"])
+
+    # The command selects a tabs record by name. Only the edit admits null to clear a ratio.
+    split = defs["layout_split"]["properties"]
+    tabs = defs["layout_tabs"]["required"]
+    check("layout_node_kind", fragments["layout_node_kind"], {"type": "string", "enum": split["split"]["enum"] + tabs})
+    check("layout_ratio_edit", fragments["layout_ratio_edit"], {"anyOf": [split["ratio"], {"type": "null"}]})
+
+    check("program_identifier", fragments["program_identifier"], defs["program_input"]["properties"]["var"],
+          defs["program_one_pass"]["properties"]["entry"])
+    check("program_output.format", fragments["program_output"]["properties"]["format"],
+          {"type": "string", **defs["program_output"]["properties"]["format"]})
+    return issues
+
+
 def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
     """Check the saved format where command edits and complete records have different shapes."""
     schema = json.loads((root / BLUEPRINT_REL).read_text(encoding="utf-8"))
@@ -408,6 +469,14 @@ def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         table = defs["panel_table"]["properties"]["options"]["properties"]
         text = defs["panel_text"]["properties"]["options"]["properties"]
 
+        issues.extend(_check_blueprint_fields(defs, fragments))
+        limit("blueprint_max_safe_integer", defs["safe_integer"]["maximum"], -defs["safe_integer"]["minimum"])
+        limit("blueprint_max_id_chars", fragments["id"]["maxLength"])
+        cells = defs["layout_leaf"]["properties"]["min"]["items"]
+        limit("blueprint_leaf_min_cells", cells["maximum"])
+        nodes = fragments["layout"]["properties"]["nodes"]["items"]["properties"]
+        if f"from {cells['minimum']} to {cells['maximum']}." not in nodes["mins"]["description"]:
+            issues.append(f"{SOURCE_REL}: layout mins differ from {BLUEPRINT_REL} layout_leaf.min")
         limit("blueprint_max_sources", fields["source"]["maxItems"])
         limit("blueprint_max_panels", fields["panel"]["maxItems"])
         limit("blueprint_max_controls", fields["control"]["maxItems"])
@@ -451,6 +520,17 @@ def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         limit("piece_max_vertices", render["vertices"]["maximum"])
         limit("piece_max_pick_fields", draw["pick"]["properties"]["fields"]["maxItems"])
         limit("piece_max_strings", draw["text"]["properties"]["strings"]["maxItems"])
+
+        # maxLength counts code points. The native reader also caps the encoded bytes.
+        for name, key, saved in (
+            ("piece_text_string", "piece_max_string_bytes", draw["text"]["properties"]["strings"]["items"]),
+            ("piece_ui_source", "piece_ui_source_max", piece["files"]["properties"]["ui"]),
+        ):
+            if {k: v for k, v in saved.items() if k != "description"} != fragments[name]:
+                issues.append(f"{BLUEPRINT_REL}: character count differs from {SOURCE_REL} fragments.{name}")
+            size = data["_limits"]["limit"][key]["value"]
+            if f" {size} UTF-8 bytes" not in saved["description"]:
+                issues.append(f"{BLUEPRINT_REL}: {name} must state {size} UTF-8 bytes from registry/limits.toml {key}")
 
         # A literal here would bypass the generated pass list even if its current bound matched.
         for name, field in (("piece_derive_writes", derive["writes"]), ("piece_draw_writes", render["writes"]),

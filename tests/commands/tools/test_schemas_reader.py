@@ -1,11 +1,13 @@
 """Check the source declarations behind schema tables in a temporary tree."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools.docs.readers import schemas
+from tools.docs.readers import native_tables, schemas
+from tools.docs.readers.registry import active
 
 ROOT = Path(__file__).parents[3]
 
@@ -20,6 +22,49 @@ class SchemaTables(unittest.TestCase):
         source = self.root / path
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_blueprint_and_manifest_byte_counts_match_the_registered_values(self):
+        source, limits = active(ROOT, "limits")
+        # A pattern for the spelling of a product or shift cannot check the value in bytes.
+        constant = re.compile(r"^(?:inline )?constexpr std::\w+ k\w+ = ([^;]+);", re.M)
+        for key in ("blueprint_max_text_bytes", "blueprint_panel_array_bytes",
+                    "instrument_manifest_max_bytes", "piece_manifest_max_bytes"):
+            expected = native_tables.byte_size(str(limits[key]["value"]))
+            for copy in limits[key]["copies"]:
+                text = native_tables.source(ROOT, copy["file"])
+                expressions = [m[1] for m in constant.finditer(text) if re.search(copy["pattern"], m[0])]
+                where = f"{copy['file']} differs from {source} {key}"
+                self.assertEqual(len(expressions), 1, where)
+                expression = re.sub(r"(?<=\d)ll\b", "", expressions[0])
+                self.assertEqual(native_tables.byte_size(expression), expected, where)
+
+    def test_saved_axes_and_layout_match_the_blueprint_bounds(self):
+        defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]
+        header = native_tables.source(ROOT, "src/core/blueprint/blueprint.h")
+        chars = int(re.search(r"^inline constexpr std::size_t kCatalogChars = (\d+);", header, re.M)[1])
+        self.assertEqual(defs["catalog_id"]["maxLength"], chars, "kCatalogChars")
+        rank = int(re.search(r"^inline constexpr int kMaxRank = (\d+);", header, re.M)[1])
+        # Positive axes count from zero. Negative axes count from the end.
+        self.assertEqual((defs["axis"]["minimum"], defs["axis"]["maximum"]), (-rank, rank - 1), "kMaxRank")
+        layout = native_tables.source(ROOT, "src/core/blueprint/validate_layout.cpp")
+        floor = int(re.search(r"^constexpr std::int64_t kMinCells = (\d+);", layout, re.M)[1])
+        self.assertEqual(defs["layout_leaf"]["properties"]["min"]["items"]["minimum"], floor, "kMinCells")
+
+    def test_saved_choices_match_the_blueprint_name_tables(self):
+        defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]
+        ops = [defs[v["$ref"].split("/")[-1]]["properties"]["op"]["const"] for v in defs["transform"]["oneOf"]]
+        header = native_tables.source(ROOT, "src/core/blueprint/blueprint.h")
+        source = native_tables.source(ROOT, "src/core/blueprint/blueprint.cpp")
+        _, panels = schemas.panel_records(defs)
+        directions = defs["layout_split"]["properties"]["split"]["enum"]
+        for name, enum, choices in (("kOps", "TransformOp", ops), ("kPrimitives", "Primitive", panels),
+                                    ("kSplits", "SplitDirection", directions)):
+            self.assertCountEqual(choices, native_tables.members(header, enum), enum)
+            table = re.search(rf"^constexpr Name {name}\[\] = \{{(.*?)^\}};", source, re.M | re.S)[1]
+            pairs = re.findall(rf'\{{"(\w+)",\s*static_cast<int>\({enum}::(\w+)\)\}}', table)
+            self.assertCountEqual(pairs, [(key, key) for key in choices], f"blueprint.cpp {name}")
+        control = native_tables.source(ROOT, "src/core/blueprint/control.h")
+        self.assertCountEqual(defs["control"]["properties"]["kind"]["enum"], native_tables.members(control, "ControlKind"))
 
     def test_the_annotation_row_names_no_panel_kind_that_the_validator_refuses(self):
         rows = {row[0]: row[2].split(", ") for row in schemas.read("panel-arrays", ROOT).rows}
