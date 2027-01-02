@@ -3360,6 +3360,13 @@ void BlueprintRuntime::scene_input(const caliper_builder::Event& event) {
     record_blueprint_pick(event.panel, event, host);
 }
 
+caliper_live_views::SceneRectOptions blueprint_scene_options(const blueprint::SceneOptions& scene) {
+    caliper_live_views::SceneRectOptions options;
+    if (scene.labels) options.labels = *scene.labels;
+    if (scene.scale_bar) options.scale_bar = *scene.scale_bar;
+    return options;
+}
+
 void BlueprintRuntime::bind_scene(Entry& e) {
     if (e.panel.primitive != blueprint::Primitive::scene) {
         e.view.scene = nullptr;
@@ -3373,11 +3380,9 @@ void BlueprintRuntime::bind_scene(Entry& e) {
     // copies of what it draws; a change of the panel prepares it again.
     const std::string panel = e.panel.id;
     const std::string scene = e.view.data.scene;
-    caliper_live_views::SceneRectOptions o;
     const blueprint::SceneOptions& so = e.view.data.scene_options;
+    auto o = blueprint_scene_options(so);
     o.up = so.up.value_or("");
-    o.labels = so.labels.value_or(true);
-    o.scale_bar = so.scale_bar.value_or(false);
     // The panel's starting camera and its axes mark. The option box keeps to the entities of a
     // blueprint, because a live scene keeps its own units (design/instruments.md).
     if (!so.view_camera.is_null()) {
@@ -3427,9 +3432,7 @@ void BlueprintRuntime::bind_scene(Entry& e) {
 
 void BlueprintRuntime::bind_entity_scene(Entry& e) {
     const std::string panel = e.panel.id;
-    caliper_live_views::SceneRectOptions o;
-    o.labels = e.panel.options.scene.labels.value_or(true);
-    o.scale_bar = e.panel.options.scene.scale_bar.value_or(false);
+    auto o = blueprint_scene_options(e.panel.options.scene);
     o.draw_feed = ui_states_->active_program_host().host.feed(panel);
     e.view.scene = [this, panel, o](const ImRect& content) {
         ProgramHost& ph = ui_states_->active_program_host();

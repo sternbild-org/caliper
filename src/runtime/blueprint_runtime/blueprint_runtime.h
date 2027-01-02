@@ -57,6 +57,7 @@
 
 struct CaliperCore;   // the app's core, whose live views hold the live scenes
 namespace caliper_live_views {
+struct SceneRectOptions;
 struct DrawnLabel;   // live_views_scene.h
 }  // namespace caliper_live_views
 namespace caliper_gfx {
@@ -78,6 +79,10 @@ class WorkspacePieces;
 }
 
 namespace caliper_host {
+
+// The scene labels and scale bar use the scene view defaults unless the
+// blueprint overrides them. Both the live and entity panels use this rule.
+caliper_live_views::SceneRectOptions blueprint_scene_options(const caliper_builder::blueprint::SceneOptions& scene);
 
 namespace stroke { class Controller; }
 class PagePen;   // page_pen.h
