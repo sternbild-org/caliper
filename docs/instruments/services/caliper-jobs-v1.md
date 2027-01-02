@@ -18,7 +18,9 @@ Service id `caliper.jobs.v1` provides background compute with progress and cance
 
 **Threading.** Job functions do not run on the frame thread. You call `submit(label, fn, user)` from `on_frame` or from any other place, and Caliper App runs `fn` on a **host worker thread**. Your frame stays fluid while the work runs. Job functions are **trusted code**. The app runs each one under its crash guard, the same best-effort containment it uses for `frame()` (see [Trust Model](../trust-model.md)). The guard is not a sandbox, and a custom host or the fixture host with a test table can run jobs without a guard. Keep job code disciplined.
 
-**A job that faults or throws fails.** Under Caliper App, a signal (`SIGSEGV`, `SIGBUS`, `SIGFPE`, or `SIGILL`, which includes a stack overflow) ends only that job. A C++ exception that escapes `fn` also ends only that job. Then `is_running` returns `false` and `progress_of` keeps the last reported value. The jobs tray marks the job `FAILED` with the reason and keeps it there, across Home, until you clear finished jobs. Activity logs a `job failed` row, and the app prints one line on stderr:
+**A job that faults or throws fails.** Under Caliper App, a signal (`SIGSEGV`, `SIGBUS`, `SIGFPE`, or `SIGILL`, which includes a stack overflow) ends only that job. A C++ exception that escapes `fn` also ends only that job. Then `is_running` returns `false` and `progress_of` keeps the last reported value.
+
+The jobs tray marks a reported failure `FAILED` with its reason and keeps it across Home until you clear finished jobs. In an instrument process (macOS and Linux with Vulkan), the instrument host exits on the next frame after an attributed job faults or throws. If the status worker does not publish the failure first, the jobs tray marks an announced job `FAILED` with `instrument process disconnected`. If the status worker does not announce the job first, the tray omits it, while the Inspector still shows the crash-guard reason. The Event Log records a `job failed` row for each failure in the tray. Caliper App, or the instrument host in an instrument process, prints one line on stderr:
 
 <!-- output: Caliper App jobs service failure diagnostic. -->
 ```
@@ -50,7 +52,9 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **Failed launch.** If `initialize` returns false, Caliper App refuses new jobs for that instance and requests cancellation of its jobs. It waits for all its workers to return before it calls `destroy`. It skips `on_cleanup` because initialization failed. When Caliper App runs instruments in process, the same rules apply if `initialize` throws, and it keeps the instance until restart, refresh, or quit. In that case, a restart fails while a job of that instance still runs. In an instrument process, when `initialize` throws an exception, the instrument host reports the fault and exits immediately without `destroy`.
 
-**Finished workers.** The app joins the thread of a finished job on the next `submit` or the next frame. Thus a long session of short jobs does not accumulate threads. The job stays in the full list of the jobs tray (`+N more`) until you clear it. The strip of the tray counts the job as finished while the strip is open.
+**Finished workers.** In the app process, Caliper App joins a finished worker thread on the next `submit` or the next frame. In an instrument process (macOS and Linux with Vulkan), the instrument host joins a finished worker thread on the next `submit` or at shutdown. Thus a long session of short jobs does not accumulate threads.
+
+A finished job stays in the job list until you clear it. While the strip is open, the right end shows `N finished` and `clear finished`. The `+N more` button appears only when active and failed entries exceed the strip width. That button opens the full list, which also shows finished jobs.
 
 **Ids.** `submit` returns a job id. Zero indicates a failure before allocation. A job that the scheduler refuses after allocation can still have a nonzero id. For an unknown id, `is_running` returns `false` and `progress_of` returns `0`. A finished job can retain its last progress value.
 
