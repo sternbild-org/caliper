@@ -980,53 +980,34 @@ TEST_CASE("landing screen: missing examples feature offers install and blocks la
     ctx.install_feature = [&](const std::string& feat) { installed.push_back(feat); };
 
     auto draw = [&] { landing.draw(ctx); };
-    // ImGui measures a new window before its first visible draw.
-    for (int i = 0; i < 2; ++i) ui.frame(draw);
-    // The demos are in the rail's Demos section.
-    {
-        float section[4] = {};
-        REQUIRE(landing.item_rect("section:demos", section));
-        ui.click_center(section, draw);
-    }
-
+    ui.press("section:demos", draw);
     REQUIRE(landing.demo_rows() == std::vector<std::string>{"mnist"});
 
-    float row_rect[4] = {};
-    REQUIRE(landing.item_rect("demo:mnist", row_rect));
-    CHECK(row_rect[2] > 0.0f);
-    CHECK(row_rect[3] > 0.0f);
-
-    // Click the demo row to select it and verify Inspector missing-feature text.
-    ui.click_center(row_rect, draw);
+    ui.press("demo:mnist", draw);
     CHECK(landing.selected_demo() == "mnist");
     CHECK(landing.inspector_requires_text().find("examples") != std::string::npos);
     CHECK(landing.inspector_requires_text().find("caliper setup examples") != std::string::npos);
 
-    // Double-clicking while missing examples logs guidance and does NOT launch.
-    ui.double_click_center(row_rect, draw);
+    // Enter activates the selected row even when the inspector offers installation.
+    REQUIRE(landing.log_size() == 0);
+    ui.enter(draw);
+    CHECK(landing.log_size() == 1);
     CHECK(launched.empty());
+    CHECK(installed.empty());
     CHECK(landing.last_activity_detail().find("caliper setup examples") != std::string::npos);
 
-    // Clicking the Inspector primary button ("Install Examples") invokes install_feature.
-    float btn_rect[4] = {};
-    REQUIRE(landing.item_rect("inspector:primary", btn_rect));
-    CHECK(btn_rect[2] > 0.0f);
-    CHECK(btn_rect[3] > 0.0f);
-    ui.click_center(btn_rect, draw);
+    ui.press("inspector:primary", draw);
     CHECK(installed == std::vector<std::string>{"examples"});
     CHECK(launched.empty());
 
-    // When automatic install is unavailable, clicking the disabled button does nothing.
     installed.clear();
     ctx.demos[0].can_install = false;
-    ui.frame(draw);   // One frame draws the changed context.
-    REQUIRE(landing.item_rect("inspector:primary", btn_rect));
-    ui.click_center(btn_rect, draw);
+    ui.require_disabled("inspector:primary", draw);
     CHECK(installed.empty());
     CHECK(launched.empty());
 }
 
-TEST_CASE("landing screen: ready built-in demo launches on Launch click and double-click") {
+TEST_CASE("landing screen: Launch and a row double-click each start the ready demo once") {
     HeadlessLandingUi ui;
     LandingScreen landing;
 
@@ -1044,32 +1025,23 @@ TEST_CASE("landing screen: ready built-in demo launches on Launch click and doub
     ctx.install_feature = [&](const std::string& feat) { installed.push_back(feat); };
 
     auto draw = [&] { landing.draw(ctx); };
-    // ImGui measures a new window before its first visible draw.
-    for (int i = 0; i < 2; ++i) ui.frame(draw);
-    // The demos are in the rail's Demos section.
-    {
-        float section[4] = {};
-        REQUIRE(landing.item_rect("section:demos", section));
-        ui.click_center(section, draw);
-    }
-
-    float row_rect[4] = {};
-    REQUIRE(landing.item_rect("demo:mnist", row_rect));
-    ui.click_center(row_rect, draw);
+    ui.press("section:demos", draw);
+    ui.press("demo:mnist", draw);
     CHECK(landing.selected_demo() == "mnist");
     CHECK(landing.inspector_requires_text().empty());
+    CHECK(launched.empty());
 
-    // Clicking Launch in Inspector triggers launch_demo("mnist").
-    float btn_rect[4] = {};
-    REQUIRE(landing.item_rect("inspector:primary", btn_rect));
-    ui.click_center(btn_rect, draw);
+    ui.press("inspector:primary", draw);
     CHECK(launched == std::vector<std::string>{"mnist"});
     CHECK(installed.empty());
 
-    // Double-clicking the demo row also triggers launch_demo("mnist").
+    // The demo row must distinguish a double-click that launches from a press that only selects.
     launched.clear();
+    float row_rect[4];
+    REQUIRE(landing.item_rect("demo:mnist", row_rect));
     ui.double_click_center(row_rect, draw);
     CHECK(launched == std::vector<std::string>{"mnist"});
+    CHECK(installed.empty());
 }
 
 TEST_CASE("installed demos: receipts determine launch eligibility and instrument search paths") {

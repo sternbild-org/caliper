@@ -12,15 +12,12 @@ TEST_CASE("Cancel closes the project form without a request to create a project"
     bool create = false;
     ctx.new_project = [&](const auto&, const auto&, auto*) { create = true; return true; };
     auto draw = [&] { screen.draw(ctx); };
-    ui.frame(draw);
-    ui.frame(draw);
+    ui.press("empty:new-project", draw);
     float button[4];
-    REQUIRE(screen.item_rect("empty:new-project", button));
-    ui.click_center(button, draw);
-    ui.frame(draw);
-    REQUIRE(screen.item_rect("new-project:cancel", button));
-    ui.click_center(button, draw);
-    ui.frame(draw);
+    REQUIRE(screen.item_rect("new-project:name", button));
+    ui.press("new-project:cancel", draw);
+    ui.frame(draw);   // The next draw omits the fields of a closed popup.
+    CHECK_FALSE(screen.item_rect("new-project", button));
     CHECK_FALSE(screen.item_rect("new-project:name", button));
     CHECK_FALSE(create);
 }
