@@ -2,8 +2,8 @@
 
 import argparse
 import json
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 from tools.boundaries import git_base
 from tools.registry.registry import load_registry

@@ -9,7 +9,8 @@ from contextlib import chdir, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.ci import check_reach, system_differences as systems
+from tools.ci import check_reach
+from tools.ci import system_differences as systems
 from tools.docs import bound_tables
 from tools.registry import registry
 
