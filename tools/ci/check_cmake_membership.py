@@ -1,8 +1,8 @@
 """Check native sources against CMake targets across all platform builds.
 
-Each configure job exports paths relative to the checkout. The final job checks
-their union. The script reads the CMake File API and tracked files only. It
-prints missing paths and fails on a missing source or an invalid reply.
+Each configure job requests the CMake codemodel and exports paths relative
+to the checkout. The final job checks their union against tracked files.
+It prints missing paths and fails on a missing source or an invalid reply.
 """
 import argparse
 import json
@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+CODEMODEL = "codemodel-v2"  # CMake File API v2 supplies target sources and compile groups.
 UNITS = {".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".cu"}
 HEADERS = {".h", ".hh", ".hpp", ".hxx", ".cuh", ".inc", ".inl"}
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*["<]([^">]+)[">]', re.MULTILINE)
@@ -21,7 +22,7 @@ def members(build):
     build = build.resolve()
     reply = build / ".cmake/api/v1/reply"
     index = json.loads(max(reply.glob("index-*.json")).read_text())
-    model = json.loads((reply / index["reply"]["codemodel-v2"]["jsonFile"]).read_text())
+    model = json.loads((reply / index["reply"][CODEMODEL]["jsonFile"]).read_text())
     source = Path(model["paths"]["source"])
     for config in model["configurations"]:
         for ref in config["targets"]:
@@ -65,9 +66,15 @@ def missing(roots, files, root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--query", type=Path, help="Request the codemodel before CMake configures this build.")
     action.add_argument("--build", type=Path, help="Print the paths of one configured build.")
     action.add_argument("--check", type=Path, nargs="+", help="Check the combined path lists.")
     args = parser.parse_args()
+    if args.query:
+        query = args.query / ".cmake/api/v1/query"
+        query.mkdir(parents=True, exist_ok=True)
+        (query / CODEMODEL).touch()
+        return
     if args.build:
         for file in sorted(set(members(args.build))):
             print(file.as_posix())

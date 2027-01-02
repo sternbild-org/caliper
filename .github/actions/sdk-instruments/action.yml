@@ -8,8 +8,8 @@ runs:
         # The default generator on Windows ignores the compiler launchers below.
         CMAKE_GENERATOR: Ninja
         # The SDK script passes no launcher options. CMake reads the launchers from the environment.
-        CMAKE_C_COMPILER_LAUNCHER: sccache
-        CMAKE_CXX_COMPILER_LAUNCHER: sccache
+        CMAKE_C_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
+        CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
         # check_reach.py reads the sources of each project from its compilation database.
         CMAKE_EXPORT_COMPILE_COMMANDS: 'ON'
       run: |

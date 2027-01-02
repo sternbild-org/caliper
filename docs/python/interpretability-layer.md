@@ -29,6 +29,8 @@ flowchart TB
 ```
 
 The service publishes example tensors from index records. Graphs and output comparisons publish their own tensors to the live catalog.
+The publishers, pending imports and hosted display share the names in `sdk/python/caliper/_publish.py`.
+Only `patch.grid` can wait for a patch sweep. A separate row or column import fails because no sweep publishes those tensors.
 
 ## Backends and Dictionaries
 
@@ -54,6 +56,8 @@ Caliper resolves feature summaries, promoted tokens, and ranked 33-token activat
 - **`LiveFeatureIndex`:** Runs with zero disk index. With `allow_online=True` and a `neuronpedia_id`, it can fetch Neuronpedia examples unless `CALIPER_AGENT_OFFLINE=1`. Offline or on unindexed transcoders, it scans recorded prompts with a bounded min-heap, zeros BOS positions, and ranks up to 16 top 33-token windows in memory.
 
 For each of up to 16 ranked windows, the service selects valid tokens at indices 4 through 28. It publishes the results in the five `live:examples.*` tensors for `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+
+The index writer in `sdk/python/caliper/interp/_index_build.py` declares the file names and the shared manifest keys. The reader also accepts the earlier key `features` for the latent count. Live and saved examples use the same window fields. Saved examples retain the document truncation flag. A text token can be valid even when the tokenizer has no single ID for it.
 
 ## Attribution Graphs and Publication
 

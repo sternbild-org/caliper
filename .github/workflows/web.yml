@@ -73,7 +73,7 @@ jobs:
       # remotes, so init-submodules.sh and its fallbacks are not needed here.
       # The WebAssembly build compiles only the pinned trees of these submodules and needs no commit history.
       - run: git submodule update --init --depth 1 third_party/imgui third_party/implot third_party/implot3d
-      - run: brew install ninja
+      - uses: ./.github/actions/macos-dependencies
       - id: pin
         run: echo "emscripten=$(cat web/wasm/emscripten-version.txt)" >> "$GITHUB_OUTPUT"
       # The emsdk checkout at the tag of the pinned release, with that release
@@ -263,7 +263,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - run: brew install ninja
+      - uses: ./.github/actions/macos-dependencies
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
@@ -282,9 +282,7 @@ jobs:
           # scikit-build-core docs (Environment Variables, builder.macos) derive the wheel platform tag from MACOSX_DEPLOYMENT_TARGET before the host OS version.
           MACOSX_DEPLOYMENT_TARGET: '14.0'
           # scikit-build-core passes CMAKE_ARGS to the configure.
-          CMAKE_ARGS: >-
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          CMAKE_ARGS: ${{ env.CMAKE_LAUNCHERS }}
         # PyPA build creates an sdist by default, and this job checks and uploads only the wheel.
         run: |
           python -m venv "$RUNNER_TEMP/py"

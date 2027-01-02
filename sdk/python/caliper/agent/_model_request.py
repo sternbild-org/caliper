@@ -31,6 +31,9 @@ _CONTEXT_REFUSAL = re.compile(r"request \((\d+) tokens\) exceeds the available c
 class NoTools(Exception):
     """The model server cannot call tools."""
 
+    MESSAGE = ("The model {model} cannot call tools, so it cannot drive Caliper. "
+               "Choose a model that supports tool calling.")
+
 
 @dataclass
 class ModelRequest:
@@ -64,8 +67,7 @@ class ModelRequest:
         self.sink.message(text)
 
     def say_no_tools(self, model_id: str) -> None:
-        text = (f"The model {model_id} cannot call tools, so it cannot drive Caliper. "
-                "Choose a model that supports tool calling.")
+        text = NoTools.MESSAGE.format(model=model_id)
         self.sink.status("no_tools", text, model=model_id)
         self.sink.message(text)
 

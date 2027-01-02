@@ -1116,7 +1116,7 @@
             "common": {"type": "string", "maxLength": 65536},
             "derive": {"type": "string", "maxLength": 65536},
             "draw": {"type": "string", "maxLength": 65536},
-            "ui": {"type": "string", "maxLength": 262144}
+            "ui": {"type": "string", "maxLength": 262144, "description": "The runtime also limits each UI script to 262144 UTF-8 bytes."}
           }
         }
       },
@@ -1275,7 +1275,7 @@
             "position": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$"},
             "string": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$"},
             "priority": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,31}$"},
-            "strings": {"type": "array", "maxItems": 4096, "items": {"type": "string", "maxLength": 64}},
+            "strings": {"type": "array", "maxItems": 4096, "items": {"type": "string", "maxLength": 64, "description": "The runtime also limits each label to 64 UTF-8 bytes."}},
             "strings_from": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
             "align": {"type": "string", "enum": ["placed", "left", "right", "center"]},
             "hover": {

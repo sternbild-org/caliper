@@ -64,6 +64,7 @@ from .caliper_api import CaliperApi, session_api_file
 from .keyguard import KeyStatus
 from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
 from ._agent_graph import build_agent
+from ._model_request import NoTools
 from .loop import TurnRunner
 from .prompt import WIDGET_SYSTEM_PROMPT
 from .provider import AgentError, Provider, Settings
@@ -254,8 +255,7 @@ class Agent:
             if not caps.tools:
                 # A model without tool calling cannot drive Caliper: no session
                 # is made, and the reason is one the pane can show.
-                raise RpcError(INVALID_PARAMS, f"The model {model} cannot call tools, so it cannot drive Caliper. "
-                                               "Choose a model that supports tool calling.",
+                raise RpcError(INVALID_PARAMS, NoTools.MESSAGE.format(model=model),
                                {"code": AGENT_NO_TOOLS, "model": model, "capability": "tools",
                                 "source": caps.sources.get("tools", "default"), "retryable": False})
             caliper_meta["model"] = caps.as_meta(model)

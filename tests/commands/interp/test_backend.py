@@ -222,6 +222,8 @@ def test_selected_feature_subset_activations_and_str_window_token_ids(monkeypatc
     expected_a = backend.tokenizer.encode("A", add_special_tokens=False)[0]
     expected_b = backend.tokenizer.encode("B", add_special_tokens=False)[0]
     assert win["token_ids"][center - 1 : center + 2] == [expected_a, expected_b, None]
+    assert win["valid"][center - 1 : center + 2] == [True, True, True]
+    assert not win["document_truncated"]
     assert win["positions"][center - 1 : center + 2] == [0, 1, 2]
 
     # 3. _tokenize_prompt accepts UserDict (HF BatchEncoding) & _tl_semantic_map gates mlp_in

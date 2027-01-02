@@ -57,6 +57,8 @@ Caliper App reads `hello_world.caliper.toml` before it loads any instrument code
 
 The `required` list acts as a gate. If the app cannot provide `caliper.ui.v1` or `caliper.log.v1`, it refuses to load the instrument. The `id` and `version` fields must match the arguments in `CALIPER_INSTRUMENT` byte for byte, or the loader rejects the instrument. After it opens the library, the loader also checks every service in the binary descriptor and refuses an unavailable service. [Manifest](manifest.md) gives the full schema.
 
+The manifest declares the name, summary and tag for Hello World. The example uses the name for both the window title and its dock hint. The check in `tests/commands/tools/test_manifest_examples.py` compares both uses and the three descriptor fields with the manifest.
+
 ## Macro
 
 One header and one class form the C++ surface. `#include <caliper/caliper.hpp>` includes the sugar layer (`Instrument`, `Host`, and `Frame`) and the pinned ImGui and ImPlot stack:

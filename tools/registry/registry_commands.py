@@ -385,6 +385,75 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
     return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
 
 
+def _check_blueprint_fields(defs: dict[str, Any], fragments: dict[str, Any]) -> list[str]:
+    """Compare command fields with the corresponding saved values, without command help."""
+    issues = []
+
+    def check(name: str, command: dict, *saved: dict) -> None:
+        expected = {k: v for k, v in command.items() if k != "description"}
+        if any(field != expected for field in saved):
+            issues.append(f"{BLUEPRINT_REL}: {name} differs from {SOURCE_REL} fragments.{name}")
+
+    # The pattern requires a leading letter. The command also gives explicit lengths.
+    identifier = fragments["id"]
+    check("id", identifier, {"minLength": 1, "maxLength": identifier["maxLength"], **defs["id"]})
+    if not identifier["pattern"].endswith(f"{{0,{identifier['maxLength'] - 1}}}$"):
+        issues.append(f"{SOURCE_REL}: fragments.id pattern disagrees with blueprint_max_id_chars")
+    check("binding", fragments["binding"], {"minLength": 1, **defs["binding"]})
+    for name in ("label", "range", "axis", "entity_path", "safe_integer"):
+        check(name, fragments[name], defs[name])
+
+    catalog = fragments["source"]["properties"]["catalog"]
+    check("source.catalog", catalog, {"minLength": 3, **defs["catalog_id"]})
+
+    def resolve(field: dict) -> dict:
+        if "$ref" in field:
+            return defs[field["$ref"].removeprefix("#/$defs/")]
+        return field
+
+    for name in ("transform", "panel"):
+        # One required constant names each variant.
+        variants = [resolve(v) for v in defs[name]["oneOf"]]
+        choices = [(k, v["properties"][k]["const"]) for v in variants
+                   for k in v["required"] if "const" in v["properties"][k]]
+        key = choices[0][0]
+        if sorted(choices) != sorted((key, value) for value in fragments[name]["properties"][key]["enum"]):
+            issues.append(f"{BLUEPRINT_REL}: {key} choices differ from {SOURCE_REL} fragments.{name}.{key}")
+    for fragment, record, key in (("transform", "transform_reduce", "fn"), ("transform", "transform_normalise", "mode"),
+                                  ("transform", "transform_surface", "pool"), ("control", "control", "kind")):
+        check(f"{fragment}.{key}", fragments[fragment]["properties"][key],
+              {"type": "string", **defs[record]["properties"][key]})
+
+    def camera(field: dict) -> dict:
+        """Return the fields of the camera that an option holds, or nothing."""
+        forms = [field, field.get("items", {}), *field.get("anyOf", ())]
+        return next((form["properties"] for form in forms if "elevation" in form.get("properties", {})), {})
+
+    # A scene panel has a starting camera and a list of named cameras.
+    scene = defs["panel_scene"]["properties"]["options"]["properties"]
+    saved = {name: camera(resolve(field)) for name, field in scene.items()}
+    cameras = {name: fields for name, fields in saved.items() if fields}
+    if len(cameras) != 2:
+        issues.append(f"{BLUEPRINT_REL}: panel_scene has {len(cameras)} options with a camera, expected 2")
+    for name in cameras:
+        command = camera(fragments["options"]["properties"][name])
+        check(f"options.{name}.target", command["target"], defs["vec3"],
+              *(resolve(fields["target"]) for fields in cameras.values()))
+        check(f"options.{name}.elevation", command["elevation"], *(fields["elevation"] for fields in cameras.values()))
+
+    # The command selects a tabs record by name. Only the edit admits null to clear a ratio.
+    split = defs["layout_split"]["properties"]
+    tabs = defs["layout_tabs"]["required"]
+    check("layout_node_kind", fragments["layout_node_kind"], {"type": "string", "enum": split["split"]["enum"] + tabs})
+    check("layout_ratio_edit", fragments["layout_ratio_edit"], {"anyOf": [split["ratio"], {"type": "null"}]})
+
+    check("program_identifier", fragments["program_identifier"], defs["program_input"]["properties"]["var"],
+          defs["program_one_pass"]["properties"]["entry"])
+    check("program_output.format", fragments["program_output"]["properties"]["format"],
+          {"type": "string", **defs["program_output"]["properties"]["format"]})
+    return issues
+
+
 def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
     """Check the saved format where command edits and complete records have different shapes."""
     schema = json.loads((root / BLUEPRINT_REL).read_text(encoding="utf-8"))
@@ -408,6 +477,14 @@ def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         table = defs["panel_table"]["properties"]["options"]["properties"]
         text = defs["panel_text"]["properties"]["options"]["properties"]
 
+        issues.extend(_check_blueprint_fields(defs, fragments))
+        limit("blueprint_max_safe_integer", defs["safe_integer"]["maximum"], -defs["safe_integer"]["minimum"])
+        limit("blueprint_max_id_chars", fragments["id"]["maxLength"])
+        cells = defs["layout_leaf"]["properties"]["min"]["items"]
+        limit("blueprint_leaf_min_cells", cells["maximum"])
+        nodes = fragments["layout"]["properties"]["nodes"]["items"]["properties"]
+        if f"from {cells['minimum']} to {cells['maximum']}." not in nodes["mins"]["description"]:
+            issues.append(f"{SOURCE_REL}: layout mins differ from {BLUEPRINT_REL} layout_leaf.min")
         limit("blueprint_max_sources", fields["source"]["maxItems"])
         limit("blueprint_max_panels", fields["panel"]["maxItems"])
         limit("blueprint_max_controls", fields["control"]["maxItems"])
@@ -436,6 +513,47 @@ def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
         if (steps != [window[0], {"$ref": "#/$defs/reference"}] or window[1:] != [fragments["reference"]]
                 or defs["transform_window"]["properties"]["steps"] != {"$ref": "#/$defs/steps_or_reference"}):
             issues.append(f"{BLUEPRINT_REL}: window steps differ from {SOURCE_REL} fragments.transform.steps")
+
+        piece = defs["piece"]["properties"]
+        resource = defs["piece_resource"]["properties"]
+        draw = defs["piece_draw"]["properties"]
+        render = defs["piece_draw_pass"]["properties"]
+        derive = defs["piece_derive"]["properties"]["passes"]["items"]["properties"]
+        limit("piece_max_imports", piece["imports"]["maxItems"])
+        limit("piece_max_depends", piece["depends"]["maxItems"])
+        limit("piece_keep_versions_max", resource["keep"]["maximum"])
+        limit("piece_max_draw_passes", draw["passes"]["maxItems"])
+        limit("piece_max_draw_buffers", draw["buffers"]["maxItems"], defs["piece_draw_writes"]["maxItems"])
+        limit("piece_max_targets", draw["targets"]["maxItems"], defs["piece_draw_reads"]["maxItems"])
+        limit("piece_max_vertices", render["vertices"]["maximum"])
+        limit("piece_max_pick_fields", draw["pick"]["properties"]["fields"]["maxItems"])
+        limit("piece_max_strings", draw["text"]["properties"]["strings"]["maxItems"])
+
+        # maxLength counts code points. The native reader also caps the encoded bytes.
+        for name, key, saved in (
+            ("piece_text_string", "piece_max_string_bytes", draw["text"]["properties"]["strings"]["items"]),
+            ("piece_ui_source", "piece_ui_source_max", piece["files"]["properties"]["ui"]),
+        ):
+            if {k: v for k, v in saved.items() if k != "description"} != fragments[name]:
+                issues.append(f"{BLUEPRINT_REL}: character count differs from {SOURCE_REL} fragments.{name}")
+            size = data["_limits"]["limit"][key]["value"]
+            if f" {size} UTF-8 bytes" not in saved["description"]:
+                issues.append(f"{BLUEPRINT_REL}: {name} must state {size} UTF-8 bytes from registry/limits.toml {key}")
+
+        # A literal here would bypass the generated pass list even if its current bound matched.
+        for name, field in (("piece_derive_writes", derive["writes"]), ("piece_draw_writes", render["writes"]),
+                            ("piece_draw_reads", render["reads"])):
+            if field != {"$ref": f"#/$defs/{name}"}:
+                issues.append(f"{BLUEPRINT_REL}: use {name} from {SOURCE_REL}")
+
+        names = {"piece.name": piece["name"], "piece_resource.id": resource["id"],
+                 "piece_param.name": defs["piece_param"]["properties"]["name"],
+                 "piece_pin.name": defs["program_instance"]["properties"]["piece"]["properties"]["name"]}
+        for name, saved in names.items():
+            fragment, field = name.split(".")
+            command = fragments[fragment]["properties"][field]
+            if saved != fragments["piece_name"] or saved != {k: v for k, v in command.items() if k != "description"}:
+                issues.append(f"{BLUEPRINT_REL}: {name} differs from {SOURCE_REL} fragments.piece_name")
     except (KeyError, IndexError, TypeError) as error:
         issues.append(f"{BLUEPRINT_REL}: missing or invalid field for {SOURCE_REL}: {error}")
     return issues

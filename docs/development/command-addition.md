@@ -8,6 +8,16 @@ The command table in `registry/commands.toml` has one `[[commands]]` row per reg
 
 Use `${limits.<entry>}` for a fixed blueprint limit in a command schema or its description. The registry check compares the corresponding bounds in `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` with `registry/limits.toml`. This check also covers records that differ in form, such as a layout edit and a saved layout.
 
+Use `$use` for each repeated field, such as `id`, `binding`, `axis`, `range` or `program_identifier`. The registry check compares these fragments with the saved definitions. The schema tests also compare the axis range and transform names with the native blueprint declarations.
+
+Use the `piece_name` fragment for the name of a piece, its pin, a parameter or a resource. The saved schema must refer to the generated lists for derive writes, draw writes and draw reads. Each draw pass can write each buffer once and read each target once. Thus the lists use the buffer and target limits.
+
+Use `layout_node_kind` and `layout_ratio_edit` for layout commands. An edit can request tabs or clear a ratio with null. The saved schema uses a separate tabs record and permits only numbers for a split ratio.
+
+Use `piece_text_string` and `piece_ui_source` for the character limits of labels and UI scripts. JSON Schema counts Unicode code points. The runtime also enforces `piece_max_string_bytes` and `piece_ui_source_max` in `registry/limits.toml`. A character can need more than one UTF-8 byte. The saved schema gives both limits for each field.
+
+Use the field defaults in `src/compute/programs/piece.h` for command help about omitted piece fields. The piece tests compare the help with the input, draw pass, manifest and pin declarations. The schema tests evaluate the byte counts for blueprints, panel arrays and manifests against the limits registry.
+
 MkDocs generates the OpenAPI document for [Caliper API](../agents/http-api.md#post-v0commandsname) from the same expanded schemas as the command layer.
 
 Follow these steps to add a minimal read or session command:

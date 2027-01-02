@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import _device
 from .._codes_gen import INTERPRET_BAD_REQUEST, INTERPRET_NOT_FEATURE
 from .._interpret_protocol import Refused
+from .._publish import TRACE_COUNTS, TRACE_EDGE_I, TRACE_NODE_I, TRACE_PANEL, TRACE_STRUCTURE
 from .._trace_defaults_gen import (
     TRACE_BATCH_SIZE,
     TRACE_DESIRED_LOGIT_PROB,
@@ -148,8 +149,7 @@ class Graph:
                                              dtype=torch.int32, device=device)
             edge_f[:len(edges)] = torch.tensor([[e["weight"], e["weight"] / largest if largest else 0]
                                               for e in edges], dtype=torch.float32, device=device)
-        tensors = dict(zip(("trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f"),
-                           (counts, node_i, node_f, edge_i, edge_f)))
+        tensors = dict(zip(TRACE_STRUCTURE, (counts, node_i, node_f, edge_i, edge_f), strict=True))
         return cls(nodes, edges, tokens, layers, completeness, omitted_influence, error_share,
                    feature_share, trace_id, tensors, logits=logits, settings=settings, _memory=memory)
 
@@ -386,8 +386,8 @@ class Graph:
 
     def _panel_tensors(self):
         """Prepare labels and traced probabilities on the structural tensors' device."""
-        device = self.tensors["trace.counts"].device
-        node_cap = int(self.tensors["trace.node_i"].shape[0])
+        device = self.tensors[TRACE_COUNTS].device
+        node_cap = int(self.tensors[TRACE_NODE_I].shape[0])
         labels = [token["text"] for token in self.tokens]
         labels.extend([""] * (TOKEN_CAP - len(labels)))
         labels.extend(node["id"] if node.get("label") is None else node["label"] for node in self.nodes)
@@ -401,19 +401,15 @@ class Graph:
         if logits:
             probs[:, :len(logits)] = torch.tensor(probabilities, dtype=torch.float32)
             tokens[:len(logits)] = torch.tensor([node["token_id"] for node in logits], dtype=torch.int32)
-        values = {
-            "trace.label_text": pack_labels(labels, TOKEN_CAP + node_cap),
-            "trace.probs": probs,
-            "trace.logit_tokens": tokens,
-            "trace.logit_label_text": pack_labels([node["label"] for node in logits], 10),
-        }
-        return {name: value.to(device) for name, value in values.items()}
+        values = (pack_labels(labels, TOKEN_CAP + node_cap), probs, tokens,
+                  pack_labels([node["label"] for node in logits], 10))
+        return {name: value.to(device) for name, value in zip(TRACE_PANEL, values, strict=True)}
 
     def publish(self):
         """Publish structural tensors and all graph and bar inputs on their existing device."""
         from ._publish import _publication_scope, _publish_many
         if self._memory is not None and hasattr(self._memory, "reserve"):
-            self._memory.reserve("graph panel publication", self.tensors["trace.node_i"].shape[0] * 1024 + 65536)
+            self._memory.reserve("graph panel publication", self.tensors[TRACE_NODE_I].shape[0] * 1024 + 65536)
         with _publication_scope():
             values = {**self.tensors, **self._panel_tensors()}
             _publish_many(values)
@@ -421,8 +417,8 @@ class Graph:
 
     def read(self, *, node_offset=0, node_limit=TRACE_NODE_LIMIT, edge_offset=0, edge_limit=TRACE_EDGE_LIMIT):
         """Return bounded JSON records, totals, and completeness summary."""
-        node_cap = int(self.tensors["trace.node_i"].shape[0])
-        edge_cap = int(self.tensors["trace.edge_i"].shape[0])
+        node_cap = int(self.tensors[TRACE_NODE_I].shape[0])
+        edge_cap = int(self.tensors[TRACE_EDGE_I].shape[0])
         bounded_integer(node_offset, "node_offset", 0, node_cap)
         bounded_integer(edge_offset, "edge_offset", 0, edge_cap)
         bounded_integer(node_limit, "node_limit", 0, 256)

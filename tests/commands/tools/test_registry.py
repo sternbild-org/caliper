@@ -188,21 +188,30 @@ class HelpersTest(unittest.TestCase):
         limits = data["_limits"]["limit"]
         # A separate value per limit exposes a literal or a reference to the wrong limit.
         keys = ("transforms", "history_steps", "title_chars", "description_chars", "sql_chars",
-                "text_chars", "columns", "scene_patterns", "layout_children", "y_bindings")
+                "text_chars", "columns", "scene_patterns", "layout_children", "y_bindings", "id_chars", "safe_integer")
         for index, key in enumerate(keys, start=1):
             limits["blueprint_max_" + key]["value"] = index
         fragments = registry.registry_commands.fragment_schemas(data)
         source = fragments["source"]["properties"]
         options = fragments["options"]["properties"]
         layout = fragments["layout"]["properties"]["nodes"]["items"]["properties"]
-        new = next(c for c in registry.registry_commands.build(data) if c.name == "blueprint.new")
-        fields = new.args["properties"]
+        commands = {c.name: c.args.get("properties", {}) for c in registry.registry_commands.build(data)}
+        fields = commands["blueprint.new"]
 
         def check(key, *values):
             for value in values:
                 self.assertEqual(value, limits["blueprint_max_" + key]["value"], key)
 
+        check("id_chars", fragments["id"]["maxLength"], fragments["preview_id"]["maxLength"],
+              fragments["acting_instrument"]["maxLength"],
+              fragments["bind"]["properties"]["rows"]["anyOf"][0]["maxLength"])
         check("transforms", source["transform"]["maxItems"])
+        transform = fragments["transform"]["properties"]
+        check("safe_integer", transform["step"]["maximum"], commands["page.snapshot"]["known_completed"]["maximum"])
+        for name in ("index", "start", "stop"):
+            self.assertEqual(transform[name]["anyOf"][0], fragments["safe_integer"])
+        for name in ("panel.data", "page.snapshot"):
+            self.assertEqual(commands[name]["cursor_step"]["anyOf"][0], fragments["safe_integer"])
         check("history_steps", source["history"]["maximum"],
               fragments["transform"]["properties"]["steps"]["anyOf"][0]["maximum"])
         check("title_chars", source["catalog"]["maxLength"], fields["title"]["maxLength"],
@@ -214,6 +223,64 @@ class HelpersTest(unittest.TestCase):
         check("scene_patterns", options["include"]["maxItems"], options["exclude"]["maxItems"])
         check("layout_children", layout["children"]["maxItems"])
         check("y_bindings", fragments["bind"]["properties"]["y"]["anyOf"][1]["maxItems"])
+
+    def test_repeated_blueprint_fields_follow_their_command_fragments(self):
+        data = registry.load_registry(HERE.parent, "commands")
+        for key in ("binding", "axis", "range", "program_identifier"):
+            data["fragments"][key] = '{"type": "string", "pattern": "^' + key + '$"}'
+        fragments = registry.registry_commands.fragment_schemas(data)
+        bind = fragments["bind"]
+        self.assertEqual(bind["additionalProperties"]["anyOf"][0], fragments["binding"])
+        for name in ("x", "y", "z", "color", "size", "positions", "values", "value"):
+            self.assertEqual(bind["properties"][name]["anyOf"][0], fragments["binding"], name)
+        axis = fragments["transform"]["properties"]["axis"]["anyOf"]
+        self.assertEqual(axis[0], fragments["axis"])
+        self.assertEqual(axis[1]["items"], fragments["axis"])
+        for name in ("x_range", "y_range", "range"):
+            self.assertEqual(fragments["options"]["properties"][name]["anyOf"][0], fragments["range"], name)
+        for fragment, field in (("program_input", "var"), ("program", "entry")):
+            command = fragments[fragment]["properties"][field]
+            self.assertEqual(command["pattern"], fragments["program_identifier"]["pattern"])
+
+    def test_edit_and_piece_fields_use_their_own_fragments(self):
+        data = registry.load_registry(HERE.parent, "commands")
+        for name in ("layout_placement", "layout_node_kind", "layout_ratio_edit", "piece_text_string", "piece_ui_source"):
+            data["fragments"][name] = '{"type": "string", "enum": ["' + name + '"]}'
+        commands = {c.name: c.args.get("properties", {}) for c in registry.registry_commands.build(data)}
+        for name in ("panel.create", "control.create"):
+            self.assertEqual(commands[name]["place"]["properties"]["where"]["enum"], ["layout_placement"])
+        self.assertEqual(commands["layout.place"]["where"]["enum"], ["layout_placement"])
+        fragments = registry.registry_commands.fragment_schemas(data)
+        nodes = fragments["layout"]["properties"]["nodes"]["items"]["properties"]
+        self.assertEqual(nodes["split"]["enum"], ["layout_node_kind"])
+        self.assertEqual(nodes["ratio"]["enum"], ["layout_ratio_edit"])
+        piece = fragments["piece"]["properties"]
+        labels = piece["draw"]["properties"]["text"]["properties"]["strings"]["items"]
+        self.assertEqual(labels["enum"], ["piece_text_string"])
+        self.assertEqual(piece["files"]["properties"]["ui"]["enum"], ["piece_ui_source"])
+
+    def test_piece_command_bounds_follow_the_registered_limits(self):
+        data = registry.load_registry(HERE.parent, "commands")
+        limits = data["_limits"]["limit"]
+        keys = ("imports", "depends", "draw_passes", "draw_buffers", "targets", "vertices",
+                "pick_fields", "strings", "buffer_strings")
+        for index, key in enumerate(keys, start=1):
+            limits["piece_max_" + key]["value"] += index
+        limits["piece_keep_versions_max"]["value"] += 1
+        fields = registry.registry_commands.fragment_schemas(data)["piece"]["properties"]
+        draw = fields["draw"]["properties"]
+        render = draw["passes"]["items"]["properties"]
+        text = draw["text"]["properties"]
+        keep = fields["resources"]["items"]["properties"]["keep"]
+        self.assertEqual(keep["maximum"], limits["piece_keep_versions_max"]["value"])
+        for key, field in (("imports", fields["imports"]), ("depends", fields["depends"]),
+                           ("draw_passes", draw["passes"]), ("draw_buffers", draw["buffers"]),
+                           ("draw_buffers", render["writes"]), ("targets", draw["targets"]),
+                           ("targets", render["reads"]), ("pick_fields", draw["pick"]["properties"]["fields"]),
+                           ("strings", text["strings"])):
+            self.assertEqual(field["maxItems"], limits["piece_max_" + key]["value"], key)
+        self.assertEqual(render["vertices"]["maximum"], limits["piece_max_vertices"]["value"])
+        self.assertIn(str(limits["piece_max_buffer_strings"]["value"]), text["strings_from"]["description"])
 
     def test_piece_texture_help_gives_the_texture_limit(self):
         limits = registry.load_registry(HERE.parent, "limits")["limit"]

@@ -122,6 +122,7 @@ PARENT_POLL_S = 0.5
 PARENT_GONE_EXIT = 1
 NONE = object()
 """What ``value`` returns for a parameter that the runner gives no value."""
+PARAMETER_WARNING = "caliper: the managed run's value of parameter {name!r} does not apply: {reason}"
 KEEP_DIR = "kept"
 """The folder of the kept checkpoints in the run folder."""
 KEEP_MAX = 32
@@ -625,8 +626,8 @@ def _set(p, v) -> None:
     try:
         p.set(v)
     except ValueError as e:
-        warnings.warn(f"caliper: the managed run's value of parameter {p.name!r} does not apply: "
-                      f"{e}", RuntimeWarning, stacklevel=3)
+        # Attribute the warning to restore_checkpoint, above _load and _set.
+        warnings.warn(PARAMETER_WARNING.format(name=p.name, reason=e), RuntimeWarning, stacklevel=3)
 
 
 _key = None

@@ -22,8 +22,9 @@ runs:
     - uses: ./.github/actions/native-sources
       with:
         mode: restore
-    - shell: bash
-      run: brew install ninja uv
+    - uses: ./.github/actions/macos-dependencies
+      with:
+        python: 'true'
     - uses: ./.github/actions/emscripten
     - id: sccache
       uses: ./.github/actions/compiler-cache
@@ -43,13 +44,11 @@ runs:
       shell: bash
       # CMake reads the launchers from the environment. The isolated wheel build reads CMAKE_ARGS.
       env:
-        CMAKE_C_COMPILER_LAUNCHER: sccache
-        CMAKE_CXX_COMPILER_LAUNCHER: sccache
-        CMAKE_OBJC_COMPILER_LAUNCHER: sccache
-        CMAKE_OBJCXX_COMPILER_LAUNCHER: sccache
-        CMAKE_ARGS: >-
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+        CMAKE_C_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
+        CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
+        CMAKE_OBJC_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
+        CMAKE_OBJCXX_COMPILER_LAUNCHER: ${{ env.COMPILER_LAUNCHER }}
+        CMAKE_ARGS: ${{ env.CMAKE_LAUNCHERS }}
       run: >-
         python3 tools/package/package_macos.py
         --out-dir "$PACKAGE_DIR" --work-dir "$RUNNER_TEMP/pkg-build"
