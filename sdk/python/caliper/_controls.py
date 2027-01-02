@@ -125,6 +125,8 @@ __all__ = [
     "intervention_key",
 ]
 
+INTERPRET_STOPPED_MESSAGE = "The interpretation run stopped."
+
 _DEFAULT_WATCH_PACE = 0.0  # Zero skips the checkpoint hold when the caller requests no delay.
 
 ACTION_WAIT_S = 600.0                  # CALIPER_NET_ACTION_WAIT_MS
@@ -781,7 +783,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         timer = None
         with self.lock:
             if getattr(self.interpretation_service, "failure", None) is not None:
-                return error(INTERPRET_STOPPED, "The interpretation run stopped.")
+                return error(INTERPRET_STOPPED, INTERPRET_STOPPED_MESSAGE)
             if self.state == RUN_FINISHED:
                 from ._managed import CHECKPOINT, STOP
                 if op != w.OP_RUN or name not in (CHECKPOINT, STOP):
