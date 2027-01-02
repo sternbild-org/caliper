@@ -88,10 +88,15 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, tomllib
+          from tools.package.package_platform import WHEEL_VIEWER
 
           with open("pyproject.toml", "rb") as project:
-              defines = tomllib.load(project)["tool"]["scikit-build"]["cmake"]["define"]
+              wheel = tomllib.load(project)["tool"]["scikit-build"]
+          defines = wheel["cmake"]["define"]
+          # The viewer is an executable. The sender has its own build step.
+          modules = [t for t in wheel["build"]["targets"] if t not in (WHEEL_VIEWER, "_netio")]
           with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("MACOS_WHEEL_EXTENSIONS=" + " ".join(modules), file=env)
               print("WHEEL_BUILD_PYTHON=" + defines["CALIPER_BUILD_PYTHON"], file=env)
               print("WHEEL_WITH_TORCH=" + defines["CALIPER_WITH_TORCH"], file=env)
               print("WHEEL_BUILD_TESTS=" + defines["BUILD_TESTS"], file=env)
@@ -220,10 +225,10 @@ jobs:
         run: |
           "$ACCEPTANCE_PYTHON" tools/package/build_netio.py
           PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
-      # Build the Python extension modules (_producer, _native and _live) in a second folder with
+      # Build the other Python extension modules in a second folder with
       # the wheel's Torch setting to keep LibTorch separate from Python's own Torch. That folder
       # reuses the WGSL compiler library from cmake-build-release, keeps CALIPER_WITH_BUILDER=ON for
-      # the producer sandbox, and copies all three extensions into sdk/python/caliper beside caliper._netio.
+      # the producer sandbox, and copies the extensions into sdk/python/caliper beside caliper._netio.
       # _native and _live allow test_import.py, test_live_run.py (CPU tests) and test_routing.py
       # to run in CI alongside the GPU programs acceptance tests.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.netio.outcome == 'success' }}
@@ -238,8 +243,9 @@ jobs:
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache \
             -DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a" \
             -DCALIPER_BUILD_PYTHON="$WHEEL_BUILD_PYTHON" -DPython_EXECUTABLE="$ACCEPTANCE_PYTHON"
-          cmake --build cmake-build-python --target _producer _native _live
-          for mod in _producer _native _live; do
+          read -r -a modules <<< "$MACOS_WHEEL_EXTENSIONS"
+          cmake --build cmake-build-python --target "${modules[@]}"
+          for mod in "${modules[@]}"; do
             built=$(find cmake-build-python/sdk/python -maxdepth 2 -name "${mod}*.so" | head -n 1)
             if [ -z "$built" ]; then
               echo "::error::The build made no caliper.${mod} module"
@@ -247,7 +253,12 @@ jobs:
             fi
             cp "$built" sdk/python/caliper/
           done
-          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
+          PYTHONPATH=sdk/python "$ACCEPTANCE_PYTHON" - <<'PY'
+          import importlib, os
+          for module in os.environ["MACOS_WHEEL_EXTENSIONS"].split():
+              importlib.import_module("caliper." + module)
+          print("Python modules ready")
+          PY
       # The Python modules add the last objects of this archive. The job macos-long does not build them. Thus
       # only this job saves the archive.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.

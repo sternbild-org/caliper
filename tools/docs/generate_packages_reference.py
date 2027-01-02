@@ -30,9 +30,10 @@ import subprocess
 import sys
 import tomllib
 
-# A direct script call needs the checkout root to import the shared Markdown formatter.
+# A direct script call needs the checkout root to import the package and registry tools.
 if str(pathlib.Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tools.package.package_platform import WHEEL_VIEWER, linux_wheel_targets  # noqa: E402
 from tools.registry.registry_markdown import md_cell, md_code  # noqa: E402
 
 PYPROJECT_REL = "pyproject.toml"
@@ -381,8 +382,19 @@ def parse_pyproject(root: pathlib.Path) -> tuple[dict, list[str]]:
                 else:
                     parsed_build.append((pkg, spec))
 
+    try:
+        build = data["tool"]["scikit-build"]
+        wheels = {"Linux": linux_wheel_targets(build), "macOS": build["build"]["targets"]}
+        for system, targets in wheels.items():
+            if not isinstance(targets, list) or not targets or not all(isinstance(t, str) and t for t in targets):
+                problems.append(f"{PYPROJECT_REL}: invalid {system} wheel build.targets")
+    except (AttributeError, KeyError, TypeError, ValueError, re.error) as exc:
+        problems.append(f"{PYPROJECT_REL}: cannot read the wheel build.targets: {exc}")
+        wheels = {}
+
     return {
         "name": str(name or "").strip(),
+        "wheels": wheels,
         "version": str(version or "").strip(),
         "requires_python": str(requires_python or "").strip(),
         "build_requires": parsed_build,
@@ -941,6 +953,14 @@ def _ordered_extras(extras: dict[str, list[tuple[str, str]]]) -> list[str]:
     return ordered
 
 
+def _wheel_sentence(system: str, names: list[str]) -> str:
+    if len(names) < 3:
+        members = " and ".join(names)
+    else:
+        members = ", ".join(names[:-1]) + ", and " + names[-1]
+    return f"The {system} wheel includes {members}."
+
+
 def render_markdown(parsed: dict) -> str:
     py = parsed["python"]
     submodules = parsed["submodules"]
@@ -959,10 +979,14 @@ def render_markdown(parsed: dict) -> str:
     scripts_entries = ", ".join(
         "%s (%s)" % (md_code(cmd), md_code(target)) for cmd, target in sorted(py["scripts"].items())
     )
-    py_interfaces = (
-        "Linux (`caliper._netio`, `caliper._live`, `caliper._producer`), "
-        "macOS (`caliper._native`, `caliper._live`, `caliper._netio`, `caliper._producer`, `caliper-viewer`)"
-    )
+    interfaces = []
+    wheel_sentences = []
+    for system, targets in py["wheels"].items():
+        names = [t if t == WHEEL_VIEWER else f"{py_name}.{t}" for t in targets]
+        interfaces.append(f"{system} ({', '.join(map(md_code, names))})")
+        members = [md_code(f"{py_name}/bin/{n}" if n == WHEEL_VIEWER else n) for n in names]
+        wheel_sentences.append(_wheel_sentence(system, members))
+    py_interfaces = ", ".join(interfaces)
     if scripts_entries:
         scripts_sentence = (
             "The `[project.scripts]` table exposes %s, which runs with the `%s[agent]` extra."
@@ -991,8 +1015,7 @@ def render_markdown(parsed: dict) -> str:
         "",
         "The **`caliper` Python Package** (%s %s, Python %s) ships `caliper`, `caliper.agent`, `caliper.examples`, and `caliper.interp` from `pyproject.toml`."
         % (md_code(py_name), md_code(py_ver), md_code(py_req)),
-        "The Linux wheel includes `caliper._netio`, `caliper._live`, and `caliper._producer`.",
-        "The macOS wheel includes `caliper._native`, `caliper._live`, `caliper._netio`, `caliper._producer`, and `caliper/bin/caliper-viewer`.",
+        *wheel_sentences,
         "Both wheels include the Python modules, the MNIST example, the Caliper JS bundles, and the agent's JSON data files.",
         "Both wheels include the WebAssembly views when those files are present at build time.",
         scripts_sentence,
