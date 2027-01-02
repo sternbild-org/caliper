@@ -516,7 +516,9 @@ The archives `tsan-blueprint` of an older job have no reader.
 
 **Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 40 GB of caches (the cache limit of the repository settings on 28 December 2026). GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
-Each new commit adds a separate archive for each configuration. The GitHub Actions cache inventory of 29 December 2026 at 06:12 UTC showed 75 replaced compiler archives in ten groups. The last access times showed no use of these archives after their replacement.
+Each save for a new commit adds a separate archive. The GitHub Actions cache inventory of 29 December 2026 at 06:12 UTC showed 75 replaced compiler archives in ten groups. The last access times showed no use of these archives after their replacement.
+
+Only the `replaced-compiler-archives` job in `.github/workflows/build.yml` has write access to Actions because GitHub requires this permission for cache deletion. The job runs only on a push to the default branch of `sternbild-org/caliper`. It waits for all Build jobs that save compiler archives, even if a test fails after a save. A canceled run deletes nothing. No check depends on this job.
 
 `tools/ci/replaced_compiler_archives.py` groups the compiler archives of the default branch by `sccache` version, operating system, architecture and configuration. GitHub lists an archive only after the save ends. A restore by prefix selects the newest archive by creation time. Thus the script deletes only older archives by ID and keeps all archives with the newest creation time. After deletion, a rerun of an older commit restores the newest archive of its group.
 
