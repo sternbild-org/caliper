@@ -155,9 +155,9 @@ TEST_CASE_FIXTURE(SessionRows, "A double-click replaces a pending attach and lea
     ListedStream first(data, "one"), next(data, "two");
     const auto paint = [&] { draw(); };
     landing.show_section(LandingScreen::Section::projects);
-    ui.frame(paint);
-    ui.click_center(rect("section:sessions").data(), paint);
+    ui.press("section:sessions", paint);
     REQUIRE(list.sessions().size() == 2);
+    // Only a row double-click can replace the pending row while Attach and Enter mean Cancel.
     ui.double_click_center(rect("session-row:one").data(), paint);
     REQUIRE((attached == std::vector{first.link}));
     ui.double_click_center(rect("session-row:two").data(), paint);
@@ -166,9 +166,9 @@ TEST_CASE_FIXTURE(SessionRows, "A double-click replaces a pending attach and lea
     // Only a row request replaces Attach with Cancel. A link request leaves Attach in the draw.
     float button[4];
     CHECK_FALSE(landing.item_rect("session:attach", button));
-    ui.click_center(rect("session:cancel").data(), paint);
+    ui.press("session:cancel", paint);
     CHECK(cancelled == 1);
-    ui.frame(paint);
+    ui.frame(paint);   // The footer chooses its action before it handles Cancel.
     CHECK(landing.item_rect("session:attach", button));
 }
 
@@ -199,20 +199,18 @@ TEST_CASE("Landing dispatches the selected local session before the link once in
         calls.push_back("link");
     };
     const auto draw = [&] { landing.draw(ctx); };
-    ui.frame(draw);
-    caliper_ui::ControlPress press;
-    press.offer("session:link");
-    ui.frame(draw);
-    REQUIRE(press.finish());
+    ui.press("session:link", draw);
     ui.type(link.c_str(), draw);
 
-    // Give Enter to the row and leave the text in the inactive field.
+    // The only local row is already selected. Leave the field without a submit.
+    ui.press("section:sessions", draw);
     float row[4];
     REQUIRE(landing.item_rect("session-row:local", row));
-    ui.click_center(row, draw);
     REQUIRE_FALSE(ImGui::IsAnyItemActive());
     REQUIRE(calls.empty());
 
+    // Both requests must reach the same draw, before either callback runs.
+    caliper_ui::ControlPress press;
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
     press.offer("session:attach-link");
     ui.frame(draw);
