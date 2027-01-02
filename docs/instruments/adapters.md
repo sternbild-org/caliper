@@ -42,7 +42,7 @@ The adapter includes `caliper/adapters/detail/queue.hpp` for producer-stream loo
 
 ### Linux CUDA Tensors
 
-On Linux, a CUDA tensor maps to `CALIPER_DEV_CUDA` with `data` set to the device pointer. With paired CUDA interop, the Vulkan renderer uses only the direct CUDA kernel path (`direct-cmap` and `direct-blit`) and has no shared-buffer transfer path.
+On Linux, a CUDA tensor maps to `CALIPER_DEV_CUDA` with `data` set to the device pointer. With paired CUDA interop, `update_texture` uses only the direct CUDA kernel path (`direct-cmap` and `direct-blit`). `update_texture_from_alloc` draws from an imported allocation (`compute-imported` and `blit-imported`).
 
 ### `synced_to_tensor` Cost
 

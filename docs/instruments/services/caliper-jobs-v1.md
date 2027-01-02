@@ -54,7 +54,7 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **Finished workers.** In the app process, Caliper App joins a finished worker thread on the next `submit` or the next frame. In an instrument process (macOS and Linux with Vulkan), the instrument host joins a finished worker thread on the next `submit` or at shutdown. Thus a long session of short jobs does not accumulate threads.
 
-A finished job stays in the job list until you clear it. While the strip is open, the right end shows `N finished` and `clear finished`. The `+N more` button appears only when active and failed entries exceed the strip width. That button opens the full list, which also shows finished jobs.
+A finished job stays in the job list until you clear it. When Caliper App closes an in-process instrument, for example at Home, it also removes the jobs of that instrument from the list. The tray still keeps each failed job. While the strip is open, the right end shows `N finished` and `clear finished`. The `+N more` button appears only when active and failed entries exceed the strip width. That button opens the full list, which also shows finished jobs.
 
 **Ids.** `submit` returns a job id. Zero indicates a failure before allocation. A job that the scheduler refuses after allocation can still have a nonzero id. For an unknown id, `is_running` returns `false` and `progress_of` returns `0`. A finished job can retain its last progress value.
 

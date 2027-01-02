@@ -4,7 +4,7 @@ kind: procedure
 
 # Core Frame Loop
 
-An embedding program drives the Caliper C++ view part with five ordered C calls from its own event loop. The view part leaves the event loop and OS events to the embedding program. In window mode, a frame can wait for a Vulkan swapchain image, a Metal drawable, or earlier GPU work. In offscreen mode, Metal and Linux Vulkan with CUDA wait for GPU completion before `caliper_core_frame()` returns. For the C++17 wrapper (`caliper::embed::Core`), see [Window and Offscreen Views](embed-views.md) and [Embed Component Calls](embed-calls.md).
+An embedding program drives the Caliper C++ view part with five ordered C calls from its own event loop. The view part leaves the event loop and OS events to the embedding program. In window mode, a frame can wait for a Vulkan swapchain image, a Metal drawable, or earlier GPU work. In offscreen mode, Metal and Vulkan wait for GPU completion before `caliper_core_frame()` returns. For the C++17 wrapper (`caliper::embed::Core`), see [Window and Offscreen Views](embed-views.md) and [Embed Component Calls](embed-calls.md).
 
 ```mermaid
 sequenceDiagram

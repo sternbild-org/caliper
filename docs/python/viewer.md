@@ -115,7 +115,7 @@ The hover value of a heatmap comes from the shared slot. As a result, it can com
 
 ### Scene Windows
 
-A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and Caliper Viewer on a stream, never through a shared-memory session. The viewer announces the `scenes` capability of [Caliper Net 3.2](../reference/wire-protocol-3-2.md), so the script lists its scenes and sends their messages. The scene window draws supported geometry batches, images, camera frustums, entity transforms, and class colors on the GPU with an orbit or planar camera. The camera frames the scene once, when the scene first has bounds.
+A scene of `caliper.scene` ([Scene Calls](scene-calls.md)) reaches the app and Caliper Viewer on a stream, never through a shared-memory session. The viewer announces the `scenes` capability of [Caliper Net 3.2](../reference/wire-protocol-3-2.md), so the script lists its scenes and sends their messages. The scene window draws supported geometry batches, images, camera frustums, entity transforms, and class colors on the GPU with an orbit or planar camera. The camera frames the scene when the scene first has bounds. It frames the scene again when the scene grows past that frame or the picture changes shape, until you move the camera.
 
 <!-- by hand: The scene handlers in live_views_scene.cpp and ui_scene_host.cpp use camera_input.h and camera_drag.h to interpret keys and pointer gestures. -->
 | Input | Effect |
