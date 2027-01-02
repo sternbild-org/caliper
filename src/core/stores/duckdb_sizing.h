@@ -120,7 +120,7 @@ inline DuckDBLimits duckdb_limits_for(const char* store,
                          store, t, static_cast<long long>(lim.threads));
     }
     if (const char* m = env_first(memory_env, caliper_env::kDuckdbMemoryLimit))
-        lim.memory_limit = m;   // validated by DuckDB in duckdb_apply_limits
+        lim.memory_limit = m;   // validated by DuckDB in duckdb_apply_resolved_limits
     return lim;
 }
 
