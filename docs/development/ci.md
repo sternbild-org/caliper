@@ -504,7 +504,7 @@ The repository keeps one archive name for each set of objects. Each native job s
 | `linux-asan`, `linux-tsan` | The job with this name | The job with this name |
 | `wheel` | `wheel` | `wheel` |
 
-The archives `tsan-blueprint` of an older job have no reader. A restore takes only the newest archive of a name. Thus the older archives of each name also have no reader, except for a new run of an old commit. At the limit, GitHub removes the entries with the oldest use first, thus these entries go first.
+The archives `tsan-blueprint` of an older job have no reader.
 
 **Docs packages.** `.github/workflows/docs.yml` and `.github/workflows/pages.yml` use the `pip-cache` action with the documentation extra, Python version, platform and `pyproject.toml` hash. When the pinned docs packages do not change, the install step reads them from the cache.
 
@@ -515,6 +515,14 @@ The archives `tsan-blueprint` of an older job have no reader. A restore takes on
 **Cost in the merge queue.** On a miss, the producer packs and uploads the objects after its last compile. Later tests in that job wait for the transfer. The debug measurement above gives an estimate of one set of objects before compression. The local cache limit includes space for restored objects. To measure the cost, compare the full duration of the same job and its pack and upload times across runs.
 
 **Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 40 GB of caches (the cache limit of the repository settings on 28 December 2026). GitHub evicts the entries with the oldest use when the caches exceed this limit.
+
+Each save for a new commit adds a separate archive. The GitHub Actions cache inventory of 29 December 2026 at 06:12 UTC showed 75 replaced compiler archives in ten groups. The last access times showed no use of these archives after their replacement.
+
+Only the `replaced-compiler-archives` job in `.github/workflows/build.yml` has write access to Actions because GitHub requires this permission for cache deletion. The job runs only on a push to the default branch of `sternbild-org/caliper`. It waits for all Build jobs that save compiler archives, even if a test fails after a save. A canceled run deletes nothing. No check depends on this job.
+
+`tools/ci/replaced_compiler_archives.py` groups the compiler archives of the default branch by `sccache` version, operating system, architecture and configuration. GitHub lists an archive only after the save ends. A restore by prefix selects the newest archive by creation time. Thus the script deletes only older archives by ID and keeps all archives with the newest creation time. After deletion, a rerun of an older commit restores the newest archive of its group.
+
+For a Build group, the newest archive must come from this push or a later commit on the default branch. The script compares the push commit with the branch to identify later commits. Without such a save, the group stays intact. The sanitizer jobs and the `wheel` job save independently. For those groups, the script uses the newest complete archive in the list.
 
 **Cache invalidation causes:**
 

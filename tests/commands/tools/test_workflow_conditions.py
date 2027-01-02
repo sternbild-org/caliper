@@ -52,6 +52,47 @@ class WorkflowConditionsTest(unittest.TestCase):
         self.assertEqual(silent_skips(jobs), [])
 
 
+class CompilerArchiveJobTest(unittest.TestCase):
+    job = "replaced-compiler-archives"
+
+    def test_only_the_cleanup_job_can_delete_archives(self):
+        writers = []
+        for path in sorted(WORKFLOWS.glob("*.y*ml")):
+            workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+            for name, scope in [("", workflow), *workflow["jobs"].items()]:
+                permissions = scope.get("permissions", {})
+                if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("actions") == "write"):
+                    writers.append((path.name, name, permissions))
+        self.assertEqual(writers, [("build.yml", self.job, {"contents": "read", "actions": "write"})])
+
+    def test_cleanup_requires_an_uncancelled_default_branch_push_to_this_repository(self):
+        build = yaml.load((WORKFLOWS / "build.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        self.assertEqual(build["permissions"], {"contents": "read"})
+        job = build["jobs"][self.job]
+        self.assertEqual(job["if"], "${{ !cancelled() && github.event_name == 'push' && "
+                                    "github.repository == 'sternbild-org/caliper' && "
+                                    "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}")
+        checkout, cleanup = job["steps"]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"], {"ref": "${{ github.sha }}", "persist-credentials": "false"})
+        self.assertNotIn("env", job)
+        self.assertNotIn("env", checkout)
+        self.assertEqual(cleanup["env"], {"GH_TOKEN": "${{ github.token }}"})
+        self.assertEqual(cleanup["run"], "python3 tools/ci/replaced_compiler_archives.py")
+
+    def test_cleanup_follows_the_build_writers_and_decides_no_check(self):
+        jobs = yaml.load((WORKFLOWS / "build.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+        # The package action saves only for the archive build. The disk image job reads the same archive.
+        writers = {name for name, job in jobs.items() for step in job.get("steps", [])
+                   if step.get("uses") == "./.github/actions/save-compiler-cache"
+                   or (step.get("uses") == "./.github/actions/package-macos"
+                       and step.get("with", {}).get("disk-image") == "false")}
+        self.assertEqual(set(jobs[self.job]["needs"]), writers)
+        self.assertNotIn(self.job, REQUIRED[".github/workflows/build.yml"])
+        for job in jobs.values():
+            self.assertNotIn(self.job, job.get("needs", []))
+
+
 class ReportUploadTest(unittest.TestCase):
     """Only uploads that supply a required check, a package or the site can fail a check."""
 
