@@ -11,6 +11,7 @@ on:
             'cmake/Dependencies.cmake', 'sdk/js/package.json', 'web/docs-embed/**',
             'web/wasm/emscripten-version.txt', 'registry/**',
             'tools/registry/registry.py', 'tools/registry/registry_examples.py', 'tools/registry/registry_offerings.py', 'tools/registry/registry_demos.py',
+            'tools/registry/registry_commands.py', 'tools/registry/registry_openapi.py',
             'tools/docs/generate_examples_docs.py', 'tools/docs/generate_packages_reference.py',
             '.github/actions/docs-build/**', '.github/actions/site-build/**', '.github/actions/pip-cache/**',
             '.github/workflows/pages.yml']
