@@ -33,6 +33,8 @@ The saved instruments of a project are the tabs of its workspace ([Project Tabs]
 
 An original is a bundled instrument, such as a demo's part. An original permits both copy actions, and its tab menu has no **Rename** or **Remove**. The tooltip of its tab says "Original. Make a copy to rename or remove it."
 
+On Home, the status of a saved instrument includes **Original** for a bundled instrument and **unsaved** for changes that you did not save.
+
 In Build mode, **Save** on an original offers **Save as Copy**. Enter an unused ID to save the current edits and open the copy. Home keeps the draft open. If you replace the modified original or quit the app, the save prompt offers **Save as Copy**.
 
 ## Session Recovery
@@ -46,8 +48,6 @@ In Build mode, use **Undo** and **Redo** to move through the recovered edits. Fo
 If you quit with **Don’t Save**, the instrument file keeps its saved contents. The session keeps your edits for the next time you open the workspace. After a crash, Caliper uses the last complete checkpoint. [Workspace Session Folder](../reference/folders-and-environment.md#workspace-session-folder)
 
 ## Project Tabs
-
-On Home, the status of a saved instrument includes **Original** for a bundled instrument and **unsaved** for changes that you did not save.
 
 The tabs in the top bar are the saved instruments of the project, in the order of the workspace. For a demo, the default instrument comes first. The other parts follow in the order of the demo. Saved copies follow the demo parts. The tab of the current instrument has a teal overline, a teal-tinted surface, and a parchment label. A tab shows a dot when its instrument has unsaved changes. When the tabs do not fit, the strip scrolls.
 
