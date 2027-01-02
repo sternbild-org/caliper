@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-TEST_CASE("The recent run preview reopens the workspace once per click") {
+TEST_CASE("The recent run preview reopens the workspace once per press") {
     HeadlessLandingUi ui;
     LandingScreen screen;
     LandingScreen::RunPreview run;
@@ -16,12 +16,10 @@ TEST_CASE("The recent run preview reopens the workspace once per click") {
     int reopened = 0;
     ctx.reopen_run_workspace = [&] { ++reopened; };
     auto draw = [&] { screen.draw(ctx); };
-    ui.frame(draw);
-    ui.frame(draw);
-    float button[4];
-    REQUIRE(screen.item_rect("home:reopen-run", button));
+    ui.frame(draw);   // The preview alone must not request a workspace.
     CHECK(reopened == 0);
-    ui.click_center(button, draw);
-    ui.frame(draw);
+    ui.press("home:reopen-run", draw);
+    REQUIRE(reopened == 1);
+    ui.frame(draw);   // A draw without input must not dispatch the request again.
     CHECK(reopened == 1);
 }
