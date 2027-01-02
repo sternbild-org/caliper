@@ -454,7 +454,9 @@ void prepare_image(PreparedPanel& p, const blueprint::Panel& panel, const PanelD
         return t.element((uint64_t)((((int64_t)r * G.stride_r) * W + (int64_t)c * G.stride_c) * K + k));
     };
     if (K == 1) {
-        G.colormap = blueprint_colormap(panel.options.colormap.value_or("greys"), kCmapGreys);
+        // An image without a colormap shows intensity. A failed lookup
+        // in the raster backend has its own fallback for invalid names.
+        G.colormap = panel.options.colormap ? blueprint_colormap(*panel.options.colormap, kCmapGreys) : kCmapGreys;
         G.values.resize((size_t)G.rows * G.cols);
         for (int r = 0; r < G.rows; ++r)
             for (int c = 0; c < G.cols; ++c) G.values[(size_t)r * G.cols + c] = (float)at(r, c, 0);
