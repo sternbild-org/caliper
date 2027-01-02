@@ -308,6 +308,14 @@ The program accepts no link as an argument, because each user of the computer ca
 
 Open `examples/mnist/train.ipynb` in JupyterLab after you install the `caliper[notebook]` extra from [Installation](../introduction/installation.md). The notebook places six live `caliper.widget` views beside `caliper.controls()`. That control bar displays run state, Pause, Resume, and Step buttons, and a live learning-rate slider while the notebook runs.
 
+### Training Output
+
+The Python and C++ trainers use one format for each line in this section. Use `--log-every N` to print the loss every `N` steps. Use `--print-lr` to print the effective learning rate at the first step and when the rate changes. Each line includes the step number.
+
+The epoch summary gives the step and the training loss. After evaluation, the summary also gives the test loss and accuracy. The final summary adds the elapsed time and the step rate. The C++ option `--no-eval` omits the test results from both summaries. The notebook prints the same summaries without the step rate.
+
+If Caliper App does not attach, both trainers report the wait in whole seconds. In window mode, both trainers use the same title on macOS.
+
 ### Agent Instrument
 
 Run `tests/acceptance/agent_instrument.py` to build a live analysis instrument and run a filter ablation through Caliper MCP (`caliper-mcp`):
