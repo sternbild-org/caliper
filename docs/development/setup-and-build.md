@@ -201,7 +201,7 @@ Every `FetchContent` download is an archive with a hash. To share the archives b
 
 The wheel manifest in `pyproject.toml` selects the targets and the install component. The install rules in `cmake/CaliperPython.cmake` also identify the command tables for the source distribution. The wheel and the standalone sender use the same minimum Python version and nanobind discovery procedure.
 
-Each `NB_MODULE` declaration supplies the name for its linker export. The extension check looks under `CALIPER_PYTHON_SUBDIR`. The host install rule in `src/runtime/embed/python.cmake` supplies the viewer path for Caliper Py.
+Each `NB_MODULE` declaration supplies the name for its linker export. The extension check looks under `CALIPER_PYTHON_SUBDIR`. The install rule in `src/runtime/embed/python.cmake` supplies the viewer path for Caliper Py.
 
 The private environment must supply the base dependencies from `pyproject.toml`. The Python range in `src/agent/sidecar/pyproject.toml` selects the interpreter for the installer and the ABI tag for the desktop wheel.
 
