@@ -233,6 +233,9 @@ A clear removes the parts it names from its entity, or its subtree, and leaves s
 
 ### scene_classes
 
+The point and box pieces use `flat_point` from `tools/colors/shared_colors.json` for a class ID outside the supported range.
+The color tests compare the packed RGBA value with this entry.
+
 <!-- by hand: The SceneClassesMsg interface in sdk/js/protocol/messages.ts supplies the class array. -->
 | Key | Type | Meaning |
 |---|---|---|
