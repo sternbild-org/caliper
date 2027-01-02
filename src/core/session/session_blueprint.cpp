@@ -1094,7 +1094,7 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
             const fs::path manifest = it->path() / fs::u8path(id + ".caliper.toml");
             if (!fs::is_regular_file(fs::symlink_status(manifest, dec))) continue;
             ManifestInfo m = read_manifest(root, manifest);
-            if (m.error || m.kind != "blueprint" || !plain_file_name(m.blueprint)) continue;
+            if (m.error || !m.names_blueprint()) continue;
             const auto blueprint_path = it->path() / fs::u8path(m.blueprint);
             const auto status = fs::symlink_status(blueprint_path, dec);
             if (status.type() != fs::file_type::not_found && (dec || !fs::is_regular_file(status))) continue;

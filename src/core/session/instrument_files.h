@@ -1,4 +1,5 @@
 #pragma once
+#include "core/workspace/instrument_paths.h"
 #include "core/blueprint/luau_checks.h"
 // The files of a saved instrument written as a blueprint (design/blueprint-format.md,
 // The manifest of an instrument): instruments/<id>/<id>.caliper.toml and
@@ -30,12 +31,17 @@ struct ManifestInfo {
     std::string kind;     // instrument.kind; "library" when absent
     std::string blueprint;     // instrument.blueprint
     std::string guide;         // The complete [guide] table as TOML, or empty when absent.
+
+    bool names_blueprint() const { return kind == "blueprint" && caliper_workspace::is_plain_file_name(blueprint); }
+    Error blueprint_error(const std::string& id, const std::string& where) const;
 };
 
 // Reads the [instrument] table of a manifest. Other tables are not checked here.
 ManifestInfo read_manifest(const std::filesystem::path& workspace, const std::filesystem::path& path);
 Error read_workspace_file(const std::filesystem::path& workspace, const std::filesystem::path& path,
                           std::size_t limit, std::string& text, const char* size_code);
+Error find_instrument_manifest(const std::filesystem::path& folder, const std::string& id,
+                               std::filesystem::path& manifest);
 Error check_instrument_folder(const std::filesystem::path& workspace, const std::string& id);
 
 // The two files kept for undo. The blueprint filename comes from the manifest.
@@ -89,8 +95,7 @@ std::string manifest_id_for(const std::string& workspace_id);
 // so on when that id is saved already (Session::Impl::default_save_id).
 std::string title_save_id(const std::string& title);
 
-// A file name only: no `/`, `\`, `..` segment or control character.
-bool plain_file_name(const std::string& name);
+using caliper_workspace::is_plain_file_name;
 
 // A TOML basic string, quoted and escaped.
 std::string toml_quote(const std::string& text);

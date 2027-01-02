@@ -130,7 +130,7 @@ LoadedBlueprint Session::Impl::load_blueprint_file(const std::string& rel_path, 
     std::error_code ec;
     const fs::path canonical = fs::canonical(ws() / p, ec);
     if (ec || !fs::is_regular_file(canonical, ec)) {
-        out.error = Error(caliper_codes::kBlueprintNotFound, "The workspace has no blueprint file " + rel_path + ".",
+        out.error = Error(caliper_codes::kBlueprintNotFound, caliper_workspace::missing_blueprint(rel_path),
                           "args.path");
         return out;
     }
@@ -168,7 +168,7 @@ LoadedBlueprint Session::Impl::load_blueprint_file(const std::string& rel_path, 
         if (slash != std::string_view::npos && rest.find('/', slash + 1) == std::string_view::npos) {
             const std::string stem(rest.substr(0, slash));
             const std::string file(rest.substr(slash + 1));
-            if (valid_id(stem) && plain_file_name(file)) {
+            if (valid_id(stem) && is_plain_file_name(file)) {
                 const fs::path manifest = ws() / "instruments" / fs::u8path(stem) / fs::u8path(stem + ".caliper.toml");
                 std::error_code mec;
                 if (fs::is_regular_file(fs::symlink_status(manifest, mec))) {
@@ -188,12 +188,15 @@ LoadedBlueprint Session::Impl::load_blueprint_file(const std::string& rel_path, 
 LoadedBlueprint Session::Impl::load_instrument(const std::string& id, const blueprint::SourceResolver& res) const {
     LoadedBlueprint out;
     const fs::path folder = ws() / "instruments" / fs::u8path(id);
-    const fs::path manifest = folder / fs::u8path(id + ".caliper.toml");
-    std::error_code ec;
-    if (!valid_id(id) || check_instrument_folder(ws(), id) || !fs::is_regular_file(fs::symlink_status(manifest, ec))) {
+    if (!valid_id(id) || check_instrument_folder(ws(), id)) {
         out.error = Error(caliper_codes::kInstrumentNotFound,
                           "The workspace has no instrument " + id + "; instrument.list shows the saved ones.",
                           "args.id");
+        return out;
+    }
+    fs::path manifest;
+    if (Error e = find_instrument_manifest(folder, id, manifest)) {
+        out.error = Error(e.code, e.message + " instrument.list shows the saved ones.", "args.id");
         return out;
     }
     ManifestInfo m = read_manifest(ws(), manifest);
@@ -202,12 +205,8 @@ LoadedBlueprint Session::Impl::load_instrument(const std::string& id, const blue
         out.error.where = "args.id";
         return out;
     }
-    if (m.kind != "blueprint" || !plain_file_name(m.blueprint)) {
-        out.error = Error(caliper_codes::kInstrumentNotBlueprint,
-                          "The instrument " + id + " is not written as a blueprint, so it cannot be edited here.",
-                          "args.id");
-        return out;
-    }
+    out.error = m.blueprint_error(id, "args.id");
+    if (out.error) return out;
     LoadedBlueprint loaded = load_blueprint_file(rel(folder / fs::u8path(m.blueprint)), res);
     if (!loaded.error) {
         loaded.instrument_id = id;
