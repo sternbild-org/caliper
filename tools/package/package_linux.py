@@ -39,21 +39,21 @@ def require_aarch64_elf(path: Path) -> None:
         raise ValueError(f"expected a Linux aarch64 ELF file: {path}")
 
 
-def linux_wheel_package() -> tuple[str, list[str]]:
-    """Return the package and extension targets of the Linux wheel in pyproject.toml."""
+def wheel_package() -> str:
+    """Return the package folder of the wheel in pyproject.toml."""
     with (REPO_ROOT / "pyproject.toml").open("rb") as project:
-        config = tomllib.load(project)["tool"]["scikit-build"]
-    package, = config["wheel"]["packages"]
-    overrides = config["overrides"]
-    # The archive targets Linux even when a different system stages it.
-    linux, = (rule for rule in overrides
-              if re.fullmatch(rule["if"].get("platform-system", ""), "linux"))
-    return Path(package).name, linux["build"]["targets"]
+        source, = tomllib.load(project)["tool"]["scikit-build"]["wheel"]["packages"]
+    return Path(source).name
 
 
 def linux_wheel_modules() -> list[str]:
-    """The Linux container checks each installed extension."""
-    return linux_wheel_package()[1]
+    """Return the extension targets of the Linux wheel in pyproject.toml."""
+    with (REPO_ROOT / "pyproject.toml").open("rb") as project:
+        overrides = tomllib.load(project)["tool"]["scikit-build"]["overrides"]
+    # The archive targets Linux even when a different system stages it.
+    linux, = (rule for rule in overrides
+              if re.fullmatch(rule["if"].get("platform-system", ""), "linux"))
+    return linux["build"]["targets"]
 
 
 def wheel_web_assets(wheel: Path) -> dict[str, bytes]:
@@ -69,8 +69,8 @@ def wheel_web_assets(wheel: Path) -> dict[str, bytes]:
 
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
-        package, modules = linux_wheel_package()
-        for module in modules:
+        package = wheel_package()
+        for module in linux_wheel_modules():
             if not any(name.startswith(f"{package}/{module}.") and name.endswith(".so")
                        for name in names):
                 raise ValueError(f"wheel lacks {package}.{module}: {wheel}")

@@ -14,8 +14,7 @@ class ExtensionBuild(unittest.TestCase):
     def test_modules_use_the_shared_linkage_and_wheel_folder(self):
         with (ROOT / "pyproject.toml").open("rb") as project:
             source, = tomllib.load(project)["tool"]["scikit-build"]["wheel"]["packages"]
-        package = Path(source).name
-        self.assertEqual(package_linux.linux_wheel_package()[0], package)
+        self.assertEqual(package_linux.wheel_package(), Path(source).name)
         for owner in ("sdk/python/CMakeLists.txt", "sdk/python/netio/module.cmake",
                       "src/runtime/embed/python.cmake"):
             with self.subTest(owner=owner):
