@@ -85,6 +85,17 @@ def test_worst_of_ten_accuracy_equals_the_share_of_digits_whose_ten_draws_are_al
     assert random_accuracy == pytest.approx((1.0 - wrong[:, 0]).mean().item())
 
 
+def test_trainer_options_use_the_python_profile():
+    import tomllib
+    from caliper.examples import mnist
+
+    registry = Path(__file__).resolve().parents[3] / "registry/demos.toml"
+    profile = tomllib.loads(registry.read_text(encoding="utf-8"))["mnist"]
+    args = vars(mnist.build_parser().parse_args([]))
+    for name, value in (profile["defaults"] | profile["python"]).items():
+        assert args[name] == value
+
+
 def test_the_kept_transform_follows_the_update_rule_of_the_reference_attack():
     import torch
     from caliper.examples import mnist
@@ -101,17 +112,6 @@ def test_the_kept_transform_follows_the_update_rule_of_the_reference_attack():
         [False, True, False],
     ])
     assert mnist.kept_transform(loss, correct).tolist() == [1, 1, 2]
-
-
-def test_trainer_options_use_the_python_profile():
-    import tomllib
-    from caliper.examples import mnist
-
-    registry = Path(__file__).resolve().parents[3] / "registry/demos.toml"
-    profile = tomllib.loads(registry.read_text(encoding="utf-8"))["mnist"]
-    args = vars(mnist.build_parser().parse_args([]))
-    for name, value in (profile["defaults"] | profile["python"]).items():
-        assert args[name] == value
 
 
 def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
