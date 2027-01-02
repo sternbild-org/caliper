@@ -26,7 +26,7 @@ caliper shot --instruments build --launch com.example.my-viewer --out page.png
 wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 frames
 ```
 
-<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
+<!-- BEGIN checked cli options shot -->
 | Option | Meaning |
 |---|---|
 | `--instruments <dir>` | Add a development folder to the [search order](cli.md#search-order). You can give this option more than once. |
@@ -39,6 +39,7 @@ wrote /home/me/my-viewer/page.png: com.example.my-viewer at 1600x1000 after 60 f
 | `--api-token-file <file>` | Read the access token for Caliper API from a file. |
 | `--allow-control` | Enable viewer controls for [Caliper API](cli.md#caliper-api). |
 | `--workspace <dir>` | Select the [workspace](cli.md#workspace) for the builder. |
+<!-- END checked cli options shot -->
 
 Only `shot` takes `--launch`, `--size`, `--frames`, and `--out`. You can give each of these options once. Supply the value as the next argument or after `=`, as in `--size=800x500`. The options `--api-port`, `--api-token-file`, and `--allow-control` require `--api` with `shot`.
 
@@ -101,13 +102,14 @@ If the search finds no match for a workspace ID, `shot` checks the workspace aft
 
 Runs the [Caliper Net](wire-protocol.md) hub. Producers, such as training scripts, connect to the hub and each becomes a session. Viewers (Caliper JS, the notebook widget, and Caliper App) connect to it, list the sessions, and attach to one. The hub needs no window, renderer, or GPU, and listens on 127.0.0.1 only. [Hub Setup](../python/stream-links.md#hub-setup) explains how to use it, what it keeps, and its limits.
 
-<!-- by hand: The options are literals in usage_text() in src/cli/cli.h. -->
+<!-- BEGIN checked cli options serve -->
 | Option | Meaning |
 |---|---|
 | `--port <n>` | The port to listen on, 0 to 65535. The default is 7340. 0 takes any free port. |
 | `--token-file <file>` | Read the control token from the first line of `<file>` instead of making a random one. The token must be 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. On macOS and Linux, the file must not be readable or writable by other users (`chmod 600`). |
 | `--assets <dir>` | Serve the browser page and its files from `<dir>`, such as `caliper/_web/` in Caliper Py. Without it, `/` answers with a short note on the page location. |
 | `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. The viewer needs the control token, because the printed link only watches. This option is off by default. Without it, the hub still allows `feature.*`, `trace.read`, `trace.status` and `run.eval` interpretation requests. It refuses other controls with `forbidden`. |
+<!-- END checked cli options serve -->
 
 The options with a value also take the form `--port=<n>`. They apply only to `serve`, except `--allow-control`, which takes no value and also applies with `--api` (see [Caliper API](cli.md#caliper-api)). The token is never given on the command line, where other users could read it from the process list. Without `--token-file`, the hub makes a random token of 32 characters (24 random bytes) for this run.
 

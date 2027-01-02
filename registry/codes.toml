@@ -3419,7 +3419,7 @@ copies = [
 ]
 
 [entries."piece.ui_lint_slow_frame"]
-summary = "A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws."
+summary = "A UI panel or control frame exceeded its quality budget. The budget is 16 ms or a smaller declared frame_ms. A library panel or control uses the budget of its component. The frame still draws."
 source = "src/runtime/blueprint_runtime/blueprint_check.cpp"
 status = "active"
 copies = [

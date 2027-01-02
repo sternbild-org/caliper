@@ -96,7 +96,7 @@ Caliper AI in its widget role can use only the commands that apply to its target
 
 Caliper App controls which agent commands wait on approval cards through four modes. In the side chat input, `Shift-Tab` cycles the first three modes, while the header menu and Settings select all four. Modes do not apply to Caliper AI in its widget role, because every widget change waits in a preview until you accept it.
 
-<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
+<!-- by hand: agent_mode_name() and agent_mode_label() in src/core/commands/permissions.cpp give the names in switch statements. -->
 | File Value | Label | Behavior |
 |---|---|---|
 | `ask` | `Ask` | Default mode. Open-blueprint edits, saved-data changes, and code execution wait on a card. |

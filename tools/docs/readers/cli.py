@@ -17,6 +17,12 @@ def read(name: str, root: Path) -> Table:
     if name == "usage":
         rows = [(cli.invocation(options, entry),) for entry in entries.values()]
         return Table(("Usage",), rows, sources, code={"Usage"})
+    kind, _, command = name.partition(" ")
+    if kind == "options":
+        # The help text groups the children of an option with it. The table gives each one a row.
+        flags = [flag for part in entries[command]["parts"] if part in options
+                 for flag in (part, *options[part].get("children", []))]
+        return Table(("Option",), [(cli.option_text(options, flag),) for flag in flags], sources, code={"Option"})
 
     descriptions = data["reference"][name]
     if name == "demo_actions":

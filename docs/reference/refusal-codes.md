@@ -648,7 +648,7 @@ Codes under `piece.*` originate from `src/compute/programs/pieces.h`.
 | `piece.ui_lint_discrete_filter_table` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script pairs a table with discrete selection without any canvas, scene, or plot geometric view. |
 | `piece.ui_lint_empty_panel` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script renders no widgets, plots, canvas primitives, or scene geometry. |
 | `piece.ui_lint_invalid_options` | `src/runtime/interface_engine/ui_lint.cpp` | A table in ui.luau has an undeclared key or a value without a key, or the script supplies text in place of the table. A plot style can also have a field of the wrong type. |
-| `piece.ui_lint_slow_frame` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | A UI panel or control frame exceeded its 16 ms quality budget (or declared frame_ms). The frame still draws. |
+| `piece.ui_lint_slow_frame` | `src/runtime/blueprint_runtime/blueprint_check.cpp` | A UI panel or control frame exceeded its quality budget. The budget is 16 ms or a smaller declared frame_ms. A library panel or control uses the budget of its component. The frame still draws. |
 | `piece.ui_lint_stock_chart_stack` | `src/runtime/interface_engine/ui_lint.cpp` | A ui.luau script stacks more than 2 simultaneous stock ImPlot charts without custom canvas, scene, or plot drag geometry. |
 | `piece.ui_lint_text_clipped` | `src/runtime/blueprint_runtime/blueprint_check_result.cpp` | Rendered text in a UI panel extends past its active clip rectangle beyond the antialiasing tolerance. |
 | `piece.ui_lint_text_overlap` | `src/runtime/blueprint_runtime/blueprint_check_result.cpp` | Two distinct rendered text items in a UI panel collide with overlapping bounding boxes. |

@@ -108,7 +108,7 @@ An edit you approve after the turn ends gets its own step. An automatic turn can
 
 The app decides which agent commands wait for your approval card, regardless of what the agent itself asks. The mode appears as the framed word after CHAT in the header, and a click opens its menu. Shift+Tab steps through the first three modes while the input has keyboard focus.
 
-<!-- by hand: AgentSettings::draw() in src/app/builder/agent_settings.cpp holds the local names and words arrays. -->
+<!-- by hand: agent_mode_name() and agent_mode_label() in src/core/commands/permissions.cpp give the names in switch statements. -->
 | Mode | Behavior |
 |---|---|
 | Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |

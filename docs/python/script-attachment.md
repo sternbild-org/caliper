@@ -34,10 +34,7 @@ ls ~/Library/Application\ Support/Caliper/live/
 A viewer finds a session only in the data folder of the script, also by its token. If a script sets `CALIPER_DATA_DIR`, pass `--data-dir` to Caliper Viewer (`caliper-viewer`) or set it for Caliper App. Inside Python, `caliper.session()` returns the open session object, and another process can list active sessions and prune stale ones:
 
 ```python
-from caliper import live
-
-for entry in live.list_sessions():
-    print(entry["pid"], entry["script"], entry["session"], entry["view_count"])
+--8<-- "sdk/python/tests/test_live_run.py:sessions"
 ```
 
 Each entry also includes `alive`, `protocol`, `compatible`, `start_unix_ms`, `viewer_pid`, and `path`. Use `path` to find the file. Two Linux sessions can report the same PID. When the PID matches more than one session, select a row or use the session token.
@@ -64,12 +61,14 @@ CALIPER_AUTOATTACH=41222 CALIPER_WINDOW_SIZE=1440x900 caliper
 
 The Caliper Viewer binary (`caliper-viewer`) ships inside the package, and `caliper.live.viewer_executable()` returns its path (`$CALIPER_VIEWER` overrides it). Without flags, `caliper-viewer` opens a session picker window. With `--session <token>`, it attaches at once and exits with status 2 if no session matches:
 
+<!-- recipe -->
 ```sh
 caliper-viewer --session clp-41222-9f03ab
 ```
 
 To launch `caliper-viewer` directly from Python in its own process group, call `caliper.session(auto_launch=True)`. `Ctrl-C` then does not close it:
 
+<!-- fragment: Import `caliper` in a script that publishes views, on a computer with Caliper Viewer. -->
 ```python
 sess = caliper.session(auto_launch=True)
 sess.wait_attached(15.0)
