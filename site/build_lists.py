@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate site/interfaces/index.html, site/offerings/index.html, site/contact/index.html, and site/index.html nav menus."""
+"""Build the catalog and contact pages and update the home page menus and MNIST figures."""
 
 from __future__ import annotations
 
@@ -22,9 +22,11 @@ from registry_demos import DEMOS_TOML_REL, validate_demos
 from registry_examples import load_examples
 from registry_offerings import load_interfaces, load_offerings
 
+INTERFACES_LABEL = "Interfaces"
+OFFERINGS_LABEL = "Offerings"
+EXAMPLES_LABEL = "Examples"
+
 NAV_MENUS_PLACEHOLDER = "<!-- CALIPER_NAV_MENUS -->"
-NAV_MENUS_BEGIN_MARKER = "<!-- BEGIN CALIPER_NAV_MENUS -->"
-NAV_MENUS_END_MARKER = "<!-- END CALIPER_NAV_MENUS -->"
 
 INTERFACES_INTRO_PLACEHOLDER = "<!-- INTERFACES_INTRO -->"
 INTERFACES_ROWS_PLACEHOLDER = "<!-- INTERFACES_ROWS -->"
@@ -119,6 +121,7 @@ def load_example_menu(root: pathlib.Path) -> list[dict[str, str]]:
                 "menu_summary": str(entry["menu_summary"]),
                 "target_kind": target_kind,
                 "target": target,
+                "site_poster": entry.get("site_poster", ""),
             }
         )
     return items
@@ -148,13 +151,16 @@ def _entry_status_label(entry: Mapping[str, Any]) -> str:
     return str(raw)
 
 
+def _all_label(label: str) -> str:
+    return f"All {label.lower()} →"
+
+
 def _render_nav_group(
     entries: Sequence[Mapping[str, Any]],
     *,
     label: str,
     item_href_prefix: str,
     all_href: str,
-    all_label: str,
     columns: int | None = None,
     is_current: bool = False,
 ) -> list[str]:
@@ -173,7 +179,7 @@ def _render_nav_group(
         lines.append(
             f'    <a href="{_esc(href)}" data-summary="{summary}"{status_attr}>{title}</a>'
         )
-    lines.append(f'    <a href="{_esc(all_href)}" data-all>{_esc(all_label)}</a>')
+    lines.append(f'    <a href="{_esc(all_href)}" data-all>{_esc(_all_label(label))}</a>')
     lines.append("  </nav-group>")
     return lines
 
@@ -207,10 +213,9 @@ def render_nav_menus(
     lines.extend(
         _render_nav_group(
             interfaces,
-            label="Interfaces",
+            label=INTERFACES_LABEL,
             item_href_prefix=iface_prefix,
             all_href=iface_all,
-            all_label="All interfaces →",
             columns=2,
             is_current=iface_current,
         )
@@ -218,10 +223,9 @@ def render_nav_menus(
     lines.extend(
         _render_nav_group(
             offerings,
-            label="Offerings",
+            label=OFFERINGS_LABEL,
             item_href_prefix=off_prefix,
             all_href=off_all,
-            all_label="All offerings →",
             is_current=off_current,
         )
     )
@@ -229,10 +233,9 @@ def render_nav_menus(
     lines.extend(
         _render_nav_group(
             [{**item, "href": _example_menu_href(item, page=page)} for item in examples],
-            label="Examples",
+            label=EXAMPLES_LABEL,
             item_href_prefix="",
             all_href=examples_all,
-            all_label="All examples →",
             is_current=page == "examples",
         )
     )
@@ -337,7 +340,8 @@ def render_interfaces_page(
     else:
         rows_html = '      <p class="empty-note">No interfaces appear in the registry.</p>'
 
-    rendered = template_html.replace(NAV_MENUS_PLACEHOLDER, nav_html, 1)
+    rendered = template_html.replace("{{CATALOG_LABEL}}", _esc(INTERFACES_LABEL))
+    rendered = rendered.replace(NAV_MENUS_PLACEHOLDER, nav_html, 1)
     rendered = rendered.replace(INTERFACES_INTRO_PLACEHOLDER, intro_html, 1)
     return rendered.replace(INTERFACES_ROWS_PLACEHOLDER, rows_html, 1)
 
@@ -361,7 +365,8 @@ def render_offerings_page(
     else:
         rows_html = '        <p class="empty-note">No active offerings appear in the registry.</p>'
 
-    rendered = template_html.replace(NAV_MENUS_PLACEHOLDER, nav_html, 1)
+    rendered = template_html.replace("{{CATALOG_LABEL}}", _esc(OFFERINGS_LABEL))
+    rendered = rendered.replace(NAV_MENUS_PLACEHOLDER, nav_html, 1)
     rendered = rendered.replace(OFFERINGS_INTRO_PLACEHOLDER, intro_html, 1)
     return rendered.replace(OFFERINGS_ROWS_PLACEHOLDER, rows_html, 1)
 
@@ -378,49 +383,113 @@ def render_contact_page(
     return template_html.replace(NAV_MENUS_PLACEHOLDER, nav_html, 1)
 
 
-def replace_index_nav_block(
+MNIST_SHOTS: tuple[dict[str, str], ...] = (
+    {
+        "instrument": "Class Separation",
+        "caption": "Class 2 axis drag.",
+        "alt": (
+            "Class Separation in Caliper App at step 400 of MNIST training, caught mid-rotation "
+            "of the Grand Tour while dragging the Class 2 axis handle with Digit 259\u2019s step "
+            "trail enabled beside the Test Digit Inspector, confusion matrix, and batch accuracy curve."
+        ),
+    },
+    {
+        "poster": "site/assets/examples/mnist-stroke-evidence.jpg",
+        "instrument": "Stroke Evidence",
+        "caption": "Digit 7 mid-draw.",
+        "alt": (
+            "Stroke Evidence in Caliper App at step 400 of MNIST training, caught mid-draw on a "
+            "partial stroke of digit 7 with the brush ring at the pen tip, live 95.2 percent "
+            "prediction, layer activation maps, and 23-by-23 occlusion evidence."
+        ),
+    },
+    {
+        "poster": "site/assets/examples/mnist-decision-boundary.jpg",
+        "instrument": "Decision Boundary",
+        "caption": "4 \u2192 9 at \u03b1* = 0.54.",
+        "alt": (
+            "Decision Boundary in Caliper App at step 400 of MNIST training, with the blend slider "
+            "held at 0.5487 near the 0.5385 flip point where the prediction crosses from digit 4 "
+            "to digit 9."
+        ),
+    },
+    {
+        "poster": "site/assets/examples/mnist-spatial-robustness.jpg",
+        "instrument": "Spatial Robustness",
+        "caption": "+22\u00b0, +1.5 px.",
+        "alt": (
+            "Spatial Robustness in Caliper App at step 400 of MNIST training, with the rotation "
+            "ring handle dragged to +22 degrees and a +1.5 pixel horizontal shift selected on "
+            "the cross-entropy loss landscape."
+        ),
+    },
+    {
+        "poster": "site/assets/examples/mnist-digit-occlusion.jpg",
+        "instrument": "Digit Occlusion",
+        "caption": "6 px cover on 7.",
+        "alt": (
+            "Digit Occlusion in Caliper App at step 400 of MNIST training, with a 6-pixel grey "
+            "cover dragged onto the upper corner of digit 7 beside the 529-position "
+            "correct-class probability map."
+        ),
+    },
+)
+
+
+def render_mnist_shots(poster: str, *, page: str, loading: str = "lazy") -> str:
+    """Render the same figures for the home page and the Examples card."""
+    prefix, css, indent = ("", "ex", " " * 12) if page == "home" else ("../", "card", " " * 14)
+    lines = []
+    for index, shot in enumerate(MNIST_SHOTS):
+        src = prefix + (poster if index == 0 else shot["poster"]).removeprefix("site/")
+        shot_loading = loading if index == 0 else "lazy"
+        lines.extend(
+            [
+                f'{indent}<figure class="{css}-shot">',
+                f'{indent}  <img src="{_esc(src)}" width="1600" height="1000" '
+                f'alt="{_esc(shot["alt"])}" loading="{shot_loading}" decoding="async">',
+                f'{indent}  <figcaption class="{css}-cap"><b>{_esc(shot["instrument"])}</b>'
+                f" · {_esc(shot['caption'])}</figcaption>",
+                f"{indent}</figure>",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def replace_index_block(
     existing: str,
-    rendered_nav: str,
+    name: str,
+    rendered: str,
     rel: str = "site/index.html",
 ) -> str:
-    """Replace the content between CALIPER_NAV_MENUS markers in site/index.html."""
-    begin_count = existing.count(NAV_MENUS_BEGIN_MARKER)
-    end_count = existing.count(NAV_MENUS_END_MARKER)
+    """Replace one generated block in site/index.html."""
+    begin = f"<!-- BEGIN {name} -->"
+    end = f"<!-- END {name} -->"
+    begin_count = existing.count(begin)
+    end_count = existing.count(end)
     if begin_count == 0 or end_count == 0:
-        raise ValueError(
-            f"{rel} is missing markers {NAV_MENUS_BEGIN_MARKER!r} ... {NAV_MENUS_END_MARKER!r}"
-        )
+        raise ValueError(f"{rel} is missing markers {begin!r} ... {end!r}")
     if begin_count > 1 or end_count > 1:
-        raise ValueError(
-            f"{rel} has duplicated markers {NAV_MENUS_BEGIN_MARKER!r} ... {NAV_MENUS_END_MARKER!r}"
-        )
+        raise ValueError(f"{rel} has duplicated markers {begin!r} ... {end!r}")
 
-    begin_idx = existing.index(NAV_MENUS_BEGIN_MARKER)
-    end_idx = existing.index(NAV_MENUS_END_MARKER)
+    begin_idx = existing.index(begin)
+    end_idx = existing.index(end)
     if end_idx < begin_idx:
-        raise ValueError(
-            f"{rel} has markers out of order {NAV_MENUS_BEGIN_MARKER!r} ... {NAV_MENUS_END_MARKER!r}"
-        )
+        raise ValueError(f"{rel} has markers out of order {begin!r} ... {end!r}")
 
-    after_begin_marker = begin_idx + len(NAV_MENUS_BEGIN_MARKER)
+    after_begin_marker = begin_idx + len(begin)
     nl_idx = existing.find("\n", after_begin_marker)
     if nl_idx == -1 or nl_idx >= end_idx or existing[after_begin_marker:nl_idx].strip():
-        raise ValueError(
-            f"{rel} requires a newline immediately after {NAV_MENUS_BEGIN_MARKER!r}"
-        )
+        raise ValueError(f"{rel} requires a newline immediately after {begin!r}")
     body_start = nl_idx + 1
 
     end_line_start = existing.rfind("\n", 0, end_idx) + 1
     if existing[end_line_start:end_idx].strip():
-        raise ValueError(
-            f"{rel} requires {NAV_MENUS_END_MARKER!r} to start its own line"
-        )
+        raise ValueError(f"{rel} requires {end!r} to start its own line")
     if end_line_start < body_start:
-        raise ValueError(
-            f"{rel} requires a newline before {NAV_MENUS_END_MARKER!r}"
-        )
+        raise ValueError(f"{rel} requires a newline before {end!r}")
 
-    return existing[:body_start] + rendered_nav + "\n" + existing[end_line_start:]
+    return existing[:body_start] + rendered + "\n" + existing[end_line_start:]
 
 
 def _resolve_template_path(
@@ -447,7 +516,7 @@ def build_lists(
     check_index: bool = False,
     check_only: bool = False,
 ) -> tuple[pathlib.Path, pathlib.Path, list[str]]:
-    """Build Interfaces and Offerings pages and update or verify site/index.html nav menus.
+    """Build Interfaces and Offerings pages and update or verify site/index.html menus and MNIST figures.
 
     Returns (interfaces_output_path, offerings_output_path, drift_issues).
     """
@@ -520,6 +589,35 @@ def build_lists(
         else str(index_path)
     )
 
+    poster = next(
+        (item["site_poster"] for item in example_menu
+         if item["id"] == "mnist" and item["target_kind"] == "docs"),
+        "",
+    )
+    blocks = [
+        (
+            "CALIPER_NAV_MENUS",
+            home_nav,
+            "site/build_lists.py render_nav_menus, registry/names.toml, "
+            "registry/offerings.toml and registry/demos.toml",
+        ),
+        (
+            "CALIPER_EXAMPLES_TITLE",
+            f'      <h2 class="start-title" id="examples-title">{_esc(EXAMPLES_LABEL)}</h2>',
+            "site/build_lists.py EXAMPLES_LABEL",
+        ),
+        (
+            "CALIPER_MNIST_SHOTS",
+            render_mnist_shots(poster, page="home") if poster else "",
+            "site/build_lists.py MNIST_SHOTS and registry/demos.toml",
+        ),
+        (
+            "CALIPER_EXAMPLES_LINK",
+            f'      <p class="sec-more"><a href="examples/">{_esc(_all_label(EXAMPLES_LABEL))}</a></p>',
+            "site/build_lists.py EXAMPLES_LABEL",
+        ),
+    ]
+
     issues: list[str] = []
     must_check = check_index or check_only
     if must_check:
@@ -528,19 +626,19 @@ def build_lists(
         else:
             existing = index_path.read_text(encoding="utf-8")
             try:
-                expected = replace_index_nav_block(existing, home_nav, rel=index_rel)
+                for name, rendered, source in blocks:
+                    expected = replace_index_block(existing, name, rendered, rel=index_rel)
+                    if existing != expected:
+                        issues.append(f"{index_rel}: {name} block drifted from {source}")
             except ValueError as exc:
                 issues.append(str(exc))
-            else:
-                if existing != expected:
-                    issues.append(
-                        f"{index_rel}: CALIPER_NAV_MENUS block drifted from registry/names.toml, registry/offerings.toml and registry/demos.toml"
-                    )
     elif index_explicit or index_path.is_file():
         if not index_path.is_file():
             raise FileNotFoundError(f"missing index file: {index_path}")
         existing = index_path.read_text(encoding="utf-8")
-        updated = replace_index_nav_block(existing, home_nav, rel=index_rel)
+        updated = existing
+        for name, rendered, _ in blocks:
+            updated = replace_index_block(updated, name, rendered, rel=index_rel)
         if updated != existing:
             index_path.write_text(updated, encoding="utf-8", newline="\n")
 
@@ -551,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Build the static Interfaces and Offerings pages and sync or check the "
-            "header nav menus in site/index.html."
+            "menus and MNIST figures in site/index.html."
         )
     )
     parser.add_argument(
@@ -594,12 +692,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--check-index",
         action="store_true",
-        help="Build Interfaces and Offerings pages and fail if site/index.html nav menus drifted.",
+        help="Build Interfaces and Offerings pages and fail if site/index.html menus and MNIST figures drifted.",
     )
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Validate registry files, templates, and site/index.html nav menus without writing files.",
+        help="Validate registry files, templates, and site/index.html menus and MNIST figures without writing files.",
     )
     args = parser.parse_args(argv)
     _, _, issues = build_lists(

@@ -540,6 +540,11 @@ The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/pa
 The wheel lists come from `build.targets` in `pyproject.toml`. The Linux archive and the reference use the Linux override.
 The macOS job in `.github/workflows/build.yml` uses the default targets. It builds `_netio` separately and excludes the viewer from the extension imports.
 
+The site uses the catalog labels and `MNIST_SHOTS` in `site/build_lists.py` on the home page and the catalog pages.
+The first image comes from `registry/demos.toml`. Each copy button gets its label from the page.
+Run `python3 site/build_lists.py` to update the home page. Use `--check` to compare it with the declarations.
+Run `python3 site/build_examples.py` to build the Examples page.
+
 The [example check](code-conventions.md#bound-examples) uses jsdom to supply a document for the Mermaid parser.
 Use Node.js 26 to match `.github/workflows/docs.yml` and meet the version requirements of jsdom.
 Install the `[docs]` extra from `pyproject.toml` and the diagram tools, then run the documentation checks.
