@@ -928,11 +928,22 @@ resolve_linux_layout() {
     SOURCE_RUNTIME="$SCRIPT_DIR/share/caliper"
   fi
   [ -x "$SOURCE_RUNTIME/bin/uv" ] || die "bundled uv is missing from $SOURCE_RUNTIME/bin"
-  # The archive carries one wheel for its Python ABI. A second match would make the choice ambiguous.
-  set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
+  RUNTIME_DIR="$SOURCE_RUNTIME"
+  if [ "$RUNTIME_ONLY" -eq 1 ]; then read_linux_record; fi
+  if [ "$RUNTIME_ONLY" -eq 1 ] && [ -f "$RECEIPT" ]; then
+    # A partial upgrade can record two wheels even if only one reached disk.
+    _recorded=$(LC_ALL=C awk -v RS='\0' '
+      /^share\/caliper\/wheels\/caliper-[^/]*\.whl$/ { name = $0; count++ }
+      END { if (count == 1) print name }
+    ' "$TMP_DIR/previous")
+    set --
+    if [ -n "$_recorded" ]; then set -- "$RUNTIME_DIR/wheels/${_recorded##*/}"; fi
+  else
+    # An archive or an older installation has no record and needs one unambiguous wheel.
+    set -- "$SOURCE_RUNTIME"/wheels/caliper-*.whl
+  fi
   [ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one Caliper wheel in $SOURCE_RUNTIME/wheels"
   wheel="$1"
-  RUNTIME_DIR="$SOURCE_RUNTIME"
 }
 
 stage_linux_package() {
@@ -944,6 +955,7 @@ stage_linux_package() {
   PREFIX=$(CDPATH= cd -- "$PREFIX" && pwd -P)
   RUNTIME_DIR="$PREFIX/share/caliper"
   mkdir -p -- "$RUNTIME_DIR"
+  read_linux_record
   CALIPER_EXE="$PREFIX/bin/caliper"
 }
 
@@ -996,19 +1008,99 @@ setup_runtime() {
     --reinstall-package caliper "$@" "$wheel"
 }
 
-install_linux_files() {
-  [ "$RUNTIME_DIR" != "$SOURCE_RUNTIME" ] || return 0
+read_linux_record() {
+  RECEIPT="$RUNTIME_DIR/.install-files"
+  RECORD_FORMAT='Caliper install files v1'
+  # A private folder beside the record permits an atomic rename on the same file system.
+  TMP_DIR=$(mktemp -d -- "$RECEIPT.XXXXXX")
+  trap cleanup EXIT INT TERM
+  : > "$TMP_DIR/previous"
+  if [ -e "$RECEIPT" ]; then
+    [ -f "$RECEIPT" ] && [ ! -L "$RECEIPT" ] && [ "$(head -n 1 -- "$RECEIPT")" = "$RECORD_FORMAT" ] ||
+      die 'invalid Caliper installation record'
+    tail -n +2 -- "$RECEIPT" > "$TMP_DIR/previous"
+  fi
+}
+
+write_linux_record() {
+  {
+    printf '%s\n' "$RECORD_FORMAT"
+    sort -zmu "$@"
+  } > "$TMP_DIR/record"
+  mv -T -- "$TMP_DIR/record" "$RECEIPT"
+}
+
+linux_dir_in_prefix() (
+  cd -P -- "$1" || exit 1
+  case "$PWD" in
+    "$PREFIX"|"$PREFIX"/*) return 0 ;;
+    *) return 1 ;;
+  esac
+)
+
+# Each group starts in one folder. find does not follow links below it.
+# Keep the names of external files in case the folder returns to the prefix.
+linux_inventory() (
+  output="$TMP_DIR/files"
+  if ! linux_dir_in_prefix "$PREFIX/${1%/*}"; then output="$TMP_DIR/kept"; fi
+  for item do
+    shift
+    if [ -e "$item" ] || [ -L "$item" ]; then set -- "$@" "$item"; fi
+  done
+  if [ "$#" -gt 0 ]; then
+    find "$@" \( -type f -o -type l \) -print0 > "$TMP_DIR/live"
+    sort -zu "$TMP_DIR/live" > "$TMP_DIR/current"
+    comm -z -12 "$TMP_DIR/current" "$TMP_DIR/obsolete" >> "$output"
+  fi
+)
+
+remove_linux_files() (
+  cd -- "$PREFIX"
+  : > "$TMP_DIR/files"
+  : > "$TMP_DIR/kept"
+  # Keep the groups in byte order for the merge into the record.
+  linux_inventory bin/caliper bin/caliper-mcp bin/caliper-instrument-host bin/*.so bin/*.so.* \
+    bin/assets bin/instruments bin/web
+  linux_inventory share/caliper/bin share/caliper/examples share/caliper/docs \
+    share/caliper/demos.json share/caliper/install.sh share/caliper/requirements.lock \
+    share/caliper/uv.lock share/caliper/wheels
+  xargs -0r rm -- < "$TMP_DIR/files"
+)
+
+install_linux_files() (
+  [ ! "$RUNTIME_DIR" -ef "$SOURCE_RUNTIME" ] || return 0
+  # Both lists need the same byte order for comm, regardless of the locale.
+  export LC_ALL=C
   mkdir -p -- "$PREFIX/bin" "$RUNTIME_DIR/wheels"
-  cp -a --remove-destination -- "$SOURCE_RUNTIME/bin" "$SOURCE_RUNTIME/examples" \
-    "$SOURCE_RUNTIME/demos.json" "$SOURCE_RUNTIME/install.sh" \
-    "$SOURCE_RUNTIME/requirements.lock" "$SOURCE_RUNTIME/uv.lock" "$RUNTIME_DIR/"
+  cd -- "$SCRIPT_DIR"
+  set -- share/caliper/bin share/caliper/examples share/caliper/demos.json \
+    share/caliper/install.sh share/caliper/requirements.lock share/caliper/uv.lock
+  # The same list drives the copy and its record, with help when present.
+  if [ -d share/caliper/docs ]; then set -- "$@" share/caliper/docs; fi
+  find bin "$@" "share/caliper/wheels/${wheel##*/}" \( -type f -o -type l \) -print0 > "$TMP_DIR/source"
+  sort -zu "$TMP_DIR/source" > "$TMP_DIR/new"
+  legacy=0
+  if [ ! -f "$RECEIPT" ] && linux_dir_in_prefix "$RUNTIME_DIR/wheels"; then legacy=1; fi
+  # A partial copy can leave files from both releases.
+  write_linux_record "$TMP_DIR/previous" "$TMP_DIR/new"
+
+  cp -a --remove-destination -- "$@" "$RUNTIME_DIR/"
   installed_wheel="$RUNTIME_DIR/wheels/${wheel##*/}"
   cp --remove-destination -- "$wheel" "$installed_wheel"
-  for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
-    [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
-  done
-  cp -a --remove-destination -- "$SCRIPT_DIR/bin/." "$PREFIX/bin/"
-}
+  # Only packages without a record need the old wheel search.
+  if [ "$legacy" -eq 1 ]; then
+    for old_wheel in "$RUNTIME_DIR"/wheels/caliper-*.whl; do
+      [ "$old_wheel" = "$installed_wheel" ] || rm -f -- "$old_wheel"
+    done
+  fi
+  cp -a --remove-destination -- bin/. "$PREFIX/bin/"
+
+  comm -z -23 "$TMP_DIR/previous" "$TMP_DIR/new" > "$TMP_DIR/obsolete"
+  if [ -s "$TMP_DIR/obsolete" ]; then
+    remove_linux_files
+    write_linux_record "$TMP_DIR/new" "$TMP_DIR/kept"
+  fi
+)
 
 report_linux_install() {
   if [ "$RUNTIME_ONLY" -eq 1 ]; then
