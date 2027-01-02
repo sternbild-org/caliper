@@ -50,17 +50,14 @@ For offline tests without downloads, `load_backend("tiny-lm")`, `make_tiny_backe
 
 ## Feature Indexes
 
-The index writer in `sdk/python/caliper/interp/_index_build.py` declares the file names and the shared manifest keys.
-The reader also accepts the earlier key `features` for the latent count.
-Live and saved examples use the same window fields. Saved examples retain the document truncation flag.
-A text token can be valid even when the tokenizer has no single ID for it.
-
 Caliper resolves feature summaries, promoted tokens, and ranked 33-token activation windows through two interchangeable index classes:
 
 - **`FeatureIndex`** reads `index.json` as text and maps `table.npy`, `counts.npy` and the nonempty binary files `tokens.bin` and `documents.bin` for read access. It validates dimensions against `dictionary.metadata` and serves `show()` with zero model forward passes. On a cache miss with indexed windows, `examples()` runs one forward pass over those windows to compute per-token activations. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.
 - **`LiveFeatureIndex`:** Runs with zero disk index. With `allow_online=True` and a `neuronpedia_id`, it can fetch Neuronpedia examples unless `CALIPER_AGENT_OFFLINE=1`. Offline or on unindexed transcoders, it scans recorded prompts with a bounded min-heap, zeros BOS positions, and ranks up to 16 top 33-token windows in memory.
 
 For each of up to 16 ranked windows, the service selects valid tokens at indices 4 through 28. It publishes the results in the five `live:examples.*` tensors for `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+
+The index writer in `sdk/python/caliper/interp/_index_build.py` declares the file names and the shared manifest keys. The reader also accepts the earlier key `features` for the latent count. Live and saved examples use the same window fields. Saved examples retain the document truncation flag. A text token can be valid even when the tokenizer has no single ID for it.
 
 ## Attribution Graphs and Publication
 
