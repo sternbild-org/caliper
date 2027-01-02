@@ -27,20 +27,24 @@ from .._trace_defaults_gen import (
     TRACE_BATCH_SIZE,
     TRACE_DESIRED_LOGIT_PROB,
     TRACE_MAX_N_LOGITS,
+    TRACE_MAX_TARGETS,
     TRACE_UPDATE_INTERVAL,
 )
-from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
+from ._features import DEFAULT_ALLOW_ONLINE, DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
     _INVALID_PROMPT_TOKENS,
+    DEFAULT_TRACE_ID,
     Graph,
     LARGE_EDGE_CAP,
     LARGE_NODE_CAP,
     TOKEN_CAP,
+    graph_completeness,
     resolve_pruning_thresholds,
 )
 from .._autorelease_mac import autorelease_scope
 from ._labels import token_label
 from ._memory import buffer_batch_pool_scope
+from ._sweep import PATCH_BATCH_SIZE, SweepResult
 
 _device.enable_transformer_backend()
 
@@ -620,9 +624,9 @@ class Backend:
         *,
         positive_token: int,
         negative_token: int,
-        batch_size: int = 32,
+        batch_size: int = PATCH_BATCH_SIZE,
         guard=None,
-    ) -> dict:
+    ) -> SweepResult:
         """Run a bounded ``hook_resid_pre`` activation patching sweep (at most ``batch_size`` cells per forward)."""
         vocab = int(self.model.cfg.d_vocab)
         if (type(positive_token) is not int or type(negative_token) is not int
@@ -707,7 +711,7 @@ class Backend:
         *,
         prompts: Sequence[str] | None = None,
         limit: int = 16,
-        allow_online: bool = False,
+        allow_online: bool = DEFAULT_ALLOW_ONLINE,
     ) -> list[dict]:
         """Return up to ``limit`` centered 33-token activation windows via Neuronpedia or a local min-heap."""
         if self.dictionary is None:
@@ -869,14 +873,14 @@ class Backend:
         *,
         max_n_logits: int = TRACE_MAX_N_LOGITS,
         desired_logit_prob: float = TRACE_DESIRED_LOGIT_PROB,
-        max_feature_nodes: int | None = 5000,
+        max_feature_nodes: int | None = TRACE_MAX_TARGETS,
         batch_size: int | None = TRACE_BATCH_SIZE,
         update_interval: int = TRACE_UPDATE_INTERVAL,
         node_threshold: float | None = None,
         edge_threshold: float | None = None,
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
-        trace_id: str = "trace-1",
+        trace_id: str = DEFAULT_TRACE_ID,
         index=None,
         guard=None,
         progress=None,
@@ -1026,15 +1030,7 @@ class Backend:
             edges=[],
             tokens=tokens,
             layers=n_layers,
-            completeness={
-                "replacement_score": 0.0,
-                "completeness_score": 0.0,
-                "explained_fraction": 0.0,
-                "full_nodes": len(logit_nodes),
-                "kept_nodes": len(kept),
-                "kept_features": 0,
-                "kept_nonzero_edges": 0,
-            },
+            completeness=graph_completeness(full_nodes=len(logit_nodes), kept_nodes=len(kept)),
             omitted_influence=0.0,
             error_share=0.0,
             feature_share=0.0,
