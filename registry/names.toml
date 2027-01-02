@@ -82,17 +82,14 @@ title = "Caliper SDK"
 code_names = ["caliper-sdk"]
 summary = "C++ package (`caliper-sdk`) that provides Instrument ABI headers, C++ sugar, UI-stack sources, and CMake helpers."
 glossary = "C++ package (`caliper-sdk`) for library instruments. It holds Instrument ABI headers, service tables, interchange types, C++ sugar, adapters, pinned UI-stack sources, the fixture host, and `caliper_add_instrument()`. See [Caliper SDK Package](../instruments/sdk-package.md) and [Instrument ABI](../instruments/instrument-contract.md)."
-source = "CMakeLists.txt and `sdk/instrument/cmake/caliper-sdk-config.cmake` install and export the `caliper-sdk` CMake package."
+source = "CMake installs the SDK exports and configuration in the same package folder for find_package."
 status = "active"
 site_order = 11
 site_id = "caliper-sdk"
 site_summary = "Write instruments that run inside Caliper App."
 menu_summary = "Write instruments for Caliper App"
 site_doc = "docs/instruments/sdk-package.md"
-copies = [
-    { file = "sdk/instrument/cmake/caliper-sdk-config.cmake", pattern = '^# (?P<value>caliper-sdk) CMake package\.' },
-    { file = "CMakeLists.txt", pattern = 'DESTINATION lib/cmake/(?P<value>caliper-sdk) COMPONENT \$\{CALIPER_SDK_COMPONENT\}' },
-]
+copies = []
 
 [products.instrument_abi]
 title = "Instrument ABI"
@@ -120,8 +117,6 @@ menu_summary = "Stream and show views in C++ and C"
 site_doc = "docs/cpp/index.md"
 copies = [
     { file = "sdk/c/include/caliper/embed.h", pattern = '^ \* caliper/embed\.h - the embed C ABI of libcaliper$' },
-    { file = "cmake/CaliperPackage.cmake", pattern = '^# ---- Sending library \((?P<value>Caliper::Caliper)\) ----$' },
-    { file = "cmake/CaliperPackage.cmake", pattern = '^# ---- Optional Embed component \(Caliper::Embed on macOS and Windows\) ----$' },
 ]
 
 [products.web]

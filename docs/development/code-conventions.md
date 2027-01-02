@@ -202,6 +202,7 @@ Each registry file declares its format in `schema_version`. The registry readers
 | `registry/names.toml` | `src/core/names_gen.h` |
 | `registry/names.toml` | `sdk/python/caliper/_names_gen.py` |
 | `registry/names.toml` | `sdk/js/names.gen.ts` |
+| `registry/names.toml` | `cmake/caliper_names.gen.cmake` |
 | `registry/names.toml` | `docs/reference/naming.md` |
 | `registry/names.toml` | `docs/reference/glossary.md` |
 | `registry/limits.toml` | `docs/reference/limits.md` |

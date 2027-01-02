@@ -206,6 +206,8 @@ def render_versions_cmake(data: Mapping[str, Any]) -> str:
             value = entry["value"]
             escaped = _cmake_escape(str(value))
             lines.append(f'set(CALIPER_VERSION_{upper} "{escaped}")')
+            if "compatibility" in entry:
+                lines.append(f'set(CALIPER_VERSION_{upper}_COMPATIBILITY "{entry["compatibility"]}")')
             dot_parts = numeric_dot_parts(value)
             if dot_parts is not None:
                 lines.append(f'set(CALIPER_VERSION_{upper}_MAJOR "{dot_parts[0]}")')

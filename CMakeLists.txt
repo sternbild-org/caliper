@@ -195,6 +195,7 @@ endif()
 
 # A component install must supply the headers, sources and metadata together.
 set(CALIPER_SDK_COMPONENT sdk)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_names.gen.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/caliper_versions.gen.cmake")
 
 # The host's libtorch. The package records its version and location, and
@@ -283,21 +284,21 @@ set_target_properties(caliper_sdk_testing PROPERTIES EXPORT_NAME sdk_testing)
 install(TARGETS caliper_sdk caliper_sdk_testing EXPORT CaliperSDKTargets
         COMPONENT ${CALIPER_SDK_COMPONENT})
 install(EXPORT CaliperSDKTargets NAMESPACE caliper::
-        DESTINATION lib/cmake/caliper-sdk COMPONENT ${CALIPER_SDK_COMPONENT})
+        DESTINATION "lib/cmake/${CALIPER_SDK_PACKAGE}" COMPONENT ${CALIPER_SDK_COMPONENT})
 write_basic_package_version_file(
-    "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
+    "${CMAKE_BINARY_DIR}/${CALIPER_SDK_PACKAGE}-config-version.cmake"
     VERSION ${CALIPER_SDK_VERSION} COMPATIBILITY SameMajorVersion)
 # The libtorch path recorded here is the build's own; a consumer overrides it
 # with -DCALIPER_TORCH_DIR=<libtorch root>.
 configure_file(sdk/instrument/cmake/caliper-sdk-info.cmake.in
     "${CMAKE_BINARY_DIR}/caliper-sdk-info.cmake" @ONLY)
 install(FILES
-    "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/caliper-sdk-config.cmake"
+    "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/${CALIPER_SDK_PACKAGE}-config.cmake"
     "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/caliper-ui-stack.cmake"
     "${CMAKE_SOURCE_DIR}/sdk/instrument/cmake/CaliperAddInstrument.cmake"
     "${CMAKE_BINARY_DIR}/caliper-sdk-info.cmake"
-    "${CMAKE_BINARY_DIR}/caliper-sdk-config-version.cmake"
-    DESTINATION lib/cmake/caliper-sdk COMPONENT ${CALIPER_SDK_COMPONENT})
+    "${CMAKE_BINARY_DIR}/${CALIPER_SDK_PACKAGE}-config-version.cmake"
+    DESTINATION "lib/cmake/${CALIPER_SDK_PACKAGE}" COMPONENT ${CALIPER_SDK_COMPONENT})
 install(FILES
     "${CMAKE_SOURCE_DIR}/examples/hello_world/CMakeLists.txt"
     "${CMAKE_SOURCE_DIR}/examples/hello_world/hello_world.caliper.toml"

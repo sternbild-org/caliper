@@ -2193,17 +2193,19 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
         self.assertEqual(code, 1)
         self.assertIn(registry.NAMES_HEADER_REL, stderr)
+        self.assertIn(registry.NAMES_CMAKE_REL, stderr)
         self.assertIn(registry.NAMES_PYTHON_REL, stderr)
         self.assertIn(registry.NAMES_TS_REL, stderr)
         self.assertIn(registry.NAMES_DOC_REL, stderr)
         self.assertIn(registry.NAMES_GLOSSARY_DOC_REL, stderr)
 
-        # --write generates all 5 targets and exits 0 without printing naming-check output.
+        # --write generates all targets without a naming report.
         code, stdout, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stderr, "")
         for rel in (
             registry.NAMES_HEADER_REL,
+            registry.NAMES_CMAKE_REL,
             registry.NAMES_PYTHON_REL,
             registry.NAMES_TS_REL,
             registry.NAMES_DOC_REL,
@@ -2429,6 +2431,7 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
 
         full_targets = (
             registry.NAMES_HEADER_REL,
+            registry.NAMES_CMAKE_REL,
             registry.NAMES_PYTHON_REL,
             registry.NAMES_TS_REL,
             registry.NAMES_DOC_REL,

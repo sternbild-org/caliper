@@ -282,6 +282,7 @@ _JS_REGEX_KEYWORDS: frozenset[str] = frozenset(
 )
 
 NAMES_HEADER_REL = "src/core/names_gen.h"
+NAMES_CMAKE_REL = "cmake/caliper_names.gen.cmake"
 NAMES_PYTHON_REL = "sdk/python/caliper/_names_gen.py"
 NAMES_TS_REL = "sdk/js/names.gen.ts"
 NAMES_DOC_REL = "docs/reference/naming.md"
@@ -799,7 +800,13 @@ def validate_versions(data: dict[str, Any]) -> None:
         if not isinstance(entry, dict):
             raise ValueError(f"{ctx} must be a table")  # noqa: TRY004
 
-        unknown = sorted(set(entry.keys()) - VERSIONS_ENTRY_KEYS)
+        keys = VERSIONS_ENTRY_KEYS
+        if entry_id == "cpp_package":
+            keys = keys | {"compatibility"}
+            mode = entry.get("compatibility")
+            if not isinstance(mode, str) or not mode.isascii() or not mode.isalpha():
+                raise ValueError(f"{ctx}.compatibility must name a CMake package compatibility mode")
+        unknown = sorted(set(entry.keys()) - keys)
         if unknown:
             raise ValueError(f"{ctx} has unknown key(s): {', '.join(unknown)}")
 
@@ -1673,6 +1680,29 @@ def validate_names(data: dict[str, Any]) -> None:
         validate_copy_value_parts(
             "names", entry_id, entry["copies"], expected_value=term, section="retired"
         )
+
+
+def render_names_cmake(data: dict[str, Any]) -> str:
+    """Use the same names for build aliases and targets in the installed packages."""
+    lines = [f"# {gen_banner('names')}"]
+    products = data["products"]
+    if "sdk" in products:
+        names = products["sdk"]["code_names"]
+        if len(names) != 1 or not re.fullmatch(r"[A-Za-z0-9_.+-]+", names[0]):
+            raise ValueError(f"{NAMES_REGISTRY_REL}: [products.sdk] needs one CMake package name")
+        lines.append(f'set(CALIPER_SDK_PACKAGE "{names[0]}")')
+    if "cpp" in products:
+        names = products["cpp"]["code_names"][:2]
+        if len(names) != 2 or not all(re.fullmatch(r"[\w.+-]+::[\w.+-]+", name) for name in names):
+            raise ValueError(f"{NAMES_REGISTRY_REL}: [products.cpp] needs sending and embed targets")
+        namespace, export = names[0].split("::")
+        lines.extend([
+            f'set(CALIPER_CPP_TARGET "{names[0]}")',
+            f'set(CALIPER_CPP_NAMESPACE "{namespace}::")',
+            f'set(CALIPER_CPP_EXPORT "{export}")',
+            f'set(CALIPER_CPP_EMBED_TARGET "{names[1]}")',
+        ])
+    return "\n".join(lines) + "\n"
 
 
 def render_names_header(data: dict[str, Any]) -> str:
@@ -3230,6 +3260,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel=NAMES_HEADER_REL, render=render_names_header),
             FullTarget(rel=NAMES_PYTHON_REL, render=render_names_python),
             FullTarget(rel=NAMES_TS_REL, render=render_names_ts),
+            FullTarget(rel=NAMES_CMAKE_REL, render=render_names_cmake),
             FullTarget(rel=NAMES_DOC_REL, render=render_names_doc),
         ),
         block_targets=(

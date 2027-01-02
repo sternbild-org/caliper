@@ -119,8 +119,9 @@ copies = []
 [entries.cpp_package]
 title = "Caliper C++"
 value = "0.1.0"
+compatibility = "SameMajorVersion"
 summary = "Semantic version that tracks the Caliper C++ CMake package."
-source = "registry/versions.toml generates CALIPER_VERSION_CPP_PACKAGE in cmake/caliper_versions.gen.cmake for the Caliper CMake package under SameMajorVersion compatibility."
+source = "The CMake package accepts updates within the requested major version because a new major version can break the C++ interface."
 status = "active"
 copies = [
     { file = "docs/cpp/index.md", pattern = '`Caliper` CMake package \(`(?P<value>[0-9]+\.[0-9]+\.[0-9]+)`\)' },
