@@ -357,6 +357,18 @@ Three `FetchContent` downloads run in `cmake/Dependencies.cmake`: `sternbild_tok
 
 The wheel build sets `CALIPER_BUILD_PYTHON` ON. It sets `CALIPER_WITH_TORCH`, `CALIPER_BUILD_INSTRUMENTS`, `CALIPER_BUILD_EXAMPLES`, `BUILD_TESTS`, and `USE_CUDA` OFF, and it sets `CALIPER_WITH_BUILDER` and `CALIPER_WGSL_FROM_SOURCE` ON. It builds only the `_native`, `_live`, `_netio`, `_producer`, and `caliper-viewer` targets, and only `_netio`, `_live`, and `_producer` on Linux.
 
+#### Viewer and Extension Tests
+
+The table gives the full builds that register the tests for Caliper Viewer, the native extension and the embed package. A registration does not show that the test ran.
+
+<!-- BEGIN generated systems registrations caliper_viewer_stop_tests caliper_headless_native_py caliper_embed_install -->
+| CTest Entry | System |
+|---|---|
+| `caliper_viewer_stop_tests` | macOS |
+| `caliper_headless_native_py` | macOS |
+| `caliper_embed_install` | macOS |
+<!-- END generated systems registrations caliper_viewer_stop_tests caliper_headless_native_py caliper_embed_install -->
+
 ### Embedder Link Lists
 
 The `caliper` executable links `libcaliper`, `CALIPER_WINDOW_LIBS`, and its app libraries such as `caliper_api` and `caliper_cli`, but never libtorch. Instruments and torch tests link `"${TORCH_LIBRARIES}"` themselves. As `PRIVATE`, `libcaliper` links `caliper_time`, `caliper_stores`, `caliper_platform`, and `CALIPER_WINDOW_LIBS` (`glfw`, `imgui_backends`, and on macOS the Apple frameworks), plus `caliper_live_posix` on macOS and Linux.

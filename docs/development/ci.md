@@ -122,6 +122,8 @@ The reader takes the preset names from `CMakePresets.json` and the job names fro
 
 [CTest Selection](testing.md#ctest-selection) lists the registrations and the commands that update the lists. The Linux jobs compare the lists with the configured trees before the report. Each new registration needs a row. Update the list and its table in the same change.
 
+The Docs job compares the full macOS and Linux registrations in the [saved inventories](testing.md#inventory-update) without a native build. It checks the [declared differences](../reference/system-differences.md) and reads the open list at the base commit of each pull request or merge group. An open row can leave the list, but a change cannot add one.
+
 The jobs `macos-release`, `macos-long`, `windows`, `linux` and `sender` run `tools/ci/check_reach.py record` with their build folders. Each job saves the CTest registrations, compilation units and JUnit results. It also saves them for each example that the job builds against the installed SDK. The report joins these inventories because the platforms register different tests. A hardware skip requires a local GPU check. A missing software dependency fails the job.
 
 The `macos-release` job asks pytest and Playwright for their cases. It reads the unittest cases without imports because some tools need packages from other jobs. It also checks the browser projects, Node inputs, WebAssembly scripts, Rust tests and commands in local actions.

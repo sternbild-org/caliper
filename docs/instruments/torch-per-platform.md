@@ -2,15 +2,18 @@
 
 On macOS, on Windows and on Linux with Vulkan, a compatible device path can avoid a copy through the CPU. Six steps make up that native bridge path, and the table compares the platforms. Instrument code stays the same on each platform, and only the layers underneath differ. Linux builds also support headless CUDA streams over Caliper Net and local CUDA slots, as [Linux CUDA Streaming](#linux-cuda-streaming) explains.
 
-<!-- by hand: LibTorch supplies the storage. The adapters in sdk/instrument/include/caliper/adapters and the Metal and Vulkan renderers select the transfer and texture paths. -->
-| Step | macOS · Metal | Windows and Linux · Vulkan + CUDA |
+Windows uses the same Vulkan and CUDA steps as Linux for this path.
+
+<!-- BEGIN generated systems steps -->
+| Step | macOS · Metal | Linux · Vulkan + CUDA |
 |---|---|---|
 | `torch::Device` | `torch::kMPS` | `torch::kCUDA` |
-| `at::Tensor` | storage in an `id<MTLBuffer>` | storage in CUDA device memory |
+| `at::Tensor` | Storage in an `id<MTLBuffer>` | Storage in CUDA device memory |
 | `adapters::to_tensor` | `CaliperTensor` on `CALIPER_DEV_METAL` | `CaliperTensor` on `CALIPER_DEV_CUDA` |
-| `adapters::stream_to_tensor` | ordered after the producer's MPS command queue | ordered after the producer's CUDA stream |
-| `ExportablePool::to_bridge` | the tensor's `MTLBuffer`, imported once | a `cuMemCreate` block, imported into Vulkan |
-| `Bridge::texture_from_tensor_mapped` | a Metal texture | a Vulkan image |
+| `adapters::stream_to_tensor` | After the MPS command queue of the producer | After the CUDA stream of the producer |
+| `ExportablePool::to_bridge` | One import of the `MTLBuffer` of the tensor | One import of a `cuMemCreate` block into Vulkan |
+| `Bridge::texture_from_tensor_mapped` | Metal texture | Vulkan image |
+<!-- END generated systems steps -->
 
 ## Step Details
 
