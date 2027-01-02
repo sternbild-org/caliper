@@ -848,13 +848,31 @@ def wait(original=server._ended.wait):
     if case == "error":
         raise RuntimeError("after the network thread ended")
 
+class Lock:
+    # The handler runs at the first instruction after the wait stored its
+    # completion socket and released the lock.
+    def __init__(self, lock):
+        self.lock = lock
+
+    def __enter__(self):
+        self.lock.acquire()
+
+    def __exit__(self, *exc):
+        self.lock.release()
+        if server._ended._writer is not None:
+            server._ended._lock = self.lock
+            signal.signal(signal.SIGUSR1, fail)
+            signal.raise_signal(signal.SIGUSR1)
+
+if case == "register":
+    server._ended._lock = Lock(server._ended._lock)
 server._ended.wait = wait
 try:
     caliper.close()
 except KeyboardInterrupt:
     assert case in ("exchange", "tail")
 except RuntimeError as exc:
-    if case in ("take", "restore"):
+    if case in ("take", "restore", "register"):
         assert str(exc) == "host signal"
     else:
         assert case == "error" and str(exc) == "after the network thread ended"
@@ -864,8 +882,11 @@ finally:
     signal.set_wakeup_fd = exchange
     assert exchange(previous) == write
     os.close(write)
-if case == "take":
-    # The exception preceded the request to end the network thread.
+if case == "register":
+    # The network thread must not write to the closed completion socket.
+    assert server._ended._writer is None
+if case in ("take", "register"):
+    # The exception preceded the end of the network thread.
     del server._ended.wait
     server.abort()
 if foreign or case == "SIGUSR1":
@@ -880,7 +901,7 @@ else:
     assert calls and calls[0] != write and calls[-1] == write
 if case != "error":
     expected = number if foreign or case == "SIGUSR1" else signal.SIGINT
-    if case == "take":
+    if case in ("take", "register"):
         expected = signal.SIGUSR1
     if case == "restore":
         # The host receives the new signal directly before the final forward.
@@ -893,7 +914,7 @@ os.close(read)
 
 @pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
 @pytest.mark.parametrize("case", [
-    "SIGTERM", "SIGINT", "SIGUSR1", "tail", "exchange", "error", "take", "restore", "closed", "reused",
+    "SIGTERM", "SIGINT", "SIGUSR1", "tail", "exchange", "error", "take", "register", "restore", "closed", "reused",
 ])
 def test_drain_preserves_the_host_signal_state(mode, tmp_path, case):
     out = subprocess.run(

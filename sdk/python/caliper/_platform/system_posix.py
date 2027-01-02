@@ -104,11 +104,12 @@ class DrainEvent(threading.Event):
         with done, writer, selectors.PollSelector() as poll:
             poll.register(reader, selectors.EVENT_READ)
             poll.register(done, selectors.EVENT_READ)
-            with self._lock:
-                if self.is_set():
-                    return
-                self._writer = writer
             try:
+                # A host handler can raise directly after the store.
+                with self._lock:
+                    if self.is_set():
+                        return
+                    self._writer = writer
                 while not self.is_set():
                     for key, _ in poll.select():
                         if key.fileobj is reader:
