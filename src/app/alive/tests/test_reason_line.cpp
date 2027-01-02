@@ -69,6 +69,8 @@ TEST_CASE("alive reason lines: real integer counts, indeterminate fallback, and 
     CHECK(evaluate_view_reason(rf_in).indeterminate());
 
     in.pending_sources.clear();
+    CHECK(evaluate_view_reason(in).reason_line == "waiting for step 20");
+    CHECK(evaluate_view_reason(rf_in).reason_line == "rendering first frame");
     in.target_step.reset();
     in.current_step.reset();
     g = evaluate_view_reason(in);

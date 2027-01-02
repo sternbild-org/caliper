@@ -1,6 +1,7 @@
 // ViewLoading combines reports from views to identify the current load stage.
 #pragma once
 
+#include "core/load_stage.h"
 #include "runtime/loading/load_progress.h"
 #include <core/source_gate.h>
 
@@ -120,10 +121,7 @@ public:
         const std::int64_t done = live_total_ > 0 ? live_compiled_ : prepared_;
         const std::int64_t total = live_total_ > 0 ? live_total_ : pieces_;
         if (done < total) {
-            const std::int64_t remaining = total - done;
-            const std::string reason = remaining == 1
-                ? std::string("compiling 1 piece")
-                : "compiling " + std::to_string(remaining) + " pieces";
+            const auto reason = caliper::compiling_pieces(total - done);
             return caliper::LoadStage{caliper::LoadStageId::ui_compile, reason,
                                       caliper::LoadUnits{done, total}, reason};
         }
