@@ -69,6 +69,12 @@ DEFAULT_DATA_DIR = Path(
     os.environ.get(_env_gen.CALIPER_MNIST_DATA_DIR, str(Path.home() / ".cache" / "caliper" / "mnist"))
 ).expanduser()
 
+# The two trainers share the window title and the log formats. The instrument
+# acceptance driver reads the effective rate and its step from the same line.
+_WINDOW_TITLE = "caliper: mnist"
+_APP_ATTACH_TIMEOUT = "Caliper did not attach within {seconds:.0f} s"
+_STEP_LOSS = "step {step} loss {loss:.6f}"
+_LEARNING_RATE = "lr {lr:.6g} step {step}"
 
 # The panel views carry displayed shapes. GPU programs import the original probe tensors.
 _CLASS_PROBE_LABELS_VIEW = "probe.class_separation.labels"
@@ -507,12 +513,12 @@ def train(
             # --8<-- [end:train-step]
 
             if log_every > 0 and step % log_every == 0:
-                print(f"step {step} loss {loss.item():.6f}", flush=True)
+                print(_STEP_LOSS.format(step=step, loss=loss.item()), flush=True)
             if print_lr:
                 factor = float(lr_factor()) if lr_factor is not None else 1.0
                 cur_lr = float(optimizer.param_groups[0]["lr"]) * factor
                 if last_lr is None or abs(cur_lr - last_lr) > 1e-12 * max(1.0, abs(cur_lr)):
-                    print(f"lr {cur_lr:.6g} step {step}", flush=True)
+                    print(_LEARNING_RATE.format(lr=cur_lr, step=step), flush=True)
                     last_lr = cur_lr
 
             if max_steps is not None and step >= max_steps:
@@ -692,12 +698,12 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
             if not wait_for_app(args.wait):
-                print(f"Caliper did not attach within {args.wait:.0f} s", file=sys.stderr)
+                print(_APP_ATTACH_TIMEOUT.format(seconds=args.wait), file=sys.stderr)
                 return 3
             result = train(model, optimizer, scheduler, train_loader, test_loader,
                            probe_x, probe_y, proj, device, **run_kwargs)
         elif args.mode == "window":
-            caliper.window(1280, 800, title="caliper: mnist")
+            caliper.window(1280, 800, title=_WINDOW_TITLE)
             result = caliper.run(
                 train, model, optimizer, scheduler, train_loader, test_loader,
                 probe_x, probe_y, proj, device, **run_kwargs,

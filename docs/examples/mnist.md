@@ -263,6 +263,10 @@ python -m caliper.examples.mnist --mode window
 python -m caliper.examples.mnist --mode none --steps 50
 ```
 
+Both trainers report the wait in whole seconds if Caliper App does not attach. In window mode, the two trainers use the same title on macOS.
+
+Use `--log-every N` to print the loss every `N` steps. Use `--print-lr` to print the effective learning rate at the first step and when the rate changes. Each line includes the step number.
+
 ### Caliper Web
 
 On macOS or Linux, start the local hub with the web assets in the repository.
