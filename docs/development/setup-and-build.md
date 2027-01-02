@@ -93,6 +93,9 @@ The table lists the public configure presets in `CMakePresets.json` and includes
 | `release-notorch` | `Ninja` | `cmake-build-notorch` | `Release` | `BUILD_TESTS=ON, CALIPER_WGSL_FROM_SOURCE=ON, CALIPER_WITH_TORCH=OFF, USE_CUDA=OFF` |
 <!-- END generated build presets -->
 
+The CMake membership tests compare the native graphics core with the browser sources. Both Vulkan targets must use the same ImGui loader.
+On macOS, the C++ package and its producer must find adjacent libraries before and after installation. The tests compare the exported names with the loader and the frameworks with the public link interface. They also check the MNIST dependency in both target orders.
+
 Configure and build the release target from the repository root. On macOS the binary lands at `cmake-build-release/caliper`, and on Windows it lands at `cmake-build-release\caliper.exe`.
 
 <!-- recipe -->
