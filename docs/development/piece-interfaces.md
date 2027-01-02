@@ -998,7 +998,7 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 
 The synchronous tools and controls also use a step limit.
 
-<!-- by hand: synchronous_limit is local to guard_interrupt() in src/runtime/interface_engine/ui_vm.cpp. -->
+<!-- by hand: synchronous_limit is local to UiFrameGuard::step() in src/runtime/interface_engine/ui_frame_guard.cpp. -->
 | Guard | Limit | Enforcement and Basis |
 |---|---|---|
 | `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |
