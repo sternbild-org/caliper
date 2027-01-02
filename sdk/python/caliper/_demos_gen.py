@@ -108,3 +108,26 @@ DEMOS: tuple[dict[str, object], ...] = (
         ],
     },
 )
+
+MNIST_RAW_FILES = ('train-images-idx3-ubyte', 'train-labels-idx1-ubyte', 't10k-images-idx3-ubyte', 't10k-labels-idx1-ubyte')
+MNIST_RESULT_FIELDS = ('steps', 'elapsed_s', 'train_loss', 'test_loss', 'test_acc')
+MNIST_BATCH_SIZE = 64
+MNIST_TEST_BATCH_SIZE = 1000
+MNIST_PROBE_SIZE = 512
+MNIST_PROBE_EVERY = 10
+MNIST_SEED = 1
+MNIST_DEVICE = 'auto'
+MNIST_WAIT = 120.0
+MNIST_PACE = 0.0
+MNIST_LOG_EVERY = 0
+MNIST_EPOCHS = 14
+MNIST_LR = 1.0
+MNIST_GAMMA = 0.7
+MNIST_IMAGES_TENSOR = 'probe.images'
+MNIST_LABELS_TENSOR = 'probe.labels'
+MNIST_LOGITS_TENSOR = 'probe.logits'
+MNIST_DRAWS_TENSOR = 'robust.draws'
+MNIST_CLASS_LABELS = 'probe.class_separation.labels'
+MNIST_CLASS_IMAGES = 'probe.class_separation.images'
+MNIST_CLASS_LOGITS = 'probe.class_separation.logits'
+MNIST_CLASS_HISTORY = 'probe.class_separation.logits_history'

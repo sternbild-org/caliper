@@ -132,6 +132,7 @@ if __package__:
         DEMOS_PYTHON_REL,
         check_demos_copies,
         render_demos_header,
+        render_mnist_header,
         render_demos_json,
         render_demos_python,
         validate_demos,
@@ -144,6 +145,7 @@ else:
         DEMOS_PYTHON_REL,
         check_demos_copies,
         render_demos_header,
+        render_mnist_header,
         render_demos_json,
         render_demos_python,
         validate_demos,
@@ -3268,6 +3270,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         name="demos",
         validate=validate_demos,
         full_targets=(
+            FullTarget(rel="src/core/runner/mnist.gen.h", render=render_mnist_header),
             FullTarget(rel=DEMOS_HEADER_REL, render=render_demos_header),
             FullTarget(rel=DEMOS_JSON_REL, render=render_demos_json),
             FullTarget(rel=DEMOS_PYTHON_REL, render=render_demos_python),

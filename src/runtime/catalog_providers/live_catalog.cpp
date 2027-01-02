@@ -1,4 +1,5 @@
 #include "runtime/catalog_providers/live_catalog.h"
+#include "core/runner/mnist.gen.h"
 #include "core/events_gen.h"
 
 #include "protocol/base/load_log.h"
@@ -566,8 +567,8 @@ std::uint64_t LiveCatalog::now() const {
 }
 
 namespace {
-constexpr char kProbeLogits[] = "probe.class_separation.logits";
-constexpr char kProbeCatalog[] = "live:probe.class_separation.logits";
+using caliper_mnist::kProbeCatalog;
+using caliper_mnist::kProbeLogits;
 }  // namespace
 
 void LiveCatalog::reset_probe() {

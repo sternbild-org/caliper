@@ -58,6 +58,7 @@ from torch.utils.data import DataLoader, Dataset
 import caliper
 # --8<-- [end:imports]
 
+from caliper import _demos_gen as _demo
 from caliper import _device, _env_gen, _load_stages, _managed
 from caliper._dataview import LIMIT_MAX_EXTENT
 from caliper._intervention_protocol import internal_forward
@@ -71,10 +72,10 @@ DEFAULT_DATA_DIR = Path(
 
 
 # The panel views carry displayed shapes. GPU programs import the original probe tensors.
-_CLASS_PROBE_LABELS_VIEW = "probe.class_separation.labels"
-_CLASS_PROBE_IMAGES_VIEW = "probe.class_separation.images"
-_CLASS_PROBE_LOGITS_VIEW = "probe.class_separation.logits"
-_CLASS_PROBE_LOGITS_HISTORY = "probe.class_separation.logits_history"
+_CLASS_PROBE_LABELS_VIEW = _demo.MNIST_CLASS_LABELS
+_CLASS_PROBE_IMAGES_VIEW = _demo.MNIST_CLASS_IMAGES
+_CLASS_PROBE_LOGITS_VIEW = _demo.MNIST_CLASS_LOGITS
+_CLASS_PROBE_LOGITS_HISTORY = _demo.MNIST_CLASS_HISTORY
 
 
 # --8<-- [start:model]
@@ -107,12 +108,7 @@ class Net(nn.Module):
 
 
 # --8<-- [start:data]
-_MNIST_RAW_FILES = (
-    "train-images-idx3-ubyte",
-    "train-labels-idx1-ubyte",
-    "t10k-images-idx3-ubyte",
-    "t10k-labels-idx1-ubyte",
-)
+_MNIST_RAW_FILES = _demo.MNIST_RAW_FILES
 
 
 def _read_idx_images(path: Path) -> torch.Tensor:
@@ -372,7 +368,7 @@ def train(
     print_lr: bool = False,
     probe_series: bool = False,
     lr_factor=None,
-    seed: int = 1,
+    seed: int = _demo.MNIST_SEED,
 ) -> dict[str, float | int]:
     """Run the MNIST training loop and publish live Caliper views."""
     from caliper._publish import publish as publish_tensor
@@ -451,13 +447,13 @@ def train(
         caliper.series(natural, "robust.natural")
         caliper.series(random_accuracy, "robust.random")
         caliper.series(worst_accuracy, "robust.worst10")
-        publish_probe_tensor("robust.draws", stamp_robust_draws(draws, model_step))
+        publish_probe_tensor(_demo.MNIST_DRAWS_TENSOR, stamp_robust_draws(draws, model_step))
 
     def publish_probe() -> None:
         probe_out = probe()["logits"]
         caliper.update("conv1.act")
         caliper.update("embedding")
-        publish_probe_tensor("probe.logits", probe_out)
+        publish_probe_tensor(_demo.MNIST_LOGITS_TENSOR, probe_out)
         archive_probe(probe_out)
         # Keep the initial buffer intact until its first subscriber can receive it.
         # The live history interprets a lower stamp after a newer one as a new run.
@@ -533,13 +529,8 @@ def train(
         _device.backend(device).synchronize()
     elapsed = time.perf_counter() - t0
     test_loss, test_acc = evaluate(model, test_loader, device)
-    return {
-        "steps": step,
-        "elapsed_s": elapsed,
-        "train_loss": last_loss,
-        "test_loss": test_loss,
-        "test_acc": test_acc,
-    }
+    values = (step, elapsed, last_loss, test_loss, test_acc)
+    return dict(zip(_demo.MNIST_RESULT_FIELDS, values, strict=True))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -551,30 +542,30 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--mode", choices=("none", "app", "attach", "window"), default=default_mode)
     ap.add_argument("--steps", type=int, default=None,
                     help="stop after this many optimizer steps (default: full epochs)")
-    ap.add_argument("--device", default="auto", help="compute device name or auto")
-    ap.add_argument("--epochs", type=int, default=14,
+    ap.add_argument("--device", default=_demo.MNIST_DEVICE, help="compute device name or auto")
+    ap.add_argument("--epochs", type=int, default=_demo.MNIST_EPOCHS,
                     help="number of epochs when --steps is not set (PyTorch default: 14)")
-    ap.add_argument("--batch-size", type=int, default=64)
-    ap.add_argument("--test-batch-size", type=int, default=1000)
-    ap.add_argument("--lr", type=float, default=1.0, help="Adadelta learning rate (PyTorch default: 1.0)")
-    ap.add_argument("--gamma", type=float, default=0.7, help="StepLR decay per epoch (PyTorch default: 0.7)")
-    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--batch-size", type=int, default=_demo.MNIST_BATCH_SIZE)
+    ap.add_argument("--test-batch-size", type=int, default=_demo.MNIST_TEST_BATCH_SIZE)
+    ap.add_argument("--lr", type=float, default=_demo.MNIST_LR, help="Adadelta learning rate (PyTorch default: 1.0)")
+    ap.add_argument("--gamma", type=float, default=_demo.MNIST_GAMMA, help="StepLR decay per epoch (PyTorch default: 0.7)")
+    ap.add_argument("--seed", type=int, default=_demo.MNIST_SEED)
     ap.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR,
                     help="cache folder for the MNIST dataset")
-    ap.add_argument("--probe-every", type=int, default=10,
+    ap.add_argument("--probe-every", type=int, default=_demo.MNIST_PROBE_EVERY,
                     help="steps between fixed-digit activation and embedding updates")
-    ap.add_argument("--probe-size", type=int, default=512,
+    ap.add_argument("--probe-size", type=int, default=_demo.MNIST_PROBE_SIZE,
                     help="number of fixed test digits in the hidden-layer point cloud")
     ap.add_argument("--linger", type=float, default=3.0,
                     help="window mode: seconds to keep the window open after training")
-    ap.add_argument("--wait", type=float, default=120.0,
+    ap.add_argument("--wait", type=float, default=_demo.MNIST_WAIT,
                     help="app mode: seconds to wait for the Caliper app to attach")
-    ap.add_argument("--pace", type=float, default=0.0,
+    ap.add_argument("--pace", type=float, default=_demo.MNIST_PACE,
                     help="optional hold in seconds at each step, which serves viewer requests "
                          "(caliper.watch(pace=))")
     ap.add_argument("--watch-activations", action="store_true",
                     help="publish per-module activation views through caliper.watch")
-    ap.add_argument("--log-every", type=int, default=0,
+    ap.add_argument("--log-every", type=int, default=_demo.MNIST_LOG_EVERY,
                     help="print 'step <n> loss <v>' every N optimizer steps (0 disables)")
     ap.add_argument("--print-lr", action="store_true",
                     help="print 'lr <v> step <n>' whenever the effective learning rate changes")
@@ -618,11 +609,11 @@ def main(argv: list[str] | None = None) -> int:
     probe_labels = probe_y.to(torch.int32).contiguous()
     # Programs can import the draws before the first step. NaN marks that no draw exists yet.
     publications = {
-        "robust.draws": torch.full((probe_x.size(0), 5 * ROBUST_DRAWS + 1), float("nan"),
+        _demo.MNIST_DRAWS_TENSOR: torch.full((probe_x.size(0), 5 * ROBUST_DRAWS + 1), float("nan"),
                                    dtype=torch.float32, device=device),
-        "probe.images": probe_images,
-        "probe.labels": probe_labels,
-        "probe.logits": probe_logits,
+        _demo.MNIST_IMAGES_TENSOR: probe_images,
+        _demo.MNIST_LABELS_TENSOR: probe_labels,
+        _demo.MNIST_LOGITS_TENSOR: probe_logits,
     }
     startup_versions = {}
     previous_server = caliper._ROUTES.server()

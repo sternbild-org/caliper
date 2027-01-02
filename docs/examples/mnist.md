@@ -10,6 +10,16 @@ The model, optimizer, schedule, and pixel normalization follow the PyTorch MNIST
 
 The script uses one fixed probe batch of 512 test digits. It evaluates the untrained model at step `0`, then updates the probe at step `1`, every `--probe-every` steps (default `10`), and at the final step if you set `--steps`. A step that ends in a pause also updates the probe, and the paused instruments show the model of that step. Class Separation uses the offered views below. The GPU programs in the other MNIST instruments use the script's published probe tensors. Probe digit `0` drives the `conv1.act` mosaic. An orthonormal `(128, 3)` matrix projects the `fc1` activations into `embedding`. Pass `--watch-activations` to publish activation views. Filter interventions also work without this flag. Pass `--lr 0.1 --probe-every 2` for gradual class separation.
 
+## Trainer Profiles
+
+The trainers use the same raw files, batch sizes and probe sizes. Caliper Py uses Adadelta and StepLR.
+Caliper C++ uses SGD. Each trainer retains its own epoch count, learning rate and decay.
+The Python defaults and the shared probe names are in `registry/demos.toml`.
+
+Both trainers publish the probe images, labels and logits. Caliper Py also publishes `robust.draws`.
+Caliper C++ uses `conv1.probe_act` for the probe when the model watch publishes `conv1.act`.
+Caliper Py always evaluates the final model. If the C++ trainer skips that evaluation, it reports NaN for test loss and accuracy.
+
 ## Recorded Run
 
 This Caliper Web replay loads `examples/mnist/recording/recording.calrec`, a full first-epoch run recorded at every step, and renders in WebGPU. Play advances from random weights one step per frame, and Reset returns every view to the first step. A browser without WebGPU shows a static screenshot with a notice that gives the reason.

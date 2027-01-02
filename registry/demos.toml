@@ -1,9 +1,42 @@
 # Canonical catalog of built-in and external Caliper demos.
 # tools/registry/registry.py validates every entry, cross-checks external entries
 # against registry/examples.toml, and generates src/cli/demos_gen.h,
-# src/cli/demos.gen.json, and sdk/python/caliper/_demos_gen.py.
+# src/cli/demos.gen.json, src/core/runner/mnist.gen.h, and sdk/python/caliper/_demos_gen.py.
 
 schema_version = 1
+
+# The two trainers share the IDX cache and probe tensors. The Python trainer
+# also publishes the transform draws and always runs the final evaluation.
+[mnist]
+raw_files = ["train-images-idx3-ubyte", "train-labels-idx1-ubyte", "t10k-images-idx3-ubyte", "t10k-labels-idx1-ubyte"]
+result_fields = ["steps", "elapsed_s", "train_loss", "test_loss", "test_acc"]
+class_prefix = "probe.class_separation."
+class_views = ["labels", "images", "logits"]
+history_suffix = "logits_history"
+
+[mnist.tensors]
+images = "probe.images"
+labels = "probe.labels"
+logits = "probe.logits"
+draws = "robust.draws"
+
+# The shared defaults also appear in mnist_common.hpp of the C++ example.
+[mnist.defaults]
+batch_size = 64
+test_batch_size = 1000
+probe_size = 512
+probe_every = 10
+seed = 1
+device = "auto"
+wait = 120.0
+pace = 0.0
+log_every = 0
+
+# The Python example uses Adadelta and StepLR. The C++ example uses SGD.
+[mnist.python]
+epochs = 14
+lr = 1.0
+gamma = 0.7
 
 [entries.mnist]
 id = "mnist"
