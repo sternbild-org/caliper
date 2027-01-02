@@ -29,6 +29,8 @@ flowchart TB
 ```
 
 The service publishes example tensors from index records. Graphs and output comparisons publish their own tensors to the live catalog.
+The publishers, pending imports and hosted display share the names in `sdk/python/caliper/_publish.py`.
+Only `patch.grid` can wait for a patch sweep. A separate row or column import fails because no sweep publishes those tensors.
 
 ## Backends and Dictionaries
 

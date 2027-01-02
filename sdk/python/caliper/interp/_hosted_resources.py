@@ -11,6 +11,7 @@ import torch
 
 from .._autorelease_mac import autorelease_scope
 from .._env_gen import CALIPER_AGENT_OFFLINE, CALIPER_FEATURE_INDEX
+from .._publish import PUBLICATION_ORDER
 from ._backend import load_backend
 from ._index import FeatureIndex, LiveFeatureIndex, build_index
 from ._memory import MemoryGuard
@@ -37,14 +38,7 @@ def _accepts_kwarg(fn, name: str) -> bool:
 class _FixtureDisplay:
     """Copy host fixture tensors to the selected display device on request."""
 
-    TENSORS = (
-        "trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f",
-        "trace.label_text", "trace.probs", "trace.logit_tokens", "trace.logit_label_text",
-        "examples.tokens", "examples.activations", "examples.example_ids",
-        "examples.valid_tokens", "examples.label_text",
-        "output.probs", "output.tokens", "output.label_text",
-        "patch.grid",
-    )
+    TENSORS = PUBLICATION_ORDER
 
     def __init__(self, guard: MemoryGuard, *, device=_device.BUFFER):
         self.guard = guard
