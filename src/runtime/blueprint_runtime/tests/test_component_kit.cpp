@@ -17,6 +17,9 @@
 #include <implot.h>
 #include <implot3d.h>
 
+#include "runtime/interface_engine/ui_vm.h"
+#include "support/interface_engine/test_backend.h"
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -610,6 +613,229 @@ TEST_CASE("component kit: stock plots dispatch shift selections and clear clicks
     for (const auto primitive : {blueprint::Primitive::series, blueprint::Primitive::points}) {
         verify(primitive, false);
         verify(primitive, true);
+    }
+}
+
+namespace {
+
+// Observe the names the shipped scripts actually read. The pieces also run on
+// their own, where missing properties would silently select example values.
+struct PanelProbe : caliper_ui::test::Backend {
+    caliper_ui::UiVm vm;
+    std::string source_id;
+    std::string tip;
+    int columns = 0;
+    std::size_t bins = 0;
+    std::vector<caliper_ui::UiTableHeaderSwatch> swatches;
+    std::pair<double, double> mouse = {2, 4};
+
+    explicit PanelProbe(blueprint::Primitive kind) {
+        const auto* piece = caliper_host::find_library_ui_component(caliper_host::panel_component_name(kind));
+        REQUIRE(piece);
+        const auto script = "local panel = (function()\n" + piece->ui_source + R"(
+            end)()
+            local function observe(record: { [string]: any }): (any, () -> ())
+                local seen: { [string]: boolean } = {}
+                local proxy = setmetatable({}, { __index = function(_: any, name: string): any
+                    assert(record[name] ~= nil, "missing property " .. name)
+                    seen[name] = true
+                    return record[name]
+                end })
+                return proxy, function()
+                    for name in pairs(record) do assert(seen[name], "unused property " .. name) end
+                end
+            end
+            return { draw = function(ctx: UiContext)
+                local fields: { [string]: any } = {}
+                local checks: { () -> () } = {}
+                for key, value in pairs(assert(ctx.props)) do
+                    if key == "lines" or key == "swatches" then
+                        fields[key] = {}
+                        for i, record in ipairs(value) do
+                            local proxy, check = observe(record)
+                            fields[key][i] = proxy
+                            table.insert(checks, check)
+                        end
+                    else
+                        fields[key] = value
+                    end
+                end
+                local props, check = observe(fields)
+                local input = table.clone(ctx)
+                input.props = props
+                panel.draw(input)
+                check()
+                for _, verify in ipairs(checks) do verify() end
+            end }
+        )";
+        REQUIRE_MESSAGE(vm.load(script), vm.diagnostic().message);
+    }
+
+    caliper_ui::UiFrameResult draw(const caliper_ui::UiFrameInput& input) {
+        auto result = vm.frame(input, *this);
+        REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+        return result;
+    }
+
+    bool plot_begin(std::string_view, const caliper_ui::UiPlotOptions&) override { return true; }
+    bool plot_hovered() override { return true; }
+    std::pair<double, double> plot_mouse_pos() override { return mouse; }
+    std::pair<float, float> plot_to_pixels(double x, double y) override { return {float(x), float(y)}; }
+    void tooltip(std::string_view text) override { tip = text; }
+    void plot_bars(std::string_view, const double*, const double*, std::size_t count,
+                   const caliper_ui::UiPlotSpec&) override { bins = count; }
+    caliper_ui::UiSourceMarkPick canvas_image_source(float, float, float, float,
+                                                     const caliper_ui::UiSourceImageRequest& request) override {
+        source_id = request.source.source_id;
+        return {};
+    }
+    bool begin_table(std::string_view, int count, const caliper_ui::UiTableOptions&) override {
+        columns = count;
+        return true;
+    }
+    void table_headers_row_swatches(const std::vector<caliper_ui::UiTableHeaderSwatch>& header) override {
+        swatches = header;
+    }
+    void table_source_rows(const caliper_ui::UiTableSourceRows& rows) override { source_id = rows.source.source_id; }
+};
+
+void probe_panel(caliper_host::BlueprintPanelView& view,
+                 const std::function<void(PanelProbe&, caliper_ui::UiFrameInput&)>& check) {
+    HeadlessUi ui;
+    caliper_host::BlueprintTextures textures;
+    ui.frame([&] {
+        auto panel = caliper_host::stock_panel_input(view, ImRect(0, 0, 640, 200), {}, textures, true);
+        REQUIRE(panel);
+        PanelProbe probe(view.data.primitive);
+        check(probe, panel->frame);
+    });
+    if (view.texture) textures.release(view.texture);
+}
+
+}  // namespace
+
+TEST_CASE("stock panel properties reach the histogram bins") {
+    auto view = panel_view("histogram", blueprint::Primitive::histogram);
+    view.data.histogram.lo = 0;
+    view.data.histogram.hi = 2;
+    view.data.histogram.counts = {2, 4};
+    probe_panel(view, [](PanelProbe& probe, auto& input) {
+        probe.draw(input);
+        CHECK(probe.bins == 2);
+    });
+}
+
+TEST_CASE("stock image and heatmap use the grid of the panel") {
+    for (auto kind : {blueprint::Primitive::image, blueprint::Primitive::heatmap}) {
+        auto view = panel_view("pixels", kind);
+        auto& grid = view.data.grid;
+        grid.rows = grid.source_rows = 1;
+        grid.cols = grid.source_cols = 2;
+        grid.rgba.resize(8);
+        grid.values = {0, 1};
+        probe_panel(view, [](PanelProbe& probe, auto& input) {
+            probe.draw(input);
+            CHECK(probe.source_id == "pixels.grid");
+        });
+    }
+}
+
+TEST_CASE("stock table swatches and row source share the visible column indices") {
+    auto view = panel_view("scores", blueprint::Primitive::table);
+    caliper_host::BlueprintColorKey key;
+    key.index("value");
+    view.key = &key;
+    auto& table = view.data.table;
+    table.columns = {"name", "value"};
+    table.numeric = {false, true};
+    table.cells = {{"first", "10"}};
+    const int limit = caliper_host::kStockTableColumns;
+    table.columns.resize(limit + 1, "other");
+    probe_panel(view, [limit](PanelProbe& probe, auto& input) {
+        REQUIRE(input.props.at("columns").size() == limit);
+        // Supply the script with one extra column to exercise its own cap.
+        input.props["columns"].push_back("extra");
+        probe.draw(input);
+        CHECK(probe.columns == limit);
+        CHECK(probe.source_id == "scores.rows");
+        REQUIRE(probe.swatches.size() == 1);
+        CHECK(probe.swatches.front().col_0based == 1);
+        CHECK(probe.swatches.front().right_aligned);
+    });
+}
+
+TEST_CASE("stock text and scene scripts use the host properties") {
+    blueprint::Panel panel;
+    panel.options.bound_text.emplace().format = "Label";
+    auto text = panel_view("label", blueprint::Primitive::text);
+    text.blueprint_panel = &panel;
+    text.data.text.bound = true;
+    probe_panel(text, [](PanelProbe& probe, auto& input) { probe.draw(input); });
+    auto scene = panel_view("cloud", blueprint::Primitive::scene);
+    probe_panel(scene, [](PanelProbe& probe, auto& input) { probe.draw(input); });
+}
+
+TEST_CASE("stock series and points return plot coordinates to the panel that owns the selection") {
+    using Selection = caliper_host::BlueprintSelection;
+    for (auto kind : {blueprint::Primitive::series, blueprint::Primitive::points}) {
+        auto view = panel_view("plot", kind);
+        const bool series = kind == blueprint::Primitive::series;
+        Selection sel;
+        sel.kind = series ? Selection::Kind::range : Selection::Kind::points;
+        sel.panel = view.data.id;
+        view.selection = &sel;
+        if (series) {
+            auto& line = view.data.series.lines.emplace_back();
+            line.name = "signal";
+            line.x = {2, 12};
+            line.y = {4, 24};
+        } else {
+            view.data.points.x = {2, 12};
+            view.data.points.y = {4, 24};
+        }
+        probe_panel(view, [&](PanelProbe& probe, auto& input) {
+            auto& props = input.props;
+            if (!series) {
+                // The native host supplies these optional bounds for 3-D clients.
+                CHECK(props.erase("z_min") == 1);
+                CHECK(props.erase("z_max") == 1);
+            }
+            props["shift_down"] = true;
+            props["hover_content"] = true;
+            props["mouse_left_clicked"] = true;
+            props["mouse_left_down"] = true;
+            probe.draw(input);
+            if (series) {
+                CHECK(probe.tip.find(props.at("x_name").template get<std::string>() + " ") == 0);
+                CHECK(probe.tip.find("signal ") != std::string::npos);
+                // Without the host label, the standalone tooltip must agree.
+                caliper_ui::UiVm standalone;
+                const auto* piece = caliper_host::find_library_ui_component(caliper_host::panel_component_name(kind));
+                REQUIRE(piece);
+                REQUIRE(standalone.load(piece->ui_source));
+                auto no_label = input;
+                no_label.props.erase("x_name");
+                const auto tip = probe.tip;
+                probe.tip.clear();
+                REQUIRE(standalone.frame(no_label, probe).error.ok());
+                CHECK(probe.tip == tip);
+            }
+            props["mouse_left_clicked"] = false;
+            props["mouse_left_down"] = false;
+            probe.mouse = {12, 24};
+            const auto release = probe.draw(input);
+            REQUIRE(release.commands.size() == 1);
+            sel = {};
+            caliper_host::apply_panel_selection(sel, view.data.id, release.commands.front());
+            CHECK(sel.kind == (series ? Selection::Kind::range : Selection::Kind::points));
+            CHECK(sel.panel == view.data.id);
+            CHECK(sel.x0 == 2);
+            CHECK(sel.x1 == 12);
+            if (!series) {
+                CHECK(sel.y0 == 4);
+                CHECK(sel.y1 == 24);
+            }
+        });
     }
 }
 

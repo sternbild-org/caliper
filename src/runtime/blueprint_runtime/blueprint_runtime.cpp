@@ -1216,28 +1216,15 @@ std::string grid_hover_text(const PreparedGrid& G, const ImRect& content, const 
     return {};
 }
 
-// Lowers all eight frozen declarative panel primitives to built-in stock UI pieces
-// (`panel_<primitive>@1`) executed inside a persistent per-context `UiPanelHost`.
-void draw_panel_component(
-    BlueprintPanelView& view,
-    const ImRect& content,
-    const BlueprintLook& L,
-    BlueprintTextures& textures,
-    bool has_progress) {
+}  // namespace
+
+// This function declares the property and source names for the shipped
+// panel scripts. A standalone piece can also run without these properties.
+std::optional<StockPanelInput> stock_panel_input(BlueprintPanelView& view, const ImRect& content,
+                                                const BlueprintLook& L, BlueprintTextures& textures, bool has_progress) {
     const PreparedPanel& p = view.data;
-    const std::string_view comp_name = panel_component_name(p.primitive);
-    if (comp_name.empty()) return;
-    const LibraryUiComponent* comp = find_library_ui_component(comp_name);
-    if (!comp) return;
-
-    ImGui::PushID(p.id.c_str());
-    const ImGuiID host_id = ImGui::GetID("##component_kit_panel_host");
-    ImGui::PopID();
-
-    caliper_ui::UiPanelHost* host = acquire_component_host(host_id, *comp, p.id, view.scene_provider);
-    if (!host) return;
-
-    caliper_ui::UiFrameInput input;
+    StockPanelInput panel;
+    auto& input = panel.frame;
     input.panel_id = p.id;
     input.width = content.GetWidth();
     input.height = content.GetHeight();
@@ -1248,7 +1235,6 @@ void draw_panel_component(
     if (view.key_spaces) input.key_spaces = *view.key_spaces;
 
     nlohmann::json props = nlohmann::json::object();
-    bool stock_plot_selection = false;
     // The plot and its labels must use the same frame, including the selection.
     const auto plot_annotations = [&](bool cursor_line) {
         if (!view.blueprint_panel || !(view.published || view.instruments)) return;
@@ -1269,6 +1255,8 @@ void draw_panel_component(
             const PreparedSeries& S = p.series;
             props["x_label"] = p.x_label;
             props["y_label"] = p.y_label;
+            // The script labels an unnamed axis in its tooltip. The session
+            // uses the name "step" for the domain of unbound samples.
             props["x_name"] = S.x_name.empty() ? std::string("x") : S.x_name;
             props["x_log"] = p.x_log;
             props["y_log"] = p.y_log;
@@ -1282,7 +1270,7 @@ void draw_panel_component(
             const bool allow_sel = view.selection != nullptr;
             props["allow_select"] = allow_sel;
             if (allow_sel) {
-                stock_plot_selection = true;
+                panel.plot_selection = true;
                 const bool sel_active = !view.selection->empty() && view.selection->panel == p.id;
                 props["sel_active"] = sel_active;
                 if (sel_active) {
@@ -1328,7 +1316,7 @@ void draw_panel_component(
             const bool is_image = (p.primitive == blueprint::Primitive::image);
             const PreparedGrid& G = p.grid;
             if (!view.texture && !G.rgba.empty()) view.texture = textures.create(G.cols, G.rows, G.rgba.data());
-            if (G.rows <= 0 || G.cols <= 0) return;
+            if (G.rows <= 0 || G.cols <= 0) return std::nullopt;
             props["rows"] = G.rows;
             props["cols"] = G.cols;
             props["source_rows"] = G.source_rows;
@@ -1451,6 +1439,8 @@ void draw_panel_component(
             props["x_max"] = x1;
             props["y_min"] = y0;
             props["y_max"] = y1;
+            // A host can supply depth bounds. The stock script fits depth
+            // from the point source and only needs the two planar bounds.
             props["z_min"] = z0;
             props["z_max"] = z1;
             nlohmann::json classes = nlohmann::json::array();
@@ -1461,7 +1451,7 @@ void draw_panel_component(
                 const bool allow_sel = view.selection != nullptr;
                 props["allow_select"] = allow_sel;
                 if (allow_sel) {
-                    stock_plot_selection = true;
+                    panel.plot_selection = true;
                     const bool sel_active = !view.selection->empty() && view.selection->panel == p.id &&
                                             view.selection->kind == BlueprintSelection::Kind::points;
                     props["sel_active"] = sel_active;
@@ -1478,8 +1468,8 @@ void draw_panel_component(
         }
         case blueprint::Primitive::table: {
             const PreparedTable& T = p.table;
-            const int ncols = static_cast<int>(std::min<std::size_t>(T.columns.size(), 64));
-            if (ncols <= 0) return;
+            const int ncols = static_cast<int>(std::min<std::size_t>(T.columns.size(), kStockTableColumns));
+            if (ncols <= 0) return std::nullopt;
             if (!view.table_rows_json || view.table_rows_version != view.version) {
                 auto arr = std::make_shared<nlohmann::json>(nlohmann::json::array());
                 for (const auto& row : T.cells) {
@@ -1563,40 +1553,67 @@ void draw_panel_component(
             break;
         }
         case blueprint::Primitive::ui:
-            return;
+            return std::nullopt;
     }
 
     input.props = std::move(props);
+    return panel;
+}
+
+// The stock series and points scripts send plot coordinates. Only a click on
+// the selected panel can clear it. The panel id always comes from the host.
+void apply_panel_selection(BlueprintSelection& sel, const std::string& panel, const caliper_ui::UiCommandCall& cmd) {
+    if (cmd.name != "kit.panel_selection" || !cmd.args.is_object()) return;
+    if (cmd.args.value("clear", false)) {
+        if (sel.panel == panel) sel = {};
+        return;
+    }
+    const auto kind = cmd.args.value("kind", std::string());
+    if (kind != "range" && kind != "points") return;
+    sel = {};
+    sel.kind = kind == "range" ? BlueprintSelection::Kind::range : BlueprintSelection::Kind::points;
+    sel.panel = panel;
+    // A partial call retains the default origin for each absent coordinate.
+    sel.x0 = cmd.args.value("x0", 0.0);
+    sel.x1 = cmd.args.value("x1", 0.0);
+    if (sel.kind == BlueprintSelection::Kind::points) {
+        sel.y0 = cmd.args.value("y0", 0.0);
+        sel.y1 = cmd.args.value("y1", 0.0);
+    }
+}
+
+namespace {
+
+// Lowers all eight frozen declarative panel primitives to built-in stock UI pieces
+// (`panel_<primitive>`) executed inside a persistent per-context `UiPanelHost`.
+void draw_panel_component(
+    BlueprintPanelView& view,
+    const ImRect& content,
+    const BlueprintLook& L,
+    BlueprintTextures& textures,
+    bool has_progress) {
+    const PreparedPanel& p = view.data;
+    const std::string_view comp_name = panel_component_name(p.primitive);
+    if (comp_name.empty()) return;
+    const LibraryUiComponent* comp = find_library_ui_component(comp_name);
+    if (!comp) return;
+
+    ImGui::PushID(p.id.c_str());
+    const ImGuiID host_id = ImGui::GetID("##component_kit_panel_host");
+    ImGui::PopID();
+
+    caliper_ui::UiPanelHost* host = acquire_component_host(host_id, *comp, p.id, view.scene_provider);
+    if (!host) return;
+
+    auto panel = stock_panel_input(view, content, L, textures, has_progress);
+    if (!panel) return;
     const caliper_ui::UiPanelDrawOutput out =
-        host->draw(content.Min, content.Max, input, component_ui_look(L), stock_plot_selection);
+        host->draw(content.Min, content.Max, panel->frame, component_ui_look(L), panel->plot_selection);
     record_component_draw_output(host_id, out);
     if (!out.plots3d.empty()) view.points_view = out.plots3d.back();
 
     if (view.selection) {
-        BlueprintSelection& sel = *view.selection;
-        for (const caliper_ui::UiCommandCall& cmd : out.commands) {
-            if (cmd.name != "kit.panel_selection" || !cmd.args.is_object()) continue;
-            if (cmd.args.value("clear", false)) {
-                if (sel.panel == p.id) sel = {};
-                continue;
-            }
-            const std::string kind = cmd.args.value("kind", std::string());
-            if (kind == "range") {
-                sel = {};
-                sel.kind = BlueprintSelection::Kind::range;
-                sel.panel = p.id;
-                sel.x0 = cmd.args.value("x0", 0.0);
-                sel.x1 = cmd.args.value("x1", 0.0);
-            } else if (kind == "points") {
-                sel = {};
-                sel.kind = BlueprintSelection::Kind::points;
-                sel.panel = p.id;
-                sel.x0 = cmd.args.value("x0", 0.0);
-                sel.x1 = cmd.args.value("x1", 0.0);
-                sel.y0 = cmd.args.value("y0", 0.0);
-                sel.y1 = cmd.args.value("y1", 0.0);
-            }
-        }
+        for (const auto& cmd : out.commands) apply_panel_selection(*view.selection, p.id, cmd);
     }
 }
 

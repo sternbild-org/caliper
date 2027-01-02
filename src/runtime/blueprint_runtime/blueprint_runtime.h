@@ -293,6 +293,21 @@ struct BlueprintPanelView {
     const BlueprintFrameInput* published = nullptr;
 };
 
+// The pinned panel_table script limits each table to 64 columns. The host
+// omits hidden columns from the row source to keep both indices aligned.
+inline constexpr int kStockTableColumns = 64;
+
+// A stock piece draws this frame before the panel view or its textures change.
+// Only stock plots with a selection use the host pointer and modifier state.
+struct StockPanelInput {
+    caliper_ui::UiFrameInput frame;
+    bool plot_selection = false;
+};
+
+std::optional<StockPanelInput> stock_panel_input(BlueprintPanelView& view, const ImRect& content,
+                                                const BlueprintLook& look, BlueprintTextures& textures, bool has_progress);
+void apply_panel_selection(BlueprintSelection& selection, const std::string& panel, const caliper_ui::UiCommandCall& command);
+
 // Draws one prepared panel into `rect` of the current window: the title
 // strip, then a free band `band` pixels tall, then the primitive or the
 // state. `textures` makes the panel's texture when it has none. Returns the
