@@ -50,9 +50,8 @@ public:
     // WebGPU backend are destroyed.
     void reset_gpu();
 
-    // Loads or updates the panel's UI piece from panel.data's "ui_piece" JSON:
-    // {id, panel_id?, piece: {name, version, from, hash}, state, error, frame_ms, params, source, resources?},
-    // or null to clear the active piece. Returns true when valid JSON was accepted.
+    // Loads the UI piece of panel.data (core/session/panel_feed.h) or clears it on null.
+    // A standalone host can also give panel_id, a top-level hash and an error column.
     bool feed_piece(const char* piece_json);
 
     // Updates bound series, tensors, tables, resources, selections, hovered, and active step from JSON.

@@ -64,6 +64,10 @@ Each WebAssembly mount starts with a 16 MiB linear heap and grows on demand up t
 
 The graphics layer reuses released power-of-two GPU buffers across snapshots and destroys replaced textures after the last submit finishes. Pointer, wheel, keyboard, and focus listeners attach to each mount's canvas and scale its pixel store by device pixel ratio. Clipboard, multi-touch, and screen-reader hooks do not connect to the WebAssembly canvas.
 
+The session and the WebAssembly reader use the UI piece and source fields in `src/core/session/panel_feed.h`. The raw tensor limit in [Limits](../reference/limits.md) sets the base64 limit. Each group of three bytes needs four characters, with padding for a short last group.
+
+The session gives the step with the source binding. A standalone host can supply a step on a raw tensor if the tensor has no binding. A binding without a step takes precedence over a step on the tensor.
+
 ## Package Bundles and Builds
 
 Caliper JS supplies browser files in `sdk/python/caliper/_web/`. The documentation uses the replay bundle at `web/docs-embed/caliper-replay.js`.

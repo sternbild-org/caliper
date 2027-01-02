@@ -1,5 +1,6 @@
 // web_interface_engine.cpp: WebAssembly host controller for a single UI piece panel.
 #include "web_interface_engine.h"
+#include <core/session/panel_feed.h>
 #include "compute/live/audio_gate.h"
 #include "runtime/draw/key_mask.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
@@ -26,7 +27,8 @@ constexpr std::size_t kMaxPieceJsonBytes = 4u << 20;
 constexpr std::size_t kMaxDataJsonBytes = 64u << 20;
 constexpr std::size_t kMaxStateJsonBytes = 4u << 20;
 constexpr std::size_t kMaxAudioJsonBytes = 1u << 20;
-constexpr std::size_t kMaxBase64Bytes = 32u << 20;
+namespace feed = caliper_builder::panel_feed;
+using feed::kMaxBase64Bytes;
 
 std::vector<std::uint8_t> decode_base64(std::string_view s) {
     auto val = [](char c) -> int {
@@ -432,25 +434,25 @@ bool WebUiPieceController::feed_piece(const char* piece_json) {
     }
     if (!j.is_object()) return false;
 
-    const std::string id = string_field(j, "id");
-    if (const std::string pid = string_field(j, "panel_id"); !pid.empty()) {
+    const std::string id = string_field(j, feed::kId);
+    if (const std::string pid = string_field(j, feed::kPanelId); !pid.empty()) {
         panel_id_ = pid;
     }
-    if (const auto rit = j.find("resources"); rit != j.end() && rit->is_object()) {
+    if (const auto rit = j.find(feed::kResources); rit != j.end() && rit->is_object()) {
         resources_ = decode_resources_map(*rit);
     }
     std::string hash;
-    if (const auto pit = j.find("piece"); pit != j.end() && pit->is_object()) {
-        hash = string_field(*pit, "hash");
+    if (const auto pit = j.find(feed::kPiece); pit != j.end() && pit->is_object()) {
+        hash = string_field(*pit, feed::kHash);
     }
     if (hash.empty()) {
-        hash = string_field(j, "hash");
+        hash = string_field(j, feed::kHash);
     }
-    const std::string state = string_field(j, "state", "ready");
-    const std::string source = string_field(j, "source");
+    const std::string state = string_field(j, feed::kState, feed::kReady);
+    const std::string source = string_field(j, feed::kSource);
 
     params_.clear();
-    if (const auto pmit = j.find("params"); pmit != j.end() && pmit->is_object()) {
+    if (const auto pmit = j.find(feed::kParams); pmit != j.end() && pmit->is_object()) {
         for (const auto& [k, v] : pmit->items()) {
             if (v.is_number()) {
                 const double d = v.get<double>();
@@ -468,26 +470,26 @@ bool WebUiPieceController::feed_piece(const char* piece_json) {
     piece_source_ = source;
     has_piece_ = true;
 
-    if (state == "review" || state == "refused") {
+    if (state == feed::kReview || state == feed::kRefused) {
         caliper_ui::UiDiagnostic diag;
-        if (const auto eit = j.find("error"); eit != j.end() && eit->is_object()) {
-            diag.code = string_field(*eit, "code");
-            diag.message = string_field(*eit, "message");
-            diag.line = int_field(*eit, "line", 0);
-            diag.column = int_field(*eit, "column", 0);
+        if (const auto eit = j.find(feed::kError); eit != j.end() && eit->is_object()) {
+            diag.code = string_field(*eit, feed::kCode);
+            diag.message = string_field(*eit, feed::kMessage);
+            diag.line = int_field(*eit, feed::kLine, 0);
+            diag.column = int_field(*eit, feed::kColumn, 0);
         }
         if (diag.code.empty()) {
-            diag.code = (state == "review") ? caliper_codes::kProgramNeedsReview : caliper_codes::kPieceMissing;
+            diag.code = (state == feed::kReview) ? caliper_codes::kProgramNeedsReview : caliper_codes::kPieceMissing;
         }
         if (diag.message.empty()) {
-            diag.message = (state == "review")
+            diag.message = (state == feed::kReview)
                 ? "UI piece requires review before running."
                 : "UI piece was refused.";
         }
         host_.set_refused(id, std::move(diag));
     } else {
         caliper_ui::UiFrameLimits limits{};
-        if (const auto ms = j.find("frame_ms"); ms != j.end() && ms->is_number()) {
+        if (const auto ms = j.find(feed::kFrameMs); ms != j.end() && ms->is_number()) {
             limits.quality_frame_ms = caliper_ui::limits::frame_ms_cap(ms->get<double>());
         }
         host_.set_piece(id, hash, source, limits);
@@ -510,23 +512,10 @@ bool WebUiPieceController::feed_data(const char* data_json) {
     run_state_.reset();
     if (const auto it = j.find("run_state"); it != j.end() && it->is_string())
         run_state_ = it->get<std::string>();
-    if (const auto it = j.find("bound_sources"); it != j.end() && it->is_array()) {
+    if (const auto it = j.find(feed::kBoundSources); it != j.end() && it->is_array()) {
         bound_sources_.clear();
         for (const auto& value : *it) {
-            if (!value.is_object()) continue;
-            caliper::BoundSource source;
-            source.source = string_field(value, "source");
-            source.slot = string_field(value, "slot");
-            const auto state = string_field(value, "state");
-            source.state = state == "ready" ? caliper::SourceState::ready :
-                           state == "pending" ? caliper::SourceState::pending : caliper::SourceState::unavailable;
-            if (value.contains("step") && value["step"].is_number_integer())
-                source.step = value["step"].get<std::int64_t>();
-            source.on_demand = bool_field(value, "on_demand", false);
-            source.no_history = bool_field(value, "no_history", false);
-            source.evaluation_id = string_field(value, "evaluation_id");
-            source.parent_evaluation = string_field(value, "parent_evaluation");
-            bound_sources_.push_back(std::move(source));
+            if (value.is_object()) bound_sources_.push_back(feed::read_bound_source(value));
         }
     }
 
@@ -595,11 +584,11 @@ bool WebUiPieceController::feed_data(const char* data_json) {
         tensors_ = std::move(next_tensors);
     }
 
-    if (const auto raw = j.find("raw_sources"); raw != j.end() && raw->is_object()) {
+    if (const auto raw = j.find(feed::kRawSources); raw != j.end() && raw->is_object()) {
         raw_sources_.clear();
         for (const auto& [slot, value] : raw->items()) {
             if (!value.is_object()) continue;
-            const auto text = value.find("base64");
+            const auto text = value.find(feed::kBase64);
             if (text == value.end() || !text->is_string() || text->get_ref<const std::string&>().size() > kMaxBase64Bytes) continue;
             static const std::map<std::string, caliper_ui::UiRawDType> types{
                 {"f32", caliper_ui::UiRawDType::f32}, {"f64", caliper_ui::UiRawDType::f64},
@@ -608,15 +597,15 @@ bool WebUiPieceController::feed_data(const char* data_json) {
                 {"u16", caliper_ui::UiRawDType::u16}, {"i32", caliper_ui::UiRawDType::i32},
                 {"u32", caliper_ui::UiRawDType::u32}, {"i64", caliper_ui::UiRawDType::i64},
                 {"u64", caliper_ui::UiRawDType::u64}, {"bool", caliper_ui::UiRawDType::boolean}};
-            const std::string dtype = string_field(value, "dtype");
+            const std::string dtype = string_field(value, feed::kDtype);
             const auto type = types.find(dtype);
-            if (type == types.end() || !value.contains("shape") || !value["shape"].is_array()) continue;
+            if (type == types.end() || !value.contains(feed::kShape) || !value[feed::kShape].is_array()) continue;
             caliper_ui::UiRawSource source;
             source.dtype = type->second;
             const std::size_t element_size = caliper_ui::ui_raw_dtype_size(source.dtype);
             std::uint64_t bytes = element_size;
             bool valid = true;
-            for (const auto& dim : value["shape"]) {
+            for (const auto& dim : value[feed::kShape]) {
                 if (!dim.is_number_integer() || dim.get<std::int64_t>() < 0) { valid = false; break; }
                 const auto n = dim.get<std::uint64_t>();
                 if (n && bytes > kMaxBase64Bytes / n) { valid = false; break; }
@@ -643,10 +632,12 @@ bool WebUiPieceController::feed_data(const char* data_json) {
                 }
             }
 
-            source.source_id = string_field(value, "source", slot);
+            source.source_id = string_field(value, feed::kSource, slot);
             const auto binding = std::find_if(bound_sources_.begin(), bound_sources_.end(),
                 [&slot_name = slot](const auto& bound) { return bound.slot == slot_name; });
-            source.step = binding == bound_sources_.end() ? int64_field(value, "step", 0) : binding->step.value_or(0);
+            // The session gives the step on the binding. A standalone host
+            // can include it in the raw record when there is no binding.
+            source.step = binding == bound_sources_.end() ? int64_field(value, feed::kStep, 0) : binding->step.value_or(0);
             source.serial = ++source_serial_;
             source.data = storage->data();
             source.byte_len = storage->size();

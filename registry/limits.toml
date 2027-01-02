@@ -4957,7 +4957,7 @@ status = "active"
 class = "tuning"
 value = 24
 copies = [
-    { file = "src/core/session/panel_data.cpp", pattern = '^constexpr std::size_t kUiRawTensorBytesMax = (?P<value>\d+)u << 20;$' },
+    { file = "src/core/session/panel_feed.h", pattern = '^inline constexpr std::size_t kUiRawTensorBytesMax = (?P<value>\d+)u << 20;$' },
 ]
 
 [limit.panel_max_table_rows]

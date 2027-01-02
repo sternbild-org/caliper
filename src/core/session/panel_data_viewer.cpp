@@ -7,6 +7,7 @@
 #include <core/command_keys.gen.h>
 
 #include <core/session/panel_data.h>
+#include <core/session/panel_feed.h>
 
 #include <compute/programs/pieces.h>
 #include <compute/programs/sandbox.h>
@@ -23,6 +24,8 @@
 #include <limits>
 
 namespace caliper_builder {
+
+namespace feed = panel_feed;
 
 CursorState ViewerInputs::cursor() const {
     if (requested_cursor) return *requested_cursor;
@@ -416,43 +419,43 @@ json viewer_ui_piece(const blueprint::Blueprint& blueprint, const std::string& p
         return nullptr;
     }
     const blueprint::PieceRef& ref = *prog->piece;
-    json item = {{"id", prog->id},
-                 {"title", prog->title ? json(*prog->title) : json(nullptr)},
-                 {"piece",
-                  {{"name", ref.name},
-                   {"version", ref.version},
-                   {"from", blueprint::piece_from_name(ref.from)},
-                   {"hash", ref.hash}}},
-                 {"state", "ready"},
-                 {"error", nullptr},
-                 {"frame_ms", blueprint::piece_limits::kFrameMsDefault},
-                 {"params", json::object()},
-                 {"source", ""},
-                 {"resources", json::object()},
-                 {"selections", json::object()}};
+    json item = {{feed::kId, prog->id},
+                 {feed::kTitle, prog->title ? json(*prog->title) : json(nullptr)},
+                 {feed::kPiece,
+                  {{feed::kName, ref.name},
+                   {feed::kVersion, ref.version},
+                   {feed::kFrom, blueprint::piece_from_name(ref.from)},
+                   {feed::kHash, ref.hash}}},
+                 {feed::kState, feed::kReady},
+                 {feed::kError, nullptr},
+                 {feed::kFrameMs, blueprint::piece_limits::kFrameMsDefault},
+                 {feed::kParams, json::object()},
+                 {feed::kSource, ""},
+                 {feed::kResources, json::object()},
+                 {feed::kSelections, json::object()}};
     auto refuse = [&](const std::string& state, const std::string& code, const std::string& message,
                       int line = 0) -> json {
-        item["state"] = state;
-        item["error"] = {{"code", code}, {"message", message}, {"line", line}};
-        item["source"] = "";
-        item["resources"] = json::object();
-        item["selections"] = json::object();
+        item[feed::kState] = state;
+        item[feed::kError] = {{feed::kCode, code}, {feed::kMessage, message}, {feed::kLine, line}};
+        item[feed::kSource] = "";
+        item[feed::kResources] = json::object();
+        item[feed::kSelections] = json::object();
         mix(&h, prog->id + " " + state + " " + code + " " + message);
         finish_digest();
         return item;
     };
     const std::string pin = ref.name + "@" + std::to_string(ref.version);
     if (ref.hash.empty()) {
-        return refuse("refused", caliper_codes::kBlueprintMissingKey, pin_without_hash_message(ref));
+        return refuse(feed::kRefused, caliper_codes::kBlueprintMissingKey, pin_without_hash_message(ref));
     }
     const FoundPiece f = in.library ? resolve_blueprint_pin(*in.library, in.workspace, blueprint, ref) : FoundPiece{};
     if (!in.library || f.error) {
-        return refuse("refused", f.error ? f.error.code : std::string(pg::kPieceMissing),
+        return refuse(feed::kRefused, f.error ? f.error.code : std::string(pg::kPieceMissing),
                       f.error ? f.error.message : "The piece " + pin + " is not available here.");
     }
     const std::string hash = pg::piece_hash(f.piece);
     if (hash != ref.hash) {
-        return refuse("refused", pg::kPieceHashMismatch,
+        return refuse(feed::kRefused, pg::kPieceHashMismatch,
                       "The piece " + pin + " has the hash " + hash + ", and the program " + prog->id + " pins " +
                           ref.hash + ".");
     }
@@ -460,15 +463,15 @@ json viewer_ui_piece(const blueprint::Blueprint& blueprint, const std::string& p
         const std::string hex = hash.compare(0, 7, "sha256:") == 0 ? hash.substr(7) : hash;
         const pg::Verdict v = pg::check_provenance(blueprint.provenance, blueprint::program_target(*prog), hex);
         if (!v.ok()) {
-            return refuse("review", caliper_codes::kProgramNeedsReview, v.message);
+            return refuse(feed::kReview, caliper_codes::kProgramNeedsReview, v.message);
         }
     }
     if (!f.piece.ui) {
-        return refuse("refused", pg::kPieceBadManifest, "The piece " + pin + " has no UI script.");
+        return refuse(feed::kRefused, pg::kPieceBadManifest, "The piece " + pin + " has no UI script.");
     }
     const auto ui_it = f.piece.files.find("ui.luau");
     if (ui_it == f.piece.files.end() || ui_it->second.empty()) {
-        return refuse("refused", pg::kPieceBadManifest, "The piece " + pin + " has no ui.luau file.");
+        return refuse(feed::kRefused, pg::kPieceBadManifest, "The piece " + pin + " has no ui.luau file.");
     }
     const double frame_ms = f.piece.ui->frame_ms.value_or(blueprint::piece_limits::kFrameMsDefault);
     json params = json::object();
@@ -528,11 +531,11 @@ json viewer_ui_piece(const blueprint::Blueprint& blueprint, const std::string& p
         }
     }
 
-    item["frame_ms"] = frame_ms;
-    item["params"] = params;
-    item["source"] = ui_it->second;
-    item["resources"] = std::move(resources);
-    item["selections"] = std::move(selections);
+    item[feed::kFrameMs] = frame_ms;
+    item[feed::kParams] = params;
+    item[feed::kSource] = ui_it->second;
+    item[feed::kResources] = std::move(resources);
+    item[feed::kSelections] = std::move(selections);
     mix(&h, prog->id + " " + hash + " " + std::to_string(frame_ms) + " " + params.dump() + " " + ui_it->second);
     finish_digest();
     return item;

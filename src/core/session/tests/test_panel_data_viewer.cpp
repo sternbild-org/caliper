@@ -7,6 +7,7 @@
 #include <compute/programs/pieces.h>
 #include <core/session/history.h>
 #include <core/session/panel_data.h>
+#include <core/session/panel_feed.h>
 #include <core/session/piece_commands.h>
 #include <core/session/run_control.h>
 #include <core/session/session.h>
@@ -460,6 +461,58 @@ TEST_CASE("viewer_ui_piece and panel.data deliver ui_piece, series, states, and 
     const json open_doc = ok(*ses, "panel.data", {{"panel", "ui_panel"}}, CommandOrigin::viewer);
     CHECK(open_doc["data"]["run_state"] == "running");
     ses->set_run_control(nullptr);
+}
+
+TEST_CASE("panel.data preserves a source binding through the browser reader") {
+    sp::Blueprint bp;
+    sp::Panel panel;
+    panel.id = "input";
+    panel.primitive = sp::Primitive::ui;
+    bp.panels.push_back(panel);
+    PanelData data;
+    data.panel = panel.id;
+    data.primitive = panel.primitive;
+    data.sources.push_back({"model", "x", caliper::SourceState::ready, 23, true, false, "eval", "parent"});
+    data.sources.push_back({"next", "y", caliper::SourceState::pending, {}, false, true, {}, {}});
+    SlotData tensor;
+    tensor.slot = "x";
+    tensor.source = "model";
+    tensor.kind = SlotData::Kind::tensor;
+    auto input = TensorData::from_bytes(DType::u8, {2}, {1, 2});
+    REQUIRE_FALSE(input.error);
+    tensor.tensor = std::move(input.tensor);
+    data.slots.push_back(std::move(tensor));
+
+    namespace feed = panel_feed;
+    const auto payload = panel_data_result(bp, data, 0).at("data");
+    const auto& sources = payload.at(feed::kBoundSources);
+    REQUIRE(sources.size() == data.sources.size());
+    for (std::size_t i = 0; i < data.sources.size(); ++i) {
+        const auto source = feed::read_bound_source(sources.at(i));
+        const auto& expected = data.sources[i];
+        CHECK(source.source == expected.source);
+        CHECK(source.slot == expected.slot);
+        CHECK(source.state == expected.state);
+        CHECK(source.step == expected.step);
+        CHECK(source.on_demand == expected.on_demand);
+        CHECK(source.no_history == expected.no_history);
+        CHECK(source.evaluation_id == expected.evaluation_id);
+        CHECK(source.parent_evaluation == expected.parent_evaluation);
+    }
+    const auto& raw = payload.at(feed::kRawSources).at("x");
+    CHECK(raw.at(feed::kSource) == data.sources.front().source);
+    CHECK(raw.at(feed::kDtype) == dtype_name(DType::u8));
+    CHECK(raw.at(feed::kShape) == json::array({2}));
+    CHECK(raw.at(feed::kBase64) == "AQI=");
+    CHECK_FALSE(raw.contains(feed::kStep));
+}
+
+TEST_CASE("a partial browser binding has no implicit step or source availability") {
+    const auto source = panel_feed::read_bound_source({{"on_demand", 1}, {"state", "unknown"}, {"step", 0.5}});
+    CHECK_FALSE(source.step);
+    CHECK_FALSE(source.on_demand);
+    CHECK_FALSE(source.no_history);
+    CHECK(source.state == caliper::SourceState::unavailable);
 }
 
 TEST_CASE("encode_ui and viewer_ui_piece deliver tensors, tables, cursor-scrubbed resources, and selections") {
