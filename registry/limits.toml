@@ -239,7 +239,7 @@ copies = [
 ]
 
 [limit.telemetry_feed_ring]
-summary = "Circular telemetry sample count per channel in the macOS and Windows providers."
+summary = "Circular telemetry sample count per channel in each system provider."
 source = "Holds 4,096 samples per channel, covering more than 6 minutes at the 10 Hz sample rate."
 status = "active"
 class = "tuning"
@@ -247,6 +247,7 @@ value = 4096
 copies = [
     { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
     { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
+    { file = "src/core/platform/feed_provider_linux.cpp", pattern = 'constexpr uint32_t kRingCapacity = (?P<value>\d+);' },
 ]
 
 [limit.side_chat_items_ring]
@@ -4844,13 +4845,14 @@ copies = [
 
 [limit.telemetry_feed_period_ms]
 summary = "Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds."
-source = "10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp."
+source = "The caliper.feed.v1 service specifies a nominal rate of 10 Hz (100 ms) on each platform."
 status = "active"
 class = "tuning"
 value = 100
 copies = [
     { file = "src/core/platform/feed_provider_mac.mm", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
     { file = "src/core/platform/feed_provider_win.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
+    { file = "src/core/platform/feed_provider_linux.cpp", pattern = 'constexpr int\s+kPeriodMs\s*=\s*(?P<value>\d+);' },
 ]
 
 [limit.alive_freshness_intervals]

@@ -393,6 +393,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_embed_tests_gpu` | Native release |
 | `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
+| `caliper_feed_exit_tests` | Build / linux, Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
 | `caliper_finished_stock_early_acceptance` | Local real model (Linux) |
 | `caliper_gfx_cuda_tests` | Build / linux, Build / sender, Native release |
