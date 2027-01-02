@@ -56,7 +56,7 @@ from .offline import check_provider, trust_env
 from .ollama_native import DEFAULT_KEEP_ALIVE, OllamaNativeTransport
 # This module re-exports the preset limit, exception and validator for clients of openai_compat.
 from .presets import MAX_BASE_URL, BaseUrlError, check_base_url  # noqa: F401
-from .provider import Capabilities, ModelInfo, Settings
+from .provider import BACKOFF_SCALE, CLIENT_RETRIES, Capabilities, ModelInfo, Settings
 
 KEY_ENV = CALIPER_MODEL_API_KEY
 MAX_TOKENS = 16384
@@ -67,7 +67,7 @@ class OpenAICompatProvider:
     """One model on an OpenAI-compatible server."""
 
     def __init__(self, base_url: str, model_id: str, key: Secret | None, *, tools: bool = True,
-                 vision: bool = True, transport: Any = None, backoff_scale: float = 1.0,
+                 vision: bool = True, transport: Any = None, backoff_scale: float = BACKOFF_SCALE,
                  max_tokens: int = MAX_TOKENS, context_length: int | None = None,
                  sources: dict | None = None, quirks: dict | None = None, native: dict | None = None) -> None:
         self.base_url = check_base_url(base_url)
@@ -86,7 +86,7 @@ class OpenAICompatProvider:
         self._client = AsyncOpenAI(
             base_url=self.base_url,
             api_key=key.reveal() if key is not None else "not-needed",
-            max_retries=0,
+            max_retries=CLIENT_RETRIES,
             timeout=httpx2.Timeout(600.0, connect=10.0),
             # Offline, the client ignores the environment's proxy settings (offline.trust_env).
             http_client=(httpx2.AsyncClient(transport=transport, trust_env=trust_env())

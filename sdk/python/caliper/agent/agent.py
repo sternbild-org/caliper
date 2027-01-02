@@ -67,6 +67,7 @@ from ._agent_graph import build_agent
 from ._model_request import NoTools
 from .loop import TurnRunner
 from .prompt import WIDGET_SYSTEM_PROMPT
+from .presets import EFFORTS
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec
 from .toolset import HandoffToolset
@@ -78,7 +79,6 @@ PROTOCOL_VERSION = 1
 MAX_SESSIONS = 16
 MAX_PROMPT_CHARS = 200_000
 
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLOSE_WAIT_S = 10.0
 
 # A widget session's defaults on the Claude API (docs/agents/inline-chat-setup.md,
