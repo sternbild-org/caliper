@@ -3129,7 +3129,7 @@ def validate_system_differences(data: dict[str, Any]) -> None:
     declared = set()
     for index, row in enumerate(rows):
         context = f"system_differences.difference[{index}]"
-        if extra := row.keys() - fields - {"mac_tests", "linux_tests", "shared"}:
+        if extra := row.keys() - fields - {"mac_tests", "linux_tests", "shared", "channels", "steps"}:
             raise ValueError(f"{context}: unknown fields {sorted(extra)}")
         if row.get("reason") not in ("package-form", "gpu-interface", "os-service"):
             raise ValueError(f"{context}: unknown reason {row.get('reason')!r}")
@@ -3143,6 +3143,16 @@ def validate_system_differences(data: dict[str, Any]) -> None:
         if row["behavior"] in behaviors:
             raise ValueError(f"{context}: duplicate behavior {row['behavior']!r}")
         behaviors.add(row["behavior"])
+        for table in ("channels", "steps"):
+            if table not in row:
+                continue
+            items = row[table]
+            if not isinstance(items, dict) or not items:
+                raise ValueError(f"{context}: expected a table of {table}")
+            for key, cells in items.items():
+                if (not isinstance(cells, dict) or not cells or cells.keys() - {"mac", "linux"}
+                        or any(not isinstance(value, str) or not value.strip() for value in cells.values())):
+                    raise ValueError(f"{context}.{table}: invalid system values for {key}")
         for key in ("mac_tests", "linux_tests"):
             if key not in row:
                 continue

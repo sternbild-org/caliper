@@ -150,6 +150,27 @@ linux_tests = ["acquire"]
         with self.assertRaisesRegex(ValueError, "differs"):
             bound_tables.compare(page, bound_tables.read_table("systems behavior", self.root), True, None)
 
+    def test_the_sensor_table_joins_the_channel_id_to_its_sources(self):
+        header = self.root / "src/core/platform/system_feed.h"
+        header.parent.mkdir(parents=True)
+        header.write_text('inline constexpr Channel fan{"fan", "Fan", "rpm"};\n')
+        self.declare(self.row + '[difference.channels]\nfan = { linux = "hwmon" }\n')
+        table = bound_tables.read_table("systems channels", self.root)
+        self.assertEqual(table.rows, [("fan", "Fan", "`rpm`", "hwmon", "—")])
+        header.write_text('inline constexpr Channel cpu{"cpu", "CPU", "%"};\n')
+        with self.assertRaisesRegex(ValueError, "declarations differ"):
+            bound_tables.read_table("systems channels", self.root)
+
+    def test_the_registration_table_changes_when_an_open_test_becomes_shared(self):
+        self.write_open(self.opened)
+        key = "systems registrations acquire"
+        mac = {"tests": ["common"]}
+        with patch.object(systems, "full_inventories", return_value=(mac, {}, {"common", "acquire"})):
+            self.assertEqual(bound_tables.read_table(key, self.root).rows, [("acquire", "Linux")])
+            self.write_open()
+            mac["tests"].append("acquire")
+            self.assertEqual(bound_tables.read_table(key, self.root).rows, [("acquire", "macOS and Linux")])
+
     def test_full_profiles_include_staged_and_compiler_tests(self):
         with chdir(self.root), redirect_stdout(io.StringIO()):
             Path("tools/ci/ctest-release.gen.json").write_text('{"tests":{"common": []}, "native":{}}')

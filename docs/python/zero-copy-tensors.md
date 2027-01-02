@@ -21,12 +21,18 @@ A local session can use a shared buffer or write a slot on the caller's stream. 
 
 Use `torch.from_dlpack(array, copy=False)` to give Caliper Py a PyTorch tensor on the same device. The call shares the storage or raises an error. After the writer finishes, both arrays show the same values. The consumer keeps the storage alive when you release the source.
 
+<!-- BEGIN generated systems behavior Device adapter -->
+| Behavior | macOS | Linux | Reason |
+|---|---|---|---|
+| Device adapter | Use the Metal device and its command queue. | Use a CUDA context and CUDA streams on the NVIDIA device. | Metal exposes Apple GPU buffers. The CUDA driver exposes device addresses and streams on NVIDIA GPUs. |
+<!-- END generated systems behavior Device adapter -->
+
 <!-- by hand: Device and array library support depends on the external DLPack implementations and the native device adapter. -->
 | Device | Libraries | Shared Storage |
 |---|---|---|
 | CPU | PyTorch | Local session slots |
 | Metal | PyTorch on MPS and MLX | Program inputs and outputs, local session slots |
-| CUDA on Linux | PyTorch and CuPy | Program inputs and outputs, local session slots with [host page tables](#linux-cuda-session) |
+| CUDA | PyTorch and CuPy | Program inputs and outputs, local session slots with [host page tables](#linux-cuda-session) |
 
 For the reverse direction, pass a PyTorch tensor to `mx.from_dlpack(tensor, copy=False)` on Metal or `cp.from_dlpack(tensor, copy=False)` on CUDA. Use the device and element types that both libraries support.
 

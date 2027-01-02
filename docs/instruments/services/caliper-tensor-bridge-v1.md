@@ -46,11 +46,17 @@ does every upload. The frame thread owns the textures and releases them after th
 The instrument code is identical on every backend. The place where staging happens differs, and the device-path string that
 the renderer reports says which path ran.
 
-<!-- by hand: These paths depend on device capabilities and runtime fallbacks. No declaration lists their order. -->
+<!-- BEGIN generated systems behavior Tensor texture update -->
+| Behavior | macOS | Linux | Reason |
+|---|---|---|---|
+| Tensor texture update | Metal reads the MPS buffer in a compute pass or a blit. | A CUDA kernel writes the Vulkan image. The caller receives any failure. | Metal can read the buffer directly. CUDA uses an image that Vulkan exports. |
+<!-- END generated systems behavior Tensor texture update -->
+
+Both device paths avoid CPU staging. Metal uses a compute pass for `f32` with a colormap and for `u8` with one to three channels. It uses a blit for `u8` with four channels. The CUDA paths report `direct-cmap` or `direct-blit`.
+
+<!-- by hand: The Windows fallback order and CPU conversion depend on device capabilities. -->
 | Backend | Path | Staging |
 |---|---|---|
-| Metal (macOS default) | A device compute pass (f32 with a colormap, u8 with 1 to 3 channels) or a blit (u8 with 4 channels) reads the MPS `MTLBuffer` in place | None |
-| Vulkan with CUDA (Linux) | A CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`). A failed device update returns to the caller | None |
 | Vulkan with CUDA (Windows default) | Tried in order: a CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`), then a Vulkan pass from a shared buffer (`compute`, `blit`). Only data outside that buffer needs a copy. A failed device update returns to the caller | None on the first two rungs, and no in-VRAM copy on the direct rung |
 | Supported CPU tensors | The bridge uploads converted RGBA pixels or passes mapped floats to a renderer that accepts them | The instrument supplies tensor data |
 

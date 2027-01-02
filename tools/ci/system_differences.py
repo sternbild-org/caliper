@@ -37,6 +37,14 @@ def base_tests(root, base):
     return open_tests(git_base.git(root, "show", f"{commit}:{OPEN.as_posix()}").decode())
 
 
+def declared_tests(rows):
+    declared = {}
+    for row in rows:
+        declared.update(dict.fromkeys(row.get("mac_tests", []), "macOS"))
+        declared.update(dict.fromkeys(row.get("linux_tests", []), "Linux"))
+    return declared
+
+
 def system_issues(mac, linux, root=Path("."), previous=None):
     """Each exclusive registration has exactly one owner, with the correct system."""
     mac, linux = set(mac), set(linux)
@@ -48,12 +56,12 @@ def system_issues(mac, linux, root=Path("."), previous=None):
         for name, system in sorted(opened.items() - previous.items()):
             yield f"{OPEN}: new open difference on {system}: {name}"
 
-    declared = {}
-    for row in load_registry(root, "system_differences").get("difference", []):
-        if "shared" in row and row["shared"] not in mac & linux:
+    rows = load_registry(root, "system_differences").get("difference", [])
+    declared = declared_tests(rows)
+    common = mac & linux
+    for row in rows:
+        if "shared" in row and row["shared"] not in common:
             yield f"{row['behavior']}: both systems must register {row['shared']}"
-        declared.update(dict.fromkeys(row.get("mac_tests", []), "macOS"))
-        declared.update(dict.fromkeys(row.get("linux_tests", []), "Linux"))
     for name in sorted(opened.keys() & declared.keys()):
         yield f"{OPEN}: remove {name}, it has a declared reason"
 

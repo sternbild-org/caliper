@@ -127,13 +127,27 @@ The native CTest suites use `tests/`, `src/**/tests/`, `sdk/cpp/tests/` and `sdk
 |---|---|---|---|
 | Native CTest suites | `cmake-build-release/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
-| Caliper Py with the hidden app | `sdk/python/tests/test_scene_app.py, sdk/python/tests/test_scene_pieces_app.py, sdk/python/tests/test_scene_events.py, sdk/python/tests/test_stream_list_app.py` | `ctest --test-dir cmake-build-release -L live -R '_py$'` | macOS only. Runs `caliper_scene_app_py`, `caliper_scene_pieces_app_py`, `caliper_scene_events_py` and `caliper_stream_list_app_py` with the app of the build folder and `CALIPER_ACCEPTANCE_PYTHON`. Without a Metal device each entry reports not run. |
+| Caliper Py with the hidden app | `sdk/python/tests/test_scene_app.py, sdk/python/tests/test_scene_pieces_app.py, sdk/python/tests/test_scene_events.py, sdk/python/tests/test_stream_list_app.py` | `ctest --test-dir cmake-build-release -L live -R '_py$'` | Runs `caliper_scene_app_py`, `caliper_scene_pieces_app_py`, `caliper_scene_events_py` and `caliper_stream_list_app_py` with the app of the build folder and `CALIPER_ACCEPTANCE_PYTHON`. Without a Metal device each entry reports not run. |
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js && npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
 | Caliper Web | `web/test/` | `npm test -w web && npm run test:browser -w web` | Pages, audio and WebAssembly integration |
-| GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | macOS with a Metal device. |
-| CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
-| CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Linux with CUDA and Vulkan on one GPU. Needs `CALIPER_TEST_VULKAN_CUDA=ON`. |
+| GPU programs on Metal | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_metal$'` | Needs a Metal device. |
+| CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Needs no GPU and no CUDA toolkit. |
+| CUDA kernels against Vulkan | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_devices$'` | Needs CUDA and Vulkan on one GPU and `CALIPER_TEST_VULKAN_CUDA=ON`. |
+
+The following entries depend on the system or on the GPU interface. The table gives the registrations in the full builds.
+
+<!-- BEGIN generated systems registrations caliper_scene_app_py caliper_scene_pieces_app_py caliper_scene_events_py caliper_stream_list_app_py caliper_wgsl_metal caliper_wgsl_host caliper_wgsl_devices -->
+| CTest Entry | System |
+|---|---|
+| `caliper_scene_app_py` | macOS |
+| `caliper_scene_pieces_app_py` | macOS |
+| `caliper_scene_events_py` | macOS |
+| `caliper_stream_list_app_py` | macOS |
+| `caliper_wgsl_metal` | macOS |
+| `caliper_wgsl_host` | Linux |
+| `caliper_wgsl_devices` | Linux |
+<!-- END generated systems registrations caliper_scene_app_py caliper_scene_pieces_app_py caliper_scene_events_py caliper_stream_list_app_py caliper_wgsl_metal caliper_wgsl_host caliper_wgsl_devices -->
 
 With `CALIPER_WITH_BUILDER=ON`, run `ctest --test-dir cmake-build-release -R '^builder_'` for the builder suites. Their sources are in `src/core/*/tests/`, `src/compute/programs/tests/` and `src/agent/*/tests/`.
 
@@ -815,7 +829,14 @@ It checks that a token has one producer and one viewer at a time, and that a for
 
 The CPU reader in `sdk/python/tests/test_live_run.py` sends a heartbeat only when it receives a command. The CUDA slot tests check that the first heartbeat reached the session. Then the `demand` fixture keeps the reader active between commands. The age of the first heartbeat does not decide the result.
 
-`caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
+<!-- BEGIN generated systems registrations caliper_live_tests caliper_live_views_tests -->
+| CTest Entry | System |
+|---|---|
+| `caliper_live_tests` | macOS |
+| `caliper_live_views_tests` | macOS |
+<!-- END generated systems registrations caliper_live_tests caliper_live_views_tests -->
+
+These entries cover live streaming in one process with an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 
 - An MPS-style heatmap through the shared-memory session, and `MTLBuffer` payloads of every kind, count no copy in their frames.
 - A CPU heatmap, image and points payload count their uploads.
@@ -898,14 +919,23 @@ The builder session in the app has its own entries. The entries that start the h
 
 An entry that needs the renderer of the hidden app checks the startup message for Metal on macOS and Vulkan on supported Linux builds (`tests/support/app_renderer.h`). It follows [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test. A case that needs a tool of one platform does not start the app on the other platforms. It counts as not applicable there.
 
+The File menu determines which builds register the following entries.
+
+<!-- BEGIN generated systems registrations caliper_app_live_f4_stream caliper_app_save_new -->
+| CTest Entry | System |
+|---|---|
+| `caliper_app_live_f4_stream` | macOS |
+| `caliper_app_save_new` | macOS |
+<!-- END generated systems registrations caliper_app_live_f4_stream caliper_app_save_new -->
+
 <!-- by hand: CMakeLists.txt builds _app_live_cases by platform and cmake/CaliperModuleTests.cmake constructs test names. -->
 | Entry | Coverage |
 |---|---|
 | `caliper_app_session, caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
 | `caliper_app_route` | The route of an outside agent against the real app, started with `--hidden --api --api-port 0 --api-token-file <file> --workspace`. It imports a Parquet file and a safetensors file, builds, saves and opens the three-panel instrument, and captures a non-blank frame through Caliper API. Then it runs `caliper-mcp` and `caliper shot --launch` against the app. |
 | `caliper_side_by_side_runs` | Two hidden apps side by side, each with its own data folder, workspace and managed run of `src/core/runner/tests/stand_in_run.py`. The first run stops and its app closes while the second run continues, and the second run ends at its own stop. The entry runs on macOS and Linux with the Python of `caliper_runner`. |
-| `caliper_app_live_entropy, caliper_app_live_capture, caliper_app_live_home_keeps, caliper_app_live_second_stream, caliper_app_live_drop, caliper_app_live_f4_stream` | The landing screen and live page of the hidden app on macOS and Linux, and the case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`). The case of the keys F4 and F5 needs the File menu, which only the macOS app has. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, a second session of one hub, Home from the live page, dropped files, and a capture of the live page. |
-| `caliper_app_save_open, caliper_app_save_close, caliper_app_save_new, caliper_app_save_dialog` | Save, discard and cancellation before a new instrument, a tab change or a window close. The entries run on macOS and Linux. The cases of the key F3 need the File menu, which only the macOS app has. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
+| `caliper_app_live_entropy, caliper_app_live_capture, caliper_app_live_home_keeps, caliper_app_live_second_stream, caliper_app_live_drop, caliper_app_live_f4_stream` | The landing screen and live page of the hidden app and the case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`). The case for F4 and F5 needs the File menu. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, a second session of one hub, Home from the live page, dropped files, and a capture of the live page. |
+| `caliper_app_save_open, caliper_app_save_close, caliper_app_save_new, caliper_app_save_dialog` | Save, discard and cancellation before a new instrument, a tab change or a window close. The cases for F3 need the File menu. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
 | `caliper_app_restore` | A second app process opens the project. The client checks the unsaved edits and both history stacks through undo and redo. |
 | `caliper_app_launch_agent, caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
 | `caliper_widget_surface, caliper_widget_surface_gpu, caliper_widget_surface_agent, caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The app checks the preview commit, key isolation and exit at the prompt or preview. It also checks the tag of each cause that keeps the agent from its start. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |

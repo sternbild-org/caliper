@@ -341,9 +341,9 @@ The declared default precedes preset overrides and dependency checks.
 |---|---|---|
 | `CALIPER_WITH_TORCH` | `ON` | `OFF` skips the LibTorch download, `find_package(Torch)`, the MNIST instrument, Torch tests, and the MSVC copy of Torch DLLs. No binary carries a LibTorch rpath. |
 | `CALIPER_BUILD_INSTRUMENTS` | `OFF` | Builds `examples/hello_world` and, with LibTorch, `examples/mnist` in the core build. Each also builds separately against the installed Caliper SDK. |
-| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer on macOS. The wheel ships it as `caliper/bin/caliper-viewer`. |
+| `CALIPER_BUILD_VIEWER` | `ON` | Builds Caliper Viewer. The wheel path is `caliper/bin/caliper-viewer`. |
 | `CALIPER_BUILD_EXAMPLES` | `ON` | Builds the example host in `examples/embed_host`. |
-| `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio`, `_producer` and, on macOS, `_native`. |
+| `CALIPER_BUILD_PYTHON` | `OFF` | Adds the Caliper Py extensions. The wheel targets include `_live`, `_netio` and `_producer`. The view extension is `_native`. |
 <!-- END checked build embed options -->
 
 The builder has a platform-specific default.
@@ -356,6 +356,18 @@ The builder has a platform-specific default.
 Three `FetchContent` downloads run in `cmake/Dependencies.cmake`: `sternbild_tokens` (`sternbild::tokens`), `tomlplusplus` (`caliper_host_lib`), and `doctest` (`caliper::sdk_testing` and tests). With `CALIPER_WITH_BUILDER` on, `cmake/Dependencies.cmake` also downloads `nlohmann/json`. When `CALIPER_BUILD_runtime` is on, `CMakeLists.txt` and `src/runtime/interface_engine/CMakeLists.txt` download `luau` (`0.748`, for `caliper_ui_vm` and pieces) and `nlohmann/json`.
 
 The wheel build sets `CALIPER_BUILD_PYTHON` ON. It sets `CALIPER_WITH_TORCH`, `CALIPER_BUILD_INSTRUMENTS`, `CALIPER_BUILD_EXAMPLES`, `BUILD_TESTS`, and `USE_CUDA` OFF, and it sets `CALIPER_WITH_BUILDER` and `CALIPER_WGSL_FROM_SOURCE` ON. It builds only the `_native`, `_live`, `_netio`, `_producer`, and `caliper-viewer` targets, and only `_netio`, `_live`, and `_producer` on Linux.
+
+#### Viewer and Extension Tests
+
+The table gives the full builds that register the tests for Caliper Viewer, the native extension and the embed package. A registration does not show that the test ran.
+
+<!-- BEGIN generated systems registrations caliper_viewer_stop_tests caliper_headless_native_py caliper_embed_install -->
+| CTest Entry | System |
+|---|---|
+| `caliper_viewer_stop_tests` | macOS |
+| `caliper_headless_native_py` | macOS |
+| `caliper_embed_install` | macOS |
+<!-- END generated systems registrations caliper_viewer_stop_tests caliper_headless_native_py caliper_embed_install -->
 
 ### Embedder Link Lists
 

@@ -47,7 +47,7 @@ Each GPU counter has its own probe. The `sys.gpu.util` channel reports utilizati
 
 The table lists the Linux and macOS sources for each channel. A dash means that the provider has no source for that channel.
 
-<!-- BEGIN checked native_tables system channels -->
+<!-- BEGIN generated systems channels -->
 | Channel ID | Name | Units | Linux Source | macOS Source |
 |---|---|---|---|---|
 | `sys.cpu.util` | CPU Utilization | `%` | Differences in `/proc/stat` | Differences in `host_processor_info` |
@@ -59,7 +59,7 @@ The table lists the Linux and macOS sources for each channel. A dash means that 
 | `sys.fan.rpm` | Fan Speed | `rpm` | `/sys/class/hwmon` | AppleSMC in user space |
 | `sys.temp.battery` | Battery Temperature | `degC` | — | AppleSMC in user space |
 | `sys.power.battery` | Battery Power | `W` | — | IOPMPowerSource |
-<!-- END checked native_tables system channels -->
+<!-- END generated systems channels -->
 
 On macOS, the memory channel reports used memory. It does not measure kernel pressure.
 The macOS provider always registers the thermal channel. The reader labels the numeric values 0 through 3 as nominal, fair, serious and critical, respectively.

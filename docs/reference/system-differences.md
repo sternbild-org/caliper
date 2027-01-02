@@ -16,6 +16,8 @@ For a GPU call or an OS service, give the test of the common result in `shared`.
 
 Remove the corresponding row from `tools/ci/open_system_tests.toml` when you port a test or declare its reason. Never add a row. Follow [Inventory Update](../development/testing.md#inventory-update) and regenerate the [bound tables](../development/code-conventions.md#bound-tables) in the same change.
 
+Use the `systems` reader for a platform table on another page. The marker `systems behavior Region selection` selects one behavior by name. The marker `systems registrations caliper_live_tests` selects a test and shows its system. A space separates test names. Use the registration table for a difference that still has an open row.
+
 ## Platform Behavior
 
 <!-- BEGIN generated systems behavior -->
@@ -29,6 +31,10 @@ Remove the corresponding row from `tools/ci/open_system_tests.toml` when you por
 | Device adapter | Use the Metal device and its command queue. | Use a CUDA context and CUDA streams on the NVIDIA device. | Metal exposes Apple GPU buffers. The CUDA driver exposes device addresses and streams on NVIDIA GPUs. |
 | GPU program execution | Compile Metal shader source and run the program on Metal. | Run CUDA kernels and Vulkan shader modules. | Metal accepts Metal Shading Language. CUDA and Vulkan use different program formats and launch interfaces. |
 | GPU buffer exchange | Pass a Metal buffer to the producer. | Import CUDA memory into Vulkan through a file descriptor. | Metal exposes an MTLBuffer object. The Vulkan external memory interface accepts an opaque file descriptor on Linux. |
+| Region selection | Set the mask in the region pass. | Compute the keys first. Use a separate Vulkan pass to set the mask. | The Vulkan shader needs checked atomic operations that Naga cannot emit for indexed access in SPIR-V. |
+| System sensors | Read Mach, Foundation and IOKit services. | Read procfs, hardware monitors and the NVIDIA driver. | The providers can register only the counters that the system interfaces expose. |
+| Tensor texture update | Metal reads the MPS buffer in a compute pass or a blit. | A CUDA kernel writes the Vulkan image. The caller receives any failure. | Metal can read the buffer directly. CUDA uses an image that Vulkan exports. |
+| Caliper C++ sender library | libcaliper_cpp.dylib | libcaliper_cpp.so | The native loader uses a Mach-O dynamic library on macOS and an ELF shared object on Linux. |
 <!-- END generated systems behavior -->
 
 ## Test Registrations
@@ -46,4 +52,8 @@ A dash means that the row names no separate test for that column. The check comp
 | Device adapter | `gpu-interface` | `caliper_device_host` | `caliper_device_metal` | `caliper_device_cuda`, `caliper_device_cuda_tests`, `caliper_device_refusal_tests` |
 | GPU program execution | `gpu-interface` | `caliper_gpu_programs_acceptance` | `caliper_shader_tests`, `caliper_wgsl_metal` | `caliper_wgsl_devices`, `caliper_wgsl_host`, `caliper_gfx_cuda_tests` |
 | GPU buffer exchange | `gpu-interface` | `caliper_tensor_bridge_tests` | — | `caliper_gfx_vulkan_tests` |
+| Region selection | `gpu-interface` | `caliper_gfx_draw_tests` | — | — |
+| System sensors | `os-service` | `caliper_platform_tests` | — | — |
+| Tensor texture update | `gpu-interface` | `caliper_gfx_tests` | — | — |
+| Caliper C++ sender library | `package-form` | `caliper_cpp_install` | — | — |
 <!-- END generated systems tests -->
