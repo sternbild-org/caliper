@@ -16,6 +16,7 @@ from __future__ import annotations
 import _thread
 import importlib.util
 import itertools
+import json
 import math
 import os
 import signal
@@ -1586,7 +1587,8 @@ def test_controls_panel_without_its_module(server, monkeypatch, tmp_path):
     monkeypatch.setenv("CALIPER_WEB_DIR", str(tmp_path))
     with pytest.warns(RuntimeWarning, match="caliper-controls-widget.js"):
         panel = caliper.controls()
-    assert set(panel.keys) - set(anywidget.AnyWidget().keys) == {"src", "height"}
+    elements = json.loads((ROOT / "sdk/js/elements.json").read_text(encoding="utf-8"))
+    assert set(panel.keys) - set(anywidget.AnyWidget().keys) == set(elements["panelTraits"].values())
     assert panel.src == "ws://127.0.0.1:40123/v3/stream?token=tok%2Fen" and panel.height == 160
     assert "is not in this build" in panel._esm
     assert server.panels == [panel]

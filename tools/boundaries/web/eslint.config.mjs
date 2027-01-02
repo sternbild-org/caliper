@@ -1,6 +1,13 @@
 import parser from '@typescript-eslint/parser';
 import imports from 'eslint-plugin-import';
+import { readFileSync } from 'node:fs';
 import { entryPoints } from './entry-points.mjs';
+
+const elements = JSON.parse(readFileSync(new URL('../../../sdk/js/elements.json', import.meta.url), 'utf8'));
+const elementNames = Object.values(elements.events).map(name => ({
+  selector: `Literal[value=${JSON.stringify(name)}]`,
+  message: 'Use the shared event in sdk/js/elements.json.',
+}));
 
 export default [{
   files: ['{sdk/js,web}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
@@ -15,6 +22,17 @@ export default [{
       // Caliper JS also runs in notebooks and standalone pages. None of
       // its sources can require the Caliper Web application or its tests.
       zones: [{ target: './sdk/js', from: './web' }],
+    }],
+  },
+}, {
+  files: ['sdk/js/{element,controls,docs-embed,widget,controls-widget}.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...elementNames, {
+      selector: 'CallExpression[callee.object.name=model][callee.property.name=/^(get|set)$/] > Literal.arguments, Literal[value=/^change:/]',
+      message: 'Use the notebook traits in sdk/js/elements.json and observe in sdk/js/widget-model.ts.',
+    }, {
+      selector: 'TemplateElement[value.raw=/--caliper-view-height,\\s*\\d/], LogicalExpression[left.callee.object.name=model] > Literal.right[raw=/^[0-9]+$/]:not([value=0])',
+      message: 'Use viewHeight in sdk/js/elements.json.',
     }],
   },
 }];

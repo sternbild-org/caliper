@@ -26,7 +26,7 @@ from caliper._env_gen import (
 )
 
 REPO = Path(__file__).resolve().parents[3]
-TRAITS = {"src", "view", "kind", "height", "data_view", "selection"}
+ELEMENTS = json.loads((REPO / "sdk/js/elements.json").read_text(encoding="utf-8"))
 
 needs_anywidget = pytest.mark.skipif(importlib.util.find_spec("anywidget") is None,
                                      reason="anywidget is not installed (caliper[notebook])")
@@ -68,9 +68,11 @@ def server(monkeypatch):
 def test_widget_traits(server):
     import anywidget
     w = caliper.widget("loss")
-    assert set(w.keys) - set(anywidget.AnyWidget().keys) == TRAITS
+    traits = ELEMENTS["panelTraits"] | ELEMENTS["viewTraits"]
+    assert set(w.keys) - set(anywidget.AnyWidget().keys) == set(traits.values())
     assert w.src == "ws://127.0.0.1:40123/v3/stream?token=tok%2Fen"
-    assert (w.view, w.kind, w.height, w.data_view, w.selection) == ("loss", None, 320, {}, {})
+    assert (w.view, w.kind, w.data_view, w.selection) == ("loss", None, {}, {})
+    assert w.height == type(w).height.default_value == ELEMENTS["viewHeight"]
     w = caliper.widget("fc1.weight", "heatmap", height=200)
     assert (w.view, w.kind, w.height) == ("fc1.weight", "heatmap", 200)
     w.data_view = {"index": {"head": 3}}
@@ -308,9 +310,7 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
         assert o["x"] <= c["x"] and c["x"] + c["width"] <= o["x"] + o["width"] + 1
         assert o["y"] <= c["y"] and c["y"] + c["height"] <= o["y"] + o["height"] + 1
         v = view.bounding_box()                               # height= is the whole element
-        # Default height=320 (sdk/python/caliper/_widget.py:123) sets :host height: 320px
-        # (sdk/js/element.ts:47); inner .plate uses box-sizing: border-box (lines 50-51).
-        assert v["height"] == 320, v
+        assert v["height"] == ELEMENTS["viewHeight"], v
         assert 0 < c["height"] <= v["height"] and 0 < c["width"] <= v["width"], (c, v)
 
         # The picker: layer 1, head 2; the trait reaches Python, the view follows.

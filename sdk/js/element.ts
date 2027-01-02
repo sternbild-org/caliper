@@ -26,6 +26,8 @@
 
 import { acquire, LOG_PREFIX, NOT_CONNECTED, release } from './client/socket.js';
 import { ReplaySource } from './client/replay.js';
+import { events, publish } from './element-events.js';
+import { viewHeight } from './elements.json';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { PRODUCTS } from './names.gen.js';
 import {
@@ -55,7 +57,7 @@ const enum RendererMode {
 }
 
 const STYLE = `
-:host { display: block; height: var(--caliper-view-height, 320px); min-width: 220px; color: ${C.parchment};
+:host { display: block; height: var(--caliper-view-height, ${viewHeight}px); min-width: 220px; color: ${C.parchment};
   font: 13px/1.4 ${FONT_TEXT}; -webkit-font-smoothing: antialiased; }
 :host([hidden]) { display: none; }
 * { box-sizing: border-box; }
@@ -440,7 +442,7 @@ export class CaliperView extends HTMLElement {
   }
 
   private replied(r: ControlReplyMsg): void {
-    this.dispatchEvent(new CustomEvent('caliper-reply', { detail: r, bubbles: true, composed: true }));
+    publish(this, events.reply, r);
   }
 
   /** Resolves once pending drawing is done. */
@@ -606,7 +608,7 @@ export class CaliperView extends HTMLElement {
       },
       onSelect: (e) => {
         const event = 'detail' in e && 'type' in e ? e : { view, type: 'select', detail: e };
-        this.dispatchEvent(new CustomEvent('caliper-select', { detail: event, bubbles: true, composed: true }));
+        publish(this, events.select, event);
       },
       onInfo: (facts) => {
         if (this.drawer !== 'wasm' && !this.deciding) return;
@@ -646,7 +648,7 @@ export class CaliperView extends HTMLElement {
       // The module sent the selection to the producer itself; the page hears it here.
       onSelect: (e) => {
         const event = 'detail' in e && 'type' in e ? e : { view, type: 'select', detail: e };
-        this.dispatchEvent(new CustomEvent('caliper-select', { detail: event, bubbles: true, composed: true }));
+        publish(this, events.select, event);
       },
       onInfo: (facts) => {
         if (this.drawer !== 'wasm' && !this.deciding) return;
@@ -686,7 +688,7 @@ export class CaliperView extends HTMLElement {
       this.refreshLink();
       this.message(null);
       this.status();
-      this.dispatchEvent(new CustomEvent('caliper-wasm-ready', { bubbles: false, composed: false }));
+      this.dispatchEvent(new CustomEvent(events.ready));
     };
     if (!handle.ready) {
       finish();
@@ -953,7 +955,7 @@ export class CaliperView extends HTMLElement {
     this.wanted = dv;
     if (this.wasm) this.wasm.setDataView(dv);
     else if (this.client && this.subs.length) this.client.requestDataView(this.subs[0], dv);
-    this.dispatchEvent(new CustomEvent('caliper-dataview', { detail: dv, bubbles: true, composed: true }));
+    publish(this, events.dataView, dv);
   }
 
   // --- the live view ------------------------------------------------------------
@@ -1071,7 +1073,7 @@ export class CaliperView extends HTMLElement {
     if (type === 'select') detail = this.augment(detail);
     const view = this.names[0];
     const event = { view, type, detail };
-    if (type === 'select') this.dispatchEvent(new CustomEvent('caliper-select', { detail: event, bubbles: true, composed: true }));
+    if (type === 'select') publish(this, events.select, event);
     if (type === 'hover') {
       // At most 30 hovers per second reach the producer; a hover inside that
       // interval is dropped, not queued (wire protocol, Events).

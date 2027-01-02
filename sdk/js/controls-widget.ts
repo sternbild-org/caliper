@@ -10,12 +10,10 @@
 
 import { SocketClient } from './client/socket.js';
 import { defineControls, type CaliperControls } from './controls.js';
+import { panelTraits } from './elements.json';
+import { observe, type Model } from './widget-model.js';
 
-interface Model {
-  get(name: string): unknown;
-  on(event: string, cb: (content?: unknown) => void): void;
-  off(event?: string | null, cb?: ((content?: unknown) => void) | null): void;
-}
+const { src, height } = panelTraits;
 
 function render({ model, el }: { model: Model; el: HTMLElement }): () => void {
   defineControls();
@@ -25,13 +23,13 @@ function render({ model, el }: { model: Model; el: HTMLElement }): () => void {
   const watch = () => {
     control?.close();
     control = held = null;
-    panel.setAttribute('src', String(model.get('src') ?? ''));
+    panel.setAttribute(src, String(model.get(src) ?? ''));
     panel.source = null;
   };
   const resize = () => {
-    const h = Number(model.get('height') ?? 0);
-    if (h > 0) panel.setAttribute('height', String(h));
-    else panel.removeAttribute('height');
+    const h = Number(model.get(height) ?? 0);
+    if (h > 0) panel.setAttribute(height, String(h));
+    else panel.removeAttribute(height);
   };
   const receive = (content?: unknown) => {
     const token = (content as { control_token?: unknown } | null | undefined)?.control_token;
@@ -39,20 +37,20 @@ function render({ model, el }: { model: Model; el: HTMLElement }): () => void {
     if (typeof token !== 'string' || !token || token === held) return;
     held = token;
     control?.close();
-    control = new SocketClient(String(model.get('src') ?? ''), { controlToken: token });
+    control = new SocketClient(String(model.get(src) ?? ''), { controlToken: token });
     panel.source = control;
   };
   watch();
   resize();
   // Before the panel connects: its connection causes the message.
   model.on('msg:custom', receive);
-  model.on('change:src', watch);
-  model.on('change:height', resize);
+  const stopWatch = observe(model, [src], watch);
+  const stopResize = observe(model, [height], resize);
   el.append(panel);
   return () => {
     model.off('msg:custom', receive);
-    model.off('change:src', watch);
-    model.off('change:height', resize);
+    stopWatch();
+    stopResize();
     panel.remove();
     control?.close();
   };
