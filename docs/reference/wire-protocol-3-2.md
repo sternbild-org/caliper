@@ -29,9 +29,9 @@ A scene is a tree of entities in one 2-D or 3-D space. The VIEWS entry has kind 
 | Key | Type | Meaning |
 |---|---|---|
 | `space` | any, optional | The string `"3d"` (default) or `"2d"`. |
-| `up` | any, optional | In 3-D, the vertical axis is `"+x"`, `"-x"`, `"+y"` (default), `"-y"`, `"+z"` or `"-z"`. In 2-D, y points down for `"-y"` (default for image pixels) or up for `"+y"` (a plot). |
+| `up` | any, optional | In 3-D, the vertical axis is `"+x"`, `"-x"`, `"+y"` (default), `"-y"`, `"+z"` or `"-z"`. In 2-D, y points down for `"-y"` (default), as in image pixels, or up for `"+y"`, as in a plot. |
 | `units` | any, optional | A string of at most 15 bytes for display. The default is `"m"`. The viewer does not convert the values. |
-| `view_camera` | any, optional | A nonempty camera path or an object with orbit settings. The viewer ignores this key for a 2-D scene. |
+| `view_camera` | any, optional | The entity path of a camera to look through, or an object with orbit settings. The viewer ignores this key for a 2-D scene. |
 <!-- END checked wire_protocol fields views.views[].scene -->
 
 The orbit settings are `target` (three numbers), `distance` (above 0), `azimuth` and `elevation`. Each key is optional. The viewer measures angles in degrees relative to `up`. The elevation ranges from −89 to 89 degrees. If the viewer cannot read the camera, it fits the scene to the view.
@@ -123,7 +123,7 @@ SCENE_UPDATE changes one part of one entity. The frame holds 0 to 8 sections. Th
 | `opacity` | number or null, optional | This key is optional for images. The value is from 0 to 1. |
 | `scale` | number or null, optional | For depth images, this optional key gives the number of scene units per stored unit. The value must be greater than 0. |
 | `cloud` | boolean or null, optional | For depth images, this optional flag also draws the back-projected point cloud when true. |
-| `format` | string or null, optional | Encoded images require `jpeg` or `png`. The frame holds at most 16 MiB. |
+| `format` | string or null, optional | Encoded images require `jpeg` or `png`. The encoded image holds at most 16 MiB. |
 | `fx` | number or null, optional | A camera requires a positive x focal length in pixels. |
 | `fy` | number or null, optional | A camera requires a positive y focal length in pixels. |
 | `cx` | number or null, optional | A camera requires the x coordinate of the principal point in pixels. |
@@ -561,7 +561,7 @@ The script runs the programs, the snapshots of the subscribed views and the chun
 | `pass_ms` | any, optional | The measured overhead of a pass in milliseconds, or null if unknown. |
 | `share` | any, optional | The measured fraction of training time that the passes take, or null if unknown. |
 | `budget` | any, optional | The target fraction of training time. The value is 0.02 while a viewer subscribes. |
-| `limit` | any, optional | The string `budget` indicates a limit on overhead. The string `floor` indicates a pass for low-cost views alone. The string `rate` indicates that the views set the rate. |
+| `limit` | any, optional | The string `budget` shows that the passes come less often than the views ask. The string `floor` marks a pass of the views alone, because their work is cheap or the run holds after the next step. The string `rate` shows that the views set the rate. |
 <!-- END checked wire_protocol fields snapshot.cadence -->
 
 A reader that does not know the key ignores it.

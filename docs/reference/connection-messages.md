@@ -72,7 +72,7 @@ The sender closes the WebSocket right after BYE.
 | `sessions` | array of objects | Every session the server holds. From a producer to a hub, its own session |
 <!-- END checked messages keys Sessions -->
 
-Each session entry includes the identity of the producer. The Type column gives the JSON type in `registry/messages.toml`. The schema leaves the type of `capabilities` open. The [capability rules](#capability-change) apply to updates from a producer.
+Each session entry includes the identity of the producer. The Type column gives the JSON type in `registry/messages.toml`. The schema leaves the type of `capabilities` open. Some of these capabilities can change while the producer is connected, as [Capability Change](#capability-change) describes.
 
 <!-- BEGIN checked wire_protocol fields sessions.sessions[] -->
 | Key | Type | Meaning |

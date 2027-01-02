@@ -89,7 +89,7 @@ A view has at most 64 sources. The dims of an image source end with its height a
 | `reduce` | any, optional | An object that assigns `mean`, `sum`, `max`, `min` or `norm` to each dimension to remove. The norm is the square root of the sum of squares. |
 | `tile` | any, optional | The name of a heatmap dimension to display as a mosaic of cells. |
 | `budget` | any, optional | An object with the size limits for the view kind. The tables below give the base budgets. |
-| `entities` | any, optional | Since [3.2](wire-protocol-3-2.md#scene-data-view). The default scene uses an object with an `include` list and an `exclude` list. |
+| `entities` | any, optional | Since [3.2](wire-protocol-3-2.md#scene-data-view). The default data view of a scene has an object with an `include` list and an `exclude` list. |
 <!-- END checked wire_protocol fields subscribe.data_view -->
 
 An index counts from 0. A negative index or bound counts from the end of the dim, as in Python. In a range, `start` and `stop` may be `null`, which means the start and the end of the dim. The producer clamps the bounds to the dim, and `step` is at least 1.

@@ -31,7 +31,7 @@ The producer sends the full list again whenever it changes. A change is a view a
 | `sources` | array | The [source objects](data-view-messages.md#view-sources) for this view. A series has no sources. |
 | `default` | object or null, optional | The default data view. If the key is absent, the default is `{}`. |
 | `items` | string or null, optional | Since 3.1. The [item space](linked-selection-messages.md#item-spaces) that the absolute index of a series addresses. |
-| `sample_rate` | integer or null, optional | Since [3.2](wire-protocol-3-2.md#audio-views-metadata). Audio requires the sample rate in hertz. |
+| `sample_rate` | integer or null, optional | Since [3.2](wire-protocol-3-2.md#audio-views-metadata). An audio view requires this sample rate in hertz. |
 | `recorded` | array or null, optional | Since [3.2](wire-protocol-3-2.md#recording-messages). A list of at most 64 resolved data views. |
 | `scene` | any, optional | Since [3.2](wire-protocol-3-2.md#scene-kind). The schema leaves the type open. A scene uses an object for the initial view. |
 <!-- END checked wire_protocol fields views.views[] -->

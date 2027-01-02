@@ -166,11 +166,11 @@ The Type column gives the JSON types in `registry/messages.toml`. An operation c
 | `name` | string or null, optional | The `set` operation requires the parameter name. The `run` operation requires the action name. The name must match byte for byte. |
 | `value` | number or boolean or string or null, optional | The `set` operation requires a finite number, a boolean or a string. It does not accept null. |
 | `count` | integer or null, optional | For `step`, a positive unsigned 32-bit integer gives the number of steps before the next pause. The default is 1. |
-| `intervene` | object, optional | Since 3.2. The `intervene` operation requires the `interventions` capability and exactly one of `set`, `clear` or `clear_all`. See [Interventions](#interventions). |
+| `intervene` | object, optional | Since 3.2. The `intervene` operation requires the `interventions` capability. The object is exactly one of `{"set": {point, op, from_step, until_step}}`, `{"clear": point}` and `{"clear_all": true}`. See [Interventions](#interventions). |
 | `interpretation` | object, optional | Since [3.2](wire-protocol-3-2.md#control-extensions). The `interpret` operation requires the `interpretation` capability and an object with `version` (1), `method` and `params`. |
 <!-- END checked wire_protocol fields control -->
 
-The receiver checks a non-null `name` for each operation. Only `interpret` accepts the `interpretation` key. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
+The receiver checks a non-null `name` for each operation. Only `interpret` accepts the `interpretation` key. The receiver ignores `value`, `count` and `intervene` if they do not belong to the operation. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
 
 A producer or a hub answers a CONTROL from a peer that did not announce `controls` in its HELLO with an ERROR `bad_request`. The ERROR names the request in `in_reply_to` and `request_id`, and the connection stays open.
 
