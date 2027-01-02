@@ -7,9 +7,9 @@ from collections.abc import Mapping
 from typing import Any
 
 if __package__:
-    from .registry_binding import REGISTRY_DIR_REL, cpp_const_name
+    from .registry_binding import REGISTRY_DIR_REL, _cmake_escape, cpp_const_name
 else:
-    from registry_binding import REGISTRY_DIR_REL, cpp_const_name
+    from registry_binding import REGISTRY_DIR_REL, _cmake_escape, cpp_const_name
 
 ENV_HEADER_REL = "src/protocol/env_gen.h"
 ENV_PYTHON_REL = "sdk/python/caliper/_env_gen.py"
@@ -147,7 +147,12 @@ def render_env_web(data: Mapping[str, Any]) -> str:
 def render_env_cmake(data: Mapping[str, Any]) -> str:
     lines = [f"# {_gen_banner('env')}"]
     for name in _tool_names(data, "cmake"):
-        lines.append(f'set(CALIPER_ENV_{name.removeprefix("CALIPER_")} "{name}")')
+        suffix = name.removeprefix("CALIPER_")
+        lines.append(f'set(CALIPER_ENV_{suffix} "{name}")')
+        entry = data["entries"][name]
+        if entry["type"] == "path" and entry["default"]:
+            # The build machine supplies the home folder when it resolves a default path.
+            lines.append(f'set(CALIPER_DEFAULT_{suffix} "{_cmake_escape(entry["default"])}")')
     return "\n".join([*lines, ""])
 
 

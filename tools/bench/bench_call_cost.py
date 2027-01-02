@@ -16,10 +16,16 @@ from __future__ import annotations
 import argparse
 import os
 import statistics
+import sys
 import time
+from pathlib import Path
 
-os.environ.setdefault("CALIPER_SESSION", "0")
-os.environ.setdefault("CALIPER_NETIO", "0")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.registry import env_gen  # noqa: E402
+
+# Measure a call without a viewer. Set both switches before the package selects a route.
+os.environ.setdefault(env_gen.CALIPER_SESSION, "0")
+os.environ.setdefault(env_gen.CALIPER_NETIO, "0")
 
 import torch  # noqa: E402
 
