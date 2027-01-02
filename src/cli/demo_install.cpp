@@ -12,6 +12,7 @@
 #include "cli/demo_requirements.h"
 #include "cli/demo_status.h"
 #include "cli/platform/tools.h"
+#include "cli/usage_gen.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "protocol/net/json.h"
@@ -72,7 +73,7 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
 
     if (demo.kind == "built in") {
         err << kDemoErrorPrefix << "demo '" << demo.id
-            << "' is built into Caliper App; run 'caliper setup examples' for its Python dependencies\n";
+            << "' is built into Caliper App; run '" << kSetupPrefix << "examples' for its Python dependencies\n";
         return 1;
     }
 
@@ -97,7 +98,7 @@ int DemoInstallation::install(const std::string& id_or_example_id) {
     const auto& demo_dir = folder.path();
     if (folder.exists()) {
         err << kDemoErrorPrefix << "demo '" << demo.id << "' already exists in " << demo_dir.string()
-            << "; run 'caliper demo update " << demo.id << "' or 'caliper demo remove " << demo.id << "'\n";
+            << "; run '" << kDemoUpdatePrefix << demo.id << "' or '" << kDemoRemovePrefix << demo.id << "'\n";
         return 1;
     }
 
@@ -167,8 +168,8 @@ int DemoInstallation::update(const std::string& optional_id_or_example_id) {
             return 1;
         }
         if (target->status == DemoInstallStatus::NotInstalled) {
-            err << kDemoErrorPrefix << "demo '" << target->spec.id << "' is not installed; run 'caliper demo install "
-                << target->spec.id << "' first\n";
+            err << kDemoErrorPrefix << "demo '" << target->spec.id << "' is not installed; run '"
+                << kDemoInstallPrefix << target->spec.id << "' first\n";
             return 1;
         }
         if (git_exe.empty()) {

@@ -215,6 +215,9 @@ Lists, installs, updates, and removes Caliper demos from the command line ([Inst
 | `--json` | Prints the command result as a single JSON object on standard output. Takes no value. |
 <!-- END generated cli demo_options -->
 
+The setup instructions list missing features after `caliper setup`.
+The install and update instructions give the demo ID after the action.
+
 Caliper App includes built-in demos such as `mnist`. The `examples` feature supplies their Python dependencies (`caliper setup examples`). To find external demos such as `circuit-trace` and `stable-diffusion`, go to **Demos** on **Home**.
 
 Caliper installs external demos in `<runtime>/demos/<id>/`. The managed runtime (`<runtime>`) can be part of the installation, for example `<prefix>/share/caliper/`, or the [app-data folder](folders-and-environment.md#app-data-folder). Caliper App keeps the workspace in `<app_data>/demos/<id>/workspace/`. The variable `CALIPER_DATA_DIR` moves the app-data folder.

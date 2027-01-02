@@ -151,9 +151,13 @@ def _part(options: dict, part: str, required: list[str]) -> str:
     return text + ("..." if option.get("repeat") else "")
 
 
+def _command(entry: dict) -> str:
+    return "caliper" + (" " + entry["verb"] if entry["verb"] else "")
+
+
 def invocation(options: dict, entry: dict, *, wrap: bool = False) -> str:
     """Render one invocation for the reference or the terminal."""
-    prefix = "caliper" + (" " + entry["verb"] if entry["verb"] else "")
+    prefix = _command(entry)
     text = prefix
     if "actions" in entry:
         choices = []
@@ -176,8 +180,18 @@ def render_cli_header(data: dict[str, Any]) -> str:
         "",
         "namespace caliper_host {",
         "",
-        "inline constexpr char kUsageText[] =",
     ]
+    # The app and the CLI append the missing features or a demo ID to the command.
+    setup = _command(data["entries"]["setup_features"])
+    lines.append(f'inline constexpr char kSetupPrefix[] = {json.dumps(setup + " ")};')
+    demo = data["entries"]["demo"]
+    for name, action in demo["actions"].items():
+        if action.get("default"):
+            continue
+        command = f"{_command(demo)} {name} "
+        lines.append(f'inline constexpr char kDemo{name.title()}Prefix[] = {json.dumps(command)};')
+        lines.append(f'inline constexpr char kDemo{name.title()}Label[] = {json.dumps(name.title())};')
+    lines.extend(["", "inline constexpr char kUsageText[] ="])
     prefix = "usage: "
     for entry in data["entries"].values():
         if entry.get("builder"):
