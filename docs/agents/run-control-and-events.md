@@ -54,7 +54,7 @@ Every completed evaluation publishes live sources on the watched model: `live:ev
 
 ## Intervention Commands
 
-An intervention changes a point of the model at a step boundary during a training or hosted inference run. It can ablate a point, add a vector, scale or clamp a dictionary feature, or patch in the activations of a clean prompt. A script offers interventions under `caliper.watch(model, optimizer)` or under a hosted inference watch (`caliper.watch(model, activations=False)`).
+An intervention changes a point of the model at a step boundary during a training or hosted inference run. It can ablate a point, add a vector, scale or clamp a dictionary feature, or patch in the activations of a clean prompt. Caliper Py announces the `interventions` capability under `caliper.watch(model)` with or without an optimizer, and while hosted inference loads. Caliper C++ announces it after `Session::enable_interventions(true)`.
 
 [Model Intervention Commands](../reference/mcp-commands.md#model-intervention-commands) lists the arguments. `intervene.points` finds the points of the model, `intervene.set` sets an intervention on one point, and `intervene.list` shows which interventions wait, apply or ended. `intervene.clear` clears one point or every point.
 
