@@ -625,8 +625,18 @@ import caliper
 
 where, name, order = sys.argv[1:]
 stop = getattr(signal, name)
+if order == "before":
+    signal.signal(signal.SIGCHLD, lambda *_: None)
+elif order == "loader":
+    from torch.utils.data import DataLoader
+    list(DataLoader(["sample"], num_workers=1))
+    assert callable(signal.getsignal(signal.SIGCHLD))
+elif order == "faulthandler":
+    assert signal.getsignal(signal.SIGSEGV) is None
 with contextlib.redirect_stdout(io.StringIO()):
     server = caliper.serve(port=0)
+if order == "after":
+    signal.signal(signal.SIGCHLD, lambda *_: None)
 assert hasattr(server, "nio") == (os.environ["CALIPER_NETIO"] == "1")
 
 if order == "high":
@@ -640,7 +650,7 @@ if order == "high":
     while os.open(os.devnull, os.O_RDONLY) < size - 1:
         pass
 
-if where == "output":
+if order == "output":
     @atexit.register
     def report():
         print("exit hook")
@@ -667,7 +677,7 @@ def deliver():
 
 def wait():
     del server._ended.wait
-    if order == "high":
+    if order not in ("first", "second"):
         signal.raise_signal(stop)
         try:
             server._ended.wait()
@@ -729,9 +739,11 @@ def test_signal_wakes_the_drain_before_the_sender_ends(mode, tmp_path, where, st
 
 
 @pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
-def test_sigterm_aborts_the_drain_above_the_select_limit(mode, tmp_path):
+@pytest.mark.parametrize("case", ["high", "before", "after", "loader", "faulthandler"])
+def test_sigterm_aborts_the_drain_in_a_training_process(mode, tmp_path, case):
+    flags = ["-X", "faulthandler"] if case == "faulthandler" else []
     out = subprocess.run(
-        [sys.executable, "-c", DRAIN, "close", "SIGTERM", "high"], text=True, capture_output=True,
+        [sys.executable, *flags, "-c", DRAIN, "close", "SIGTERM", case], text=True, capture_output=True,
         env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent)),
     )
     assert (out.returncode, out.stdout) == (128 + signal.SIGTERM, "abort\nclosed\n"), out.stderr
@@ -742,7 +754,7 @@ def test_sigterm_at_exit_flushes_the_output_of_an_earlier_hook(mode, tmp_path):
     env = dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent))
     env.pop("PYTHONUNBUFFERED", None)
     out = subprocess.run(
-        [sys.executable, "-c", DRAIN, "output", "SIGTERM", "first"], text=True, capture_output=True, env=env,
+        [sys.executable, "-c", DRAIN, "exit", "SIGTERM", "output"], text=True, capture_output=True, env=env,
     )
     assert out.returncode == 128 + signal.SIGTERM, out.stderr
     assert out.stdout == "abort\nexit hook\n"
@@ -756,44 +768,82 @@ import contextlib, io, os, signal, sys
 import caliper
 
 case, = sys.argv[1:]
+if case == "closed":
+    # Reserve two lower numbers for the wakeup sockets. In the other
+    # order one of these sockets can reuse the closed descriptor itself.
+    spare = os.pipe()
 read, write = os.pipe()
 os.set_blocking(read, False)
 os.set_blocking(write, False)
 exchange = signal.set_wakeup_fd
 previous = exchange(write)
-calls = []
+calls, handled = [], []
+
+def handler(signum, frame):
+    handled.append(signum)
+
+def fail(signum, frame):
+    raise RuntimeError("host signal")
+
+def interrupt(frame, event, arg):
+    # The first Python instruction after the descriptor exchange is the
+    # store if the caller keeps the old descriptor in a local variable.
+    if event == "opcode":
+        sys.settrace(None)
+        signal.signal(signal.SIGUSR1, fail)
+        signal.raise_signal(signal.SIGUSR1)
+    return interrupt
 
 def replace(fd):
     host = exchange(fd)
     calls.append(fd)
     if case == "exchange" and host == write:
-        # The descriptor changed but the caller has no copy of the old one.
         signal.raise_signal(signal.SIGINT)
+    if (case == "take" and host == write) or (case == "restore" and fd == write):
+        caller = sys._getframe(1)
+        caller.f_trace = interrupt
+        caller.f_trace_opcodes = True
+        sys.settrace(interrupt)
     return host
 
-def handler(signum, frame):
-    pass
-
-def check_host():
-    assert signal.getsignal(signal.SIGUSR1) is handler
-    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
-    assert exchange(write) == write
-    assert not calls
-
-if case == "handler":
-    signal.signal(signal.SIGUSR1, handler)
-    check_host()
+foreign = case in ("SIGTERM", "SIGINT")
+if foreign or case == "SIGUSR1":
+    number = getattr(signal, case)
+    signal.signal(number, handler)
 signal.set_wakeup_fd = replace
 with contextlib.redirect_stdout(io.StringIO()):
     server = caliper.serve(port=0)
 
+if case in ("closed", "reused"):
+    if case == "closed":
+        for fd in spare:
+            os.close(fd)
+    os.close(write)
+    caliper.close()
+    assert exchange(previous) == -1
+    os.close(read)
+    sys.exit(0)
+
+def check_host():
+    assert signal.getsignal(number) is handler
+    assert exchange(write) == write
+    assert not calls
+
+if foreign:
+    check_host()
+    if case == "SIGINT":
+        assert signal.getsignal(signal.SIGTERM) is caliper._terminate
+
 def wait(original=server._ended.wait):
-    if case == "handler":
+    if foreign:
         check_host()
-        signal.raise_signal(signal.SIGUSR1)
+        signal.raise_signal(number)
     original()
-    if case == "tail":
-        # No further select can read this byte.
+    if case == "SIGUSR1":
+        assert signal.getsignal(number) is handler
+        signal.raise_signal(number)
+    if case in ("tail", "restore"):
+        # No further wait can read this byte.
         signal.raise_signal(signal.SIGINT)
     if case == "error":
         raise RuntimeError("after the network thread ended")
@@ -804,29 +854,47 @@ try:
 except KeyboardInterrupt:
     assert case in ("exchange", "tail")
 except RuntimeError as exc:
-    assert case == "error" and str(exc) == "after the network thread ended"
+    if case in ("take", "restore"):
+        assert str(exc) == "host signal"
+    else:
+        assert case == "error" and str(exc) == "after the network thread ended"
 else:
-    assert case == "handler"
+    assert foreign or case == "SIGUSR1"
 finally:
     signal.set_wakeup_fd = exchange
     assert exchange(previous) == write
     os.close(write)
-assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
-assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
-if case == "handler":
-    assert not calls and signal.getsignal(signal.SIGUSR1) is handler
-    assert os.read(read, 1) == bytes([signal.SIGUSR1])
+if case == "take":
+    # The exception preceded the request to end the network thread.
+    del server._ended.wait
+    server.abort()
+if foreign or case == "SIGUSR1":
+    assert signal.getsignal(number) is handler and handled == [number]
+if case != "SIGINT":
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+if case != "SIGTERM":
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+if foreign:
+    assert not calls
 else:
     assert calls and calls[0] != write and calls[-1] == write
-    if case != "error":
-        assert os.read(read, 1) == bytes([signal.SIGINT])
+if case != "error":
+    expected = number if foreign or case == "SIGUSR1" else signal.SIGINT
+    if case == "take":
+        expected = signal.SIGUSR1
+    if case == "restore":
+        # The host receives the new signal directly before the final forward.
+        assert os.read(read, 1) == bytes([signal.SIGUSR1])
+    assert os.read(read, 1) == bytes([expected])
 assert os.read(read, 1) == b""
 os.close(read)
 """
 
 
 @pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
-@pytest.mark.parametrize("case", ["handler", "tail", "exchange", "error"])
+@pytest.mark.parametrize("case", [
+    "SIGTERM", "SIGINT", "SIGUSR1", "tail", "exchange", "error", "take", "restore", "closed", "reused",
+])
 def test_drain_preserves_the_host_signal_state(mode, tmp_path, case):
     out = subprocess.run(
         [sys.executable, "-c", HOST, case], text=True, capture_output=True, check=False,

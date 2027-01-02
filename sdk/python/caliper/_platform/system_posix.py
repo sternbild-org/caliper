@@ -3,29 +3,27 @@ import os
 import selectors
 import signal
 import socket
+import sys
 import threading
 from contextlib import ExitStack, contextmanager
 
 
 def _owns_signals(terminate):
-    import asyncio
-
+    # None denotes a handler outside Python. Other signals, including
+    # SIGCHLD from a loader worker, keep their actions during the drain.
+    if signal.getsignal(signal.SIGTERM) is not terminate:
+        return False
+    action = signal.getsignal(signal.SIGINT)
+    if all(action is not default for default in (signal.SIG_DFL, signal.SIG_IGN, signal.default_int_handler)):
+        return False
+    asyncio = sys.modules.get("asyncio")
+    if asyncio is None:
+        return True
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        pass
-    else:
-        return False
-    # Even a handler for an unrelated signal can own the descriptor.
-    # getsignal returns None for a handler outside Python.
-    defaults = (signal.SIG_DFL, signal.SIG_IGN, signal.default_int_handler, terminate)
-    # POSIX forbids handlers for these two signals. On macOS Python
-    # reports None for both, even in a new interpreter.
-    for number in signal.valid_signals() - {signal.SIGKILL, signal.SIGSTOP}:
-        action = signal.getsignal(number)
-        if all(action is not default for default in defaults):
-            return False
-    return True
+        return True
+    return False
 
 
 def update_sigterm(active, terminate, *, install) -> None:
@@ -33,7 +31,7 @@ def update_sigterm(active, terminate, *, install) -> None:
     if threading.current_thread() is threading.main_thread():
         handler = signal.getsignal(signal.SIGTERM)
         running = active()
-        if install and running and handler is signal.SIG_DFL and _owns_signals(terminate):
+        if install and running and handler is signal.SIG_DFL:
             signal.signal(signal.SIGTERM, terminate)
         elif not running and handler is terminate:
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
@@ -52,6 +50,33 @@ def _forward(reader, host):
             except OSError:
                 # As in Python's signal handler, a full pipe must not block exit.
                 pass
+
+
+@contextmanager
+def _wakeup_fd(reader, writer):
+    sockets = reader.fileno(), writer.fileno()
+    hosts = []
+    try:
+        # Keep the exchange and the store in C. A Python signal handler
+        # can raise as soon as control returns to the interpreter.
+        hosts.extend(map(signal.set_wakeup_fd, (sockets[1],)))
+        # A socket can reuse a number that the host closed. Never forward
+        # to our own socket or leave it registered after the drain.
+        yield -1 if hosts[0] in sockets else hosts[0]
+    finally:
+        if hosts:
+            # The exchange can raise before the yield. Read the saved
+            # descriptor directly, before any other call can raise.
+            host = -1 if hosts[0] in sockets else hosts[0]
+            try:
+                signal.set_wakeup_fd(host)
+            except (OSError, ValueError):
+                # Python keeps the current descriptor on failure. Detach
+                # it before its number becomes available to another file.
+                signal.set_wakeup_fd(-1)
+                host = -1
+            finally:
+                _forward(reader, host)
 
 
 class DrainEvent(threading.Event):
@@ -96,8 +121,7 @@ class DrainEvent(threading.Event):
 
     @contextmanager
     def signals(self, server, terminate):
-        if (threading.current_thread() is not threading.main_thread()
-                or signal.getsignal(signal.SIGTERM) is not terminate or not _owns_signals(terminate)):
+        if threading.current_thread() is not threading.main_thread() or not _owns_signals(terminate):
             yield
             return
 
@@ -122,21 +146,17 @@ class DrainEvent(threading.Event):
                 restore.callback(signal.signal, signal.SIGINT, signal.default_int_handler)
                 signal.signal(signal.SIGINT, record)
 
-            # Neither stop can raise between the exchange and the store of
-            # the previous descriptor, or during restoration.
-            host = signal.set_wakeup_fd(writer.fileno())
-            try:
-                def stopped():
-                    return interrupted or server._term_status is not None
+            def stopped():
+                return interrupted or server._term_status is not None
 
+            with _wakeup_fd(reader, writer) as host:
                 self._signals = reader, host, server._request_abort, stopped
-                if stopped():  # A signal before the exchange wrote to the host.
-                    server._request_abort()
-                yield
-            finally:
-                self._signals = None
-                signal.set_wakeup_fd(host)
-                _forward(reader, host)
+                try:
+                    if stopped():  # A signal before the exchange wrote to the host.
+                        server._request_abort()
+                    yield
+                finally:
+                    self._signals = None
         if interrupted and server._term_status is None:
             signal.default_int_handler(signal.SIGINT, None)
 
