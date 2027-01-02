@@ -1089,9 +1089,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // An answer ends the request, thus each draw gets the press again until the worker takes it.
     caliper_ui::ControlPress press;
-    c->with_context([&] { press.offer("ui:explorer:Boost +0.5"); });
     for (caliper_ui::ControlPress::Answer answer; !answer.pressed;) {
+        c->with_context([&] { press.offer("ui:explorer:Boost +0.5"); });
         if (!rt_healthy.frame("press")) return 1;
         answer = press.answer("ui_parity", {});
         if (!answer.error.empty()) {
