@@ -2674,7 +2674,7 @@ Returns the current instrument page as a PNG image. The MCP tool is `capture_fra
 
 **Summary**
 
-Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.
+Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that await data, await their first picture or show an earlier result in this frame. The command does not wait for updates.
 
 **Parameters**
 
@@ -2689,7 +2689,7 @@ The reply supplies the result directly.
 | `$.png_base64` | Required | string | The PNG image, base64-encoded. |
 | `$.width` | Required | integer | The image width in pixels. |
 | `$.height` | Required | integer | The image height in pixels. |
-| `$.unsettled` | Required | list of string | IDs of panels that need data or show an earlier result. |
+| `$.unsettled` | Required | list of string | The list names panels that need data or show an earlier result. It includes visible UI panels that await their first picture or show a picture from earlier inputs. |
 
 ## Blueprint Control Commands
 
@@ -3495,7 +3495,11 @@ Returns the current 3D orbit camera pose and saved presets of a scene panel. The
 
 **Summary**
 
-Returns the orbit camera of a scene panel and the views that the panel saved. The panel must be a scene panel. It changes nothing.
+Returns the orbit and camera presets of a 3D scene panel. While an instrument is staged, this command reads its scene of entities, even if another instrument shows a panel with the same name. Before the first move, the orbit uses the starting camera and fit of panel.render at its default size. After a move, the command returns the staged orbit. A missing panel gives panel.not_found. Without a staged instrument, it reads the scene view of the open page.
+
+#### Codes in the Command Summary
+
+`panel.not_found`
 
 **Parameters**
 
@@ -3533,7 +3537,7 @@ Moves the 3D orbit camera of a scene panel to a pose or named preset. The MCP to
 
 **Summary**
 
-Moves the orbit camera of a scene panel to a saved view by name, or to the orbit that you give, and returns the orbit. A name that the panel did not save fails with camera.unknown_view. It changes the session and not the workspace, so it has no undo step.
+Moves a 3D scene camera to a preset or an orbit and returns the orbit. An unknown preset gives camera.unknown_view. In a staged instrument this command moves only the offscreen camera of a scene with entities. The next panel.render uses that orbit. Reveal uses the starting camera of the document. To keep the move at reveal, use camera.save and select that preset as the starting camera in the document. Without a staged instrument, this command moves the scene view of the open page. The move has no undo step.
 
 #### Codes in the Command Summary
 
@@ -3575,7 +3579,7 @@ Saves a 3D scene panel camera pose as a preset or returns an approval ID at once
 
 **Summary**
 
-If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current camera of a scene panel as a view with a name, in the option views of the panel, and replaces the view with the same name. A panel holds at most 16 views. Undo restores the views. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
+If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current orbit as a named view of a 3D scene panel. A staged instrument saves the orbit of its offscreen scene of entities. Otherwise the orbit comes from the scene view of the open page. The starting camera option stays the same. A view with the same name is replaced. A panel holds at most 16 views. Undo restores the views. The result gives the diff. With dry_run true the command checks the change and leaves the views intact.
 
 **Parameters**
 

@@ -98,40 +98,154 @@ bool any_popup_open() {
 }
 constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
-// panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
-// scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
-// the given layer, or on the device of an offscreen canvas of its own.
+cb::CommandOutput scene_camera(const std::string& name, const nlohmann::json& args,
+                               const cb::blueprint::Panel& panel, caliper_live_views::SceneView& view) {
+    auto fail = [](const char* code, const std::string& message, const char* where = "") {
+        return cb::CommandOutput::fail(cb::Error(code, message, where));
+    };
+    constexpr double kDeg = 180.0 / caliper_scene::kPi;
+    auto orbit_json = [&](const caliper_scene::Orbit& o) {
+        return nlohmann::json{{"target", {o.target[0], o.target[1], o.target[2]}},
+                              {"distance", o.distance},
+                              {"azimuth", o.azimuth * kDeg},
+                              {"elevation", o.elevation * kDeg}};
+    };
+    const caliper_scene::Orbit* now = std::get_if<caliper_scene::Orbit>(&view.camera());
+    if (!now) return fail(caliper_codes::kCommandNotAvailable, "The scene of " + panel.id + " is 2-D and has no orbit.");
+    if (name == "camera.get") {
+        nlohmann::json views = nlohmann::json::array();
+        for (const cb::blueprint::SavedView& v : panel.options.views)
+            views.push_back({{"name", v.name},
+                             {"target", {v.target[0], v.target[1], v.target[2]}},
+                             {"distance", v.distance},
+                             {"azimuth", v.azimuth},
+                             {"elevation", v.elevation}});
+        return cb::CommandOutput::ok({{"orbit", orbit_json(*now)}, {"views", views}});
+    }
+    if (name != "camera.set") return fail(caliper_codes::kCommandUnknown, "The app does not answer " + name + ".");
+    caliper_scene::Orbit next = *now;
+    if (args.contains("view") && args["view"].is_string()) {
+        const std::string want = args["view"].get<std::string>();
+        const cb::blueprint::SavedView* found = nullptr;
+        for (const cb::blueprint::SavedView& v : panel.options.views)
+            if (v.name == want) found = &v;
+        if (!found)
+            return fail(caliper_codes::kCameraUnknownView, "The panel " + panel.id + " has no saved view " + want + ".", "args.view");
+        for (int i = 0; i < 3; ++i) next.target[i] = found->target[size_t(i)];
+        next.distance = found->distance;
+        next.azimuth = found->azimuth / kDeg;
+        next.elevation = found->elevation / kDeg;
+    } else if (args.contains("orbit") && args["orbit"].is_object()) {
+        const nlohmann::json& o = args["orbit"];
+        if (auto t = o.find("target"); t != o.end() && t->is_array() && t->size() == 3)
+            for (size_t i = 0; i < 3; ++i) next.target[i] = (*t)[i].get<double>();
+        if (auto d = o.find("distance"); d != o.end() && d->is_number()) next.distance = d->get<double>();
+        if (auto a = o.find("azimuth"); a != o.end() && a->is_number()) next.azimuth = a->get<double>() / kDeg;
+        if (auto e = o.find("elevation"); e != o.end() && e->is_number()) next.elevation = e->get<double>() / kDeg;
+    } else {
+        return fail(caliper_codes::kCommandInvalidArgs, "camera.set takes view or orbit.", "args");
+    }
+    if (!view.set_orbit(next)) return fail(caliper_codes::kCommandInvalidArgs, "The orbit's distance is above 0.", "args.orbit");
+    return cb::CommandOutput::ok({{"orbit", orbit_json(std::get<caliper_scene::Orbit>(view.camera()))}});
+}
+
+// Mixed panels use this window's scene backend. A panel with entities alone
+// uses the given layer or its own offscreen canvas with the initial box fit.
 class PanelRenderOffscreen final : public PanelRenderSeam,
                                    public std::enable_shared_from_this<PanelRenderOffscreen> {
 public:
-    PanelRenderOffscreen(std::function<cb::Session*()> session, SceneLayer scene_layer)
-        : session_(std::move(session)), scene_layer_(std::move(scene_layer)) {}
+    using MixedSceneLookup = std::function<std::shared_ptr<caliper_live_views::SceneView>(
+        std::uint64_t, const cb::blueprint::Panel&, const cb::PanelData&, bool, const BlueprintLiveHost&, std::string*)>;
+
+    PanelRenderOffscreen(std::function<cb::Session*()> session, SceneLayer layer, MixedSceneLookup mixed)
+        : session_(std::move(session)), mixed_(std::move(mixed)), scene_layer_(std::move(layer)) {}
+    void unbind() override {
+        ended_ = true;
+        mixed_ = {};
+        scene_layer_ = {};
+        session_ = {};
+        renderer_.reset();
+        canvas_.reset();
+    }
     cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                    int height) override {
-        return exact([blueprint, data, width, height](PanelRenderOffscreen& owner) {
+        if (ended_) return unavailable();
+        return exact([blueprint, data, width, height](PanelRenderOffscreen& owner, cb::Session* session) {
             const auto* panel = blueprint.find_panel(data.panel);
+            if (panel && BlueprintRuntime::mixed_scene(*panel)) {
+                if (!session || !owner.mixed_ || !data.render_document) return unavailable();
+                std::string why;
+                const auto view = owner.mixed_(data.render_document, *panel, data, data.private_view, owner.annotations_, &why);
+                if (!view || !draw_mixed(*view, width, height, &why)) return scene_failed(why);
+                std::vector<std::uint8_t> rgba;
+                if (!view->read_pixels(&rgba, &why)) return scene_failed(why, SceneShotError::read);
+                return encode(rgba, width, height);
+            }
             if (panel && panel->primitive == cb::blueprint::Primitive::scene && !panel->entities.empty())
                 return owner.render_entities(*panel, data, width, height);
-            return panel_render_output(owner.renderer_.render_panel(blueprint, data, width, height));
+            return panel_render_output(owner.renderer_->render_panel(blueprint, data, width, height));
         });
     }
-    cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
-                                      int width, int height) override {
-        return check_blueprint(blueprint, panels, width, height, cb::BlueprintCheckOptions{});
+    cb::CommandOutput staged_camera(cb::Session& session, const std::string& name, const nlohmann::json& args) override {
+        if (ended_) return unavailable();
+        const auto id = args.value("panel", std::string());
+        const auto scene = session.staged_scene(id);
+        if (!scene) return cb::CommandOutput::fail(cb::Error(
+            caliper_codes::kPanelNotFound, "The staged blueprint has no panel " + id + ".", "args.panel"));
+        if (scene->panel.primitive != cb::blueprint::Primitive::scene)
+            return cb::CommandOutput::fail(cb::Error(caliper_codes::kCameraNotScenePanel,
+                "The panel " + id + " is not a scene panel.", "args.panel"));
+        if (scene->panel.entities.empty())
+            return cb::CommandOutput::fail(cb::Error(caliper_codes::kCommandNotAvailable,
+                "The staged scene " + id + " has no entities to draw off screen."));
+        std::string why;
+        if (BlueprintRuntime::mixed_scene(scene->panel)) {
+            if (!mixed_) return unavailable();
+            const auto view = mixed_(scene->document_id, scene->panel, scene->data, true, annotations(&session), &why);
+            if (!view || !draw_mixed(*view, cb::kPanelRenderWidth, cb::kPanelRenderHeight, &why))
+                return scene_failed(why);
+            auto result = scene_camera(name, args, scene->panel, *view);
+            save_staged_camera(session, *scene, name, *view, result);
+            return result;
+        }
+        // Borrow the panel renderer's canvas if it has one. A query before the
+        // first shot must leave the renderer free to select its own scene layer.
+        auto local = canvas_ ? nullptr : BlueprintOffscreen::create(64, 64, 1.0f, &why);
+        auto* canvas = canvas_ ? canvas_.get() : local.get();
+        const auto open = canvas ? canvas->scene_layer() : BlueprintRuntime::SceneLayer{};
+        if (!open) return cb::CommandOutput::fail(cb::Error(
+            caliper_codes::kCommandNotAvailable, "The renderer has no offscreen scene backend. " + why));
+        auto annotations = [&] {
+            BlueprintLiveHost host;
+            host.values = &session.values();
+            host.history = &session.open_history();
+            return host;
+        };
+        cb::CommandOutput result;
+        auto camera = [&](caliper_live_views::SceneView& view) {
+            result = scene_camera(name, args, scene->panel, view);
+            save_staged_camera(session, *scene, name, view, result);
+        };
+        const auto shot = draw_entity_scene(open, scene->panel, scene->data, cb::kPanelRenderWidth, cb::kPanelRenderHeight,
+                                            SceneShotMode::panel, annotations, why, camera);
+        if (shot.error != SceneShotError::none) return cb::CommandOutput::fail(cb::Error(
+            caliper_codes::kPanelRenderFailed, "The scene could not be drawn: " + why + "."));
+        return result;
     }
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
                                       int width, int height, const cb::BlueprintCheckOptions& options) override {
+        if (ended_) return unavailable();
         // The replay options normally borrow the unresolved blueprint from the handler.
         auto raw = options.raw_blueprint ? std::make_shared<cb::blueprint::Blueprint>(*options.raw_blueprint) : nullptr;
-        return exact([blueprint, panels, width, height, options, raw](PanelRenderOffscreen& owner) {
+        return exact([blueprint, panels, width, height, options, raw](PanelRenderOffscreen& owner, cb::Session*) {
             auto check = options;
             check.raw_blueprint = raw.get();
-            return blueprint_check_output(owner.renderer_.check_blueprint(blueprint, panels, width, height, check));
+            return blueprint_check_output(owner.renderer_->check_blueprint(blueprint, panels, width, height, check));
         });
     }
 
 private:
-    using Draw = std::function<cb::CommandOutput(PanelRenderOffscreen&)>;
+    using Draw = std::function<cb::CommandOutput(PanelRenderOffscreen&, cb::Session*)>;
 
     cb::CommandOutput exact(Draw draw) {
         auto* session = session_ ? session_() : nullptr;
@@ -166,16 +280,58 @@ private:
 
     cb::CommandOutput render(const Draw& draw, cb::Session* session, cb::ValueStore* values,
                              cb::StepHistorySource* history) {
-        renderer_.set_instrument_state(values, history, session ? &session->data_sources() : nullptr);
-        renderer_.set_workspace(session ? session->workspace() : std::string());
+        renderer_->set_instrument_state(values, history, session ? &session->data_sources() : nullptr);
+        renderer_->set_workspace(session ? session->workspace() : std::string());
         annotations_.values = values;
         annotations_.history = history;
-        auto image = draw(*this);
+        auto image = draw(*this, session);
         annotations_ = {};
-        renderer_.set_instrument_state(nullptr, nullptr, nullptr);
+        renderer_->set_instrument_state(nullptr, nullptr, nullptr);
         return image;
     }
 
+    static cb::CommandOutput unavailable() {
+        return cb::CommandOutput::fail(cb::Error(caliper_codes::kCommandNotAvailable,
+            "The panel renderer has no window binding."));
+    }
+    static cb::CommandOutput scene_failed(const std::string& why, SceneShotError stage = SceneShotError::draw) {
+        const std::string reason = why.empty() ? "The live scene or the instrument entities are not ready" : why;
+        return cb::CommandOutput::fail(cb::Error(caliper_codes::kPanelRenderFailed,
+            scene_shot_refusal(stage, "The scene", reason)));
+    }
+    static BlueprintLiveHost annotations(cb::Session* session) {
+        BlueprintLiveHost host;
+        host.values = session ? &session->values() : nullptr;
+        host.history = session ? &session->open_history() : nullptr;
+        return host;
+    }
+    static bool draw_mixed(caliper_live_views::SceneView& view, int width, int height, std::string* why) {
+        if (!view.render(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+                         1.0f, 0xff161616u, why)) return false;
+        return view.complete_scene();
+    }
+    static cb::CommandOutput encode(const std::vector<std::uint8_t>& rgba, int width, int height) {
+        PanelPng png;
+        png.width = width;
+        png.height = height;
+        if (!export_encode_png(rgba.data(), std::uint32_t(width), std::uint32_t(height), &png.png))
+            return scene_failed("The panel's image could not be encoded as PNG");
+        return panel_render_output(png);
+    }
+    static void save_staged_camera(cb::Session& session, const cb::Session::StagedScene& scene,
+                                   const std::string& name, const caliper_live_views::SceneView& view,
+                                   cb::CommandOutput& result) {
+        if (result.error || name != "camera.set") return;
+        const auto& orbit = std::get<caliper_scene::Orbit>(view.camera());
+        constexpr double degrees = 180.0 / caliper_scene::kPi;
+        cb::blueprint::SavedView saved;
+        for (int i = 0; i < 3; ++i) saved.target[i] = orbit.target[i];
+        saved.distance = orbit.distance;
+        saved.azimuth = orbit.azimuth * degrees;
+        saved.elevation = orbit.elevation * degrees;
+        if (!session.set_staged_orbit(scene.document_id, scene.panel.id, std::move(saved)))
+            result = cb::CommandOutput::fail(cb::Error(caliper_codes::kHistoryConflict, "The staged instrument changed."));
+    }
     cb::CommandOutput render_entities(const cb::blueprint::Panel& panel, const cb::PanelData& data, int width,
                                       int height) {
         auto refuse = [](const std::string& why) {
@@ -200,9 +356,11 @@ private:
     }
 
     std::function<cb::Session*()> session_;
-    OffscreenPanelRenderer renderer_;
+    MixedSceneLookup mixed_;
+    bool ended_ = false;
+    std::unique_ptr<OffscreenPanelRenderer> renderer_ = std::make_unique<OffscreenPanelRenderer>();
     BlueprintLiveHost annotations_;
-    std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities without a given layer
+    std::unique_ptr<BlueprintOffscreen> canvas_;   // fallback when the caller gives no layer
     SceneLayer scene_layer_;
 };
 
@@ -210,6 +368,13 @@ private:
 
 struct BlueprintPage::Impl {
     explicit Impl(bool live_pieces) : runtime(std::make_unique<BlueprintRuntime>(*textures, live_pieces)) {}
+
+    std::vector<std::weak_ptr<PanelRenderSeam>> panel_renderers;
+    void unbind_renderers() {
+        for (const auto& renderer : panel_renderers)
+            if (const auto held = renderer.lock()) held->unbind();
+        panel_renderers.clear();
+    }
 
     std::unique_ptr<BlueprintTextures> textures = std::make_unique<BlueprintTextures>();
     std::unique_ptr<BlueprintRuntime> runtime;
@@ -335,6 +500,7 @@ struct BlueprintPage::Impl {
     // last frame drew them: "panel:<id>", "remove:<id>" (the × on a panel's
     // strip) and "menu:remove" (Remove panel in a panel's menu).
     std::map<std::string, ImRect> items;
+    std::vector<std::string> changed_inputs;
     bool layout_settled = false;
     std::string remove_request;   // the × clicked this frame, removed after drawing
     std::string menu_request;     // a panel right-clicked this frame
@@ -717,50 +883,7 @@ struct BlueprintPage::Impl {
         if (!view)
             return fail(caliper_codes::kCommandNotAvailable,
                         "The scene panel " + panel + " has no scene view yet: it draws when the page shows it.");
-        constexpr double kDeg = 180.0 / caliper_scene::kPi;
-        auto orbit_json = [&](const caliper_scene::Orbit& o) {
-            return nlohmann::json{{"target", {o.target[0], o.target[1], o.target[2]}},
-                                  {"distance", o.distance},
-                                  {"azimuth", o.azimuth * kDeg},
-                                  {"elevation", o.elevation * kDeg}};
-        };
-        const caliper_scene::Orbit* now = std::get_if<caliper_scene::Orbit>(&view->camera());
-        if (!now) return fail(caliper_codes::kCommandNotAvailable, "The scene of " + panel + " is 2-D and has no orbit.");
-        if (name == "camera.get") {
-            nlohmann::json views = nlohmann::json::array();
-            for (const cb::blueprint::SavedView& v : p->options.views)
-                views.push_back({{"name", v.name},
-                                 {"target", {v.target[0], v.target[1], v.target[2]}},
-                                 {"distance", v.distance},
-                                 {"azimuth", v.azimuth},
-                                 {"elevation", v.elevation}});
-            return cb::CommandOutput::ok({{"orbit", orbit_json(*now)}, {"views", views}});
-        }
-        if (name != "camera.set") return fail(caliper_codes::kCommandUnknown, "The app does not answer " + name + ".");
-        caliper_scene::Orbit next = *now;
-        if (args.contains("view") && args["view"].is_string()) {
-            const std::string want = args["view"].get<std::string>();
-            const cb::blueprint::SavedView* found = nullptr;
-            for (const cb::blueprint::SavedView& v : p->options.views)
-                if (v.name == want) found = &v;
-            if (!found)
-                return fail(caliper_codes::kCameraUnknownView, "The panel " + panel + " has no saved view " + want + ".", "args.view");
-            for (int i = 0; i < 3; ++i) next.target[i] = found->target[size_t(i)];
-            next.distance = found->distance;
-            next.azimuth = found->azimuth / kDeg;
-            next.elevation = found->elevation / kDeg;
-        } else if (args.contains("orbit") && args["orbit"].is_object()) {
-            const nlohmann::json& o = args["orbit"];
-            if (auto t = o.find("target"); t != o.end() && t->is_array() && t->size() == 3)
-                for (size_t i = 0; i < 3; ++i) next.target[i] = (*t)[i].get<double>();
-            if (auto d = o.find("distance"); d != o.end() && d->is_number()) next.distance = d->get<double>();
-            if (auto a = o.find("azimuth"); a != o.end() && a->is_number()) next.azimuth = a->get<double>() / kDeg;
-            if (auto e = o.find("elevation"); e != o.end() && e->is_number()) next.elevation = e->get<double>() / kDeg;
-        } else {
-            return fail(caliper_codes::kCommandInvalidArgs, "camera.set takes view or orbit.", "args");
-        }
-        if (!view->set_orbit(next)) return fail(caliper_codes::kCommandInvalidArgs, "The orbit's distance is above 0.", "args.orbit");
-        return cb::CommandOutput::ok({{"orbit", orbit_json(std::get<caliper_scene::Orbit>(view->camera()))}});
+        return scene_camera(name, args, *p, *view);
     }
 
     // The window receives immutable pages and submits changes to the session.
@@ -1143,7 +1266,6 @@ struct BlueprintPage::Impl {
                 if (shared && load.run_failed()) loading_run.show_instead(*shared);
                 run_status = load.run_status(state, attached, from_readout ? LoadingRun::failure() : page->load_reason);
             }
-            const bool page_cover = !building() && runtime->page_covered();
             InstrumentWindow window;
             window.readout = readout;
             window.guide = guide;
@@ -1278,36 +1400,35 @@ struct BlueprintPage::Impl {
                     (void)runtime->take_foreign_piece_approvals();
                 }
             }
-            // A project cover hides the body. Its foreground Stop or Restart
-            // control still owns the same rectangle as on an open page.
             // Graph skips runtime.draw(). Its retained layout belongs to the old canvas.
-            const bool canvas_drawn = !building() || !builder->graph_mode();
-            if (canvas_drawn && (runtime->page_covered() || page_cover)) {
-                for (const auto& panel : runtime->layout().panels) {
-                    const auto output = runtime->ui_panel_output(panel.id);
-                    if (!output || (!output->running && !output->stopped) || output->widgets.empty()) continue;
-                    const auto& control = output->widgets.back();
-                    const auto& r = control.rect;
-                    items["ui:" + panel.id + ":" + control.label] =
-                        ImRect(ImVec2(r[0], r[1]), ImVec2(r[0] + r[2], r[1] + r[3]));
-                }
-            }
+            if (!building() || !builder->graph_mode()) remember_canvas_items(draw);
             if (draw != InstrumentDraw::instrument) {
                 ImGui::End();
                 return;
             }
             restore_loading = false;
-            if (canvas_drawn) remember_canvas_items();
             panel_menu();
             take_remove();
         }
         ImGui::End();
     }
 
-    void remember_canvas_items() {
+    void remember_canvas_items(InstrumentDraw draw) {
         for (const auto& lp : runtime->layout().panels) {
+            // A capture includes the canvas even when the page cover hides it.
+            const auto uo = runtime->ui_panel_output(lp.id);
+            if (uo && uo->input_changed) changed_inputs.push_back(lp.id);
+            if (draw != InstrumentDraw::instrument) {
+                // Only the foreground Stop or Restart control takes input through the cover.
+                if (!uo || (!uo->running && !uo->stopped) || uo->widgets.empty()) continue;
+                const auto& control = uo->widgets.back();
+                const auto& r = control.rect;
+                items["ui:" + lp.id + ":" + control.label] =
+                    ImRect(ImVec2(r[0], r[1]), ImVec2(r[0] + r[2], r[1] + r[3]));
+                continue;
+            }
             items["panel:" + lp.id] = ImRect(ImVec2(lp.rect.x, lp.rect.y), ImVec2(lp.rect.right(), lp.rect.bottom()));
-            if (const auto uo = runtime->ui_panel_output(lp.id)) {
+            if (uo) {
                 for (const auto& w : uo->widgets) {
                     if (!w.label.empty()) {
                         const ImRect wr(ImVec2(w.rect[0], w.rect[1]),
@@ -1330,6 +1451,7 @@ struct BlueprintPage::Impl {
                 }
             }
         }
+        if (draw != InstrumentDraw::instrument) return;
         const auto& bp_shown = runtime->blueprint();
         for (const auto& [panel_id, rect] : runtime->foreign_approve_rects()) {
             items["foreign_approve:" + panel_id] = rect;
@@ -1391,7 +1513,7 @@ BlueprintPage::BlueprintPage(bool live_pieces) : impl_(std::make_unique<Impl>(li
     impl_->install_overlay();
 }
 
-BlueprintPage::~BlueprintPage() = default;
+BlueprintPage::~BlueprintPage() { impl_->unbind_renderers(); }
 
 bool BlueprintPage::built() { return true; }
 
@@ -1574,6 +1696,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     // The hidden driver must not see an old popup, bar or skipped pane.
     im.layout_settled = false;
     im.items.clear();
+    im.changed_inputs.clear();
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
@@ -1785,6 +1908,8 @@ std::optional<cb::PageInk> BlueprintPage::page_ink() const {
 
 bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
 
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const { return impl_->changed_inputs; }
+
 std::string BlueprintPage::source_frame_json() const {
     nlohmann::json out = nlohmann::json::object();
     const auto& blueprint = impl_->runtime->blueprint();
@@ -1995,6 +2120,7 @@ void BlueprintPage::shutdown() {
     // before the renderer. The page releases its textures after renderer shutdown.
     // The inline surface must discard the preview without a command because
     // the session is closed. The surface must go before its runtime.
+    impl_->unbind_renderers();
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
     if (impl_->widget) impl_->widget->surface().abandon();
     impl_->drop_widget();
@@ -2011,8 +2137,30 @@ void BlueprintPage::shutdown() {
 }
 
 std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<cb::Session*()> session,
-                                                                    SceneLayer scene_layer) {
-    return std::make_shared<PanelRenderOffscreen>(std::move(session), std::move(scene_layer));
+                                                                    SceneLayer scene_layer, BlueprintPage* page) {
+    PanelRenderOffscreen::MixedSceneLookup mixed;
+    if (page) {
+        mixed = [im = page->impl_.get()](std::uint64_t document, const cb::blueprint::Panel& panel,
+                                        const cb::PanelData& data, bool staged, const BlueprintLiveHost& host,
+                                        std::string* why) -> std::shared_ptr<caliper_live_views::SceneView> {
+            if (!im->runtime) {
+                *why = "The blueprint page is closed";
+                return {};
+            }
+            // This callback belongs to one window. A staged or preview document
+            // cannot reuse a visible panel whose name happens to be the same.
+            const bool private_scene = staged || !im->document || im->document->document != document;
+            return im->runtime->mixed_scene_view(document, panel, data, private_scene, host, why);
+        };
+    }
+    auto renderer = std::make_shared<PanelRenderOffscreen>(std::move(session), std::move(scene_layer), std::move(mixed));
+    if (page) {
+        auto& renderers = page->impl_->panel_renderers;
+        renderers.erase(std::remove_if(renderers.begin(), renderers.end(), [](const auto& p) { return p.expired(); }),
+                        renderers.end());
+        renderers.push_back(renderer);
+    }
+    return renderer;
 }
 
 #else  // !CALIPER_WITH_BUILDER
@@ -2073,6 +2221,10 @@ std::string BlueprintPage::scene_panel_at(float, float) const { return {}; }
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return nullptr; }
 std::optional<caliper_builder::PageInk> BlueprintPage::page_ink() const { return std::nullopt; }
 std::string BlueprintPage::source_frame_json() const { return "{}"; }
+const std::vector<std::string>& BlueprintPage::changed_ui_inputs() const {
+    static const std::vector<std::string> empty;
+    return empty;
+}
 bool BlueprintPage::item_rect(const std::string&, float*) const { return false; }
 bool BlueprintPage::layout_settled(const SavePrompt*) const { return false; }
 bool BlueprintPage::panel_rect(const std::string&, float*) const { return false; }
@@ -2092,7 +2244,8 @@ bool BlueprintPage::enter_file(AppSession&, const std::string&, std::string* err
 }
 bool BlueprintPage::facts(const std::string&, BlueprintInstrumentFacts*) { return false; }
 void BlueprintPage::shutdown() {}
-std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<caliper_builder::Session*()>, SceneLayer) {
+std::shared_ptr<PanelRenderSeam> BlueprintPage::make_panel_renderer(std::function<caliper_builder::Session*()>,
+                                                                    SceneLayer, BlueprintPage*) {
     return nullptr;
 }
 

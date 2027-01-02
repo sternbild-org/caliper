@@ -397,6 +397,31 @@ SceneTree::SceneTree(Space space, Axis up, std::string_view units) : space_(spac
     if (!set_units(units)) units_ = "m";
 }
 
+void SceneTree::use_source(const SceneTree& source) {
+    ++generation_;
+    // A mixed panel has an orbit. Flat batches stay in its XY plane.
+    space_ = Space::k3D;
+    up_ = source.up_;
+    units_ = source.units_;
+    ents_ = source.ents_;
+    source_entities_ = uint32_t(ents_.size());
+    Entity local_root;
+    local_root.parent = kNone;
+    ents_.push_back(std::move(local_root));
+    gens_.assign(ents_.size(), generation_);
+    classes_ = source.classes_;
+    classes_rev_ = source.classes_rev_;
+    scene_radius_ = source.scene_radius_;
+    scene_bounds_ = source.scene_bounds_;
+    ++rev_;
+    ++pose_rev_;
+    order_dirty_ = true;
+}
+
+bool SceneTree::from_source(EntityId e) const {
+    return valid(e) && e.index < source_entities_;
+}
+
 bool SceneTree::set_up(Axis up, std::string* error) {
     if (space_ == Space::k2D && up != Axis::NegY && up != Axis::PosY)
         return fail(error, "a 2-D scene's up is \"-y\" or \"+y\"");
@@ -416,7 +441,8 @@ bool SceneTree::valid(EntityId e) const {
 }
 
 bool SceneTree::check(EntityId e, std::string* error) const {
-    return valid(e) ? true : fail(error, "no such entity (an id from before a reset, or never made)");
+    if (!valid(e)) return fail(error, "no such entity (an id from before a reset, or never made)");
+    return !from_source(e) || fail(error, "the source owns this entity");
 }
 
 EntityId SceneTree::entity_at(uint32_t index) const {
@@ -429,13 +455,19 @@ const std::string& SceneTree::path(EntityId e) const {
 }
 
 EntityId SceneTree::parent(EntityId e) const {
-    if (!valid(e) || e.index == 0) return {};
+    if (!valid(e) || ents_[e.index].parent == kNone) return {};
     return entity_at(ents_[e.index].parent);
 }
 
 EntityId SceneTree::find(std::string_view path) const {
-    if (path.empty()) return root();
-    for (uint32_t i = 1; i < ents_.size(); ++i)
+    if (EntityId local = find_local(path)) return local;
+    for (uint32_t i = 0; i < source_entities_; ++i)
+        if (ents_[i].path == path) return entity_at(i);
+    return {};
+}
+
+EntityId SceneTree::find_local(std::string_view path) const {
+    for (uint32_t i = source_entities_; i < ents_.size(); ++i)
         if (ents_[i].path == path) return entity_at(i);
     return {};
 }
@@ -446,20 +478,20 @@ EntityId SceneTree::ensure(std::string_view path, std::string* error) {
         fail(error, why);
         return {};
     }
-    if (EntityId e = find(path)) return e;
+    if (EntityId e = find_local(path)) return e;
     // The missing ancestors, nearest first.
     std::vector<std::string_view> missing{path};
     std::string_view p = parent_path(path);
-    uint32_t parent = 0;
+    uint32_t parent = source_entities_;
     while (!p.empty()) {
-        if (EntityId e = find(p)) {
+        if (EntityId e = find_local(p)) {
             parent = e.index;
             break;
         }
         missing.push_back(p);
         p = parent_path(p);
     }
-    if (ents_.size() + missing.size() > kMaxEntities) {
+    if (ents_.size() - source_entities_ + missing.size() > kMaxEntities) {
         fail(error, "a scene holds at most 1,024 entities, the root included");
         return {};
     }
@@ -487,7 +519,10 @@ void SceneTree::rebuild_order() const {
     // std::string compares bytes as unsigned char, so this is the byte order of the paths; the
     // root's empty path comes first.
     std::sort(order_.begin(), order_.end(),
-              [&](uint32_t a, uint32_t b) { return ents_[a].path < ents_[b].path; });
+              [&](uint32_t a, uint32_t b) {
+                  const bool source_a = a < source_entities_, source_b = b < source_entities_;
+                  return source_a != source_b ? source_a : ents_[a].path < ents_[b].path;
+              });
     order_dirty_ = false;
 }
 
@@ -499,16 +534,18 @@ bool SceneTree::in_pixel_space(uint32_t index) const {
 
 bool SceneTree::subtree_has(uint32_t index, bool cameras, bool batches3d) const {
     const std::string& base = ents_[index].path;
-    for (uint32_t j = 1; j < ents_.size(); ++j) {
+    const bool source = index < source_entities_;
+    for (uint32_t j = 0; j < ents_.size(); ++j) {
         if (j == index) continue;
+        if ((j < source_entities_) != source) continue;
         const std::string& pj = ents_[j].path;
-        const bool below = index == 0 || (pj.size() > base.size() && pj.compare(0, base.size(), base) == 0 &&
-                                          pj[base.size()] == '/');
+        const bool below = ents_[index].parent == kNone ||
+                           (pj.size() > base.size() && pj.compare(0, base.size(), base) == 0 && pj[base.size()] == '/');
         if (!below) continue;
         if (cameras && ents_[j].camera.any()) return true;
         if (batches3d)
             for (const auto& part : ents_[j].batches) {
-                for (const std::optional<Batch>* layer : {&part.stamped, &part.fixed})
+                for (const auto* layer : {&part.stamped, &part.fixed})
                     if (*layer && (*layer)->primitive != Primitive::Image && (*layer)->dims() == 3) return true;
             }
     }
@@ -524,7 +561,7 @@ void SceneTree::touch_pose(uint32_t index) {
 
 bool SceneTree::set_transform(EntityId e, const Mat4& m, bool static_item, std::string* error) {
     if (!check(e, error)) return false;
-    if (e.index == 0) return fail(error, "the root holds no entity transform");
+    if (ents_[e.index].parent == kNone) return fail(error, "the root holds no entity transform");
     Part<Mat4>& part = ents_[e.index].transform;
     (static_item ? part.fixed : part.stamped) = m;
     touch_pose(e.index);
@@ -538,7 +575,7 @@ bool SceneTree::set_transform(EntityId e, const float m[16], bool static_item, s
 bool SceneTree::set_camera(EntityId e, const Pinhole& c, bool static_item, std::string* error) {
     if (!check(e, error)) return false;
     if (space_ == Space::k2D) return fail(error, "a 2-D scene holds no camera");
-    if (e.index == 0) return fail(error, "the root holds no camera");
+    if (ents_[e.index].parent == kNone) return fail(error, "the root holds no camera");
     Entity& ent = ents_[e.index];
     for (const auto& part : ent.batches)
         if (part.any()) return fail(error, "an entity with primitives holds no camera");
@@ -566,21 +603,26 @@ bool SceneTree::set_batch(EntityId e, const Batch& b, bool static_item, std::str
     const uint32_t dims = (space_ == Space::k2D || pixel) ? 2 : 3;
     if (!validate_batch(b, dims, error)) return false;
     Part<Batch>& part = ent.batches[primitive_slot(b.primitive)];
-    if (!part.any() && batch_count() >= kMaxBatches) return fail(error, "a scene holds at most 2,048 batches");
-    (static_item ? part.fixed : part.stamped) = b;
+    if (!part.any()) {
+        size_t count = 0;
+        for (uint32_t i = source_entities_; i < ents_.size(); ++i)
+            for (const auto& held : ents_[i].batches) count += held.any() ? 1 : 0;
+        if (count >= kMaxBatches) return fail(error, "a scene holds at most 2,048 batches");
+    }
+    (static_item ? part.fixed : part.stamped) = std::make_shared<const Batch>(b);
     ent.bounds_dirty = true;
     ++rev_;
     return true;
 }
 
 void SceneTree::clear(EntityId e, bool subtree, bool static_clear, uint32_t parts) {
-    if (!valid(e)) return;
+    if (!valid(e) || from_source(e)) return;
     const std::string base = ents_[e.index].path;
     bool changed = false;
-    for (uint32_t j = 0; j < ents_.size(); ++j) {
+    for (uint32_t j = source_entities_; j < ents_.size(); ++j) {
         const std::string& pj = ents_[j].path;
         const bool hit = j == e.index ||
-                         (subtree && (e.index == 0 || (pj.size() > base.size() &&
+                         (subtree && (e.index == source_entities_ || (pj.size() > base.size() &&
                                                        pj.compare(0, base.size(), base) == 0 && pj[base.size()] == '/')));
         if (!hit) continue;
         Entity& ent = ents_[j];
@@ -602,13 +644,15 @@ void SceneTree::clear(EntityId e, bool subtree, bool static_clear, uint32_t part
 
 void SceneTree::reset() {
     ++generation_;
-    ents_.resize(1);
-    gens_.assign(1, generation_);
+    ents_.resize(source_entities_ + 1);
+    gens_.assign(ents_.size(), generation_);
     Entity root;
     root.parent = kNone;
-    ents_[0] = std::move(root);
-    if (!classes_.empty()) ++classes_rev_;   // the texels change only when a table goes
-    classes_.clear();
+    ents_[source_entities_] = std::move(root);
+    if (!source_entities_) {
+        if (!classes_.empty()) ++classes_rev_;   // the texels change only when a table goes
+        classes_.clear();
+    }
     ++rev_;
     ++pose_rev_;
     scene_radius_ = -1;
@@ -693,6 +737,7 @@ double SceneTree::plane_distance(EntityId camera) const {
     const Pinhole* c = this->camera(camera);
     if (!c) return 0;
     if (c->plane_distance > 0) return c->plane_distance;
+    if (from_source(camera)) return ents_[camera.index].plane;
     const double r = scene_bounds_.valid && scene_bounds_.radius() > 0 ? scene_bounds_.radius() : 1.0;
     return r / 20.0;
 }
@@ -796,8 +841,10 @@ Aabb SceneTree::world_bounds(EntityId subtree) const {
         const Entity& ent = ents_[j];
         if (ent.pixel_camera != kNone || !ent.finite || !ent.shown) continue;
         const std::string& pj = ent.path;
-        const bool below = subtree.index == 0 || j == subtree.index ||
-                           (pj.size() > base.size() && pj.compare(0, base.size(), base) == 0 && pj[base.size()] == '/');
+        const bool same_layer = (j < source_entities_) == (subtree.index < source_entities_);
+        const bool below = subtree.index == source_entities_ ||
+                           (same_layer && (ents_[subtree.index].parent == kNone || j == subtree.index ||
+                            (pj.size() > base.size() && pj.compare(0, base.size(), base) == 0 && pj[base.size()] == '/')));
         if (below) out.merge(ent.own_bounds);
     }
     return out;
@@ -811,7 +858,7 @@ void SceneTree::update() {
     // Visibility and pixel spaces follow the parents, which come first.
     for (uint32_t i = 0; i < n; ++i) {
         Entity& ent = ents_[i];
-        if (i == 0) {
+        if (ent.parent == kNone) {
             ent.shown = ent.visible;
             ent.pixel_camera = kNone;
             continue;
@@ -829,10 +876,10 @@ void SceneTree::update() {
     for (uint32_t i = 0; i < n; ++i) {
         Entity& ent = ents_[i];
         if (ent.pixel_camera != kNone) continue;
-        const bool parent_changed = i > 0 && changed[ent.parent];
+        const bool parent_changed = ent.parent != kNone && changed[ent.parent];
         if (!ent.dirty && !parent_changed) continue;
         const Mat4* local = ent.transform.get();
-        if (i == 0) {
+        if (ent.parent == kNone) {
             ent.world = Mat4{};
             ent.finite = true;
         } else {

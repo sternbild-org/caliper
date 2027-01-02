@@ -206,10 +206,10 @@ void ImGuiFieldRow::draw_column(ImGuiUiBackend& ui, const UiLookColors& look, Co
     }
 }
 
-void ImGuiFieldRow::capture_item() {
+void ImGuiFieldRow::capture_item(bool released_after_edit) {
     thread_.check();
     last_field_item_ = {true, ImGui::IsItemHovered(), ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled),
-                        ImGui::IsItemDeactivatedAfterEdit()};
+                        released_after_edit || ImGui::IsItemDeactivatedAfterEdit()};
 }
 
 void ImGuiFieldRow::clear_item() {

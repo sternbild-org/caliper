@@ -364,7 +364,8 @@ int run_shot(const CommandLine& cl) {
         });
 #endif
         // panel.render draws on a canvas that shares this canvas's font atlas.
-        s.session->set_panel_renderer(BlueprintPage::make_panel_renderer([&s] { return s.session->session(); }));
+        s.session->set_panel_renderer(BlueprintPage::make_panel_renderer(
+            [&s] { return s.session->session(); }, {}, s.blueprint_page.get()));
         // A blueprint-based instrument needs the workspace, also the default one.
         if (blueprint_shot) s.session->ensure_open();
     }
@@ -526,7 +527,7 @@ int run_shot(const CommandLine& cl) {
         // The session's capture: this frame, read back as the image is, opaque.
         if (capture_wanted) {
             capture_wanted.reset();
-            s.session->capture_drawn(on_blueprint);
+            s.session->capture_drawn(on_blueprint, blueprint_page.changed_ui_inputs());
             std::vector<uint8_t> px((size_t)W * (size_t)H * 4);
             if (s.renderer->canvas_read_pixels(px.data(), W * 4)) {
                 for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;

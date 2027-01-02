@@ -30,9 +30,11 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace caliper_scene {
@@ -219,6 +221,11 @@ public:
     explicit SceneTree(Space space = Space::k3D);
     SceneTree(Space space, Axis up, std::string_view units);
 
+    // Replaces the view with the source's metadata and shared immutable batches. Local
+    // entities then have their own root and paths. The caller retains the batch arrays.
+    void use_source(const SceneTree& source);
+    bool from_source(EntityId e) const;
+
     // The scene's up axis (3-D: any of the six; 2-D: -y or +y) and its unit note.
     bool set_up(Axis up, std::string* error = nullptr);
     bool set_units(std::string_view units, std::string* error = nullptr);
@@ -228,7 +235,7 @@ public:
 
     // Entities. ensure creates missing parents as empty entities; an invalid id is returned (and
     // *error set) for a path outside the grammar or past the entity limit.
-    EntityId root() const { return {0, gens_[0]}; }
+    EntityId root() const { return {source_entities_, gens_[source_entities_]}; }
     EntityId ensure(std::string_view path, std::string* error = nullptr);
     EntityId find(std::string_view path) const;
     bool valid(EntityId e) const;
@@ -236,7 +243,7 @@ public:
     EntityId entity_at(uint32_t index) const;
     const std::string& path(EntityId e) const;
     EntityId parent(EntityId e) const;                      // invalid for the root
-    // Entity indices in the byte order of their paths, the root first.
+    // Source entities first, then local entities, each in path order with its root first.
     const std::vector<uint32_t>& path_order() const;
 
     // Parts. static_item writes the static layer, which a non-static clear keeps.
@@ -249,7 +256,7 @@ public:
     // clear to some parts (kClearTransform, kClearCamera, clear_bit(primitive)), as a SCENE_CLEAR
     // that names its parts does.
     void clear(EntityId e, bool subtree, bool static_clear = false, uint32_t parts = kClearAll);
-    // Empties the scene: every entity but the root, every part, the class table. Old ids die.
+    // Empties the local layer. Without a source this also clears the class table. Old ids die.
     void reset();
     // The person hides an entity (and its subtree) in the view.
     void set_visible(EntityId e, bool visible);
@@ -297,11 +304,12 @@ public:
 
 private:
     template <class T> struct Part {
-        std::optional<T> stamped, fixed;
+        using Layer = std::conditional_t<std::is_same_v<T, Batch>, std::shared_ptr<const T>, std::optional<T>>;
+        Layer stamped, fixed;
         const T* get() const { return stamped ? &*stamped : fixed ? &*fixed : nullptr; }
-        bool any() const { return stamped.has_value() || fixed.has_value(); }
+        bool any() const { return bool(stamped) || bool(fixed); }
         bool clear(bool all) {
-            const bool had = stamped.has_value() || (all && fixed.has_value());
+            const bool had = bool(stamped) || (all && bool(fixed));
             stamped.reset();
             if (all) fixed.reset();
             return had;
@@ -327,6 +335,7 @@ private:
     };
 
     bool check(EntityId e, std::string* error) const;
+    EntityId find_local(std::string_view path) const;
     bool in_pixel_space(uint32_t index) const;            // from the parts now, not the last update
     bool subtree_has(uint32_t index, bool cameras, bool batches3d) const;
     Aabb own_batch_bounds(uint32_t index) const;
@@ -337,7 +346,8 @@ private:
     Axis up_ = Axis::PosY;
     std::string units_ = "m";
     std::vector<Entity> ents_;
-    std::vector<uint32_t> gens_;        // per index; the root's is gens_[0]
+    uint32_t source_entities_ = 0;      // the source's rows, before the local root
+    std::vector<uint32_t> gens_;        // per index, including both roots of a composed view
     uint32_t generation_ = 1;
     std::vector<ClassEntry> classes_;
     uint64_t rev_ = 1, pose_rev_ = 1, classes_rev_ = 1;

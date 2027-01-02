@@ -202,6 +202,7 @@ void Session::Impl::bind_document_undo() {
             next->blueprint = read_blueprint(fields.at(undo ? "before" : "after"));
             if (next->staged) read_stage(*next, fields.at(undo ? "before_stage" : "after_stage"));
             else next->display_working();
+            next->discard_unused_orbits();
             restore(std::move(next), pending);
             return {};
         });
@@ -231,6 +232,7 @@ UndoRecord Session::Impl::change_blueprint(blueprint::Blueprint after, bool merg
         }
     }
     doc->blueprint = std::move(after);
+    doc->discard_unused_orbits();
     if (!doc->staged) doc->display_working();
     refresh_previews();
     fields["after_stage"] = stage_fields(*doc);
