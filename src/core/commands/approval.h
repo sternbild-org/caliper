@@ -17,6 +17,7 @@
 // review that throws gives none.
 #include <core/commands/command.h>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -29,10 +30,18 @@ using ApprovalPolicy = std::function<ApprovalDecision(const CommandDescriptor&, 
 
 ApprovalDecision default_approval_policy(const CommandDescriptor& descriptor, const CommandInvocation& invocation);
 
+// The document and the lines removed and added in the review. Only the
+// pending approval needs this comparison. It stays out of the public card.
+struct EditComparison {
+    std::uint64_t doc;
+    std::string change;
+};
+
 struct ApprovalContent {
     nlohmann::json review;
     std::function<bool()> validate;
     std::optional<std::string> digest;
+    std::optional<EditComparison> edit;
 
     ApprovalContent(nlohmann::json value = nullptr, std::function<bool()> check = {})
         : review(std::move(value)), validate(std::move(check)) {}

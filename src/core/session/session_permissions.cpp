@@ -458,6 +458,7 @@ ApprovalDecision Session::Impl::policy(const CommandDescriptor& d, const Command
     c.saved_rule = !agent.empty() && !rule_runs_code(rule) &&
                    std::find(perms.rules.begin(), perms.rules.end(), AgentRule{agent, rule}) != perms.rules.end();
     const PermissionVerdict v = decide_agent_permission(d, inv, base, c);
+    if (v.decision != ApprovalDecision::ask) last_review = {};
     last_note = {key, ApprovalNote{v.message, v.allowed_by}};
     return v.decision;
 }
@@ -518,7 +519,7 @@ ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const Co
         return ApprovalDecision::ask;
     // With review on for its origin, an edit that changes the open blueprint
     // waits for the person, with its diff.
-    if (!review_of(inv).is_null()) return ApprovalDecision::ask;
+    if (prepare_edit_review(inv)) return ApprovalDecision::ask;
     // A request ID alone reads a retained reply. The transport verifies
     // the method and run, and an unknown ID cannot submit an operation.
     if ((inv.name == "trace.run" || inv.name == "trace.validate" || inv.name == "patch.sweep") &&

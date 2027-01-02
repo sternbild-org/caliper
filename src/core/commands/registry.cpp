@@ -468,7 +468,8 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
                                     const ApprovalContent* approved, std::string_view allowed_by) {
     CommandContext ctx{inv, entry.descriptor, redo,
                        approved && approved->digest ? &*approved->digest : nullptr,
-                       approved ? &approved->review : nullptr, allowed_by, queue_ ? &queue_->token() : nullptr};
+                       approved ? &approved->review : nullptr, allowed_by, queue_ ? &queue_->token() : nullptr,
+                       approved && approved->edit ? &*approved->edit : nullptr};
     HandlerScope scope;
     try {
         CommandOutput out = entry.handler(ctx);

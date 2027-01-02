@@ -85,6 +85,7 @@ struct CommandContext {
     const nlohmann::json* approved_review = nullptr;  // the review from the card that was approved
     std::string_view allowed_by = {};  // the mode or rule that allowed the command without a card
     const DrainToken* drain = nullptr;  // Standalone registries own no session.
+    const EditComparison* approved_edit = nullptr;
 };
 
 // What a handler returns: a result object or an error, and for a mutating
