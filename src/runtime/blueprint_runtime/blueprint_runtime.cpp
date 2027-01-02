@@ -2406,7 +2406,7 @@ std::shared_ptr<caliper_live_views::SceneView> BlueprintRuntime::open_entity_vie
     if (!shared_scene_layer(&backend, &programs, why)) return {};
     auto view = std::make_shared<caliper_live_views::SceneView>(*backend, programs);
     if (!view->init(why)) return {};
-    view->set_box_fit(true);
+    view->set_box_fit(EntityScene::kBoxFit);
     return view;
 }
 

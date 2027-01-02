@@ -280,7 +280,7 @@ void normal_at(const std::vector<float>& p, int64_t R, int64_t C, int64_t r, int
 EntityScene build_entity_scene(const blueprint::Panel& panel, const PanelData& data,
                                const blueprint::Blueprint* blueprint) {
     EntityScene scene;
-    scene.up = panel.options.scene.up.value_or("+z");
+    if (panel.options.scene.up) scene.up = *panel.options.scene.up;
     scene.walls = panel.options.scene.axes.value_or(true);
     std::vector<Staged> staged;
     for (const blueprint::Entity& e : panel.entities) {
