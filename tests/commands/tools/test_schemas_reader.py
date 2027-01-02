@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tools.docs.readers import native_tables, schemas
+from tools.docs.readers.registry import active
 
 ROOT = Path(__file__).parents[3]
 
@@ -21,6 +22,21 @@ class SchemaTables(unittest.TestCase):
         source = self.root / path
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_blueprint_and_manifest_byte_counts_match_the_registered_values(self):
+        source, limits = active(ROOT, "limits")
+        # A pattern for the spelling of a product or shift cannot check the value in bytes.
+        constant = re.compile(r"^(?:inline )?constexpr std::\w+ k\w+ = ([^;]+);", re.M)
+        for key in ("blueprint_max_text_bytes", "blueprint_panel_array_bytes",
+                    "instrument_manifest_max_bytes", "piece_manifest_max_bytes"):
+            expected = native_tables.byte_size(str(limits[key]["value"]))
+            for copy in limits[key]["copies"]:
+                text = native_tables.source(ROOT, copy["file"])
+                expressions = [m[1] for m in constant.finditer(text) if re.search(copy["pattern"], m[0])]
+                where = f"{copy['file']} differs from {source} {key}"
+                self.assertEqual(len(expressions), 1, where)
+                expression = re.sub(r"(?<=\d)ll\b", "", expressions[0])
+                self.assertEqual(native_tables.byte_size(expression), expected, where)
 
     def test_saved_axes_and_layout_match_the_blueprint_bounds(self):
         defs = json.loads((ROOT / schemas.SCHEMA_REL).read_text(encoding="utf-8"))["$defs"]

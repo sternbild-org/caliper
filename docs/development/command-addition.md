@@ -12,6 +12,8 @@ Use `$use` for each repeated field, such as `id`, `binding`, `axis`, `range` or 
 
 Use the `piece_name` fragment for the name of a piece, its pin, a parameter or a resource. The saved schema must refer to the generated lists for derive writes, draw writes and draw reads. Each draw pass can write each buffer once and read each target once. Thus the lists use the buffer and target limits.
 
+Use the field defaults in `src/compute/programs/piece.h` for command help about omitted piece fields. The piece tests compare the help with the input, draw pass, manifest and pin declarations. The schema tests evaluate the byte counts for blueprints, panel arrays and manifests against the limits registry.
+
 MkDocs generates the OpenAPI document for [Caliper API](../agents/http-api.md#post-v0commandsname) from the same expanded schemas as the command layer.
 
 Follow these steps to add a minimal read or session command:
