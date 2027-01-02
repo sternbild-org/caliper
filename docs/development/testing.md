@@ -809,7 +809,7 @@ The CPU reader in `sdk/python/tests/test_live_run.py` sends a heartbeat only whe
 
 - The state of the live page on a scripted source: who may control, the rate of `set`, pending values, actions and selections.
 - The native stream against a fake script.
-- The run bar, drawn on an offscreen canvas and clicked through the ImGui input queue (`src/runtime/live/live_ui_driver.h`).
+- The run bar, drawn on an offscreen canvas and clicked through the ImGui input queue (`src/runtime/live/live_ui_driver.h`). A click aims again when its control moves before the release.
 
 The CTest entry `caliper_run_controls` submits `run.pause`, `run.set_param` and `run.action` to a headless session. The test checks the requests at the script and the replies at the viewer through a hub in the test process. A read-only viewer sends no control.
 

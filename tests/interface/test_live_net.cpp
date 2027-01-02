@@ -4595,6 +4595,51 @@ TEST_CASE("live/controls: a script step acts only on an enabled control") {
     }
 }
 
+// The word "pending" after lr stands before the two controls until the script confirms the value. The
+// confirmation moves them to the left, in the draw that takes one input of the step.
+TEST_CASE("live/controls: a script step aims again at a control that moves before the release") {
+    const auto button = [](const ImGuiInputEvent& e, bool down) {
+        return e.Type == ImGuiInputEventType_MouseButton && e.MouseButton.Down == down;
+    };
+    const std::vector<std::pair<std::string, std::function<bool(const ImGuiInputEvent&)>>> inputs = {
+        {"aim", [](const ImGuiInputEvent& e) { return e.Type == ImGuiInputEventType_MousePos; }},
+        {"press", [&](const ImGuiInputEvent& e) { return button(e, true); }},
+        {"release", [&](const ImGuiInputEvent& e) { return button(e, false); }}};
+    for (const auto& [step, control, op] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"click action:save", "action:save", CALIPER_NET_OP_RUN}, {"toggle train", "param:train", CALIPER_NET_OP_SET}}) {
+        for (const auto& [input, is_input] : inputs) {
+            CAPTURE(step);
+            CAPTURE(input);
+            ControlsUi ui;
+            const auto controls = [&](Json pending) {
+                ui.source.controls_now(CALIPER_NET_RUN_RUNNING, 0.02, pending);
+                auto& flag = ui.source.ctl.params.emplace_back();
+                flag.name = "train";
+                flag.type = CALIPER_NET_PARAM_BOOLEAN;
+                flag.value = Json(false);
+            };
+            controls(Json(0.02));
+            caliper_live::UiDriver driver(step);
+            std::optional<float> aimed;
+            while (!driver.done()) {
+                driver.feed();
+                const auto& queue = ui.context->InputEventsQueue;
+                if (!aimed && std::any_of(queue.begin(), queue.end(), is_input)) {
+                    aimed = caliper_live::bar_widgets().at(control).x0;
+                    controls(Json());
+                }
+                ui.frame();
+                driver.finish_draw(nullptr, &ui.controls, "live", {});
+            }
+            CHECK_MESSAGE(driver.error().empty(), driver.error());
+            REQUIRE(aimed);
+            CHECK(caliper_live::bar_widgets().at(control).x1 < *aimed);
+            REQUIRE(ui.source.sent.size() == 1);
+            CHECK(ui.source.sent[0].op == op);
+        }
+    }
+}
+
 TEST_CASE("live/controls: the driver sees a pause only after the run bar draws it") {
     ControlsUi ui;
     caliper_live::UiDriver driver("state paused");
