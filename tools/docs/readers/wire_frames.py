@@ -1,7 +1,7 @@
 """Read the Caliper Net frame declarations and golden fixtures.
 
-The C and Python type tables must agree until One Command Path item 14,
-Checked Input, gives them a shared declaration.
+The C and Python type tables must agree until Checked Input of One Command
+Path gives them a shared declaration.
 """
 
 import ast
