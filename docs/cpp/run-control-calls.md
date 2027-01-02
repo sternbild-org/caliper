@@ -18,7 +18,7 @@ int64_t current_step();
 void Session::set_release_grace_ms(int ms);
 ```
 
-- `step()` applies queued parameter edits and runs queued actions in FIFO order. It then honors pause or step requests and executes due GPU derive programs. All of this has the step of the data that you sent before the call. At its end, `step()` begins the next step (explicit `step_number` or `+1`).
+- `step()` applies queued parameter edits and runs queued actions in FIFO order. It then honors pause or step requests and compiles and executes due GPU programs. Both one-pass GPU programs and piece derive passes run at this checkpoint, while pieces without a derive half do not. All of this has the step of the data that you sent before the call. At its end, `step()` begins the next step (explicit `step_number` or `+1`).
 - `pause()` returns `false` when no network transport exists. When a transport exists, it schedules a pause at the next `step()` and returns `true`.
 - `resume()` clears a scheduled or active pause and wakes a thread blocked inside `step()`.
 - `paused()` returns `true` in both the `RUN_PAUSING` and `RUN_PAUSED` states.

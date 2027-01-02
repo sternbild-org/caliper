@@ -4,7 +4,7 @@ kind: procedure
 
 # Tensor Views
 
-A C++17 program publishes live heatmaps, scalar curves, 3-D point clouds, and histograms from CPU or Metal tensors. Configure your target first through [CMake Setup](cmake-setup.md). For full option fields, see [View and Data Calls](view-calls.md).
+A C++17 program publishes live heatmaps, RGBA images, scalar curves, 2-D and 3-D point clouds, histograms, and audio. Caliper C++ accepts CPU, Metal, or CUDA tensors. Configure your target first through [CMake Setup](cmake-setup.md). For full option fields, see [View and Data Calls](view-calls.md).
 
 ## Heatmaps and Named Dimensions
 
@@ -28,7 +28,7 @@ opts.data_view_json = R"({"tile":"filter"})";
 caliper::show(tv, "conv1.filters", opts);
 ```
 
-A 3-D `(H, W, 3)` or `(H, W, 4)` `U8` tensor displays automatically as an RGBA image. Set `ShowOptions::raw = true` to pass `CALIPER_NET_SNAP_RAW` and `CALIPER_LIVE_SNAP_RAW`. Viewers then draw the heatmap or image 1:1 at canvas origin `(0, 0)` with no window chrome for byte-exact tests.
+When `ShowOptions::dims` is empty or has `rank - 1` names, `show()` detects RGBA images from rank-3 or higher tensors of any `DType`. It selects `(..., H, W, 3|4)` for `U8`, or for other types when `shape[rank - 3]` is not `1`, `3`, or `4`. Otherwise, it selects `(..., 3|4, H, W)` when `shape[rank - 3]` is `3` or `4`. Full-rank `ShowOptions::dims` selects a heatmap. Set `ShowOptions::raw = true` to pass `CALIPER_NET_SNAP_RAW` and `CALIPER_LIVE_SNAP_RAW`. Viewers then draw the heatmap or image 1:1 at canvas origin `(0, 0)` with no window chrome for byte-exact tests.
 
 ## Scalar Series
 
@@ -43,7 +43,7 @@ std::vector<float> batch_metrics = {0.81f, 0.84f, 0.86f};
 caliper::series(batch_metrics.data(), batch_metrics.size(), "accuracy");
 ```
 
-Each series retains up to `kSeriesNetworkRetain` (`1,048,576`) recent floats in memory. A viewer that attaches late receives that retained history before live deltas arrive.
+On a network stream, each series retains up to `kSeriesNetworkRetain` recent floats by default. Set `ServeOptions::series_retain` or `ConnectOptions::series_retain` to change this limit. Caliper raises smaller values to the [protocol minimum](network-streaming.md#security-and-limits). A local ring in POSIX shared memory retains up to `kSeriesLocalCapacity` recent floats. See [Package Constants](caliper-cpp-api.md#package-constants) for both capacities. A late viewer receives the retained history of its transport before new updates arrive.
 
 ## Point Clouds
 
