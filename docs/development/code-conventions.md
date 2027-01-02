@@ -219,6 +219,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/devices.toml` | `sdk/python/caliper/_load_stages.py` |
 | `registry/devices.toml` | `sdk/python/caliper/loader_host.py` |
 | `registry/devices.toml` | `sdk/cpp/include/caliper/embed.hpp` |
+| `registry/messages.toml` | `sdk/python/caliper/_wire_messages.gen.json` |
 | `registry/events.toml` | `src/core/events_gen.h` |
 | `registry/events.toml` | `src/core/events_json.gen.h` |
 | `registry/events.toml` | `docs/agents/run-control-and-events.md` |
@@ -241,6 +242,8 @@ Other registry outputs include [Naming](../reference/naming.md), [Product Limits
 
 For devices, generated blocks retain the public values and constructors in `device_v1.h`, `caliper.hpp` and `embed.hpp`. The startup hook in `_load_stages.py` needs its own generated default because it runs before package import. The loader host in `loader_host.py` needs its own generated host name because it runs without the package.
 
+Caliper Py ships the [Caliper Net](../reference/wire-protocol.md) metadata schemas from `registry/messages.toml`. In `$defs`, each uppercase name matches a member of `MsgType`. Lowercase names identify shared definitions. Use the [wire tests](testing.md#wire-golden-frames) to compare these declarations with the encoder.
+
 Two cross-language subsystems remain manual mirrors and require synchronized edits plus parity tests whenever their contracts change:
 
 - **Caliper Net wire-protocol codecs:** C++ (`src/protocol/net/wire.cpp`, `src/protocol/net/wire_controls.cpp`, `src/protocol/net/wire_scene.cpp`, `src/protocol/net/wire_timelines.cpp`, `src/protocol/net/wire_programs.cpp`), Python (`sdk/python/caliper/_wire.py` and the `_wire_*.py` modules), and TypeScript (`sdk/js/protocol/`). Regenerate and verify all three codecs against `tests/support/fixtures/wire_v3/` after any wire change.
@@ -256,7 +259,7 @@ Never use semicolons or contractions. Join clauses with approved connectors (`an
 
 These rules keep the documentation correct and in one place:
 
-- **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. A pull request that changes no page states why in its description. [Generated Files and Manual Mirrors](#generated-files-and-manual-mirrors) gives the rule for generated reference pages.
+- **Same pull request.** A change to behavior or structure changes its reference page in the same pull request. [Documentation Changes](#documentation-changes) gives the rule for a commit trailer. [Generated Files and Manual Mirrors](#generated-files-and-manual-mirrors) gives the rule for generated reference pages.
 - **One home per kind of document.** The docs site lives under `docs/`, in one folder per area. A page covers one topic, has a lowercase hyphenated file name, and sits in the folder of its area. Only `instruments/services/` goes deeper. Each `index.md` introduces its section, and a `.nav.yml` file sets the order of a folder.
 - **Repository root.** Among documents, the root holds only `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `NOTICE`. Every other document goes in `docs/`.
 - **Living pages.** Tutorials, guides, references and explanations describe the current code. They hold no status tables, schedules or history. The [Plan](../roadmap/plan.md) is the only place for order and status.
@@ -333,7 +336,19 @@ For a session group in `registry/commands.toml`, the check compares the verb and
 
 An unknown command or option fails the check. If a shell variable supplies the command name, the check cannot resolve the call. The report counts each recipe with one or more unchecked calls once.
 
-If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If no page needs an edit, give the reason in the commit trailer `Docs-Unchanged: <reason>`.
+If you change an included source, check the selected text and the instructions around it. Run its test and correct the page in the same pull request. If the page needs no change, give the reason in a [commit trailer](#documentation-changes).
+
+### Documentation Changes
+
+Check the related pages when a pull request changes a source file that a page in `docs/` names. A page that another page cites is not a source file. If none of those pages change, add a Git trailer to one commit in the pull request. Use `Docs-Unchanged: <reason>`. Replace `<reason>` with an explanation of why the pages still apply.
+
+The Docs check excludes a file if only Dependabot changed it in the commit range. Dependabot writes no trailer, and a push by a person stops its updates to that branch. The check reads the `dependabot` row of `registry/names.toml` at the event base. Without that row, the check excludes no file on this basis. An invalid row stops the check.
+
+The check uses the author of each commit except merges. If another author also changed the file, the check includes it. A clean merge of `main` adds no author. The check includes a file if the merge itself changes it to resolve a conflict.
+
+Run `python3 tools/docs/check_doc_changes.py --base origin/main` with the full Git history. The check compares `HEAD` with the merge base. It lists each changed file that an inline path names, with the page and line number. This includes tool paths in inline commands. It reads the original pages and the new or changed pages. Thus the report keeps the original references after a move or deletion. A directory name does not identify its files.
+
+The command reads trailers in `origin/main..HEAD`. In CI, the event supplies the base and head. The Docs check reads one range for the full merge group.
 
 ## Commits and Pull Requests
 
@@ -342,7 +357,7 @@ A commit holds one logical change, and its code, tests and documentation go in t
 - **Small commits.** Stage files by explicit path, read `git diff --cached`, and commit small and often. No build output, virtual environment or changed submodule pointer enters a commit, unless the pointer update is the purpose of the commit.
 - **Messages.** The subject line says what changed, in plain words. Start it with the area when that helps, as in `Site: ...`, `CI: ...` or `Docs: ...`. The body says why, and what a reviewer cannot see in the diff.
 - **Agent identity.** An AI agent commits under an agent identity with an `@agents.invalid` address, never under the identity of a person.
-  GitHub uses the local part `49699333+dependabot[bot]` and the domain `users.noreply.github.com` for dependency updates from Dependabot. The `identity` job accepts this exact pair for the author or committer.
+  The `dependabot` row of `registry/names.toml` holds the two parts of the address that Dependabot uses. The `identity` job reads this row at the event base and accepts that exact address for the author or committer.
 - **Diff scan.** Before a push, scan the diff for personal names, email addresses, local paths, clinical data and content of other products.
 - **Pull request scope.** A pull request holds one coherent change with its tests and docs. It stays a draft until it is a candidate for merge.
 - **Clean merge.** Before a pull request enters the queue, it merges cleanly with the current `main`, as `git merge-tree --write-tree origin/main HEAD` shows.

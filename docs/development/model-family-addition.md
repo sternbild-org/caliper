@@ -4,27 +4,29 @@ The interpretability runtime in Caliper Py (`sdk/python/caliper/interp/`) isolat
 
 ## Model and Dictionary Adapters
 
-`sdk/python/caliper/interp/_backend.py` provides `load_backend()`, `Backend`, and `DictionaryView` as the unified entry point over `transformer-lens`, `circuit-tracer`, and `sae-lens`. At import time, the module sets `os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")` so TransformerLens permits Apple Silicon MPS execution. `default_device()` selects CUDA, MPS, or CPU explicitly.
+`sdk/python/caliper/interp/_backend.py` defines `load_backend()` and `Backend`. It imports `DictionaryView` from `sdk/python/caliper/interp/_features.py`. At import, it calls `enable_transformer_backend()` in `sdk/python/caliper/_device.py`. The same device module supplies the preference for `default_device()`.
 
-`load_backend()` currently supports two model families, two sparse dictionary adapters, and two offline CPU test fixtures:
+The dictionary source selects the model class for pretrained weights. The two offline fixtures use separate functions.
 
 <!-- by hand: In sdk/python/caliper/interp/_backend.py, load_backend selects the model, dictionary and load sequence. make_tiny_backend and make_tiny_sae_backend construct the offline fixtures. -->
 | Load Path | Model Class | Dictionary Class | Staging Rule |
 |---|---|---|---|
-| Transcoder circuit path | `TransformerLensReplacementModel` | `TranscoderSet` | Local HF model loads with `low_cpu_mem_usage=True` and `local_files_only=True`, and transcoders use `lazy_decoder=True` |
+| Transcoder circuit path | `TransformerLensReplacementModel` | `TranscoderSet` | Local models use `low_cpu_mem_usage=True` and `local_files_only=True`. The hub and safetensors loaders use `lazy_decoder=True`. |
 | Standalone SAE path | `HookedTransformer` | `sae_lens.SAE` | `SAE.load_from_disk()` or `SAE.from_pretrained()` stages on `device="cpu"` before `.to(device, dtype)` |
 | Offline transcoder fixture | `make_tiny_backend()` | JumpReLU `TranscoderSet` | Deterministic 2-layer `tiny-lm` (`d_model=16`, `n_features=32`, `d_vocab=128`) on CPU |
-| Offline SAE fixture | `make_tiny_sae_backend()` | `StandardSAE` | Deterministic 2-layer `tiny-sae-lm` staged on CPU before device transfer |
+| Offline SAE fixture | `make_tiny_sae_backend()` | `StandardSAE` | The fixture creates `tiny-sae-lm` on the specified device. It prepares the SAE on the CPU. |
 
-All TransformerLens loads pass `fold_ln=False`, `center_writing_weights=False`, and `center_unembed=False` (plus `fold_value_biases=False` for standalone `HookedTransformer`). Those flags keep hook coordinates aligned with original model semantics. `DictionaryView` exposes uniform `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()` (`_DecoderRowProxy` over `_get_decoder_vectors`) across both `TranscoderSet` (`layers.<l>.mlp_in` to `layers.<l>.mlp_out`) and `SAE` (`blocks.<l>.hook_resid_pre` or hook metadata). After each load stage, `load_backend()` calls `_release_buffers()` and checks the active `MemoryGuard`.
+The pretrained TransformerLens calls use `fold_ln=False`, `center_writing_weights=False` and `center_unembed=False`. The standalone `HookedTransformer` also uses `fold_value_biases=False`. These flags preserve the hook coordinates of the model.
+
+For a transcoder, `DictionaryView.decoder_vectors()` requests the selected rows through `_get_decoder_vectors()`. For an SAE, it reads those rows directly from `W_dec`.
 
 Follow these steps to add a model family or dictionary adapter:
 
-1. Add a load path in `load_backend()` (`sdk/python/caliper/interp/_backend.py`) with staged CPU load and `MemoryGuard` checks.
-2. Wrap the new dictionary in `DictionaryView` with `metadata`, `encode()`, `encoder_matrix()`, and lazy `decoder_vectors()`.
-3. Add each new semantic probe name to `[probes]` in `registry/commands.toml`. Give it the hook of the model in `sdk/python/caliper/_ablate.py`, and add its intervention delta path to `Backend.intervene_logits()`.
+1. Add the load path to `load_backend()` in `sdk/python/caliper/interp/_backend.py`. For a local model, check how `_infer_official_tl_name()` identifies the architecture. After each load stage, call `_release_buffers()` and check the active `MemoryGuard`.
+2. Add the dictionary to `DictionaryView` in `sdk/python/caliper/interp/_features.py`. Supply `metadata`, `encode()`, `encoder_matrix()` and `decoder_vectors()`. Select the input hook in `Backend.activations()` in `sdk/python/caliper/interp/_backend.py` and `_encode_batch_layers()` in `sdk/python/caliper/interp/_index_build.py`.
+3. Add each new semantic probe to `[probes]` in `registry/commands.toml`. Run `python3 tools/registry/registry.py --write commands` to generate the constants in `sdk/python/caliper/_probes_gen.py`. Map each constant to its hook in `_TL_HOOKS` in `sdk/python/caliper/_ablate.py`. For feature interventions, update `Backend.intervene_logits()` in `sdk/python/caliper/interp/_backend.py` and the live hooks in `sdk/python/caliper/interp/_features.py`.
 4. Add an offline CPU fixture beside `make_tiny_backend()` and `make_tiny_sae_backend()` in `sdk/python/caliper/interp/_backend.py`.
-5. Add CPU tests under `tests/commands/interp/` that follow the [Test Rules](testing.md#test-rules).
+5. Add CPU cases to `tests/commands/interp/test_backend.py`. Check new probes in `sdk/python/tests/test_ablate.py`. Follow the [Test Rules](testing.md#test-rules).
 
 ## Memory Checks
 
@@ -36,7 +38,7 @@ The backend uses the same guard after it loads the model and after it loads the 
 `MemoryGuard` in `_memory.py` uses the explicit `memory_limit_gb` value or the budget from `caliper._machine_budget`.
 [Interpretability Memory Budgets](platform-and-memory.md#interpretability-memory-budgets) gives the limits for each device.
 
-Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease_scope()`, which pushes and pops an Objective-C autorelease pool via `libobjc.A.dylib`. Multi-batch attribution passes also enter `buffer_batch_pool_scope()`, which drains Metal pools around `circuit_tracer` batch frames and synchronizes MPS after each batch. `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` pairs `gc.collect()` with `torch.mps.synchronize()` and `torch.mps.empty_cache()`.
+`autorelease_scope()` in `sdk/python/caliper/_autorelease_mac.py` supplies an autorelease pool for MPS work. Run each new forward pass, sweep batch and decoder lookup inside it. The attribution pass uses `buffer_batch_pool_scope()` in `sdk/python/caliper/interp/_memory.py`. The function `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` calls `gc.collect()`. If MPS is available, the function also synchronizes it and clears its cache. It omits this step if the caller names a different device.
 
 ## Probe Discovery and Interventions
 
@@ -50,7 +52,7 @@ Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease
 
 `sdk/python/caliper/interp/_index.py` supports offline memory-mapped corpus indexes (`FeatureIndex`) and zero-disk live scans (`LiveFeatureIndex`). Both inherit `_PromotedLabelsMixin`, which scores `W_dec @ W_U` in `LABEL_VOCAB_CHUNK = 4096` chunks to compute top promoted token labels. The mixin bounds LRU caches at `CACHE_FEATURES = 256` example entries and `LABEL_FEATURES = 512` summaries.
 
-`FeatureIndex` resolves a folder via `FeatureIndex.resolve()` (`path`, `path/index`, or adjacent `path.parent/index`) and memory-maps five files:
+`resolve_index_dir()` checks `path` and `path/index`. If `path` exists, it also checks `path.parent/index`. The reader parses the JSON manifest and checks the dimensions against the dictionary. It uses memory maps for the four binary files and empty arrays for empty token or document files.
 
 - `index.json`: version 1 manifest with `dictionary_id`, `layers`, `latents`, `tokenizer_hash`, `provenance`, SHA-256 file hashes, and `index_hash`.
 - `table.npy`: structured `<f8` activation and `<i8` offset array of shape `(layers, features, 16)`.
@@ -58,23 +60,27 @@ Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease
 - `tokens.bin`: flat `<u4` corpus token ID stream.
 - `documents.bin`: fixed records with 128-byte UTF-8 document IDs, token start offsets, lengths, and truncation flags.
 
-`tools/interp/build_index.py` builds or queries `FeatureIndex` folders up to `MAX_TOKENS = 2_000_000` tokens (`context_length <= 256`, machine-derived memory budget by default). Input sources accept `--text-jsonl`, `--local-dataset-manifest`, or FineWeb streams (`tools/interp/text_stream.py`). Builds write into `index.tmp`, replace `index` atomically on completion, and check `StopControl` (`sdk/python/caliper/interp/_memory.py`).
+`tools/interp/build_index.py` builds or queries `FeatureIndex` folders up to the token limit `MAX_TOKENS`. The input comes from `--text-jsonl`, from `--local-dataset-manifest` or, by default, from a FineWeb stream (`tools/interp/text_stream.py`). The command checks `StopControl` in `sdk/python/caliper/interp/_memory.py`. The writer in `sdk/python/caliper/interp/_index_build.py` refuses an existing `index` folder. It writes to `index.tmp` and renames that folder to `index` after a successful build.
 
-When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, and `labels()` through `Backend.top_examples()`. If `allow_online=True`, `neuronpedia_id` is set, and `CALIPER_AGENT_OFFLINE != "1"`, `top_examples()` queries `sae_lens.analysis.neuronpedia_integration.get_neuronpedia_feature()`. Otherwise it runs a bounded min-heap scan across `recent_prompts` and `DEFAULT_CORPUS` to return up to 16 centered 33-token windows (`WINDOW_TOKENS = 33`).
+Without a disk index, `LiveFeatureIndex.labels()` scores the tokens that each feature promotes. The method `examples()` calls `Backend.top_examples()` if the cache lacks the result or the prompt history changes. The method `show()` returns promoted tokens and the most frequent tokens in the examples.
+
+An online query requires `allow_online=True`, a `neuronpedia_id` and `CALIPER_AGENT_OFFLINE != "1"`. If the query fails or supplies no examples, `top_examples()` uses the local scan. The scan searches `recent_prompts` and `DEFAULT_CORPUS`, and returns a window of tokens around each example.
 
 ## Attribution Graphs and Patching
 
-`Tracer` and `Graph` in `sdk/python/caliper/interp/_graph.py` wrap `Backend.attribute_and_prune()` over `circuit_tracer.attribute()`. `Backend.tokenize()` caps prompts at `TOKEN_CAP = 32` tokens. After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. `sdk/python/caliper/_trace_defaults_gen.py` supplies the default pruning thresholds (`0.8` for nodes and `0.98` for edges) from the attribution trace command in `registry/commands.toml`.
+Circuit attribution requires a replacement model with transcoders. The check in `sdk/python/caliper/interp/_backend.py` precedes the call to `circuit_tracer.attribute()`. The file `sdk/python/caliper/interp/_graph.py` defines `Tracer` and `Graph`. The method `Backend.tokenize()` limits the token count of a prompt.
+
+After attribution completes, the backend moves the graph to CPU, calls `_release_buffers()`, and runs `prune_graph()`. `sdk/python/caliper/_trace_defaults_gen.py` supplies the default pruning thresholds from the attribution trace command in `registry/commands.toml`.
 
 `Tracer` keeps a 16-entry LRU cache keyed by prompt, active intervention signature, limits, thresholds, and label identity. `Graph.build()` allocates fixed-capacity device tensors at two tiers: `(NODE_CAP = 512, EDGE_CAP = 8192)` or `(LARGE_NODE_CAP = 8192, LARGE_EDGE_CAP = 262144)`. `Graph.publish()` atomically publishes `live:trace.counts`, `trace.node_i`, `trace.node_f`, `trace.edge_i`, `trace.edge_f`, `trace.label_text`, `trace.probs`, `trace.logit_tokens`, and `trace.logit_label_text`. `Graph.read()` serves bounded JSON pages (up to 256 nodes and 256 edges per page) from CPU lists with no GPU readbacks.
 
-`validate_trace()` in `sdk/python/caliper/interp/_validate.py` verifies attribution faithfulness on the traced prompt and intervention state. It selects up to 10 most influential active features and zero-clamps each individually via `Backend.intervene_logits()`. For each clamp, it measures the demeaned target logit shift and inverts `output_logits_soft_cap` via `atanh` when active. Validation checks tie-corrected `spearman()` correlation (`>= 0.6`) and sign agreement (`>= 8` of 10).
+`validate_trace()` in `sdk/python/caliper/interp/_validate.py` verifies attribution faithfulness on the traced prompt and intervention state. It selects the most influential active features and sets each to zero in turn with `Backend.intervene_logits()`. For each clamp, it measures the demeaned target logit shift and inverts `output_logits_soft_cap` via `atanh` when active. The validator checks the sample count, the Spearman correlation and the number of correct signs.
 
-`patch_sweep()` in `sdk/python/caliper/interp/_sweep.py` calls `Backend.patch_sweep()` to sweep `hook_resid_pre` across equal-length clean and corrupted prompts. Each forward pass batches at most `batch_size = 32` `(layer, position)` cells, computes normalized logit-difference recovery for `positive_token` minus `negative_token`, and publishes `live:patch.grid`.
+`patch_sweep()` in `sdk/python/caliper/interp/_sweep.py` calls `Backend.patch_sweep()` to sweep `hook_resid_pre` across clean and corrupted prompts with equal token counts. Each batch contains `(layer, position)` cells. The sweep measures recovery of the logit difference between `positive_token` and `negative_token`. It publishes the normalized values in `live:patch.grid`.
 
 ## Wire RPC and Hosted Inference
 
-`InterpretationService` (`sdk/python/caliper/interp/_service.py`) bridges the Caliper Net wire protocol (version 3.2) `CONTROL` op `interpret` messages to step-boundary model execution. `sdk/python/caliper/_interpret_protocol.py` enforces version `1`, 256 KiB payloads, 4,096-byte strings, and depth 8. Its methods are `run.eval` and the commands of the `feature`, `trace` and `patch` groups in the [MCP Command Reference](../reference/mcp-commands.md).
+Caliper Net uses the `interpret` operation in a `CONTROL` message. The file `sdk/python/caliper/_interpret_protocol.py` defines the version and the limits on payload size, string length and depth. The dispatcher in `sdk/python/caliper/_controls.py` sends `run.eval` to the evaluation service. It sends the `feature`, `trace` and `patch` commands to `InterpretationService` in `sdk/python/caliper/interp/_service.py`.
 
 The service answers `trace.status` synchronously and queues up to 32 deferred requests. A full queue refuses a request with `interpret.busy`. While a trace waits or runs, the service refuses a second `trace.run` with the same code. `submit()` returns `queued` immediately on the network thread, and `step()` runs queued work on the model thread at the next checkpoint. Publication methods execute inside `_publication_scope()` watch leases so watch replacements abort stale writes with `interpret.watch_changed`. Any `CleanStop` latches failure across every queued reply.
 
@@ -86,11 +92,6 @@ The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`) a
 
 Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
-At each step boundary, the run updates traces, output bars, examples and generated text.
+At each step boundary, `HostedService` calls `update_output()` in `sdk/python/caliper/interp/_hosted.py`. A new run requests an initial trace unless it restores a checkpoint. Later requests depend on the prompt, interventions and the `retrace` control.
 
-The deterministic CPU fixture suite in `tests/commands/interp/` (18 test files, zero network downloads) covers model families and interpretability. This command runs it:
-
-<!-- recipe -->
-```bash
-pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers
-```
+Run the [offline suite](testing.md#interpretability-suites) with the native modules and sidecar. The cases in `tests/commands/interp/test_native_capability.py` check capability negotiation. The case in `tests/commands/interp/test_command_sidecar.py` exercises the command host and Caliper MCP. Set `CALIPER_INTERPRET_HOST` and `CALIPER_MCP_EXE` to the built programs, because the case does not run without them.

@@ -1,6 +1,6 @@
 # Command Addition
 
-Caliper routes all UI actions, Caliper MCP tools, Caliper API calls, and agent edits through one canonical command table. One table addition updates schema validation, journal records, permission checks, and generated references together.
+The session registers the commands from `registry/commands.toml` and binds their handlers in `src/core/session/session.cpp`. A window action can enter the command queue directly.
 
 ## Minimal Command Workflow
 
@@ -10,11 +10,11 @@ MkDocs generates the OpenAPI document for [Caliper API](../agents/http-api.md#po
 
 Follow these steps to add a minimal read or session command:
 
-1. Append the row at the end of `registry/commands.toml`, and add its shared schema pieces to `[fragments]`.
+1. Append the row to `registry/commands.toml`. Put shared schemas in `[fragments]`. For a new group, add its title and summary to `[groups]`.
 2. Run `python3 tools/registry/registry.py --write` to update the outputs in [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors). This step needs no build.
-3. Implement the handler in a domain file under `src/core/session/` such as `session_catalog.cpp` or `session_blueprint.cpp`.
+3. Declare the handler in `src/core/session/session_internal.h`. Implement it in the applicable source file, such as `src/core/session/session_catalog.cpp` or `src/core/session/session_blueprint.cpp`. Add each new source file to `src/core/session/CMakeLists.txt`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
-5. Update any affected flag checks in `src/core/commands/tests/test_command_table.cpp` and permission checks in `src/core/commands/tests/test_permissions.cpp`.
+5. Check the flags in `src/core/commands/tests/test_command_table.cpp` and the permissions in `src/core/commands/tests/test_permissions.cpp`. For `agents = false`, update `kAgentExcludedCommands` in `src/core/commands/tests/agent_exposure.h`. If the command takes `instrument`, add its name to `takes_instrument()` in `src/core/commands/command.h`.
 6. Run `python3 tools/registry/registry.py --check` to verify the generated outputs.
 
 ## Transport and Agent Exposure
@@ -28,9 +28,9 @@ Specialized commands require hooks beyond the minimal workflow. This applies to 
 <!-- by hand: The categories and their rules are guidance for an author. -->
 | Command Category | Primary Files | Behavioral Rule |
 |---|---|---|
-| Blueprint edits | `src/core/session/blueprint_edit.cpp`, `src/core/session/session.cpp` | Set `CommandEffect::edit` and bind via `Impl::blueprint_edit` for dry runs, previews, and undo steps |
+| Blueprint edits | `src/core/session/blueprint_edit.cpp`, `src/core/session/session.cpp` | Set `effect = "edit"` in `registry/commands.toml`. Update `is_blueprint_edit_command()` and `apply_blueprint_edit()`. Bind the command to `Impl::blueprint_edit`. |
 | Widget-scoped commands | `src/core/commands/inline_chat_scopes.json`, `src/core/session/session_preview.cpp`, `src/core/session/session_permissions.cpp` | List under `targets`, require boolean `dry_run` for edits, and check scope in `Session::Impl::check_scope()` |
-| Host-bound commands | `src/core/session/session.h`, `src/core/session/session.cpp`, `src/app/builder/app_session.cpp`, `src/app/builder/approval_cards.cpp` | Add a `SessionHost` method, bind in `Session::set_host()`, and format card text in `approval_what()` |
+| Host-bound commands | `src/core/session/session.h`, `src/core/session/session.cpp`, `src/app/builder/app_session.cpp`, `src/core/session/approval_card.cpp` | Add a `SessionHost` method and implement it in `HostBinding`. Update `session_host_commands()` and `Session::set_host()`. Format the card text in `approval_what()`. |
 | Worker commands | `src/core/session/command_jobs.h` | Prepare a job for slow I/O because the frame thread must remain available to draw. |
 | Frame barriers | `registry/commands.toml` | Mark a command that needs [frame readback](data-flow-and-threads.md) with `barrier = true`. |
 | Deferred interpretation RPC | `src/core/session/intervene_commands.cpp`, `src/core/session/run_control.h` | Submit via `interpretation_command()` and `RunControl::interpret()`, then poll with `request_id` only |
@@ -38,7 +38,9 @@ Specialized commands require hooks beyond the minimal workflow. This applies to 
 
 Blueprint-edit commands apply pure transforms to a copy of `blueprint::Blueprint`, validate the copy, and return a unified diff. Widget-scoped edits must stay outside `never` and `never_groups` in `src/core/commands/inline_chat_scopes.json`. `Session::Impl::check_scope()` in `src/core/session/session_preview.cpp` confines preview edits to the target panel or source. Commands that overwrite saved files or execute Python code register content-bound or Python approval checks in `src/core/session/session_permissions.cpp`.
 
-The deferred interpretation commands are `run.eval` and the `feature`, `trace` and `patch` groups of the [MCP Command Reference](../reference/mcp-commands.md). They route through `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks prompt length (4,096 UTF-8 bytes) and payload size (256 KiB), then calls `RunControl::interpret()`. A follow-up poll sends only `request_id` and sets `output.no_effect = true`, and the registry skips journal records and undo steps.
+The `run.eval` command and the `feature`, `trace` and `patch` groups use `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks the size of the prompt and the JSON parameters. It calls `RunControl::interpret_with_binary()` for binary data and `RunControl::interpret()` for other requests.
+
+For a poll, send only `request_id`. The handler sets `output.no_effect = true`. A poll adds no undo step. The journal records a `run.eval` poll from a chat agent, Caliper MCP or Caliper API. It records other polls only if `include_read_only` is set. See `record_request()` in `src/core/commands/registry.cpp`.
 
 ## Command Rules and Tool Order
 
@@ -63,10 +65,11 @@ Command names must match `group.verb` within 64 characters (`check_command_name(
 
 Schema property names in `args` and `result` must never contain secret words: `token`, `secret`, `password`, `api_key`, `apikey`, `authorization`, or `key`. `src/core/commands/tests/test_command_table.cpp` fails on any match outside the allowlist (`key`, `keys`, `positive_token`, `negative_token`). The validator in `src/core/commands/schema.cpp` checks the JSON Schema subset.
 It accepts `type`, `properties`, `required`, `additionalProperties`, `anyOf`, `oneOf`, `items`, `minItems`, `maxItems`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `description`, `title` and `default`.
-Each node has at most one type. Use `anyOf` for a choice of types.
+
+The registry generator in `tools/registry/registry_commands.py` permits only one type per node. Use `anyOf` for a choice of types.
 Keep the description on the parent and the limits on each type.
 Use `oneOf` when exactly one form can apply.
 For example, a history command returns a complete move or a job ID.
-All object schemas set `additionalProperties: false` unless their path appears in `command_table_open_paths()`.
+Set `additionalProperties: false` for each object schema unless `command_table_open_paths()` in `src/core/commands/command_table.cpp` lists its path.
 
-In `sdk/python/caliper/agent/tools.py`, `choose_strict()` selects at most 20 strict tools (`MAX_STRICT_TOOLS = 20`, `MAX_STRICT_OPTIONAL = 24`, `MAX_STRICT_UNION = 16`). Selection places write commands (`mutates = true`) first and breaks ties by index in `src/core/commands/command_table.json`. Always append new rows at the end of `registry/commands.toml` to keep prior strict-tool assignments and prompt cache prefixes stable.
+In `sdk/python/caliper/agent/tools.py`, `choose_strict()` applies `MAX_STRICT_TOOLS`, `MAX_STRICT_OPTIONAL` and `MAX_STRICT_UNION` to the selection of strict tools. Selection places write commands (`mutates = true`) first and breaks ties by index in `src/core/commands/command_table.json`. Append new rows to `registry/commands.toml` to preserve the order of the other commands. A new write command can displace a read command from the strict tools.

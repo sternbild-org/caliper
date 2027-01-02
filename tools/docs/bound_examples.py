@@ -21,9 +21,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.boundaries import git_base
-from tools.docs.check_doc_references import FENCE_RE
 from tools.docs.example_checks import Fence, shell, validators
 from tools.docs.markers import blocks, single
+from tools.docs.page_text import is_page, split_page
 
 KINDS = {"recipe", "fragment", "output"}
 STATES = ("included", "checked", "recipe", "fragment", "output", "no marker")
@@ -31,32 +31,17 @@ STATES = ("included", "checked", "recipe", "fragment", "output", "no marker")
 
 def fences(page, text):
     """Read physical fences before Snippets expands them. Keep literal table markers inside."""
-    lines = text.splitlines()
-    outside = {}
+    outside, sections = split_page(text)
     examples = {}
-    numbered = iter(enumerate(lines, 1))
-    for number, line in numbered:
-        # SuperFences accepts fences nested in lists and admonitions.
-        content = line.lstrip()
-        opening = FENCE_RE.match(content)
-        if not opening:
-            outside[number] = line
-            continue
-        delimiter = opening[1]
-        indent = line[:len(line) - len(content)]
+    for number, indent, language, rows in sections:
+        if rows is None:
+            raise ValueError(f"{number}: {language} has no closing fence")
         if indent and number - 1 in outside:
             outside[number - 1] = outside[number - 1].removeprefix(indent)
-        info = content[opening.end():].split()
-        language = info[0] if info else "none"
-        for end, body_line in numbered:
-            closing = FENCE_RE.fullmatch(body_line.strip())
-            if closing and closing[1].startswith(delimiter):
-                break
-            if single(body_line, end, KINDS):
-                raise ValueError(f"{number}: {language} has an example marker inside the fence at line {end}")
-        else:
-            raise ValueError(f"{number}: {language} has no closing fence")
-        body = "\n".join(row.removeprefix(indent) for row in lines[number:end - 1])
+        for line, row in enumerate(rows, number + 1):
+            if single(row, line, KINDS):
+                raise ValueError(f"{number}: {language} has an example marker inside the fence at line {line}")
+        body = "\n".join(row.removeprefix(indent) for row in rows)
         examples[number] = Fence(page, number, language, body, "no marker")
 
     for span in blocks(outside, {"checked", "generated"} | KINDS):
@@ -218,13 +203,10 @@ def scan(root, pages, checks, *, base=False):
 
 
 def check(root, base):
-    def page(name):
-        return name.startswith("docs/") and name.endswith(".md")
-
     commit = git_base.resolve(root, base, "--check")
     with validators() as checks:
-        current = list(scan(root, git_base.tree_texts(root, page), checks))
-        before = scan(root, git_base.base_texts(root, commit, page), checks, base=True)
+        current = list(scan(root, git_base.tree_texts(root, is_page), checks))
+        before = scan(root, git_base.base_texts(root, commit, is_page), checks, base=True)
         # Count across the tree. A move must not fail the check.
         previous = Counter((f.page, f.language, f.body) for f in before if f.state == "no marker")
 

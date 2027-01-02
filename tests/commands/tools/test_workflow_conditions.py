@@ -99,7 +99,7 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(set(jobs["docs"]["needs"]), set(jobs) - {"docs"})
 
     def test_docs_passes_only_after_the_check_or_an_explicit_skip(self):
-        step, = self.workflow["jobs"]["docs"]["steps"]
+        step = self.workflow["jobs"]["docs"]["steps"][0]
         self.assertEqual(step["env"], {"SCOPE": "${{ needs.scope.result }}",
                                        "SELECTED": "${{ needs.scope.outputs.selected }}",
                                        "CHECK": "${{ needs.check.result }}"})

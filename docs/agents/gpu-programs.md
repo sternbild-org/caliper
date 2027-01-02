@@ -157,6 +157,7 @@ The method has three limits. In each case, N can stay above the right value, thu
 
 Then N follows from this rule:
 
+<!-- fragment: Supply a positive step time b and pass overhead D for an unpaced run without attached views. -->
 ```text
 N_want = ceil(D / (0.04 * b))
 N_max  = max(3, min(10000, ceil(10 s / b)))
@@ -197,6 +198,7 @@ The step that ends in a hold of the run is also a pass of the views. That step i
 
 Each snapshot of a pass carries the cadence in the SNAPSHOT key `cadence` for a peer that announced `programs`. The keys are `every`, `passes_per_s`, `step_ms`, `pass_ms`, `share`, `budget`, and `limit`. See [Caliper Net 3.2](../reference/wire-protocol-3-2.md). The live catalog of the app gives a live view that the cadence thinned a warning when `limit` is `budget` or `floor`. The tool `catalog_list` shows it in the `warnings` of the entry. For example:
 
+<!-- output: The catalog_list command shows the cadence warning from the live catalog. -->
 ```text
 Updates every 19 steps, about 3.4 times a second, because the views and programs that viewers attach keep to 2 % of the training time, and one pass of them costs 8.13 ms against a step of 22.12 ms.
 ```

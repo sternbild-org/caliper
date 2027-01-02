@@ -36,13 +36,14 @@ A pure UI piece declares its name, version, optional parameters, and `[ui]` tabl
 --8<-- "examples/luau/loss_inspector/1/piece.toml"
 ```
 
+<!-- fragment: Supply the blueprint, metrics source, ema_alpha state, and the actual hash of the workspace piece. -->
 ```toml
 # Blueprint panel and program binding
 [[panel]]
 id = "loss_ui"
 title = "Loss Inspector"
 primitive = "ui"
-bind = { loss = "metrics:train/loss" }
+bind = { loss = "metrics.loss" }
 
 [[program]]
 id = "loss_inspector_1"
@@ -556,6 +557,7 @@ A custom program without this function supports GPU hover and click only.
 Use `scene.begin` with `key_space` to bind a custom program to a named space.
 Without that option, the draw runtime uses the first bound input.
 
+<!-- fragment: Supply the rest of the piece manifest, including the points resource and the draw pass. -->
 ```toml
 imports = ["pick@2"]
 
@@ -563,6 +565,7 @@ imports = ["pick@2"]
 pick = { resource = "points", fields = ["index"], position = "item_position" }
 ```
 
+<!-- fragment: Supply the points buffer and its element type in the draw shader. -->
 ```wgsl
 fn item_position(item: u32) -> vec4<f32> {
     return vec4<f32>(points[item].position.xyz, 1.0);
@@ -999,7 +1002,7 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 
 The synchronous tools and controls also use a step limit.
 
-<!-- by hand: synchronous_limit is local to guard_interrupt() in src/runtime/interface_engine/ui_vm.cpp. -->
+<!-- by hand: synchronous_limit is local to UiFrameGuard::step() in src/runtime/interface_engine/ui_frame_guard.cpp. -->
 | Guard | Limit | Enforcement and Basis |
 |---|---|---|
 | `synchronous_limit` | 16,000,000 | The step guard counts safe points during each module load and draw in synchronous tools and controls. |

@@ -34,13 +34,17 @@ import pathlib
 import re
 import sys
 
+if not __package__:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+
+from tools.docs.page_text import outside_fences
+
 PACKAGE = "sdk/python/caliper"
 SERVICES = "sdk/instrument/include/caliper/services"
 EMBED_HEADERS = ("sdk/c/include/caliper/embed.h", "sdk/c/include/caliper/live.h", "sdk/c/include/caliper/live_views.h")
 HOOK = "docs-theme/hooks/c_reference.py"
 
 DIRECTIVE = re.compile(r"^:::[ \t]+([A-Za-z_][\w.]*)[ \t]*$", re.M)
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 def load_hook(root):
@@ -52,22 +56,10 @@ def load_hook(root):
     return module
 
 
-def outside_fences(text):
-    """The text of a Markdown page with its fenced code blocks blanked out."""
-    out, fence = [], None
-    for line in text.splitlines(keepends=True):
-        m = FENCE.match(line)
-        if m and (fence is None or line.strip().startswith(fence)):
-            fence = m.group(1)[0] * 3 if fence is None else None
-            out.append("\n")
-        else:
-            out.append("\n" if fence else line)
-    return "".join(out)
-
-
 def pages(root):
     for path in sorted((root / "docs").rglob("*.md")):
-        yield path.relative_to(root).as_posix(), outside_fences(path.read_text(encoding="utf-8"))
+        lines = outside_fences(path.read_text(encoding="utf-8"))
+        yield path.relative_to(root).as_posix(), "\n".join(line for _, line in lines)
 
 
 # --- Python ----------------------------------------------------------------------------------------------------------

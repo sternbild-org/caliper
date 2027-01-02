@@ -413,7 +413,7 @@ For the local check of external links, run `python tools/site/check_site.py --ex
 
 - `scope` compares the change with the docs inputs. The list of inputs is the `filter` value of this job in the workflow file. A manual run selects the checks without a comparison.
 - `check` runs the checks below if the change touches an input.
-- `docs` reports the result under one name. It passes if `check` passes, or if `scope` finds no docs input in the change. Each other combination fails.
+- `docs` reports the result under one name. It requires a successful `check` or an explicit skip from `scope`. On pull requests and merge groups, it also runs the [page change check](code-conventions.md#documentation-changes) for the event range. A page can name a source outside the scope filter.
 
 Branch protection requires the check `docs`. Thus it reports on each pull request and each merge group. An event with a path filter gives no result for other changes, and a required check without a result blocks the merge. On a draft, `docs` reports the true result of the revision. Thus the change to ready starts no second run.
 
