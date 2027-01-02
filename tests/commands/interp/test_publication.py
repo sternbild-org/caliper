@@ -1,4 +1,5 @@
 """Interpretation inputs before publication and complete standalone trace bindings."""
+import ast
 from pathlib import Path
 from types import SimpleNamespace
 import tomllib
@@ -7,7 +8,7 @@ import pytest
 import torch
 
 from caliper import _controls, _programs as P
-from caliper.interp import Tracer, _publish, publish
+from caliper.interp import Tracer, _graph, _hosted_resources, _output, _publish, _service, _sweep, publish
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, build_index
 from caliper.interp._service import register_service, unregister_service
@@ -107,7 +108,20 @@ def test_piece_creation_waits_then_compiles_after_real_queries(registry, monkeyp
             unregister_service(service, controls=controls)
 
 
-@pytest.mark.parametrize("name", ["trace.probz", "examples.token", "trace.unknown", "custom.future"])
+def test_fixture_copies_exactly_the_pending_publications():
+    display = _hosted_resources._FixtureDisplay.TENSORS
+    assert display is _publish.PUBLICATION_ORDER
+    assert len(display) == len(_publish.INTERPRETATION_TENSORS)
+    assert set(display) == _publish.INTERPRETATION_TENSORS
+    # A copy can match today and miss the next change in caliper._publish.
+    for module in (_graph, _service, _output, _sweep, _hosted_resources):
+        source = Path(module.__file__).read_text()
+        literals = {node.value for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Constant)}
+        assert _publish.INTERPRETATION_TENSORS.isdisjoint(literals), module.__name__
+
+
+@pytest.mark.parametrize("name", ["trace.probz", "examples.token", "trace.unknown", "custom.future",
+                                  "patch.rows", "patch.cols"])
 def test_unknown_input_refuses_even_after_known_pending_input(registry, name):
     P.attach(torch.nn.Linear(2, 2), None)
     bindings = {**BINDINGS["logit_bars"], "tokens": "live:" + name}

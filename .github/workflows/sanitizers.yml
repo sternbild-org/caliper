@@ -64,8 +64,12 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - run: brew install ninja uv
-      - uses: ./.github/actions/main-cache
+      - uses: ./.github/actions/macos-dependencies
+        with:
+          python: 'true'
+      # Build declares this archive in macos-release. The jobs share the same native library.
+      - id: libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
@@ -92,8 +96,7 @@ jobs:
         name: Build
         run: >-
           tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-          -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          ${{ env.CMAKE_LAUNCHERS }}
           -DCALIPER_SANITIZER_PLATFORM_ONLY=ON
           -DCALIPER_ACCEPTANCE_PYTHON="$ACCEPTANCE_PYTHON"
       # Save after compilation because later test failures leave valid objects. The shards build the same
@@ -219,7 +222,8 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - uses: ./.github/actions/linux-dependencies
+      - id: dependencies
+        uses: ./.github/actions/linux-dependencies
       # Ubuntu supplies matching Clang runtimes and the LLVM symbolizer.
       # The shared sanitizer driver uses zsh for pipeline exit status.
       - run: sudo apt-get install -y clang libclang-rt-dev llvm zsh
@@ -252,12 +256,12 @@ jobs:
         name: Headless Build
         env:
           # Cargo uses only the locked WGSL crates that linux-dependencies fetched when CARGO_NET_OFFLINE is true.
-          CARGO_NET_OFFLINE: 'true'
+          CARGO_NET_OFFLINE: ${{ steps.dependencies.outputs.offline }}
           CC: clang
           CXX: clang++
         run: >-
           tools/sanitizers/sanitize.sh "$GITHUB_WORKSPACE" "$SANITIZER" build
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          ${{ env.CMAKE_LAUNCHERS }}
           -DENABLE_JEMALLOC=OFF -DCALIPER_WITH_SECRET_SERVICE=OFF
           -DCALIPER_BUILDER_TEST_PYTHON="$AGENT_PYTHON"
       - uses: ./.github/actions/save-compiler-cache

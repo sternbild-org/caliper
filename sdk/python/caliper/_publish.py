@@ -14,15 +14,21 @@ _VERSION = 0
 _LEASE = ContextVar("caliper_publication_lease", default=None)
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 _MODEL_NAME_CONFLICT = "publication {name!r} conflicts with a model tensor"
-# These documented inputs can await their first trace, output, sweep, or example query.
-INTERPRETATION_TENSORS = frozenset({
-    "trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f",
-    "trace.label_text", "trace.probs", "trace.logit_tokens", "trace.logit_label_text",
-    "examples.tokens", "examples.activations", "examples.example_ids",
-    "examples.valid_tokens", "examples.label_text",
-    "output.probs", "output.tokens", "output.label_text",
-    "patch.grid", "patch.rows", "patch.cols",
-})
+
+# Base imports must resolve pending inputs even without the optional interpretation package.
+# Only tensors with a publisher can complete a pending import.
+TENSOR_GROUPS = (
+    ("trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f"),
+    ("trace.label_text", "trace.probs", "trace.logit_tokens", "trace.logit_label_text"),
+    ("examples.tokens", "examples.activations", "examples.example_ids",
+     "examples.valid_tokens", "examples.label_text"),
+    ("output.probs", "output.tokens", "output.label_text"),
+    ("patch.grid",),
+)
+TRACE_STRUCTURE, TRACE_PANEL, EXAMPLE_TENSORS, OUTPUT_TENSORS, (PATCH_GRID,) = TENSOR_GROUPS
+TRACE_COUNTS, TRACE_NODE_I, _, TRACE_EDGE_I, _ = TRACE_STRUCTURE
+PUBLICATION_ORDER = tuple(name for group in TENSOR_GROUPS for name in group)
+INTERPRETATION_TENSORS = frozenset(PUBLICATION_ORDER)
 
 
 class _WatchChanged(RuntimeError):

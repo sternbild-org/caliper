@@ -35,6 +35,15 @@ runs:
     # the job counts all compiles.
     - shell: bash
       run: |
+        # Direct CMake calls and isolated wheel builds need the same launcher for each compiled language.
+        launcher=sccache
+        flags="-DCMAKE_C_COMPILER_LAUNCHER=$launcher -DCMAKE_CXX_COMPILER_LAUNCHER=$launcher"
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          # The Metal backend also compiles Objective-C and Objective-C++.
+          flags+=" -DCMAKE_OBJC_COMPILER_LAUNCHER=$launcher -DCMAKE_OBJCXX_COMPILER_LAUNCHER=$launcher"
+        fi
+        echo "COMPILER_LAUNCHER=$launcher" >> "$GITHUB_ENV"
+        echo "CMAKE_LAUNCHERS=$flags" >> "$GITHUB_ENV"
         echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
         echo "COMPILER_CACHE_RESTORED=$RUNNER_TEMP/compiler-cache-restored" >> "$GITHUB_ENV"
         echo "SCCACHE_DIRECT=false" >> "$GITHUB_ENV"

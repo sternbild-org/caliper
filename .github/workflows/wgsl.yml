@@ -91,7 +91,7 @@ jobs:
         # Accept the unattended install and omit progress updates from the job log.
         run: choco install ninja -y --no-progress
       - if: runner.os == 'macOS'
-        run: brew install ninja
+        uses: ./.github/actions/macos-dependencies
       # The C test must link the archive without the builder or LibTorch.
       - name: Configure with the library
         run: >-

@@ -215,6 +215,29 @@ class HelpersTest(unittest.TestCase):
         check("layout_children", layout["children"]["maxItems"])
         check("y_bindings", fragments["bind"]["properties"]["y"]["anyOf"][1]["maxItems"])
 
+    def test_piece_command_bounds_follow_the_registered_limits(self):
+        data = registry.load_registry(HERE.parent, "commands")
+        limits = data["_limits"]["limit"]
+        keys = ("imports", "depends", "draw_passes", "draw_buffers", "targets", "vertices",
+                "pick_fields", "strings", "buffer_strings")
+        for index, key in enumerate(keys, start=1):
+            limits["piece_max_" + key]["value"] += index
+        limits["piece_keep_versions_max"]["value"] += 1
+        fields = registry.registry_commands.fragment_schemas(data)["piece"]["properties"]
+        draw = fields["draw"]["properties"]
+        render = draw["passes"]["items"]["properties"]
+        text = draw["text"]["properties"]
+        keep = fields["resources"]["items"]["properties"]["keep"]
+        self.assertEqual(keep["maximum"], limits["piece_keep_versions_max"]["value"])
+        for key, field in (("imports", fields["imports"]), ("depends", fields["depends"]),
+                           ("draw_passes", draw["passes"]), ("draw_buffers", draw["buffers"]),
+                           ("draw_buffers", render["writes"]), ("targets", draw["targets"]),
+                           ("targets", render["reads"]), ("pick_fields", draw["pick"]["properties"]["fields"]),
+                           ("strings", text["strings"])):
+            self.assertEqual(field["maxItems"], limits["piece_max_" + key]["value"], key)
+        self.assertEqual(render["vertices"]["maximum"], limits["piece_max_vertices"]["value"])
+        self.assertIn(str(limits["piece_max_buffer_strings"]["value"]), text["strings_from"]["description"])
+
     def test_piece_texture_help_gives_the_texture_limit(self):
         limits = registry.load_registry(HERE.parent, "limits")["limit"]
         data = registry.load_registry(HERE.parent, "commands")

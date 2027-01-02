@@ -144,8 +144,9 @@ def _run_value(p) -> None:
     try:
         p._value = w.param_value(p.entry(), _scalar(v))
     except w.MessageError as e:
-        warnings.warn(f"caliper: the managed run's value of parameter {p.name!r} does not "
-                      f"apply: {e.message}", RuntimeWarning, stacklevel=4)
+        # Report the script that called caliper.param through Controls.param.
+        warnings.warn(_managed.PARAMETER_WARNING.format(name=p.name, reason=e.message),
+                      RuntimeWarning, stacklevel=4)
 
 
 class Param:

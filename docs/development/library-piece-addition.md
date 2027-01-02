@@ -110,3 +110,5 @@ Run `caliper_piece_commands_tests` to check the built-in pieces, and `builder_pr
 Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Build the module with `python3 tools/package/build_wasm.py --tests`. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 
 For interpretability pieces, run the contract, hover, and GPU tests in `tests/interface/interp_pieces/` with `web/test/interp_pieces.spec.ts`.
+
+Each input or parameter title forms part of the piece hash. The manifest of `image@1` declares the shared titles for `depth@1` and `segmentation@1`. The manifest of `lines@1` declares the width title for `arrows@1`, `frustum@1` and `path@1`. Run `python3 -m unittest tests/commands/tools/test_wgsl_examples.py` to check these titles against their declarations.
