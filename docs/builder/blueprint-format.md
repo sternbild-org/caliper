@@ -95,6 +95,8 @@ An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In 
 
 In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md#events) describes the events. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum and the maximum of its arrays. It gives the values of an array of at most 4096 elements. It also gives the values of a longer array with one axis, up to the point limit of the command. The answer holds the programs of the panel too ([Caliper API](../agents/http-api.md#get-v0blueprint)).
 
+The app and the browser use the defaults for labels and the scale bar in `SceneRectOptions` from `live_views_scene.h`. Each explicit option overrides only its own default.
+
 ## Controls
 
 The component kit reads names from the built-in `piece.toml` manifests.

@@ -285,6 +285,22 @@ TEST_CASE("entities: a surface with a hole, a line on the back wall and points b
     CHECK_FALSE(caliper_host::entity_pick_fields(scene, "blueprint/none", 0));
 }
 
+TEST_CASE("entities: labels and scale bar inherit scene view defaults until an explicit override") {
+    const auto panel = parse(kBlueprint).panels.at(0);
+    auto scene = panel.options.scene;
+    REQUIRE_FALSE(scene.labels.has_value());
+    REQUIRE_FALSE(scene.scale_bar.has_value());
+    const caliper_live_views::SceneRectOptions defaults;
+    auto options = caliper_host::blueprint_scene_options(scene);
+    CHECK(options.labels == defaults.labels);
+    CHECK(options.scale_bar == defaults.scale_bar);
+    scene.labels = !defaults.labels;
+    scene.scale_bar = !defaults.scale_bar;
+    options = caliper_host::blueprint_scene_options(scene);
+    CHECK(options.labels == *scene.labels);
+    CHECK(options.scale_bar == *scene.scale_bar);
+}
+
 TEST_CASE("entities: a wrong shape or a length that differs shows nothing for that entity") {
     const blueprint::Blueprint s = parse(kBlueprint);
     PanelData d = world_data();
