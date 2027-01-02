@@ -7,6 +7,7 @@
 #include <core/blueprint/colormaps.h>
 #include <optional>
 
+#include "runtime/live/live_plots.h"
 #include "runtime/scene/scene.h"                 // kPalette
 #include "runtime/blueprint_runtime/blueprint_layout.h"   // blueprint_panel_title, blueprint_binding_name
 #include "runtime/tensor_bridge/tensor_bridge.h"   // colormap_lut, map_f32_to_rgba8: the live views' colours
@@ -624,7 +625,7 @@ void prepare_histogram(PreparedPanel& p, const blueprint::Panel& panel, const Pa
     }
     if (H.outside) p.bounds.push_back(std::to_string(H.outside) + " values outside the range");
     if (p.x_label.empty()) p.x_label = slot_name(*v);
-    if (p.y_label.empty()) p.y_label = "count";
+    if (p.y_label.empty()) p.y_label = caliper_live_views::Plots::kHistogramYLabel;
     char b[160];
     std::snprintf(b, sizeof b, "%lld bins  %s %s %s  n %s", (long long)bins, blueprint_fmt4(lo).c_str(), kEllipsis,
                   blueprint_fmt4(hi).c_str(), blueprint_fmt4(H.total).c_str());
