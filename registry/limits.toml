@@ -2768,7 +2768,7 @@ status = "active"
 class = "input_safety"
 value = 8
 copies = [
-    { file = "src/core/blueprint/blueprint.h", pattern = '^inline constexpr std::size_t kReduceAxes = (?P<value>\d+);$' },
+    { file = "src/core/blueprint/blueprint.h", pattern = '^inline constexpr int kMaxRank = (?P<value>\d+);$' },
 ]
 
 [limit.blueprint_max_layout_depth]
