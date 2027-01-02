@@ -160,7 +160,7 @@ public:
         auto it = o.find("x");
         if (it == o.end()) return json();
         if (!it->is_object()) {
-            wrong(key_path(path, "x"), *it, "a table");
+            wrong(key_path(path, "x"), *it, kExtensionType);
             return json();
         }
         if (it->empty()) return json();
@@ -1095,8 +1095,7 @@ public:
                 ControlOptions& out = c.options;
                 for (auto k = opts.begin(); k != opts.end(); ++k) {
                     if (k.key() == "x" || contains(control_option_names(), k.key())) continue;
-                    sink_.error(caliper_codes::kBlueprintUnknownOption,
-                                unknown_panel_option(k.key(), "control", control_option_names()),
+                    sink_.error(caliper_codes::kBlueprintUnknownOption, unknown_control_option(k.key()),
                                 key_path(op, k.key()));
                 }
                 out.min = or_reference(opts, "min", op, out.references, [&] { return number(opts, "min", op); });
@@ -1512,8 +1511,7 @@ public:
                 s.type = *t;
             } else {
                 sink_.error(caliper_codes::kBlueprintBadValue,
-                            quote(*type) + " is not a type of state variable; the types are number, integer, "
-                                           "boolean, text, range and list.",
+                            state_type_requirement() + ", not " + quote(*type) + ".",
                             key_path(path, "type"));
             }
         } else if (o.find("type") == o.end()) {
@@ -1525,7 +1523,7 @@ public:
         if (auto it = o.find("choices"); it != o.end()) {
             const std::string cp = key_path(path, "choices");
             if (!it->is_array()) {
-                wrong(cp, *it, "a list of values");
+                wrong(cp, *it, kStateChoicesType);
             } else {
                 for (const json& v : *it) s.choices.push_back(v);
                 if (it->empty())

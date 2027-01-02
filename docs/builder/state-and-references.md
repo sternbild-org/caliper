@@ -38,7 +38,7 @@ choices = ["raw", "zscore"]
 
 The title defaults to the id. If you omit `default`, Caliper uses 0, `false`, the first choice, an empty text, `[min, max]` or an empty list, as applicable.
 
-A blueprint holds at most 64 state variables. A text value has at most 1,024 bytes and a list has at most 256 items. A default outside the bounds or the choices is `blueprint.out_of_range`. Two state variables with one id are `blueprint.duplicate_id`, and more than 64 are `blueprint.too_many`.
+A blueprint holds at most 64 state variables. A text value has at most 1,024 bytes and a list has at most 256 items. An unknown type is `blueprint.bad_value`, and the message lists the types. A default outside the bounds or the choices is `blueprint.out_of_range`. Two state variables with one id are `blueprint.duplicate_id`, and more than 64 are `blueprint.too_many`.
 
 ## State Writers
 

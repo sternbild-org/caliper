@@ -25,6 +25,9 @@
 
 namespace caliper_builder::blueprint {
 
+inline constexpr char kExtensionType[] = "an extension table";
+std::string unknown_control_option(const std::string& key);
+
 struct Position {
     int line = 0;
     int column = 0;
