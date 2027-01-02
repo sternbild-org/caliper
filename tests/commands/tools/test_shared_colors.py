@@ -47,7 +47,29 @@ class SharedColorsTest(unittest.TestCase):
         self.assertEqual(
             [(entry["id"], entry["name"]) for entry in entries],
             list(enumerate(native_source.STRING_LITERAL.findall(names[1]))),
+            shared_colors.SOURCE_REL,
         )
+
+    def test_tensor_bridge_colormap_ids_match_the_catalog(self):
+        path = REPO / "sdk/instrument/include/caliper/services/tensor_bridge_v1.h"
+        text = native_source.strip_comments(path.read_text(encoding="utf-8"))
+        entries = shared_colors.load_definitions(REPO)["colormaps"]["entries"]
+        ids = {entry["name"]: entry["id"] for entry in entries}
+        bridge = re.findall(r"\bCALIPER_CMAP_(\w+)\s*=\s*(\d+)", text)
+        self.assertTrue(bridge, path)
+        for name, number in bridge:
+            self.assertEqual(int(number), ids.get(name.lower()), f"{name} differs from {shared_colors.SOURCE_REL}")
+
+    def test_default_class_color_matches_the_scene_palette(self):
+        theme = shared_colors.load_definitions(REPO)["theme"]
+        rgba, = (color["rgba"] for color in theme["untokenized"] if color["name"] == "flat_point")
+        bits = int.from_bytes(bytes(rgba), "little")
+        pieces = REPO / "src/compute/programs/library/pieces"
+        for piece, name in (("points", "POINT_DEFAULT"), ("boxes", "BOX_DEFAULT")):
+            path = pieces / piece / "1/derive.wgsl"
+            text = native_source.strip_comments(path.read_text(encoding="utf-8"))
+            value, = re.findall(rf"^const {name}: u32 = (0x[\da-fA-F]+)u;", text, re.M)
+            self.assertEqual(int(value, 16), bits, f"{name} differs from flat_point in {shared_colors.SOURCE_REL}")
 
     def test_write_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:

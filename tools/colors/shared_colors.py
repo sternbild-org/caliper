@@ -266,6 +266,36 @@ def render_colormap_tables_h(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_cpp_colormap_ids(data: dict[str, Any]) -> str:
+    def symbol(name: str) -> str:
+        return "RdBu" if name == "rdbu" else name.capitalize()
+
+    return "".join(f"    {symbol(e['name'])} = {e['id']},\n" for e in data["colormaps"]["entries"])
+
+
+def render_cpp_colormap_lookup(data: dict[str, Any]) -> str:
+    lines = []
+    for entry in data["colormaps"]["entries"]:
+        name = entry["name"]
+        aliases = ("gray", "grey") if name == "greys" else ()
+        match = " || ".join(f'low == "{s}"' for s in (name, *aliases))
+        lines.append(f"    if ({match}) return CALIPER_NET_COLORMAP_{name.upper()};\n")
+    return "".join(lines)
+
+
+def render_ui_colormap_lookup(data: dict[str, Any]) -> str:
+    lines = []
+    for entry in data["colormaps"]["entries"]:
+        name = entry["name"]
+        table = "caliper_gfx::cmap::k_" if entry["kind"] == "lut256" else "s_cmaps."
+        lines.append(f'    if (name == "{name}") return {table}{name};\n')
+    return "".join(lines)
+
+
+def render_luau_colormap_names(data: dict[str, Any]) -> str:
+    return "".join(f"    {e['name']} = true,\n" for e in data["colormaps"]["entries"])
+
+
 def render_blueprint_colormaps_cpp(data: dict[str, Any]) -> str:
     names = [e["name"] for e in data["colormaps"]["entries"]]
     rows = []
@@ -666,6 +696,15 @@ FULL_TARGETS = (
 )
 
 BLOCK_TARGETS = (
+    ("sdk/cpp/include/caliper/caliper.hpp", "enum class Colormap : int32_t {", "};", render_cpp_colormap_ids),
+    ("sdk/cpp/src/tensor_ops.cpp", "    for (unsigned char c : name) low.push_back(static_cast<char>(std::tolower(c)));",
+     "    throw ", render_cpp_colormap_lookup),
+    ("src/runtime/interface_engine/ui_colormap.cpp", "    static const BuiltinUiColormaps s_cmaps;",
+     "    return nullptr;", render_ui_colormap_lookup),
+    *((f"src/runtime/interface_engine/host_modules/{module}.luau",
+       "local VALID_COLORMAPS: { read [string]: boolean } = table.freeze({",
+       "} :: { [string]: boolean })", render_luau_colormap_names)
+      for module in ("colorbar", "tensor_view")),
     (
         "web/src/page/index.html",
         "    /* BEGIN generated theme tokens */",

@@ -350,6 +350,9 @@ Version 3.2 extends controls with four capabilities over `CONTROLS`, `CONTROL`, 
 
 ## Wire Colormaps
 
+The color generator writes the C++ SDK identifiers and the name lookups for the SDK, native interface and Luau modules.
+The tensor bridge selects a subset of the catalog. The color tests compare its identifiers with the catalog.
+
 Snapshots and scene updates select colormaps by integer ID. The live entries in `tools/colors/shared_colors.json` match the `CALIPER_NET_COLORMAP_*` constants in `sdk/c/include/caliper/live_net.h`.
 
 <!-- BEGIN generated wire_protocol live-wire-colormaps -->
