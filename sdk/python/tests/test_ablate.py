@@ -399,6 +399,18 @@ class _Transport:
         return 1
 
 
+def test_intervention_and_controls_report_the_same_metadata_limit():
+    from caliper import _controls_types, _intervention_protocol as metadata
+
+    spec = {"op": "add", "point": "layer", "coefficient": 1,
+            "vector": [1 / 3] * metadata.MAX_VECTOR}
+    with pytest.raises(_ablate.InterventionError) as request:
+        _ablate.InterventionExecutor(None).validate(spec, resources=False)
+    with pytest.raises(ValueError) as controls:
+        _controls_types._check_controls_budget({"interventions": {"active": [spec]}})
+    assert str(request.value) == str(controls.value) == metadata.METADATA_LIMIT_ERROR
+
+
 def test_wire_control_intervene_and_controls_interventions():
     w = pytest.importorskip("caliper._wire")
     if not hasattr(w, "OP_INTERVENE"):

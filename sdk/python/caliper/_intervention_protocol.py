@@ -30,6 +30,7 @@ KINDS = ("ablate", "add", "scale", "clamp", "patch")
 MAX_VECTOR = 16384
 MAX_POSITIONS = 32
 MAX_BYTES = 262144
+METADATA_LIMIT_ERROR = "intervention metadata exceeds the wire limit"
 FIELDS = {"ablate": set(), "add": {"vector", "coefficient", "positions"},
           "scale": {"feature", "multiplier", "positions", "dictionary"},
           "clamp": {"feature", "value", "positions", "dictionary"},

@@ -105,7 +105,7 @@ def _json_bytes(value) -> int:
 
 def _check_controls_budget(meta, *, ivs=None) -> None:
     """Check direct UTF-8 JSON size against wire metadata limits."""
-    from ._intervention_protocol import MAX_BYTES
+    from ._intervention_protocol import MAX_BYTES, METADATA_LIMIT_ERROR
 
     entries = meta.get("interventions", {}).get("active", [])
     live_count = 0
@@ -114,7 +114,7 @@ def _check_controls_budget(meta, *, ivs=None) -> None:
         if extra:
             live_count += 1
         if _json_bytes(entry) + extra > MAX_BYTES:
-            raise ValueError("intervention metadata exceeds the wire limit")
+            raise ValueError(METADATA_LIMIT_ERROR)
     reserve = 128 + live_count * _LIFECYCLE_HEADROOM
     if _json_bytes(meta) + reserve > MAX_META_BYTES:
         raise ValueError("CONTROLS metadata exceeds the wire limit")
