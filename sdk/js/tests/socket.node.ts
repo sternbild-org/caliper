@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { version } from '../package.json';
+import { ReplaySource } from '../client/replay.js';
 import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient } from '../client/socket.js';
 import type { ConnectionState } from '../client/stream.js';
 import { sendControl } from '../controls/run.js';
@@ -87,11 +89,18 @@ function connected(t: TestContext, {
   return { client, peer, session };
 }
 
+test('The live client and replay publish the same initial state before attachment', () => {
+  const live = new SocketClient('ws://localhost/v3/stream');
+  const replay = new ReplaySource('sample.calrec');
+  assert.equal(replay.state, live.state, 'Initial connection state in sdk/js/client/socket.ts');
+});
+
 test('Socket Interpretation Handshake and Payloads', (t) => {
   const { client, peer } = connected(t);
   const hello = peer.sent[0];
   assert.equal(hello.type, 'hello');
   if (hello.type === 'hello') {
+    assert.equal(hello.software?.version, version, 'Caliper JS version in sdk/js/package.json');
     assert.ok(hello.capabilities.includes(CAP.interpretation));
     assert.ok(hello.capabilities.includes(CAP.finishedRuns));
     assert.ok(hello.capabilities.includes(CAP.sessionControl));

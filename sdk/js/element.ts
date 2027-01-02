@@ -25,7 +25,7 @@
 // in. docs/web/browser-elements.md has the whole interface.
 
 import { acquire, LOG_PREFIX, NOT_CONNECTED, release } from './client/socket.js';
-import { ReplaySource } from './client/replay.js';
+import { FIRST_INDEX, ReplaySource } from './client/replay.js';
 import { events, publish } from './element-events.js';
 import { viewHeight } from './elements.json';
 import type { StreamClient, StreamListener } from './client/stream.js';
@@ -503,9 +503,7 @@ export class CaliperView extends HTMLElement {
       if (this.client instanceof ReplaySource) this.client.togglePlay();
     });
     p.scrubRange.type = 'range';
-    p.scrubRange.min = '0';
-    p.scrubRange.max = '0';
-    p.scrubRange.value = '0';
+    p.scrubRange.min = p.scrubRange.max = p.scrubRange.value = String(FIRST_INDEX);
     p.scrubRange.setAttribute('aria-label', 'Replay step');
     p.scrubRange.addEventListener('input', () => {
       if (this.client instanceof ReplaySource) {
@@ -811,10 +809,10 @@ export class CaliperView extends HTMLElement {
       return;
     }
     p.scrub.hidden = false;
-    p.scrubRange.max = String(steps.length - 1);
+    p.scrubRange.max = String(replay.lastIndex);
     p.scrubRange.value = String(replay.stepIndex);
     p.scrubBtn.textContent = replay.playing ? 'Pause' : PLAY_LABEL;
-    p.scrubStep.textContent = `step ${replay.currentStep} / ${steps[steps.length - 1]}`;
+    p.scrubStep.textContent = `step ${replay.currentStep} / ${steps[replay.lastIndex]}`;
   }
 
   /** The element's own views draw: subscribe on the shared client. */

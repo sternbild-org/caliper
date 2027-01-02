@@ -33,6 +33,9 @@ export default [{
     }, {
       selector: 'TemplateElement[value.raw=/--caliper-view-height,\\s*\\d/], LogicalExpression[left.callee.object.name=model] > Literal.right[raw=/^[0-9]+$/]:not([value=0])',
       message: 'Use viewHeight in sdk/js/elements.json.',
+    }, {
+      selector: 'AssignmentExpression[left.object.property.name=/^(range|scrubRange)$/][left.property.name=/^(min|max)$/] :matches(BinaryExpression, Literal)',
+      message: 'Use FIRST_INDEX and ReplaySource.lastIndex in sdk/js/client/replay.ts.',
     }],
   },
 }];
