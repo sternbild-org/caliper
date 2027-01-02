@@ -19,6 +19,8 @@ inline constexpr Channel cpu{"sys.cpu.util", "CPU Utilization", "%"};
 inline constexpr Channel memory{"sys.mem.used", "Memory Used", "%"};
 inline constexpr Channel thermal{"sys.thermal.state", "Thermal State", ""};
 inline constexpr Channel gpu{"sys.gpu.util", "GPU Utilization", "%"};
+inline constexpr Channel gpu_temperature{"sys.gpu.temp", "GPU Temperature", "degC"};
+inline constexpr Channel gpu_power{"sys.gpu.power", "GPU Power", "W"};
 inline constexpr Channel fan{"sys.fan.rpm", "Fan Speed", "rpm"};
 inline constexpr Channel temperature{"sys.temp.battery", "Battery Temperature", "degC"};
 inline constexpr Channel power{"sys.power.battery", "Battery Power", "W"};
