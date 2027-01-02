@@ -15,7 +15,8 @@ import torch
 
 from .._autorelease_mac import autorelease_scope as _device_scope
 from .._machine_budget import CleanStop
-from ._features import DEFAULT_ALLOW_ONLINE
+from . import _index_build as layout
+from ._features import DEFAULT_ALLOW_ONLINE, feature_window, window_bounds
 from ._labels import token_label
 from ._memory import MemoryGuard
 
@@ -88,7 +89,7 @@ class _PromotedLabelsMixin:
 
 def _index_latents(metadata: dict):
     """Return the latent count from ``index.json`` using ``latents`` or ``features``."""
-    latents = metadata.get("latents")
+    latents = metadata.get(layout.LATENTS)
     features = metadata.get("features")
     if latents is not None and features is not None and latents != features:
         raise ValueError("index metadata has conflicting latents and features counts")
@@ -108,17 +109,17 @@ def resolve_index_dir(path: str | os.PathLike | None) -> Path | None:
     if not raw:
         return None
     root = Path(raw).expanduser()
-    if (root / "index.json").is_file():
+    if (root / layout.MANIFEST).is_file():
         return root
-    nested = root / "index"
-    if (nested / "index.json").is_file():
+    nested = root / layout.INDEX_FOLDER
+    if (nested / layout.MANIFEST).is_file():
         return nested
     if root.exists():
         abs_root = Path(os.path.abspath(root))
         parent = abs_root.parent
         if parent != abs_root:
-            sibling = parent / "index"
-            if (sibling / "index.json").is_file():
+            sibling = parent / layout.INDEX_FOLDER
+            if (sibling / layout.MANIFEST).is_file():
                 return sibling
     return None
 
@@ -146,24 +147,27 @@ class FeatureIndex(_PromotedLabelsMixin):
         if idx_dir is None:
             raise FileNotFoundError(f"feature index not found for {self.root}")
         self.index_dir = idx_dir
-        self.metadata = json.loads((idx_dir / "index.json").read_text(encoding="utf-8"))
-        index_layers = self.metadata.get("layers")
+        self.metadata = json.loads((idx_dir / layout.MANIFEST).read_text(encoding="utf-8"))
+        index_layers = self.metadata.get(layout.LAYERS)
         index_latents = _index_latents(self.metadata)
         if index_layers != dictionary.metadata["layers"] or index_latents != dictionary.metadata["latents"]:
             raise ValueError("index dimensions differ from dictionary")
         try:
-            self.table = np.lib.format.open_memmap(idx_dir / "table.npy", mode="r")
-            self.counts = np.lib.format.open_memmap(idx_dir / "counts.npy", mode="r")
+            self.table = np.lib.format.open_memmap(idx_dir / layout.TABLE_FILE, mode="r")
+            self.counts = np.lib.format.open_memmap(idx_dir / layout.COUNTS_FILE, mode="r")
             if self.table.shape[:2] != (index_layers, index_latents) or self.counts.shape != (index_layers, index_latents):
                 raise ValueError("index table dimensions differ from dictionary")
-            tok_bytes = (idx_dir / "tokens.bin").stat().st_size
-            self.tokens = (np.memmap(idx_dir / "tokens.bin", mode="r", dtype="<u4", shape=(tok_bytes // 4,))
-                           if tok_bytes else np.empty((0,), dtype="<u4"))
-            doc_bytes = (idx_dir / "documents.bin").stat().st_size
-            self.documents = (np.memmap(idx_dir / "documents.bin", mode="r", dtype=_DOCUMENT,
+            tokens = idx_dir / layout.TOKENS_FILE
+            tok_bytes = tokens.stat().st_size
+            self.tokens = (np.memmap(tokens, mode="r", dtype=layout.TOKEN_DTYPE,
+                                     shape=(tok_bytes // layout.TOKEN_DTYPE.itemsize,))
+                           if tok_bytes else np.empty((0,), dtype=layout.TOKEN_DTYPE))
+            documents = idx_dir / layout.DOCUMENTS_FILE
+            doc_bytes = documents.stat().st_size
+            self.documents = (np.memmap(documents, mode="r", dtype=_DOCUMENT,
                                         shape=(doc_bytes // _DOCUMENT.itemsize,))
                               if doc_bytes else np.empty((0,), dtype=_DOCUMENT))
-            self._label_identity = ("caliper.feature-labels.v1", self.metadata["index_hash"])
+            self._label_identity = ("caliper.feature-labels.v1", self.metadata[layout.INDEX_HASH])
         except BaseException:
             self.close()
             raise
@@ -199,7 +203,7 @@ class FeatureIndex(_PromotedLabelsMixin):
             raise ValueError("index example offset outside token store")
         doc = self.documents[doc_row]
         position = offset - int(doc["start"])
-        begin, end = max(0, position - 16), min(int(doc["length"]), position + 17)
+        begin, end = window_bounds(position, int(doc["length"]), WINDOW_TOKENS)
         return doc, position, begin, end
 
     def _windows(self, layer: int, feature: int) -> list[dict]:
@@ -209,25 +213,11 @@ class FeatureIndex(_PromotedLabelsMixin):
                 break
             offset = int(item["offset"])
             doc, position, begin, end = self._window_bounds(offset)
-            left = 16 - (position - begin)
             ids = self.tokens[int(doc["start"]) + begin:int(doc["start"]) + end].astype(np.int64).tolist()
-            slots = [None] * WINDOW_TOKENS
-            slots[left:left + len(ids)] = ids
-            positions = [None] * WINDOW_TOKENS
-            positions[left:left + len(ids)] = list(range(begin, end))
-            rows.append({
-                "example_id": rank,
-                "document_id": bytes(doc["id"]).decode("utf-8"),
-                "position": position,
-                "activation": float(item["activation"]),
-                "window_start": begin,
-                "center": 16,
-                "token_ids": slots,
-                "tokens": [self._token(i) if i is not None else None for i in slots],
-                "positions": positions,
-                "valid": [i is not None for i in slots],
-                "document_truncated": bool(doc["truncated"]),
-            })
+            rows.append(feature_window(
+                rank, bytes(doc["id"]).decode("utf-8"), position, float(item["activation"]),
+                begin, WINDOW_TOKENS, ids, [self._token(i) for i in ids], truncated=bool(doc["truncated"]),
+            ))
         return rows
 
     def _summary(self, layer: int, feature: int, promoted: list[dict]) -> dict:
@@ -353,11 +343,11 @@ class LiveFeatureIndex(_PromotedLabelsMixin):
         self.metadata = {
             "version": INDEX_VERSION,
             "dictionary_id": dict_id,
-            "layers": self.dictionary.metadata["layers"],
-            "latents": self.dictionary.metadata["latents"],
-            "index_hash": hashlib.sha256(f"live:{dict_id}".encode()).hexdigest(),
+            layout.LAYERS: self.dictionary.metadata["layers"],
+            layout.LATENTS: self.dictionary.metadata["latents"],
+            layout.INDEX_HASH: hashlib.sha256(f"live:{dict_id}".encode()).hexdigest(),
         }
-        self._label_identity = ("caliper.live-feature-labels.v1", self.metadata["index_hash"])
+        self._label_identity = ("caliper.live-feature-labels.v1", self.metadata[layout.INDEX_HASH])
 
     @property
     def label_identity(self):

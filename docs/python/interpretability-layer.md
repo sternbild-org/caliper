@@ -50,6 +50,11 @@ For offline tests without downloads, `load_backend("tiny-lm")`, `make_tiny_backe
 
 ## Feature Indexes
 
+The index writer in `sdk/python/caliper/interp/_index_build.py` declares the file names and the shared manifest keys.
+The reader also accepts the earlier key `features` for the latent count.
+Live and saved examples use the same window fields. Saved examples retain the document truncation flag.
+A text token can be valid even when the tokenizer has no single ID for it.
+
 Caliper resolves feature summaries, promoted tokens, and ranked 33-token activation windows through two interchangeable index classes:
 
 - **`FeatureIndex`** reads `index.json` as text and maps `table.npy`, `counts.npy` and the nonempty binary files `tokens.bin` and `documents.bin` for read access. It validates dimensions against `dictionary.metadata` and serves `show()` with zero model forward passes. On a cache miss with indexed windows, `examples()` runs one forward pass over those windows to compute per-token activations. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.

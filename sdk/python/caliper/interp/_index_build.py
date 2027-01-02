@@ -21,7 +21,18 @@ TOP_EXAMPLES = 16
 MAX_TOKENS = 2_000_000
 _TABLE = np.dtype([("activation", "<f8"), ("offset", "<i8")])
 _DOCUMENT = np.dtype([("id", "S128"), ("start", "<i8"), ("length", "<i8"), ("truncated", "?")])
-_FILES = ("table.npy", "counts.npy", "tokens.bin", "documents.bin")
+# The reader maps the same four files that the manifest identifies by hash.
+INDEX_FOLDER = "index"
+MANIFEST = "index.json"
+TABLE_FILE = "table.npy"
+COUNTS_FILE = "counts.npy"
+TOKENS_FILE = "tokens.bin"
+DOCUMENTS_FILE = "documents.bin"
+# Token IDs on disk are unsigned 32-bit integers in little-endian order.
+TOKEN_DTYPE = np.dtype("<u4")
+LAYERS = "layers"
+LATENTS = "latents"
+INDEX_HASH = "index_hash"
 
 
 def _json(value) -> str:
@@ -101,12 +112,12 @@ class _TopTable:
     def __init__(self, folder: Path, layers: int, features: int):
         try:
             self.table = np.lib.format.open_memmap(
-                folder / "table.npy", mode="w+", dtype=_TABLE, shape=(layers, features, TOP_EXAMPLES)
+                folder / TABLE_FILE, mode="w+", dtype=_TABLE, shape=(layers, features, TOP_EXAMPLES)
             )
             self.table["activation"] = 0
             self.table["offset"] = -1
             self.counts = np.lib.format.open_memmap(
-                folder / "counts.npy", mode="w+", dtype="<u8", shape=(layers, features)
+                folder / COUNTS_FILE, mode="w+", dtype="<u8", shape=(layers, features)
             )
             self.counts[:] = 0
         except BaseException:
@@ -184,10 +195,10 @@ def build_index(
         raise ValueError("index requires a model in eval mode")
     check = memory_guard if memory_guard is not None else lambda stage: None
     root = Path(dictionary_path)
-    out_dir = root / "index"
+    out_dir = root / INDEX_FOLDER
     if out_dir.exists():
         raise ValueError("the dictionary already has an index folder")
-    staging = root / "index.tmp"
+    staging = root / (INDEX_FOLDER + ".tmp")
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
@@ -201,7 +212,7 @@ def build_index(
     total_tokens = 0
 
     try:
-        with _TopTable(staging, n_layers, n_latents) as top, (staging / "tokens.bin").open("wb") as tok_out:
+        with _TopTable(staging, n_layers, n_latents) as top, (staging / TOKENS_FILE).open("wb") as tok_out:
             for item in documents:
                 check("document")
                 if not isinstance(item, (tuple, list)) or len(item) != 2:
@@ -224,7 +235,7 @@ def build_index(
                 if truncated:
                     tok_list = tok_list[:remaining]
                 doc_start = total_tokens
-                tok_out.write(np.asarray(tok_list, dtype="<u4").tobytes())
+                tok_out.write(np.asarray(tok_list, dtype=TOKEN_DTYPE).tobytes())
                 for seg_start in range(0, len(tok_list), context_length):
                     check("before batch")
                     chunk = tok_list[seg_start:seg_start + context_length]
@@ -243,12 +254,13 @@ def build_index(
             top.flush()
 
         doc_arr = np.array(doc_records, dtype=_DOCUMENT) if doc_records else np.empty((0,), dtype=_DOCUMENT)
-        with (staging / "documents.bin").open("wb") as doc_out:
+        with (staging / DOCUMENTS_FILE).open("wb") as doc_out:
             doc_out.write(doc_arr.tobytes())
 
         check("before completion")
         tok_hash = _tokenizer_hash(tokenizer, vocab)
-        file_hashes = {name: _hash_file(staging / name) for name in _FILES}
+        files = (TABLE_FILE, COUNTS_FILE, TOKENS_FILE, DOCUMENTS_FILE)
+        file_hashes = {name: _hash_file(staging / name) for name in files}
         index_hash = hashlib.sha256(_json({
             "dictionary_id": dictionary.metadata["dictionary_id"],
             "tokenizer_hash": tok_hash,
@@ -257,17 +269,17 @@ def build_index(
         manifest = {
             "version": INDEX_VERSION,
             "dictionary_id": dictionary.metadata["dictionary_id"],
-            "layers": n_layers,
-            "latents": n_latents,
+            LAYERS: n_layers,
+            LATENTS: n_latents,
             "tokens": total_tokens,
             "documents": len(doc_records),
             "context_length": context_length,
             "tokenizer_hash": tok_hash,
             "provenance": provenance,
             "files": file_hashes,
-            "index_hash": index_hash,
+            INDEX_HASH: index_hash,
         }
-        (staging / "index.json").write_text(_json(manifest) + "\n", encoding="utf-8")
+        (staging / MANIFEST).write_text(_json(manifest) + "\n", encoding="utf-8")
         os.replace(staging, out_dir)
         return manifest
     except BaseException:
