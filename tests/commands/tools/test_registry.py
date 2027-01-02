@@ -183,6 +183,38 @@ class HelpersTest(unittest.TestCase):
             registry.validate_common_entry("env", "CALIPER_FLAG", entry_bad, allow_value_groups=False)
 
 
+    def test_blueprint_command_bounds_follow_the_registered_limits(self):
+        data = registry.load_registry(HERE.parent, "commands")
+        limits = data["_limits"]["limit"]
+        # A separate value per limit exposes a literal or a reference to the wrong limit.
+        keys = ("transforms", "history_steps", "title_chars", "description_chars", "sql_chars",
+                "text_chars", "columns", "scene_patterns", "layout_children", "y_bindings")
+        for index, key in enumerate(keys, start=1):
+            limits["blueprint_max_" + key]["value"] = index
+        fragments = registry.registry_commands.fragment_schemas(data)
+        source = fragments["source"]["properties"]
+        options = fragments["options"]["properties"]
+        layout = fragments["layout"]["properties"]["nodes"]["items"]["properties"]
+        new = next(c for c in registry.registry_commands.build(data) if c.name == "blueprint.new")
+        fields = new.args["properties"]
+
+        def check(key, *values):
+            for value in values:
+                self.assertEqual(value, limits["blueprint_max_" + key]["value"], key)
+
+        check("transforms", source["transform"]["maxItems"])
+        check("history_steps", source["history"]["maximum"],
+              fragments["transform"]["properties"]["steps"]["anyOf"][0]["maximum"])
+        check("title_chars", source["catalog"]["maxLength"], fields["title"]["maxLength"],
+              layout["title"]["anyOf"][0]["maxLength"], fragments["program"]["properties"]["title"]["maxLength"])
+        check("description_chars", fields["description"]["maxLength"])
+        check("sql_chars", source["sql"]["maxLength"])
+        check("text_chars", options["text"]["maxLength"])
+        check("columns", options["columns"]["maxItems"])
+        check("scene_patterns", options["include"]["maxItems"], options["exclude"]["maxItems"])
+        check("layout_children", layout["children"]["maxItems"])
+        check("y_bindings", fragments["bind"]["properties"]["y"]["anyOf"][1]["maxItems"])
+
     def test_piece_texture_help_gives_the_texture_limit(self):
         limits = registry.load_registry(HERE.parent, "limits")["limit"]
         data = registry.load_registry(HERE.parent, "commands")

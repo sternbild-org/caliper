@@ -24,6 +24,7 @@ else:
     import registry_events
 
 SOURCE_REL = "registry/commands.toml"
+BLUEPRINT_REL = "src/core/blueprint/schema/caliper-blueprint-v4.schema.json"
 TABLE_JSON_REL = "src/core/commands/command_table.json"
 ROWS_HEADER_REL = "src/core/commands/command_rows.gen.h"
 FORMER_NAMES_HEADER_REL = "src/core/commands/former_names.gen.h"
@@ -382,6 +383,62 @@ def fragment_schemas(data: dict[str, Any]) -> dict[str, Any]:
     """Each fragment as a complete schema, by its name."""
     fragments = _fragments(data)
     return {name: expand(schema, fragments, f"fragment {name}") for name, schema in fragments.items()}
+
+
+def check_blueprint(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
+    """Check the saved format where command edits and complete records have different shapes."""
+    schema = json.loads((root / BLUEPRINT_REL).read_text(encoding="utf-8"))
+    fragments = fragment_schemas(data)
+    issues = []
+
+    def limit(name: str, *values: int) -> None:
+        expected = data["_limits"]["limit"][name]["value"]
+        for value in values:
+            if type(value) is not int or value != expected:
+                issues.append(f"{BLUEPRINT_REL}: {name} is {value!r}, expected {expected} from registry/limits.toml")
+
+    try:
+        fields = schema["properties"]
+        defs = schema["$defs"]
+        source = defs["source"]["properties"]
+        scene = defs["panel_scene"]["properties"]
+        options = scene["options"]["properties"]
+        split = defs["layout_split"]["properties"]
+        series = defs["panel_series"]["properties"]["bind"]["properties"]
+        table = defs["panel_table"]["properties"]["options"]["properties"]
+        text = defs["panel_text"]["properties"]["options"]["properties"]
+
+        limit("blueprint_max_sources", fields["source"]["maxItems"])
+        limit("blueprint_max_panels", fields["panel"]["maxItems"])
+        limit("blueprint_max_controls", fields["control"]["maxItems"])
+        limit("blueprint_max_states", fields["state"]["maxItems"])
+        limit("blueprint_max_state_choices", defs["state_var"]["properties"]["choices"]["maxItems"])
+        limit("blueprint_max_entities", scene["entity"]["maxItems"])
+        limit("blueprint_max_layout_children", split["children"]["maxItems"], split["shares"]["maxItems"],
+              defs["layout_tabs"]["properties"]["tabs"]["maxItems"])
+        limit("blueprint_max_title_chars", defs["title"]["maxLength"], defs["catalog_id"]["maxLength"])
+        limit("blueprint_max_description_chars", defs["instrument"]["properties"]["description"]["maxLength"])
+        limit("blueprint_max_sql_chars", source["sql"]["maxLength"])
+        limit("blueprint_max_transforms", source["transform"]["maxItems"])
+        limit("blueprint_max_y_bindings", series["y"]["anyOf"][1]["maxItems"])
+        limit("blueprint_max_columns", table["columns"]["maxItems"])
+        limit("blueprint_max_text_chars", text["text"]["maxLength"])
+        limit("blueprint_max_scene_patterns", options["include"]["maxItems"], options["exclude"]["maxItems"])
+        for field in ("include", "exclude"):
+            command = fragments["options"]["properties"][field]
+            if options[field] != {k: v for k, v in command.items() if k != "description"}:
+                issues.append(f"{BLUEPRINT_REL}: scene {field} differs from {SOURCE_REL} fragments.options.{field}")
+
+        steps = defs["steps_or_reference"]["anyOf"]
+        limit("blueprint_max_history_steps", source["history"]["maximum"], steps[0]["maximum"])
+        # The two formats share the integer range. A command reference is a partial edit.
+        window = fragments["transform"]["properties"]["steps"]["anyOf"]
+        if (steps != [window[0], {"$ref": "#/$defs/reference"}] or window[1:] != [fragments["reference"]]
+                or defs["transform_window"]["properties"]["steps"] != {"$ref": "#/$defs/steps_or_reference"}):
+            issues.append(f"{BLUEPRINT_REL}: window steps differ from {SOURCE_REL} fragments.transform.steps")
+    except (KeyError, IndexError, TypeError) as error:
+        issues.append(f"{BLUEPRINT_REL}: missing or invalid field for {SOURCE_REL}: {error}")
+    return issues
 
 
 def render_piece_lists(data: dict[str, Any]) -> str:
