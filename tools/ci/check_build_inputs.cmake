@@ -2,6 +2,12 @@
 cmake_minimum_required(VERSION 3.18)
 include(src/core/page_sources.cmake)
 include(src/runtime/view_sources.cmake)
+
+file(STRINGS src/agent/mcp/CMakeLists.txt version REGEX "^[^#]*CALIPER_MCP_VERSION")
+if(version)
+    message(SEND_ERROR "Use CALIPER_MCP_VERSION from src/agent/mcp/server.cpp in the MCP build")
+endif()
+
 set(CALIPER_DEPENDENCIES_DECLARATIONS_ONLY ON)
 include(cmake/Dependencies.cmake)
 
