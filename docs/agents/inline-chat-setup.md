@@ -32,7 +32,6 @@ On macOS, use **Zoom In**, **Zoom Out**, and **Actual Size** in the **View** men
 
 Interface Size applies to the app window only. The instrument page of the browser always draws at the default size of 100%, and the zoom of the browser changes the size there.
 
-The app uses the same file name in its error messages and in the Event Log.
 You can edit `settings.json` by hand or from a script. To set the size to 110%, save this JSON object.
 
 ```json
@@ -41,7 +40,7 @@ You can edit `settings.json` by hand or from a script. To set the size to 110%, 
 
 Use an integer from the five percentages above. Omit `interface_size` or use `{}` for the default size of 100%. The app reloads the file while it runs. If it cannot read or use the file, it applies the default size and shows an error in Settings. Correct the file or its permissions to apply your choice.
 
-Builds without Builder, including the default Windows build, show file errors in the Home status bar and Event Log. Use the zoom shortcuts or edit `settings.json` to change the size on these builds.
+Builds without Builder, including the default Windows build, show file errors in the Home status bar and Event Log. The error and the Event Log entry both give the name of the file. Use the zoom shortcuts or edit `settings.json` to change the size on these builds.
 
 If the new file is absent at startup, the app can copy a valid size from `desktop-zoom.json` once. It keeps the old file as a backup.
 

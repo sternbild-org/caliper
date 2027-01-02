@@ -1202,9 +1202,6 @@ In the blueprint driver, the pointer of a `drag` step follows its target, becaus
 The step reads the place of the target in each frame, releases the button there and logs the point. If the target disappears after the press, the script stops.
 Do not use a target that moves with the pointer, because the step then does not end. A point of the dragged item itself is allowed, because the step keeps its place from the press.
 
-The UI drivers and the recovery report use the prefix from `src/runtime/ui/ui_log.h`.
-The session worker and the app use the session prefix from `src/app/shell/stderr_line.h`.
-
 A test that starts the app reads the end of a step from the output of the app. Both drivers print a line with the prefix `[ui]` after each step. If the script stops, the last line starts with `[ui] stopped`. The app also prints a line after it writes each of these files:
 
 - The API file: `[api] Instruments in a browser: ` on standard output.
@@ -1212,6 +1209,8 @@ A test that starts the app reads the end of a step from the output of the app. B
 - The link of Open in browser in `CALIPER_TEST_OPEN_URL`: `[ui] pressed page:browser` on standard error.
 
 Wait for the line, and then read the file. The pipe keeps each line from the start of the app. A file watch can start after the write, and then the test waits without an end.
+
+`src/runtime/ui/ui_log.h` declares the prefix `[ui]` for both drivers and for the recovery report. `src/app/shell/stderr_line.h` declares the prefix `[session]` for the session and the app.
 
 In the live driver, `click`, `set` and `toggle` wait for an enabled control on the run bar. For example, Pause needs a checkpoint. If the source refuses control, the script stops with the reason from the tooltip. The draw that takes the last input decides the result because the control can change after the pointer moves.
 
