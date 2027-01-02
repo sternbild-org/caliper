@@ -862,11 +862,11 @@ The full check also verifies the disk image checksum, signature and integrity. S
 
 ## Builder Suites
 
-The live scene tests in `caliper_blueprint_runtime_gpu` use the canvas renderer for captures. Its GPU queue orders each scene draw before the canvas reads the texture. A program can report `running` while the draw is still on the queue.
-
 With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also compiles the [headless builder modules](module-map.md#headless-builder-modules). CTest then runs those tests beside the tests of Caliper App. CTest names the module entries `builder_<module>`, such as `builder_blueprint`, `builder_loaders` and `builder_session`. Other entries run Caliper MCP (`caliper-mcp`), `caliper-acp-harness`, and `caliper-builder-host` as child processes against a stub agent. `builder_agent_py` runs the pytest suite of Caliper AI (`caliper-agent`). The command `ctest --test-dir cmake-build-release -R '^builder_'` runs only these suites.
 
 The `builder_session` suite checks that `instrument.save` keeps the [guide](../instruments/manifest.md#instrument-guides) of the target manifest after an overwrite. It also checks that a new instrument does not inherit the guide. On macOS and Linux, `caliper_blueprint_instrument_session` checks that the loader reads the guide after a manifest rewrite.
+
+The live scene tests in `caliper_blueprint_runtime_gpu` use the canvas renderer for captures. Its GPU queue orders each scene draw before the canvas reads the texture. A program can report `running` while the draw is still on the queue.
 
 Two environment variables control the entries that need outside tools:
 

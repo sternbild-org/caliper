@@ -4451,6 +4451,7 @@ TEST_CASE("scene panel: live points survive the addition of a blueprint entity" 
     const Image before = picture();
     REQUIRE(has(rt->scene_view_of("world"), "stream"));
     REQUIRE(pixels(before, "world") > 0);
+    REQUIRE(pixels(before, "other") > 0);
     show(true);
     const Image after = picture();
     auto* combined = rt->scene_view_of("world");
