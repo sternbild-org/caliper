@@ -248,7 +248,7 @@ TEST_CASE("cli setup: run_setup installs notebook via mock uv with UV_PYTHON_INS
     missing_uv.python_exe = py.string();
     std::ostringstream out2, err2;
     CHECK(install_setup_features(missing_uv, {"notebook"}, out2, err2) == 1);
-    CHECK(err2.str() == "caliper: uv was not found in the runtime folder or on PATH\n");
+    CHECK(err2.str() == "caliper: uv was not found in the managed runtime or on PATH\n");
 }
 
 TEST_CASE("cli setup: run_setup --remove probes installed features and invokes uv pip uninstall") {
@@ -309,7 +309,7 @@ TEST_CASE("cli setup: run_setup --remove probes installed features and invokes u
     missing_uv.python_exe = py.string();
     std::ostringstream out2, err2;
     CHECK(remove_setup_features(missing_uv, {"notebook"}, out2, err2) == 1);
-    CHECK(err2.str() == "caliper: uv was not found in the runtime folder or on PATH\n");
+    CHECK(err2.str() == "caliper: uv was not found in the managed runtime or on PATH\n");
 
     SetupEnvironmentState bad_feat = missing_uv;
     bad_feat.uv_exe = uv.string();

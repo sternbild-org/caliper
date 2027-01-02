@@ -1117,7 +1117,7 @@ jobs:
         run: |
           read -r -a modules <<< "$LINUX_WHEEL_MODULES"
           cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests caliper_background_tests \
-            caliper_platform_tests caliper_machine_budget_tests caliper_renderer_tests caliper_system_tests \
+            caliper_platform_tests caliper_feed_exit_tests caliper_machine_budget_tests caliper_renderer_tests caliper_system_tests \
             caliper_gfx_cuda_tests caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests \
             caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests \
             caliper_no_image_tests caliper_gpu_skip_tests "${modules[@]}"
@@ -1145,7 +1145,7 @@ jobs:
           # CUDA backend cases, which use a recording adapter and need no device. The display,
           # readback and capture cases of the Vulkan renderer need no device and no window. The record of a
           # refused GPU context reads the memory state of Linux.
-          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|machine_budget|renderer|system|gfx_cuda|gpu_skip)_tests|builder_subprocess)$'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^(caliper_(cli|platform|feed_exit|machine_budget|renderer|system|gfx_cuda|gpu_skip)_tests|builder_subprocess)$'
           check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'

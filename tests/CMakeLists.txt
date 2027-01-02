@@ -1030,25 +1030,30 @@ caliper_headless_test(caliper_export_tests KEEP_MAC)
 # ---------------------------------------------------------------------------
 if(CALIPER_WITH_TORCH)   # torch-linking test binaries; closed below
 add_executable(caliper_torch_tests ../sdk/instrument/tests/test_torch_adapter.cpp)
+set(_torch_adapter_tests caliper_torch_tests)
 if(_adapter_device STREQUAL "cuda")
     target_sources(caliper_torch_tests PRIVATE ../sdk/instrument/tests/platform/test_adapter_cuda.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # The first lookup fixes the driver table for the process. Isolate the missing symbol
+        # from the cases that need a complete table. The linker wraps only this binary's calls.
+        add_executable(caliper_pool_fallback_tests ../sdk/instrument/tests/platform/test_pool_fallback_linux.cpp)
+        target_link_options(caliper_pool_fallback_tests PRIVATE "LINKER:--wrap=dlsym")
+        list(APPEND _torch_adapter_tests caliper_pool_fallback_tests)
+    endif()
 elseif(_adapter_device STREQUAL "mac")
     target_sources(caliper_torch_tests PRIVATE ../sdk/instrument/tests/platform/test_adapter_mac.cpp)
 endif()
-target_include_directories(caliper_torch_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
-caliper_test_needs_torch_dlls(caliper_torch_tests)
-target_link_libraries(caliper_torch_tests PRIVATE
-    caliper_test_support caliper::sdk "${TORCH_LIBRARIES}")
-set_target_properties(caliper_torch_tests PROPERTIES
-    CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-# adapters/exportable_pool.hpp includes <caliper/caliper.hpp> for caliper::Bridge;
-# the SDK sugar header pulls in the imgui/implot UI-stack headers, so this target
-# needs their include directories.
-target_link_libraries(caliper_torch_tests PRIVATE caliper::ui_stack)
-if(APPLE OR UNIX)
-    set_target_properties(caliper_torch_tests PROPERTIES
-        BUILD_RPATH "${LIBTORCH_DIR}/lib")
-endif()
+foreach(_test IN LISTS _torch_adapter_tests)
+    target_include_directories(${_test} PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    caliper_test_needs_torch_dlls(${_test})
+    # The pool uses caliper::Bridge, whose header includes the UI stack.
+    target_link_libraries(${_test} PRIVATE caliper_test_support caliper::sdk "${TORCH_LIBRARIES}" caliper::ui_stack)
+    set_target_properties(${_test} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+    if(APPLE OR UNIX)
+        set_target_properties(${_test} PROPERTIES BUILD_RPATH "${LIBTORCH_DIR}/lib")
+    endif()
+    add_test(NAME ${_test} COMMAND ${_test})
+endforeach()
 if(APPLE)
     # adapters/torch.hpp reaches the producer MTLCommandQueue through the C
     # ObjC runtime (objc_msgSend/sel_registerName), so any macOS TU
@@ -1056,14 +1061,13 @@ if(APPLE)
     target_link_libraries(caliper_torch_tests PRIVATE objc)
 endif()
 
-add_test(NAME caliper_torch_tests COMMAND caliper_torch_tests)
 if(CALIPER_TEST_VULKAN_CUDA AND _adapter_device STREQUAL "cuda")
     # The CUDA adapter needs a device with the Torch stream API.
-    set_tests_properties(caliper_torch_tests PROPERTIES LABELS "torch;spark")
+    set_tests_properties(${_torch_adapter_tests} PROPERTIES LABELS "torch;spark")
 else()
-    set_tests_properties(caliper_torch_tests PROPERTIES LABELS "torch")
+    set_tests_properties(${_torch_adapter_tests} PROPERTIES LABELS "torch")
 endif()
-set_tests_properties(caliper_torch_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
+set_tests_properties(${_torch_adapter_tests} PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
 
 # ---------------------------------------------------------------------------

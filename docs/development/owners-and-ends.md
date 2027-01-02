@@ -2,7 +2,7 @@
 
 This page lists each thing in Caliper that lives for a time and then ends: each session, job, worker, run, stream, connection, child process and GPU object. For each thing it gives the owner, the statement that ends it, and each place where a side still concludes the end from a loss or from time. [State Changes and Threads](code-conventions.md#state-changes-and-threads) in Code Conventions gives the rule, and [Data Flow and Threads](data-flow-and-threads.md) gives the work of each thread.
 
-The last column of each table is the remaining work of the plan item Teardown and Stated Ends. A row is complete when that column says None. The page keeps the rows and loses that column when each row is complete.
+The last column of each table is the remaining work of Teardown and Stated Ends. [One Command Path](../roadmap/plan.md#one-command-path) holds this work as its parts Close Sequence and Stated Ends. A row is complete when that column says None. The page keeps the rows and loses that column when each row is complete.
 
 ## End Rule
 
@@ -62,7 +62,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Parent watch of an instrument process | `ParentWatch` | The kernel reports parent exit. A normal return from the child closes the watch and joins the thread. | None |
 | Instrument service lanes | `Server` (`src/runtime/instrument_process/service_server.cpp`) | A cancel and a disconnect of each lane, then a join in the destructor | A failed read ends a lane. A store call ends after 10,000 ms. |
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
-| Feed provider thread | `Provider` on macOS and Windows | An explicit stop or the destructor sets the stop flag and joins the thread while `FeedStore` still exists. | The thread checks the stop flag between samples and during each pause. |
+| Feed provider thread | `Provider` on macOS, Linux and Windows | An explicit stop or the destructor signals the thread and joins it before Caliper App releases `FeedStore`. | On Linux, the thread waits on the stop future between samples. On macOS and Windows, it checks the stop flag. |
 | URL reaper | The app process | The worker collects the exit status with `waitpid`. The app joins the worker at exit. | None. |
 | Renderer trace writes | `MetalRenderer`, as a dispatch group | None | `shutdown` waits for the group with no bound. |
 

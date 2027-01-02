@@ -393,6 +393,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_embed_tests_gpu` | Native release |
 | `caliper_embed_version_example` | Native release |
 | `caliper_export_tests` | Native release |
+| `caliper_feed_exit_tests` | Build / linux, Native release |
 | `caliper_finished_stock_acceptance` | Local real model (Linux) |
 | `caliper_finished_stock_early_acceptance` | Local real model (Linux) |
 | `caliper_gfx_cuda_tests` | Build / linux, Build / sender, Native release |
@@ -445,6 +446,7 @@ The table covers the Linux release, CPU and sender configurations. The Build sum
 | `caliper_piece_path_acceptance` | Local real model (Linux) |
 | `caliper_platform_tests` | Build / linux, Native release |
 | `caliper_platform_tests_gpu` | Native release |
+| `caliper_pool_fallback_tests` | DGX Spark |
 | `caliper_producer_tests` | Build / sender, DGX Spark |
 | `caliper_programmable_graphics_acceptance` | Local real model (Linux) |
 | `caliper_protocol_base_tests` | Native release |
@@ -843,6 +845,10 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 ## Instrument and Adapter Tests
 
 `caliper_torch_tests` tests the torch adapter in `sdk/instrument/include/caliper/adapters/torch.hpp`. It links libtorch and exists only when torch is enabled, which keeps the torch link cost out of the other instrument tests.
+
+On CUDA, the suite forces an export failure after the pool maps a block. Each failed export must release the mapping, address range and allocation before the call returns. The registry must contain no entry for that block.
+
+On Linux with CUDA, `caliper_pool_fallback_tests` hides the export operation from the pool. The pool must stay inactive, and Torch must still allocate a usable tensor. This case needs a separate process because the pool resolves the driver functions once per process.
 
 ## Package and Boundary Tests
 
