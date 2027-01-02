@@ -28,7 +28,7 @@ The digest is a pure function of the bytes, so identical bytes always land at th
 
 Caliper App serializes every method internally, in the same way as [MetricsStore](caliper-metrics-v1.md#thread-callability). Job threads can thus call `put` concurrently. The app destroys the store after it joins its job threads. As a result, a `put` right before a cancel cannot fault. Caliper App waits for each callback to return (see [`caliper.jobs.v1`](caliper-jobs-v1.md)).
 
-The artifacts index opens with its own DuckDB thread count and memory limit. Set them with `CALIPER_DUCKDB_ARTIFACTS_THREADS` and `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT`, or set both for all stores with `CALIPER_DUCKDB_THREADS` and `CALIPER_DUCKDB_MEMORY_LIMIT`. The defaults and the precedence are in [`caliper.data.v1`: Resource limits](caliper-data-v1.md#resource-limits).
+The artifacts index opens with its own DuckDB thread count and memory limit. Set them with `CALIPER_DUCKDB_ARTIFACTS_THREADS` and `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT`. `CALIPER_DUCKDB_THREADS` sets the thread count for only the three service stores (`data.duckdb`, `metrics.duckdb`, and `artifacts.duckdb`). `CALIPER_DUCKDB_MEMORY_LIMIT` sets the memory limit for those three stores, and for `workspace.duckdb` when the caller supplies no memory limit. The defaults and the precedence are in [`caliper.data.v1`: Resource limits](caliper-data-v1.md#resource-limits).
 
 !!! warning "`path_of` returns a host-owned string, valid only until your next call"
     The `const char*` from `path_of` points at host-owned storage. It stays valid until the next `artifacts.v1` call. Copy it into a `std::string` at once if you call the service again before you use it.
@@ -42,8 +42,11 @@ The [`caliper::Artifacts`](../cpp-sugar.md) wrapper does nothing and tests false
 ```cpp
 caliper::Artifacts art(host);           // falsy if the app does not vend it
 std::string digest = art.put("mnist-model", bytes.data(), bytes.size(), run);
-if (art.exists("mnist-model"))          // digest OR name
-    const char* path = art.path_of("mnist-model");   // copy before next call
+std::string path;
+if (art.exists("mnist-model")) {        // digest OR name
+    if (const char* raw = art.path_of("mnist-model"))
+        path = raw;                     // copy before next call
+}
 ```
 
 ## Instrument Process

@@ -27,7 +27,8 @@ typedef struct CaliperDataV1 {
     uint32_t struct_size;
     /**
      * Run one SQL statement against the host store and stream the result as Arrow. A statement that returns no
-     * rows, such as DDL or `INSERT`, succeeds with an empty stream. On failure, return `false`.
+     * rows, such as DDL, succeeds with an empty stream. An `INSERT` returns a count or rows. On failure, return
+     * `false`.
      */
     bool (*query)(const char* sql_utf8, struct ArrowArrayStream* out);
     /**
