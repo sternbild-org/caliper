@@ -101,7 +101,7 @@ def fetch(url: str, token: str | None = None, accept: str = "application/vnd.git
     except OSError as e:
         reason = getattr(e, "reason", e)
         raise Fail(f"cannot reach {host} ({reason}). Check the network, or build the views with "
-                   f"`python tools/package/build_wasm.py` (needs Emscripten {wasm_views.pinned_emscripten()})") from None
+                   f"`{wasm_views.BUILD_COMMAND}` (needs Emscripten {wasm_views.pinned_emscripten()})") from None
     if len(data) > MAX_DOWNLOAD_BYTES:
         raise Fail(f"the download from {host} is larger than {MAX_DOWNLOAD_BYTES >> 20} MB")
     return data
@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
             found = from_release(api, repo, args.release or None)
             if found is not None and commit:
                 print(f"fetch_wasm: the views come from {found[1]}, which may be older than this "
-                      f"checkout ({commit[:12]}); `python tools/package/build_wasm.py` builds this "
+                      f"checkout ({commit[:12]}); `{wasm_views.BUILD_COMMAND}` builds this "
                       "checkout's own", file=sys.stderr)
     except Fail as e:
         print(f"fetch_wasm: {e}", file=sys.stderr)
@@ -247,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     if found is None:
         print("fetch_wasm: no build of the views was found. CI makes one for every change to their "
               "sources on main and in pull requests; until one exists, build them with "
-              f"`python tools/package/build_wasm.py` (needs Emscripten {wasm_views.pinned_emscripten()})",
+              f"`{wasm_views.BUILD_COMMAND}` (needs Emscripten {wasm_views.pinned_emscripten()})",
               file=sys.stderr)
         return 1
     files, where = found

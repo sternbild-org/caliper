@@ -26,7 +26,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+if __package__:
+    from . import wasm_views
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import wasm_views  # noqa: E402
+
+ROOT = wasm_views.ROOT
 DEFAULT_WEB = ROOT / "web"
 DEFAULT_OUT = ROOT / "sdk" / "python" / "caliper" / "_web"
 WEB = json.loads((DEFAULT_WEB / "package.json").read_text(encoding="utf-8"))["browserBuild"]
@@ -132,8 +138,8 @@ def note_wasm(out: Path) -> None:
     missing = [n for n in WASM_FILES if not (out / n).is_file()]
     if missing:
         print(f"build_web: the WebAssembly views are not in {out}, so browsers will draw with the "
-              "TypeScript views; build them with `python tools/package/build_wasm.py` or download CI's "
-              "build with `python tools/package/fetch_wasm.py`")
+              f"TypeScript views; build them with `{wasm_views.BUILD_COMMAND}` or download CI's "
+              f"build with `{wasm_views.FETCH_COMMAND}`")
 
 
 def main(argv: list[str] | None = None) -> int:
