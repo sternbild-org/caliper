@@ -45,7 +45,8 @@ export async function readUiFrame(page: Page, origin: string, input: UiPieceInpu
   try {
     const frame = await page.waitForFunction((mount) => mount.read(), mounted);
     try {
-      return await frame.jsonValue();
+      // waitForFunction resolves only when read returns a complete frame.
+      return (await frame.jsonValue())!;
     } finally {
       await frame.dispose();
     }
