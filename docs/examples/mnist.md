@@ -263,10 +263,6 @@ python -m caliper.examples.mnist --mode window
 python -m caliper.examples.mnist --mode none --steps 50
 ```
 
-The Python and C++ trainers report the device, Torch version and mode at startup. Both trainers require at least one step when you specify `--steps`. Use `--help` for the modes and defaults of each trainer.
-
-The C++ trainer uses the error from `renderer_start_refusal` to identify a renderer that cannot start.
-
 ### Caliper Web
 
 On macOS or Linux, start the local hub with the web assets in the repository.
@@ -307,6 +303,8 @@ cmake --build cmake-build-release --target mnist_train
 The program accepts no link as an argument, because each user of the computer can read the arguments of a process. See [Hub Connection Calls](../cpp/transport-calls.md#hub-connection-calls).
 
 `--mode window` opens a native macOS window through AppKit, while `--mode offscreen` renders without a window on macOS and Windows. Pass `--hidden` or set `CALIPER_TEST_NO_WINDOW=1` (or `CALIPER_HIDDEN=1`) to run `--mode window` with no visible window. When `CALIPER_RUN_DIR` and `CALIPER_RUN_LINK_FILE` are set, `mnist_train` defaults to `--mode none`, and `Session::serve()` writes the stream link file atomically. The program then prints no link.
+
+The Python and C++ trainers print the device, the Torch version and the mode at startup. Both refuse a `--steps` value below 1 with exit code 2. Use `--help` for the modes and options of each trainer. In `--mode offscreen`, the C++ trainer returns exit code 77 when the renderer cannot start.
 
 ### Notebook
 
