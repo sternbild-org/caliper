@@ -4,18 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appOutDir, browserOptions, moduleOptions, sdk } from '../../tools/package/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const common = { absWorkingDir: here, bundle: true, format: 'esm', target: 'es2022' };
-const dist = path.join(here, '../../build/js/dist');
-const { name, exports: entries, appEntryPoints } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
+const common = { absWorkingDir: here, ...moduleOptions };
+const { name, exports: entries, appEntryPoints } = sdk;
 const banner = { js: `/* ${name}, Apache License 2.0 */` };
-await esbuild.build({
-  ...common,
-  entryPoints: appEntryPoints,
-  outdir: dist,
-  minify: true, legalComments: 'none', logLevel: 'warning', banner,
-});
+await esbuild.build(browserOptions({ absWorkingDir: here, entryPoints: appEntryPoints, outdir: appOutDir, banner }));
 
 // The type check also writes to dist/, and the archive takes each module and declaration there.
 rmSync(path.join(here, 'dist'), { recursive: true, force: true });

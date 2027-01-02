@@ -338,6 +338,9 @@ Add `web` to the `bindings` list in `registry/env.toml` for each name that these
 Run `npm ci` at the repository root to install the shared tools from one lock file.
 Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.
 Use `npm run build -w web` to assemble the pages with those bundles.
+`sdk/js/package.json` declares the bundles in `appEntryPoints` and their folder in `appOutDir`.
+`web/package.json` declares the pages, output folder and replay bundle in `browserBuild`.
+Knip reads the same entry points. Each page template needs one `/*@FONTS@*/` and one `/*@SCRIPT@*/` for the inline content.
 Only `tools/colors/shared_colors.py --write` updates the generated palette. Use `python3 tools/colors/shared_colors.py --check` to detect drift.
 The WebAssembly module has a separate build in `web/wasm/`.
 

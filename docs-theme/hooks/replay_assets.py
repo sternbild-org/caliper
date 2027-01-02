@@ -8,10 +8,11 @@ from pathlib import Path
 from mkdocs.structure.files import File
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.package.build_web import WEB  # noqa: E402
 from tools.registry.env_gen import CALIPER_WASM_DIR  # noqa: E402
 
 STATIC_ASSETS = (
-    ("web/docs-embed/caliper-replay.js", "assets/caliper-replay/caliper-replay.js"),
+    (f"web/docs-embed/{WEB['replay']}.js", f"assets/caliper-replay/{WEB['replay']}.js"),
     ("examples/mnist/recording/recording.calrec", "assets/caliper-replay/mnist/recording.calrec"),
     ("web/docs-embed/mnist-fallback.png", "assets/caliper-replay/mnist/fallback.png"),
 )
