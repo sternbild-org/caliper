@@ -98,7 +98,7 @@ The keys have the same meaning as for a library instrument, with these differenc
 
 A blueprint manifest requires `id`, `name`, `version`, `kind` and `blueprint` in `[instrument]`. The `summary` and `tag` keys are optional.
 
-The instrument list and workspace commands apply the same file name rules. The `blueprint` key must give a plain file name of at most 255 bytes. The name cannot be empty or equal to `.` or `..`. It cannot contain `/`, `\`, `:` or a control character.
+The `blueprint` key must give a plain file name of at most 255 bytes. The name cannot be empty or equal to `.` or `..`. It cannot contain `/`, `\`, `:` or a control character. The instrument list and the workspace commands apply the same rules.
 
 The `[compat]` table and its `min_host` key are optional. If the compatibility version of Caliper App is below `min_host`, the app refuses the instrument.
 
