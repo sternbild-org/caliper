@@ -213,13 +213,14 @@ TEST_CASE("blueprint-based instruments: what a subfolder adds, and what it does 
     // In the workspace every manifest is listed, a broken one as failed.
     TempDir w("workspace-noise");
     fs::create_directories(w.path / "instruments" / "noise");
-    std::ofstream(w.path / "instruments" / "noise" / "noise.caliper.toml") << "not toml {{{";
+    const std::string invalid = "not toml {{{";
+    std::ofstream(w.path / "instruments" / "noise" / "noise.caliper.toml") << invalid;
     InstrumentLoader W(caps(), w.str("data"));
     W.set_workspace(w.path.string());
     W.scan(workspace_instruments_dir(w.path.string()));
     const InstrumentEntry& noise = only(W);
     CHECK(noise.status == InstrumentStatus::Failed);
-    CHECK(noise.status_text.find("manifest parse error") == 0);
+    CHECK(noise.status_text == parse_manifest_text(invalid).error);
 }
 
 TEST_CASE("blueprint-based instruments: the blueprint never leaves its folder") {

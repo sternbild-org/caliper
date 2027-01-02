@@ -208,6 +208,9 @@ The commands `control.create`, `control.patch` and `control.remove` edit the ope
 
 ## Validator Codes
 
+If the TOML parser rejects a blueprint, Caliper reports the parser message, line and column.
+The instrument manifest and loader recipe errors also give the parser message.
+
 The parser reports `blueprint.unknown_control_kind` for a control outside the [supported kinds](controls.md#control-kinds).
 The validator then checks the target, options and binding of each control.
 A malformed control binding or a scene slot without `live:<name>` gives `blueprint.bad_binding`.

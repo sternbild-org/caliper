@@ -4,6 +4,7 @@
 
 #include "core/jobs/job_control.h"
 #include "core/loaders/file_io.h"
+#include "core/parse_diagnostics.h"
 #include "core/loaders/interpreter_path.h"
 #include <core/loaders/loader.h>
 #include <core/loaders/readers.h>
@@ -111,7 +112,7 @@ Error read_small_file(const fs::path& p, uint64_t max, std::string* out, const s
 
 Error parse_small_json(const std::string& text, int max_depth, json* out, const std::string& where) {
     if (detail::json_depth(reinterpret_cast<const uint8_t*>(text.data()), text.size(), max_depth) > max_depth) {
-        return Error(caliper_codes::kLoaderMalformed, where + " is nested too deeply.", where);
+        return Error(caliper_codes::kLoaderMalformed, caliper::parse_diagnostics::too_deep(where) + ".", where);
     }
     *out = json::parse(text, nullptr, false);
     if (out->is_discarded()) return Error(caliper_codes::kLoaderMalformed, where + " is not valid JSON.", where);

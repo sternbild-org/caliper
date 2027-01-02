@@ -13,6 +13,7 @@
 #include "core/loaders/file_io.h"
 #include "core/loaders/tabular.h"
 
+#include "core/parse_diagnostics.h"
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -385,17 +386,20 @@ struct LoaderStore::Impl {
         if (!fs::exists(p, ec)) return {};
         std::string text;
         if (Error e = read_text(p, kMaxInputsText, &text)) return e;
+        const auto invalid_inputs = [](const toml::parse_error& error) {
+            return caliper::parse_diagnostics::invalid_toml("inputs.toml", error.description());
+        };
         toml::table t;
 #if TOML_EXCEPTIONS
         try {
             t = toml::parse(text);
         } catch (const toml::parse_error& e) {
-            return Error(caliper_codes::kLoaderParse, "inputs.toml is not valid TOML: " + std::string(e.description()) + ".",
+            return Error(caliper_codes::kLoaderParse, invalid_inputs(e),
                          std::to_string(e.source().begin.line) + ":" + std::to_string(e.source().begin.column));
         }
 #else
         toml::parse_result parsed = toml::parse(text);
-        if (!parsed) return Error(caliper_codes::kLoaderParse, "inputs.toml is not valid TOML.", p.u8string());
+        if (!parsed) return Error(caliper_codes::kLoaderParse, invalid_inputs(parsed.error()), p.u8string());
         t = std::move(parsed).table();
 #endif
         for (auto&& [k, v] : t) {

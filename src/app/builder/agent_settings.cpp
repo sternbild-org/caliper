@@ -5,6 +5,7 @@
 #include "app/shell/desktop_settings.h"
 #include "cli/cli_setup.h"
 #include "cli/demo_install.h"
+#include "cli/usage_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/base/write_file.h"
 #include "protocol/env_gen.h"
@@ -1495,9 +1496,9 @@ struct AgentSettings::DemoActionShared {
         const bool ok = (rc == 0);
         std::string note;
         if (!ok) {
-            const char* verb = shared->kind == Kind::install ? "Install"
-                               : shared->kind == Kind::update ? "Update"
-                                                              : "Remove";
+            const char* verb = shared->kind == Kind::install ? kDemoInstallLabel
+                               : shared->kind == Kind::update ? kDemoUpdateLabel
+                                                              : kDemoRemoveLabel;
             note = extract_install_error_note(err_ss.str(), out_ss.str(), false, {}, verb);
         }
 
@@ -2745,13 +2746,13 @@ std::vector<std::string> AgentSettings::visible_text() const {
                         out.push_back("Accept & Install");
                         out.push_back("Cancel");
                     } else {
-                        out.push_back(can_run_demo_env ? "Install" : "Unavailable");
+                        out.push_back(can_run_demo_env ? kDemoInstallLabel : "Unavailable");
                     }
                 } else if (d.status == DemoInstallStatus::Installed) {
-                    out.push_back("Remove");
+                    out.push_back(kDemoRemoveLabel);
                 } else if (d.status == DemoInstallStatus::UpdateAvailable) {
-                    out.push_back(can_run_demo_env ? "Update" : "Unavailable");
-                    out.push_back("Remove");
+                    out.push_back(can_run_demo_env ? kDemoUpdateLabel : "Unavailable");
+                    out.push_back(kDemoRemoveLabel);
                 }
             }
         }
@@ -2890,13 +2891,13 @@ AgentSettingsLayoutInput AgentSettings::layout_input(const WidgetRect& area) con
                     if (pending_license_demo_id_ == d.spec.id) {
                         row.license_prompt = demo_license_prompt_text(d);
                     } else {
-                        row.primary_action = can_run_demo_env ? "Install" : "Unavailable";
+                        row.primary_action = can_run_demo_env ? kDemoInstallLabel : "Unavailable";
                     }
                 } else if (d.status == DemoInstallStatus::Installed) {
-                    row.secondary_action = "Remove";
+                    row.secondary_action = kDemoRemoveLabel;
                 } else if (d.status == DemoInstallStatus::UpdateAvailable) {
-                    row.primary_action = can_run_demo_env ? "Update" : "Unavailable";
-                    row.secondary_action = "Remove";
+                    row.primary_action = can_run_demo_env ? kDemoUpdateLabel : "Unavailable";
+                    row.secondary_action = kDemoRemoveLabel;
                 }
             }
             in.demos.push_back(std::move(row));
@@ -3545,7 +3546,7 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
                                        dr.primary_button.y + (dr.primary_button.h - e.y) * 0.5f),
                                 L.faint, "Unavailable");
                     } else if (house_button(L, dl, dr.primary_button, ("##demo.install." + d.spec.id).c_str(),
-                                            "Install", idle)) {
+                                            kDemoInstallLabel, idle)) {
                         request_install_demo(d.spec.id);
                     }
                 } else if (d.status == DemoInstallStatus::UpdateAvailable && !dr.primary_button.empty()) {
@@ -3556,14 +3557,14 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
                                        dr.primary_button.y + (dr.primary_button.h - e.y) * 0.5f),
                                 L.faint, "Unavailable");
                     } else if (house_button(L, dl, dr.primary_button, ("##demo.update." + d.spec.id).c_str(),
-                                            "Update", idle, idle)) {
+                                            kDemoUpdateLabel, idle, idle)) {
                         update_demo(d.spec.id);
                     }
                 }
                 if (!dr.secondary_button.empty() &&
                     (d.status == DemoInstallStatus::Installed || d.status == DemoInstallStatus::UpdateAvailable)) {
                     if (house_button(L, dl, dr.secondary_button, ("##demo.remove." + d.spec.id).c_str(),
-                                     "Remove", idle)) {
+                                     kDemoRemoveLabel, idle)) {
                         remove_demo(d.spec.id);
                     }
                 }

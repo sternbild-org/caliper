@@ -4,6 +4,7 @@
 #include "app/pages/demo_feature_guidance.h"
 #include "app/shell/demo_workspace.h"
 #include "app/pages/landing_controls.h"
+#include "cli/usage_gen.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -158,7 +159,7 @@ void LandingDemoView::draw_demo_inspector(const DemoEntry& entry) const {
 
     if (!entry.missing_features.empty()) {
         observations.set_inspector_text("Python feature '" + join_demo_fields(entry.missing_features, "', '") +
-                                         "' (caliper setup " + join_demo_fields(entry.missing_features, " ") + ")");
+                                         "' (" + caliper_host::kSetupPrefix + join_demo_fields(entry.missing_features, " ") + ")");
         cell_wrapped(observations.inspector_text().c_str(), ui, font_size::ui_small, col::warning);
         const std::string help = demo_missing_feature_message(demo.title, entry.missing_features);
         cell_wrapped(help.c_str(), ui, font_size::ui_small, col::secondary);
@@ -203,9 +204,9 @@ void LandingDemoView::draw_demo_action(const DemoEntry& entry, bool featured) co
         label = "Install " + title_case_word(feature);
         shortcut = nullptr;
         enabled = entry.can_install && static_cast<bool>(ctx.install_feature);
-        note = (enabled ? "" : "Run ") + std::string("caliper setup ") + feature;
+        note = std::string(enabled ? "" : "Run ") + caliper_host::kSetupPrefix + feature;
     } else if (demo.update_required) {
-        label = "Update";
+        label = caliper_host::kDemoUpdateLabel;
         shortcut = nullptr;
         enabled = static_cast<bool>(ctx.update_demo);
     }

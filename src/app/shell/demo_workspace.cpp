@@ -3,6 +3,7 @@
 #include "runtime/instrument_host/instrument_guide.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "cli/demo_receipt.h"
+#include "cli/usage_gen.h"
 
 #include <toml++/toml.hpp>
 #include "protocol/net/json.h"
@@ -355,7 +356,7 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
         demo.python = (fs::path(demo.demo_dir) / "venv" / caliper::platform::venv_python()).string();
         demo.status = "Not installed";
         demo.launchable = false;
-        demo.launch_note = "Install with caliper demo install " + spec.id + ".";
+        demo.launch_note = std::string("Install with ") + kDemoInstallPrefix + spec.id + ".";
         const fs::path receipt_path = fs::path(demo.demo_dir) / "demo.json";
         if (!is_regular_non_symlink(receipt_path, kMaxBlueprintManifestBytes)) {
             demos.push_back(std::move(demo));
@@ -388,7 +389,8 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
             if (demo.environment.size() != 2) {
                 demo.update_required = true;
                 demo.launchable = false;
-                demo.launch_note = "The demo environment is incomplete. Run caliper demo update " + spec.id + ".";
+                demo.launch_note = std::string("The demo environment is incomplete. Run ") +
+                                   kDemoUpdatePrefix + spec.id + ".";
             }
             const auto hf = std::find_if(demo.environment.begin(), demo.environment.end(),
                 [](const auto& item) { return item.first == "HF_HOME"; });
