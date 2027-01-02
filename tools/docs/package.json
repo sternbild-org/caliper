@@ -4,6 +4,6 @@
   "type": "module",
   "devDependencies": {
     "jsdom": "31.3.0",
-    "mermaid": "11.17.2"
+    "mermaid": "13.0.0"
   }
 }

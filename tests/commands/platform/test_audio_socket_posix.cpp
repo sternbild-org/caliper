@@ -489,6 +489,7 @@ TEST_CASE("audio HTTP: Condition 4 off-by-default 404 and POST /v0/session audio
     opt.port = 0;
     opt.token = kApiTok;
     opt.viewer_token = kViewer;
+    opt.now_ms = [] { return uint64_t{0}; };   // Keep the launch clock fixed until the page opens.
     opt.blueprint_page_html = "<html>audio</html>";
     opt.lookup_audio = [](const std::string&, int64_t) -> caliper_api::AudioLookupResult {
         caliper_api::AudioLookupResult res;
@@ -580,6 +581,7 @@ TEST_CASE("audio HTTP: Condition 4 all 10 security stages on GET /v0/audio") {
     opt.token = kApiTok;
     opt.mcp_token = kMcpTok;
     opt.viewer_token = kViewer;
+    opt.now_ms = [] { return uint64_t{0}; };   // Check the scope of the code before it expires.
     opt.blueprint_page_html = "<html>sec</html>";
     opt.lookup_audio = [pcm](const std::string& source, int64_t step) -> caliper_api::AudioLookupResult {
         caliper_api::AudioLookupResult res;

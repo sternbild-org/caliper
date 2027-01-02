@@ -3,7 +3,9 @@ import path from 'node:path';
 import type { Expect } from '@playwright/test';
 import { appSideMissing, decodePng, recordParityMetrics, REPO, WEB, serve } from '../../support/browser/util.js';
 import { testModule } from '../browser_module/files.js';
-import { mockApp, openBlueprint, PAGE_CANVAS, pageState, VIEWS_FILES, waitForBlueprintDraw, type MockApp } from '../../../web/test/blueprint-mock.js';
+import {
+  mockApp, openBlueprint, PAGE_CANVAS, pageState, settled, VIEWS_FILES, waitForBlueprintDraw, type MockApp, type PageState,
+} from '../../../web/test/blueprint-mock.js';
 import { ColorStats, pixelDeltaE, sameColor, DELTA_E_JND } from '../../../web/test/color.js';
 
 // The rules of web/test/draw_parity.spec.ts, without a bloom: an interior pixel has the same color in
@@ -214,8 +216,8 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
       await page.setViewportSize({ width: 1600, height: 800 });
       await page.mouse.move(1, 1);
       await openBlueprint(page, 'layout-test');
-      const layout = async () => {
-        const panel = (await pageState(page))?.page?.panels?.[id];
+      const layout = (draw: PageState) => {
+        const panel = draw.page.panels?.[id];
         const rect = panel?.sceneRect;
         const labels: SceneLabel[] = panel?.labels ?? [];
         return {
@@ -224,9 +226,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
             [l.text, l.x0 - rect.x, l.y0 - rect.y, l.x1 - rect.x, l.y1 - rect.y]) : [],
         };
       };
-      await expect.poll(async () => (await layout()).labels.length).toBe(count);
-      const check = async () => {
-        const state = await layout();
+      const check = (state: ReturnType<typeof layout>) => {
         expect(state.cameraMode).toBe('panzoom');
         expect(state.labels).toHaveLength(count);
         const ys = new Set(state.labels.map((l) => l[2]));
@@ -249,17 +249,18 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
           // which changes the distance between two centers by less than 2 px.
           expect(Math.abs(Math.max(...centers) - Math.min(...centers) - span * state.width)).toBeLessThanOrEqual(2);
         }
-        return state;
       };
-      const before = await check();
+      // Each snapshot in gpu_rig.h has one scene panel. Check its first settled draw, even if a label is missing.
+      const before = layout(await settled(page, 1));
+      expect(before.labels.length).toBe(count);
+      check(before);
       await page.screenshot({ path: info.outputPath(`${id}-panel.png`) });
       await page.setViewportSize({ width: 1000, height: 640 });
-      await expect.poll(async () => {
-        const s = await layout();
-        return s.width > 0 && s.width < before.width && s.labels.length === count &&
-          s.labels.every((l) => l[3] <= s.width && l[4] <= s.height);
-      }).toBe(true);
-      await check();
+      // input_new_frame reads the canvas size before the draw that follows the viewport change.
+      const smaller = layout(await settled(page, 1));
+      expect(smaller.width > 0 && smaller.width < before.width && smaller.labels.length === count &&
+        smaller.labels.every((l) => l[3] <= smaller.width && l[4] <= smaller.height)).toBe(true);
+      check(smaller);
       await page.screenshot({ path: info.outputPath(`${id}-resized.png`) });
     });
   }

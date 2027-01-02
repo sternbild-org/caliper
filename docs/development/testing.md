@@ -633,6 +633,8 @@ The `caliper_net_tests` executable checks wire frames, WebSocket traffic, hub sc
 
 The app targets are `caliper_api_tests`, `caliper_hub_tests`, `caliper_audio_wire_tests` and `caliper_crash_guard_tests`. The API and hub tests use POSIX sockets.
 
+The API page tests use a fixed clock for launch codes. Only the expiry tests advance that clock. Two tests control when the frame takes a request. One stops the server with a capture in the queue. The other ends the browser session before the frame takes the command.
+
 `caliper_pages_tests` checks recent projects and the event log. `caliper_demo_workspace_tests` checks demo discovery, workspace updates and launch commands.
 
 Use `ctest --preset release -L '^module$'` for the module suites below. Add `-LE '^long$'` to exclude the long cases. Use `-R` with a suite name to select one module.
@@ -796,6 +798,8 @@ It checks discovery, slot claims, view replacement, detach and cleanup after pro
 A viewer holds a frame while the test kills the producer. The viewer then reports the loss, the bytes of the frame stay, and no segment has a name.
 It checks that a token has one producer and one viewer at a time, and that a fork child keeps no lock and no connection. It also checks malformed layouts, the limit of open files and Linux allocation failure. On macOS the reader uses Metal without a window.
 
+The CPU reader in `sdk/python/tests/test_live_run.py` sends a heartbeat only when it receives a command. The CUDA slot tests check that the first heartbeat reached the session. Then the `demand` fixture keeps the reader active between commands. The age of the first heartbeat does not decide the result.
+
 `caliper_live_tests` and `caliper_live_views_tests` cover live streaming on macOS only, in one process over an offscreen core. See [Live Streaming](../python/live-streaming.md). Both check the copy counters of [Rendering](../instruments/rendering.md#copy-counters-and-frame-statistics) on every route:
 
 - An MPS-style heatmap through the shared-memory session, and `MTLBuffer` payloads of every kind, count no copy in their frames.
@@ -861,6 +865,8 @@ The full check also verifies the disk image checksum, signature and integrity. S
 `caliper_host_names_no_instrument` (label `boundary`) runs `tools/boundaries/check_app_names_no_instrument.py`. The script fails if the `[instrument]` id or name of a manifest under `examples/`, or a window title that their sources pass to `ImGui::Begin()`, is a whole string literal in `src/` or `sdk/c/include/`. The script omits comments, test fixtures and the screenshot tool. The check permits no exception for the MNIST titles. CMake registers the test only when it finds Python 3.
 
 ## Builder Suites
+
+The live scene tests in `caliper_blueprint_runtime_gpu` use the canvas renderer for captures. Its GPU queue orders each scene draw before the canvas reads the texture. A program can report `running` while the draw is still on the queue.
 
 With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also compiles the [headless builder modules](module-map.md#headless-builder-modules). CTest then runs those tests beside the tests of Caliper App. CTest names the module entries `builder_<module>`, such as `builder_blueprint`, `builder_loaders` and `builder_session`. Other entries run Caliper MCP (`caliper-mcp`), `caliper-acp-harness`, and `caliper-builder-host` as child processes against a stub agent. `builder_agent_py` runs the pytest suite of Caliper AI (`caliper-agent`). The command `ctest --test-dir cmake-build-release -R '^builder_'` runs only these suites.
 
@@ -1112,6 +1118,10 @@ A separate build adds one adapter folder and one registry row for a private devi
 On Linux, a context refusal report includes `MemAvailable`, `MemFree` and `Cached` from `/proc/meminfo`.
 The test also requests the process IDs and memory use of compute clients from `nvidia-smi`.
 The test collects these values when it reports the refusal. They do not change the test result.
+
+The cadence tests in `sdk/python/tests/test_programs.py` and `sdk/python/tests/test_programs_pieces.py` wait for the pass count and the first cost or overhead sample. Completion marks can coincide. Then the cadence needs another cycle to measure the step time. The test for a split resource also waits for the last part before it checks the data.
+
+The slow pass test uses the reported costs from the [GPU Programs](../agents/gpu-programs.md) example. A median of 9 ms against a request of 4 ms reduces the rate. The GPU still runs the program and the test checks each publication.
 
 A suite that needs a GPU must not report success when it finds no device. `tests/support/gpu_skip.h` defines the skip convention shared by the graphics, embedding, live, Blueprint runtime, torch, match, and interpretability GPU suites, including `caliper_gfx_tests`, `caliper_producer_gpu_tests`, `caliper_embed_tests_gpu`, `caliper_torch_tests`, `caliper_live_tests`, and `caliper_live_views_tests`.
 

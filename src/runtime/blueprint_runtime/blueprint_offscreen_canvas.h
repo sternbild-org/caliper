@@ -34,6 +34,8 @@ public:
     int width() const { return w_; }
     int height() const { return h_; }
     const char* renderer_name() const;
+    // A hosted core borrows the canvas renderer until the core closes.
+    HostRenderer* renderer() const { return renderer_.get(); }
     // The renderer's device and command queue (id<MTLDevice> and id<MTLCommandQueue> on Metal), for
     // a test that makes its own backend of the graphics layer; null when it has none.
     void* native_device() const;
