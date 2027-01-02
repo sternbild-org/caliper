@@ -18,7 +18,7 @@ Select the source in CMake. The desktop targets use `_desktop_platform` in the r
 
 ## Shared Actions
 
-Use one description for an action and its key. For example, `src/app/platform/desktop_menu_items.h` supplies the menu order, titles and keys. The AppKit adapter and the shortcut captions read that description. The adapter delivers an action to the existing handler. A change to app state follows the [command path](system-architecture.md#command-path).
+Use one description for an action and its key. For example, `src/app/platform/desktop_menu_items.h` supplies the menu order, titles and keys. The AppKit adapter and the shortcut captions on macOS and Linux read that description. The adapter delivers an action to the existing handler. A change to app state follows the [command path](system-architecture.md#command-path).
 
 ## Checks
 

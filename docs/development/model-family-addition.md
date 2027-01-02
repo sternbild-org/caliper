@@ -22,7 +22,7 @@ For a transcoder, `DictionaryView.decoder_vectors()` requests the selected rows 
 
 Follow these steps to add a model family or dictionary adapter:
 
-1. Add the load path to `load_backend()` in `sdk/python/caliper/interp/_backend.py`. For a local model, check how `_infer_official_tl_name()` identifies the architecture. Check the active `MemoryGuard` after each load stage.
+1. Add the load path to `load_backend()` in `sdk/python/caliper/interp/_backend.py`. For a local model, check how `_infer_official_tl_name()` identifies the architecture. After each load stage, call `_release_buffers()` and check the active `MemoryGuard`.
 2. Add the dictionary to `DictionaryView` in `sdk/python/caliper/interp/_features.py`. Supply `metadata`, `encode()`, `encoder_matrix()` and `decoder_vectors()`. Select the input hook in `Backend.activations()` in `sdk/python/caliper/interp/_backend.py` and `_encode_batch_layers()` in `sdk/python/caliper/interp/_index_build.py`.
 3. Add each new semantic probe to `[probes]` in `registry/commands.toml`. Run `python3 tools/registry/registry.py --write commands` to generate the constants in `sdk/python/caliper/_probes_gen.py`. Map each constant to its hook in `_TL_HOOKS` in `sdk/python/caliper/_ablate.py`. For feature interventions, update `Backend.intervene_logits()` in `sdk/python/caliper/interp/_backend.py` and the live hooks in `sdk/python/caliper/interp/_features.py`.
 4. Add an offline CPU fixture beside `make_tiny_backend()` and `make_tiny_sae_backend()` in `sdk/python/caliper/interp/_backend.py`.
@@ -38,7 +38,7 @@ The backend uses the same guard after it loads the model and after it loads the 
 `MemoryGuard` in `_memory.py` uses the explicit `memory_limit_gb` value or the budget from `caliper._machine_budget`.
 [Interpretability Memory Budgets](platform-and-memory.md#interpretability-memory-budgets) gives the limits for each device.
 
-`autorelease_scope()` in `sdk/python/caliper/_autorelease_mac.py` supplies an autorelease pool for MPS work. The attribution pass uses `buffer_batch_pool_scope()` in `sdk/python/caliper/interp/_memory.py`. The function `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` calls `gc.collect()`. If the buffer backend is available, the function can also synchronize it and clear its cache. This step applies when the caller omits the device or the device has a working set.
+`autorelease_scope()` in `sdk/python/caliper/_autorelease_mac.py` supplies an autorelease pool for MPS work. Run each new forward pass, sweep batch and decoder lookup inside it. The attribution pass uses `buffer_batch_pool_scope()` in `sdk/python/caliper/interp/_memory.py`. The function `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` calls `gc.collect()`. If MPS is available, the function also synchronizes it and clears its cache. It omits this step if the caller names a different device.
 
 ## Probe Discovery and Interventions
 
@@ -60,11 +60,11 @@ The backend uses the same guard after it loads the model and after it loads the 
 - `tokens.bin`: flat `<u4` corpus token ID stream.
 - `documents.bin`: fixed records with 128-byte UTF-8 document IDs, token start offsets, lengths, and truncation flags.
 
-`tools/interp/build_index.py` builds or queries `FeatureIndex` folders up to the token limit `MAX_TOKENS`. Input sources accept `--text-jsonl`, `--local-dataset-manifest`, or FineWeb streams (`tools/interp/text_stream.py`). The command checks `StopControl` in `sdk/python/caliper/interp/_memory.py`. The writer in `sdk/python/caliper/interp/_index_build.py` refuses an existing `index` folder. It writes to `index.tmp` and renames that folder to `index` after a successful build.
+`tools/interp/build_index.py` builds or queries `FeatureIndex` folders up to the token limit `MAX_TOKENS`. The input comes from `--text-jsonl`, from `--local-dataset-manifest` or, by default, from a FineWeb stream (`tools/interp/text_stream.py`). The command checks `StopControl` in `sdk/python/caliper/interp/_memory.py`. The writer in `sdk/python/caliper/interp/_index_build.py` refuses an existing `index` folder. It writes to `index.tmp` and renames that folder to `index` after a successful build.
 
 Without a disk index, `LiveFeatureIndex.labels()` scores the tokens that each feature promotes. The method `examples()` calls `Backend.top_examples()` if the cache lacks the result or the prompt history changes. The method `show()` returns promoted tokens and the most frequent tokens in the examples.
 
-An online query requires `allow_online=True`, a `neuronpedia_id` and `CALIPER_AGENT_OFFLINE != "1"`. If the query fails or supplies no examples, `top_examples()` uses the local scan. The scan searches `recent_prompts` and `DEFAULT_CORPUS` for in windows of tokens.
+An online query requires `allow_online=True`, a `neuronpedia_id` and `CALIPER_AGENT_OFFLINE != "1"`. If the query fails or supplies no examples, `top_examples()` uses the local scan. The scan searches `recent_prompts` and `DEFAULT_CORPUS`, and returns a window of tokens around each example.
 
 ## Attribution Graphs and Patching
 
@@ -94,4 +94,4 @@ Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/cal
 The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
 At each step boundary, `HostedService` calls `update_output()` in `sdk/python/caliper/interp/_hosted.py`. A new run requests an initial trace unless it restores a checkpoint. Later requests depend on the prompt, interventions and the `retrace` control.
 
-Run the [offline suite](testing.md#interpretability-suites) with the native modules and sidecar. The cases in `tests/commands/interp/test_native_capability.py` check capability negotiation. The cases in `tests/commands/interp/test_command_sidecar.py` exercise the command host and Caliper MCP.
+Run the [offline suite](testing.md#interpretability-suites) with the native modules and sidecar. The cases in `tests/commands/interp/test_native_capability.py` check capability negotiation. The case in `tests/commands/interp/test_command_sidecar.py` exercises the command host and Caliper MCP. Set `CALIPER_INTERPRET_HOST` and `CALIPER_MCP_EXE` to the built programs, because the case does not run without them.

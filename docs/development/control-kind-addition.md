@@ -12,7 +12,7 @@ In `src/runtime/blueprint_runtime/blueprint_controls.cpp` and `src/runtime/bluep
 - `button` lowers to `control_button@1`.
 - `transport` lowers to `control_transport@2`.
 
-Declare `[ui]` in `piece.toml` and add the widget to `ui.luau`. [Custom Visuals in UI Pieces](panel-kind-addition.md#custom-visuals-in-ui-pieces) gives the steps to connect the program to the panel. See [UI Pieces](piece-interfaces.md#layout-and-widgets) for the widgets in `src/runtime/interface_engine/ui_widgets_library.cpp`.
+For a new interactive control, write a piece and do not extend `blueprint::ControlKind`. Declare `[ui]` in its `piece.toml` and draw the control in `ui.luau`. [Custom Visuals in UI Pieces](panel-kind-addition.md#custom-visuals-in-ui-pieces) gives the steps to connect the program to the panel. See [UI Pieces](piece-interfaces.md#layout-and-widgets) for the widgets in `src/runtime/interface_engine/ui_widgets_library.cpp`.
 
 ## Track 2 Live Wire Controls
 

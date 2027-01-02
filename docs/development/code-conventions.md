@@ -346,7 +346,7 @@ A commit holds one logical change, and its code, tests and documentation go in t
 - **Small commits.** Stage files by explicit path, read `git diff --cached`, and commit small and often. No build output, virtual environment or changed submodule pointer enters a commit, unless the pointer update is the purpose of the commit.
 - **Messages.** The subject line says what changed, in plain words. Start it with the area when that helps, as in `Site: ...`, `CI: ...` or `Docs: ...`. The body says why, and what a reviewer cannot see in the diff.
 - **Agent identity.** An AI agent commits under an agent identity with an `@agents.invalid` address, never under the identity of a person.
-  The `identity` job reads the `dependabot` row of `registry/names.toml` at the event base. It accepts that exact pair for the author or committer.
+  The `dependabot` row of `registry/names.toml` holds the two parts of the address that Dependabot uses. The `identity` job reads this row at the event base and accepts that exact address for the author or committer.
 - **Diff scan.** Before a push, scan the diff for personal names, email addresses, local paths, clinical data and content of other products.
 - **Pull request scope.** A pull request holds one coherent change with its tests and docs. It stays a draft until it is a candidate for merge.
 - **Clean merge.** Before a pull request enters the queue, it merges cleanly with the current `main`, as `git merge-tree --write-tree origin/main HEAD` shows.

@@ -4,13 +4,13 @@ Data enters Caliper through five paths: Python loaders, native C++ readers, cata
 
 ## Workspace Python Loaders
 
-Create `loaders/<id>.loader.toml` in the workspace for a Python loader. In `[input]`, set `reader = "python"` and set `path` to match one file. In `[reader]`, set `script` to the path of a Python file in the workspace. The path cannot contain `..`, and symbolic links must resolve inside the workspace.
+Create `loaders/<id>.loader.toml` in the workspace for a Python loader. Set `caliper_loader = 0`, and add a `[loader]` table with the same `id` as the file name. In `[input]`, set `reader = "python"` and set `path` to match one file. In `[reader]`, set `script` to the path of a Python file in the workspace. The path cannot contain `..`, and symbolic links must resolve inside the workspace.
 
-Add at least one `[[output]]` entry. Set either `tensor` or `table` in each entry. Use a name or `"*"` for all outputs of that kind. See the checks in `src/core/loaders/loader.cpp`.
+Add at least one `[[output]]` entry with a `name`. Set either `tensor` or `table` in each entry. Give the name of one output of the script, or use `"*"` to select all outputs of that kind. See the checks in `src/core/loaders/loader.cpp`.
 
 The user script defines `def load(path, out):` with no Caliper import. Inside `load()`, the script calls `out.tensor(name, array)`, `out.table(name, rows)`, `out.warn(text)`, or `out.torch_weights(file)`. `out.torch_weights()` calls `torch.load(file, map_location="cpu", weights_only=True)`, flattens nested dicts into tensor IDs, and converts `bf16` to `f32`. Each tensor receives the catalog `warnings` entry `"loaded weights-only from a pickle file"`.
 
-The build embeds `sdk/python/caliper/loader_host.py`. On POSIX systems, `src/core/loaders/python_loader.cpp` starts the loader with `python -I` through `acp::run_process`. The child receives a restricted environment. Check the options for the child process in `src/core/loaders/python_loader.cpp`.
+The build embeds `sdk/python/caliper/loader_host.py`. On POSIX systems, `src/core/loaders/python_loader.cpp` starts the loader with `python -I` through `acp::run_process`. The child receives a restricted environment. The run stops after 120 seconds, unless `timeout_s` in `[reader]` sets a different limit of at most 3,600 seconds. Check the options for the child process in `src/core/loaders/python_loader.cpp`.
 
 `read_python_manifest()` in `src/core/loaders/python_loader.cpp` checks `manifest.json` as untrusted input. It checks the size of each file and the total size. It rejects symbolic links and files with multiple links. `StoreWriter::run()` in `src/core/loaders/store.cpp` moves the files into `loader-outputs/<id>/run-<n>/`, runs `check_not_pickle()`, and ingests `.npy`, Parquet, or typed-CSV outputs. A fresh run requires `RunOptions::allow_python`. A rebuild checks the saved output again without a new script run.
 
@@ -36,7 +36,7 @@ Runtime catalog entries follow a closed 14-key JSON schema in `src/core/catalog/
 
 A provider implements `list()`, `describe()`, `sample()` and `revision()` from `CatalogProvider` in `src/core/catalog/catalog.h`. If the app serves the data to blueprints, also implement `CatalogDataSource` from `src/core/session/resolve.h`.
 
-`Catalog` in `src/core/catalog/catalog.cpp` validates the entries. It resolves duplicate IDs by priority and then by registration order. See `src/core/catalog/tensor_sample.cpp` for the statistics and slice limits of `sample_tensor()`.
+`Catalog` in `src/core/catalog/catalog.cpp` validates the entries. It resolves duplicate IDs by priority and then by registration order. See `src/core/catalog/catalog.h` for the statistics and slice limits of `sample_tensor()`.
 
 Three host providers live in `src/runtime/catalog_providers/` and register through `register_catalog_providers()` in `src/runtime/catalog_providers/catalog_providers.cpp`:
 
@@ -53,7 +53,7 @@ For a new `CatalogKind`, update `src/core/catalog/catalog_entry.h`, `src/core/ca
 
 ## Live Transport and Telemetry Feeds
 
-For a live transport, implement `caliper_live::Source` from `src/compute/live/live_source.h`. Supply `label()`, `script()`, `start_unix_ms()`, `producer_pid()`, `producer_alive()`, `producer_dropped()` and `sync()`. Implement `take()`, `release_prev()`, `unclaim()`, `drew()` and `heartbeat()` for snapshots. If no new snapshot exists, `take()` must return `false` promptly and keep both claims.
+For a live transport, implement `caliper_live::Source` from `src/compute/live/live_source.h`. Supply `label()`, `script()`, `start_unix_ms()`, `producer_pid()`, `producer_alive()`, `producer_dropped()` and `sync()`. Implement `take()`, `release_prev()`, `unclaim()`, `drew()` and `heartbeat()` for snapshots. A view has at most two claimed snapshots, the current one and the previous one. If no new snapshot exists, `take()` must return `false` promptly and keep both claims.
 
 See `src/runtime/live/live_net_source.mm` for the optional event, data view and control methods. Connect the source in `src/runtime/live/live_core.cpp` and add it to the applicable source list in `CMakeLists.txt`.
 

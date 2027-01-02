@@ -45,4 +45,4 @@ Set `primitive = "ui"` in `[[panel]]`. Set `panel` in `[[program]]` to the same 
 
 Check the cases in `src/core/blueprint/tests/test_schema.cpp` and `src/core/blueprint/tests/test_codec.cpp`. Run the native cases in `src/runtime/blueprint_runtime/tests/test_blueprint_draw.cpp` and `src/runtime/blueprint_runtime/tests/test_component_kit.cpp`.
 
-The fixture in `tests/interface/draw_parity/dashboard/blueprint.toml` covers only `scene` and `series`. Check that the fixture exercises the changed primitive before you compare images in `web/test/session_page_parity.spec.ts`. Use `web/test/session_ui_parity.spec.ts` for pieces with a `[ui]` section.
+The fixture in `tests/interface/draw_parity/dashboard/blueprint.toml` covers only `scene` and `series`. Check that the fixture exercises the changed primitive before you compare images in `web/test/session_page_parity.spec.ts`. For a piece with a `[ui]` section, add a case to `tests/interface/ui_parity/ui_parity_app.cpp` and run `web/test/session_ui_parity.spec.ts`. That test draws only the pieces of this file.

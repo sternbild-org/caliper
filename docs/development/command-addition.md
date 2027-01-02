@@ -1,6 +1,6 @@
 # Command Addition
 
-The session registers the commands from `registry/commands.toml` and binds their handlers in `src/core/session/session.cpp`. A window action can enter the queue directly.
+The session registers the commands from `registry/commands.toml` and binds their handlers in `src/core/session/session.cpp`. A window action can enter the command queue directly.
 
 ## Minimal Command Workflow
 
@@ -14,7 +14,7 @@ Follow these steps to add a minimal read or session command:
 2. Run `python3 tools/registry/registry.py --write` to update the outputs in [Generated Files and Manual Mirrors](code-conventions.md#generated-files-and-manual-mirrors). This step needs no build.
 3. Declare the handler in `src/core/session/session_internal.h`. Implement it in the applicable source file, such as `src/core/session/session_catalog.cpp` or `src/core/session/session_blueprint.cpp`. Add each new source file to `src/core/session/CMakeLists.txt`.
 4. Bind the command inside `Session::Impl::bind_all()` in `src/core/session/session.cpp`.
-5. Check the flags in `src/core/commands/tests/test_command_table.cpp` and the permissions in `src/core/commands/tests/test_permissions.cpp`. For `agents = false`, update `kAgentExcludedCommands` in `src/core/commands/tests/agent_exposure.h`. If the command takes `instrument`, check `takes_instrument()` in `src/core/commands/command.h`.
+5. Check the flags in `src/core/commands/tests/test_command_table.cpp` and the permissions in `src/core/commands/tests/test_permissions.cpp`. For `agents = false`, update `kAgentExcludedCommands` in `src/core/commands/tests/agent_exposure.h`. If the command takes `instrument`, add its name to `takes_instrument()` in `src/core/commands/command.h`.
 6. Run `python3 tools/registry/registry.py --check` to verify the generated outputs.
 
 ## Transport and Agent Exposure
@@ -40,7 +40,7 @@ Blueprint-edit commands apply pure transforms to a copy of `blueprint::Blueprint
 
 The `run.eval` command and the `feature`, `trace` and `patch` groups use `interpretation_command()` in `src/core/session/intervene_commands.cpp`. The handler checks the size of the prompt and the JSON parameters. It calls `RunControl::interpret_with_binary()` for binary data and `RunControl::interpret()` for other requests.
 
-For a poll, send only `request_id`. The handler sets `output.no_effect = true`. A poll adds no undo step. The registry in `src/core/commands/registry.cpp` can record the poll in the journal if `include_read_only` is set.
+For a poll, send only `request_id`. The handler sets `output.no_effect = true`. A poll adds no undo step. The journal records a `run.eval` poll from a chat agent, Caliper MCP or Caliper API. It records other polls only if `include_read_only` is set. See `record_request()` in `src/core/commands/registry.cpp`.
 
 ## Command Rules and Tool Order
 

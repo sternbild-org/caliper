@@ -11,22 +11,22 @@ At configure time, `src/compute/programs/programs_text.cmake` runs `caliper_prog
 Follow these steps to add a standalone library piece:
 
 1. Create `src/compute/programs/library/pieces/<name>/1/piece.toml`. Match `name` to the folder and set `version = 1`. See `src/compute/programs/library/pieces/arrows/1/piece.toml` for an example.
-2. Declare at least one section in `piece.toml`. Supply `derive.wgsl` for `[derive]`, `draw.wgsl` for `[draw]` and `ui.luau` for `[ui]`. Put shared WGSL functions in `common.wgsl` if necessary. See `src/compute/programs/piece_checks.cpp` for the file checks.
+2. Declare at least one of `[derive]`, `[draw]` and `[ui]` in `piece.toml`. Supply `derive.wgsl` for `[derive]`, `draw.wgsl` for `[draw]` and `ui.luau` for `[ui]`. Put shared WGSL functions in `common.wgsl` if necessary. See `src/compute/programs/piece_checks.cpp` for the file checks.
 3. Build `caliper_programs` from `src/compute/programs/CMakeLists.txt`. The rules in `src/compute/programs/programs_text.cmake` detect new files and changes to files.
 4. Run `python3 tools/package/build_wasm.py` to rebuild WebAssembly views in `sdk/python/caliper/_web/`.
-5. Add a manifest case to `src/compute/programs/tests/test_pieces.cpp`. Run the applicable [piece verification suites](#piece-verification-suites).
+5. Run `caliper_piece_commands_tests`, which checks each piece of the built-in library. If the piece needs a new manifest rule, add a case to `src/compute/programs/tests/test_pieces.cpp`. Run the applicable [piece verification suites](#piece-verification-suites).
 
 `PieceLibrary` in `src/core/session/piece_library.cpp` checks the name and version against the folder. The scene helper `library_piece()` in `src/runtime/draw/library_pieces.cpp` accepts only version 1.
 
 ## Entity Overrides and Scene Routes
 
-For a standalone piece, set `name`, `version`, `hash` and `from = "library"` in the piece pin of `[[program]]`. For a draw program, set `panel` to the ID of a `scene` or `ui` panel. See `src/core/blueprint/validate.cpp` for the checks.
+For a standalone piece, set `name`, `version`, `hash` and `from = "library"` in the piece pin of `[[program]]`. If the piece has `[draw]` or `[ui]`, set `panel` to the ID of a `scene` or `ui` panel. The interface of a piece appears only in a `ui` panel. See `src/core/blueprint/validate.cpp` for the checks.
 
 For an entity override, add a batch builder in `src/runtime/blueprint_runtime/blueprint_entities.cpp`. Use `surface_piece()` as an example. In `apply_entity_scene()`, call `set_piece_batch()` to install the override and to clear it.
 
 Scene-wired pieces carry live batches from Caliper Py over the Caliper Net wire protocol (version 3.2) under capability `scene_pieces`. A new scene-wired piece requires coordinated edits across codecs, packers, inbox assembly, and draw writers:
 
-1. Declare the part in `sdk/c/include/caliper/live_net.h`, `sdk/python/caliper/_wire_frame.py` and `sdk/js/protocol/messages.ts`. Check the section order in `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py` and `sdk/js/protocol/scenes.ts`.
+1. Declare the part in `sdk/c/include/caliper/live_net.h`, `sdk/python/caliper/_wire_frame.py` and `sdk/js/protocol/messages.ts`. Add the section order to `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py` and `sdk/js/protocol/messages.ts`. Add the piece to `scene_piece_fits()` in `src/protocol/net/wire_scene.cpp` and to `SCENE_PIECES` in `sdk/python/caliper/_wire_scenes.py` and `sdk/js/protocol/scenes.ts`.
 2. Add the pin, route rule, and host array packer in `sdk/python/caliper/_scene_pieces.py` (`PINS`, `route()`, `pack()`). Add a public method for a new part to `sdk/python/caliper/_scene.py`.
 3. Add resource assembly and array unpack helpers in `src/runtime/live/scene_piece_form.cpp` (`ScenePieceInbox`, `scene_piece_arrays()`).
 4. Add the resource writer in `src/runtime/draw/scene_pieces.cpp` to fill piece buffers with resolved colormaps and transforms.
@@ -105,7 +105,7 @@ The step history has a separate memory budget. Its floor equals that fixed limit
 
 ## Piece Verification Suites
 
-Run `builder_programs` for manifest checks. The draw tests in `caliper_gfx_draw_tests` use a recording backend. See `src/runtime/draw/tests/test_draw_runtime.cpp`. On a Mac, run `caliper_gfx_tests` for the Metal cases in `tests/interface/gfx/platform/gfx_pieces_mac.cpp`.
+Run `caliper_piece_commands_tests` to check the built-in pieces, and `builder_programs` to check the manifest rules. The draw tests in `caliper_gfx_draw_tests` use a recording backend. See `src/runtime/draw/tests/test_draw_runtime.cpp`. On a Mac, run `caliper_gfx_tests` for the Metal cases in `tests/interface/gfx/platform/gfx_pieces_mac.cpp`.
 
 Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Build the module with `python3 tools/package/build_wasm.py --tests`. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
 
