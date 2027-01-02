@@ -639,10 +639,10 @@ class PanelCreateArgsOptionsViewCamera(TypedDict):
 
 class PanelCreateArgsOptionsViewsItem(TypedDict):
     name: str
-    target: NotRequired[list[float]]
-    distance: NotRequired[float]
-    azimuth: NotRequired[float]
-    elevation: NotRequired[float]
+    target: list[float]
+    distance: float
+    azimuth: float
+    elevation: float
 
 
 class PanelCreateArgsOptionsSelect(TypedDict):

@@ -6330,11 +6330,16 @@
                     }
                   },
                   "required": [
-                    "name"
+                    "name",
+                    "target",
+                    "distance",
+                    "azimuth",
+                    "elevation"
                   ],
                   "type": "object"
                 },
                 "maxItems": 16,
+                "minItems": 1,
                 "type": "array"
               },
               "x_label": {
@@ -8102,11 +8107,16 @@
                             }
                           },
                           "required": [
-                            "name"
+                            "name",
+                            "target",
+                            "distance",
+                            "azimuth",
+                            "elevation"
                           ],
                           "type": "object"
                         },
                         "maxItems": 16,
+                        "minItems": 1,
                         "type": "array"
                       },
                       {
@@ -9279,11 +9289,16 @@
                         }
                       },
                       "required": [
-                        "name"
+                        "name",
+                        "target",
+                        "distance",
+                        "azimuth",
+                        "elevation"
                       ],
                       "type": "object"
                     },
                     "maxItems": 16,
+                    "minItems": 1,
                     "type": "array"
                   },
                   "x_label": {
