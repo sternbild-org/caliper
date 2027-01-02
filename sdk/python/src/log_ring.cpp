@@ -1,6 +1,8 @@
 // The embed log callback and the render thread write to the same ring.
 #include "log_ring.h"
 
+#include "runtime/instrument_host/log_level.h"
+
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -14,8 +16,7 @@ void LogRing::receive(void* data, int level, const char* msg) {
 }
 
 void LogRing::push(int level, const char* msg) {
-    static const char* kTag[] = {"debug", "info", "warn", "error"};
-    std::string s = std::string(kTag[(level >= 0 && level <= 3) ? level : 1]) + ": " +
+    std::string s = std::string(caliper_host::log_label(static_cast<uint32_t>(level)).name) + ": " +
                     (msg ? msg : "");
     if (echo_) std::fprintf(stderr, "[caliper] %s\n", s.c_str());
     std::lock_guard<std::mutex> lk(mu_);
