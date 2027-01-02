@@ -236,6 +236,7 @@
     "caliper_embed_tests_gpu": [],
     "caliper_embed_version_example": [],
     "caliper_export_tests": [],
+    "caliper_feed_exit_tests": [],
     "caliper_finished_stock_acceptance": [
       "acceptance"
     ],

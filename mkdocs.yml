@@ -51,11 +51,12 @@ watch:
   - web/wasm/emscripten-version.txt
 plugins:
   - search
-  # Generates reference/packages-and-dependencies.md and examples docs during the build.
+  # Generate the package reference, examples and OpenAPI document during the build.
   - gen-files:
       scripts:
         - docs-theme/gen_packages_reference.py
         - docs-theme/gen_examples.py
+        - docs-theme/gen_openapi.py
   - awesome-nav
   - sternbild:
       repo_url: https://github.com/sternbild-org/caliper

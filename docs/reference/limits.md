@@ -547,7 +547,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 |---|---|---|---|---|
 | `hub_series_retained_ring` | `1048576` | None | Per-series circular history target inside the hub before retained memory eviction. | HubOptions keeps up to 1,048,576 values per series view as documented in docs/python/stream-links.md. |
 | `session_event_ring` | `1024` | None | Event ring slot count for recent session notifications read by events.wait. | EventRing drops the oldest entries past 1,024 events and reports the dropped count in lost. |
-| `telemetry_feed_ring` | `4096` | None | Circular telemetry sample count per channel in the macOS and Windows providers. | Holds 4,096 samples per channel, covering more than 6 minutes at the 10 Hz sample rate. |
+| `telemetry_feed_ring` | `4096` | None | Circular telemetry sample count per channel in each system provider. | Holds 4,096 samples per channel, covering more than 6 minutes at the 10 Hz sample rate. |
 | `side_chat_items_ring` | `4000` | None | Conversation item ring count kept in UI state by the side chat pane. | Drops the oldest chat items past 4,000 entries to keep ImGui list traversal fast. |
 | `landing_activity_log_ring` | `500` | None | Event count that the Event Log of the Caliper App start screen keeps in memory. | Keeps the newest 500 events for the status bar and the Event Log window of the start screen. |
 | `metal_stats_run_ring` | `1048576` | None | Diagnostic GPU timing sample count per metric series when CALIPER_METAL_STATS is active. | Holds 1,048,576 frame samples (about 4.8 hours at 60 Hz) for renderer percentile summary. |
@@ -581,7 +581,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `gfx_uniform_align_bytes` | `256` | None | Byte alignment required for GPU uniform offsets, storage offsets, and texture copy rows. | Matches the WebGPU 256-byte uniform, storage, and copy-row alignment requirement. |
 | `metal_precompiled_cache_max` | `8` | None | Maximum precompiled Metal shader libraries cached in memory. | 8-entry LRU cache bound in src/compute/gfx/metal_backend.mm. |
 | `vulkan_swapchain_min_images` | `3` | None | Minimum Vulkan swapchain image count requested for triple-buffered presentation. | Triple-buffering count of 3 images in src/runtime/renderer/platform/vulkan_renderer_win.cpp. |
-| `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | 10 Hz (100 ms) sampling cadence in feed_provider_mac.mm and feed_provider_win.cpp. |
+| `telemetry_feed_period_ms` | `100` | None | Sampling interval in milliseconds for OS CPU, memory, and GPU telemetry feeds. | The caliper.feed.v1 service specifies a nominal rate of 10 Hz (100 ms) on each platform. |
 | `alive_freshness_intervals` | `20` | None | Maximum number of recent step intervals that Caliper App uses to estimate how often a view updates. | VictoriaMetrics, `app/vmselect/promql/rollup.go`, `getScrapeInterval`, uses the last 20 intervals for its estimate. |
 | `operator_surface_default_cells` | `32768` | None | Default output cell count for the built-in surface operator kernel. | 32,768-cell default in src/compute/programs/operator_kernels.h. |
 | `operator_path_default_points` | `65536` | None | Default output point count for the built-in path operator kernel. | 65,536-point default in src/compute/programs/operator_kernels.h. |

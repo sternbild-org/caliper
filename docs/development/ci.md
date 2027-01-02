@@ -427,6 +427,8 @@ Thus the Mermaid parser works offline.
 - `python tools/docs/check_api_reference.py` checks that each public symbol has a reference page.
 - `python tools/docs/check_doc_references.py` checks the pages in `docs/` and the files `AGENTS.md`, `CONTRIBUTING.md` and `README.md`. It reports broken links and anchors, stale paths, unknown commands, unknown Caliper CLI subcommands and unknown Python symbols. It also checks each `tools/` path in an inline command.
 - `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py` and `test_check_test_design.py`, because both files need the linters.
+- `tests/commands/tools/test_registry_openapi.py` compares the POST operations with the command table. It uses `openapi-spec-validator` for OpenAPI 3.1 and `jsonschema` for the schema keywords of draft 2020-12.
+- `python -m tools.registry.registry_openapi --check` compares the OpenAPI document in the built site with the command table. Each docs build runs it, and the build fails when the two differ.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
 The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Playwright. The CTest summary rejects missing results, zero doctest cases and a set of results with no executed test. It also fails when a CTest pass prints a suite skip marker. The acceptance action reports each permitted hardware skip separately.

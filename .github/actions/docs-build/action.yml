@@ -13,3 +13,6 @@ runs:
     - shell: bash
       # A missing snippet or broken link makes the published reference incomplete.
       run: mkdocs build --strict
+    - shell: bash
+      # The published OpenAPI document must equal the command table.
+      run: python -m tools.registry.registry_openapi --check build/wiki-site/reference/caliper-api.openapi.json
