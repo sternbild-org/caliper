@@ -156,6 +156,12 @@ A program is either a one-pass program or an instance of a piece. An instance ho
 
 The top-level array `piece` holds inline pieces. Each one has the keys of a `piece.toml` manifest. Its `files` table can hold WGSL under `common`, `derive` and `draw` and Luau under `ui`. Two inline pieces may not share a name and a version. The validator checks each inline piece on its own, and a program that pins an inline piece draws only when the piece is whole. A pin that names a piece that its source lacks, or a hash that differs, does not make the blueprint invalid. The blueprint opens, and the state of the program is `refused` with `piece.missing` or `piece.hash_mismatch`. [Pieces](../agents/pieces.md) describes the manifest, the halves, the hash and the commands.
 
+### Stock Panel Inputs
+
+The function `stock_panel_input` in `blueprint_runtime.cpp` declares the properties and source slots for these scripts. A script can also run without a blueprint. An unnamed series then uses `x` in the tooltip. The session uses `step` for an unbound sample index. A points host can supply depth bounds, but the script uses the source for depth. The table host limits the columns to the capacity of `panel_table` to keep row and header indices equal.
+
+The function `apply_panel_selection` reads the commands from `panel_series` and `panel_points`. Each command gives a range or a rectangle in plot coordinates, or clears the selection of the current panel.
+
 ## Old Stage Tables
 
 Library pieces replace the old `stage` array. A blueprint with a `[[stage]]` table opens without that stage. The report gives one `blueprint.stage_replaced` warning per table at `stage[<index>]`. Each message identifies the stage's kind, entity, and panel, and explains the replacement piece. The next save omits the stage and its review hash. Review hashes for programs stay in the blueprint.
