@@ -106,6 +106,22 @@ def test_linux_available_memory_uses_memavailable_and_ancestor_room(monkeypatch)
     assert budget._linux_available_memory_bytes() == 0
 
 
+def test_only_the_unified_cgroup_limits_memory(monkeypatch):
+    from caliper._platform import system_linux as linux
+
+    def read(path, **_kwargs):
+        if path == Path(linux.MEMBERSHIP):
+            return "0:cpu:/wrong\n0::/job\n"
+        if path == Path(linux.GROUP_ROOT) / "job" / linux.GROUP_LIMIT:
+            return "256"
+        return "max"
+
+    monkeypatch.setattr(Path, "read_text", read)
+    assert linux._linux_cgroup_memory_max() == 256
+    assert linux._parse_linux_mem_available("MemAvailable:1 kB") is None
+    assert linux._parse_linux_mem_available(f"MemAvailable: {1 << 54} kB") is None
+
+
 def test_zero_leaf_cgroup_cap_leaves_no_shared_room(monkeypatch):
     data = {
         "/proc/meminfo": "MemAvailable: 20 kB\n",
@@ -215,6 +231,8 @@ def test_parse_cgroup_memory_max_and_linux_ram_cap(monkeypatch):
     assert budget.parse_cgroup_memory_max("0\n") == 0
     assert budget.parse_cgroup_memory_max("-1\n") is None
     assert budget.parse_cgroup_memory_max("garbage") is None
+    assert budget.parse_cgroup_memory_max(str((1 << 64) - 1)) == (1 << 64) - 1
+    assert budget.parse_cgroup_memory_max(str(1 << 64)) is None
 
     monkeypatch.setattr(
         budget.os,

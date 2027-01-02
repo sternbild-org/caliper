@@ -1,5 +1,6 @@
 #include "core/platform/feed_provider.h"
 #include "core/platform/system_feed.h"
+#include "protocol/base/machine_budget.h"
 
 #import <Foundation/Foundation.h>
 #import <IOKit/IOKitLib.h>
@@ -343,7 +344,7 @@ void feed_provider_start(FeedStore& store, FeedReadResult on_read) {
         vm_size_t page = 0;
         host_page_size(mach_host_self(), &page);
         uint64_t memsize = 0; size_t sz = sizeof(memsize);
-        if (sysctlbyname("hw.memsize", &memsize, &sz, nullptr, 0) == 0 && page)
+        if (sysctlbyname(machine_budget_detail::kMacRam, &memsize, &sz, nullptr, 0) == 0 && page)
             g_prov.total_pages = memsize / page;
         float tmp;
         g_prov.has_mem = (g_prov.total_pages != 0) && sample_mem(&tmp);
