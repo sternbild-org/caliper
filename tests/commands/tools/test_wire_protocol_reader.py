@@ -16,6 +16,27 @@ class WireProtocolReader(unittest.TestCase):
         self.header = self.root / "sdk/c/include/caliper/live_net.h"
         self.header.parent.mkdir(parents=True)
 
+    def test_message_fields_keep_declaration_order_and_distinguish_null_from_omission(self):
+        folder = self.root / "registry"
+        folder.mkdir()
+        for source in ("events", "versions", "codes", "limits"):
+            (folder / f"{source}.toml").touch()
+        (folder / "messages.toml").write_text("""
+[defs]
+entry = '''
+{"type":"object","required":["id","note"],"properties":{
+  "z":{},"id":{"type":"integer"},"note":{"anyOf":[{"type":"string"},{"type":"null"}]}
+}}'''
+[messages]
+list = '''
+{"type":"object","properties":{"entries":{"anyOf":[
+  {"type":"array","items":{"$ref":"#/$defs/entry"}},{"type":"null"}
+]}}}'''
+""", encoding="utf-8")
+        table = wire_protocol.read("fields list.entries[]", self.root)
+        self.assertEqual(table.rows, [("z", "any, optional"), ("id", "integer"), ("note", "string or null")])
+        self.assertEqual(wire_protocol.read("fields list", self.root).rows, [("entries", "array or null, optional")])
+
     def test_message_ids_follow_the_extension_macros(self):
         self.header.write_text("""
 typedef enum { CALIPER_NET_MSG_BASE = 3 } Message;

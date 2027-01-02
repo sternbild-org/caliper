@@ -72,15 +72,21 @@ The sender closes the WebSocket right after BYE.
 | `sessions` | array of objects | Every session the server holds. From a producer to a hub, its own session |
 <!-- END checked messages keys Sessions -->
 
-Each session object has the identity keys `id`, `script`, `pid` and `start_unix_ms`, and these keys:
+Each session entry includes the identity of the producer. The Type column gives the JSON type in `registry/messages.toml`. The schema leaves the type of `capabilities` open. The [capability rules](#capability-change) apply to updates from a producer.
 
-<!-- by hand: No common schema declares the fields of a session entry or its capabilities. -->
+<!-- BEGIN checked wire_protocol fields sessions.sessions[] -->
 | Key | Type | Meaning |
 |---|---|---|
-| `state` | string | The state of the producer connection, as the table below describes |
-| `end` | string, optional | With `session_ends`, the BYE reason or `lost` after a disconnect without BYE. Absent while the producer remains connected. |
-| `views` | integer | The number of views the session has |
-| `capabilities` | array of strings, optional | The capabilities of the producer |
+| `id` | string | The ID that identifies this session on the server. |
+| `script` | string | The name of the script. |
+| `pid` | integer | The process ID of the producer. |
+| `start_unix_ms` | integer | The time when the process started to stream, in milliseconds from the Unix epoch. |
+| `state` | string | The state of the producer connection. The next table gives the values. |
+| `end` | string, optional | With `session_ends`, the BYE reason or `lost` after a disconnect without BYE. The key is absent while the producer stays connected. |
+| `views` | integer | The number of views in the session. |
+| `capabilities` | any, optional | An array of strings that names the capabilities of the producer. |
+| `recording` | object or null, optional | Since [3.2](wire-protocol-3-2.md#recording-messages). The recording ID and the flags `seekable` and `complete`. |
+<!-- END checked wire_protocol fields sessions.sessions[] -->
 
 <!-- BEGIN checked messages connections -->
 | State | Meaning |

@@ -156,21 +156,21 @@ With `text_params`, the parameter type can also be `text`. The [parameter rules]
 
 ## `control`
 
-The `interpretation` capability adds the `interpret` operation to the table below. Its `interpretation` object contains `version` (1), `method` and `params`.
+The Type column gives the JSON types in `registry/messages.toml`. An operation can require a key that the message schema marks as optional. CONTROL has no section in 3.1. In 3.2, C++ and Caliper Py also accept the binary `input` section for [`run.eval`](wire-protocol-3-2.md#control-extensions).
 
-CONTROL has no section.
-
-<!-- by hand: No schema declares which CONTROL fields each op requires. -->
+<!-- BEGIN checked wire_protocol fields control -->
 | Key | Type | Meaning |
 |---|---|---|
-| `request_id` | integer (uint32) | Chosen by the viewer, echoed by CONTROL_REPLY |
-| `op` | string | `pause`, `resume`, `step`, `set`, `run`, `intervene` or `interpret` |
-| `name` | string | `set`: the name of the parameter. `run`: the name of the action. Matched exactly, byte for byte |
-| `value` | number, boolean or string | `set` only: the new value |
-| `count` | integer (uint32), optional | `step` only: how many steps the loop runs before it pauses, at least 1. Default 1 |
-| `intervene` | object | `intervene` only, under the capability `interventions`: exactly one of `{"set": {point, op, from_step, until_step}}`, `{"clear": point}` and `{"clear_all": true}`, as [Interventions](#interventions) describes |
+| `request_id` | integer | The viewer chooses an unsigned 32-bit integer. CONTROL_REPLY returns it. |
+| `op` | string | The operation is `pause`, `resume`, `step`, `set`, `run`, `intervene` or `interpret`. |
+| `name` | string or null, optional | The `set` operation requires the parameter name. The `run` operation requires the action name. The name must match byte for byte. |
+| `value` | number or boolean or string or null, optional | The `set` operation requires a finite number, a boolean or a string. It does not accept null. |
+| `count` | integer or null, optional | For `step`, a positive unsigned 32-bit integer gives the number of steps before the next pause. The default is 1. |
+| `intervene` | object, optional | Since 3.2. The `intervene` operation requires the `interventions` capability and exactly one of `set`, `clear` or `clear_all`. See [Interventions](#interventions). |
+| `interpretation` | object, optional | Since [3.2](wire-protocol-3-2.md#control-extensions). The `interpret` operation requires the `interpretation` capability and an object with `version` (1), `method` and `params`. |
+<!-- END checked wire_protocol fields control -->
 
-A receiver ignores the keys that do not belong to the op. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
+The receiver checks a non-null `name` for each operation. Only `interpret` accepts the `interpretation` key. The key `args` is reserved for typed action arguments. A viewer sends it only to a producer that announced a capability for it, and 3.1 defines none. A viewer sends CONTROL only as [Control Permissions](#control-permissions) allows. It sends at most 30 `set` requests per second for one parameter, for example while a person drags a slider, and it ends with the value where the drag stops.
 
 A producer or a hub answers a CONTROL from a peer that did not announce `controls` in its HELLO with an ERROR `bad_request`. The ERROR names the request in `in_reply_to` and `request_id`, and the connection stays open.
 

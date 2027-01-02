@@ -20,17 +20,21 @@ VIEWS has no section.
 | `timelines` | array of objects, optional | The timelines of the session. [Since 3.2](wire-protocol-3-2.md#timelines-and-stamps). |
 <!-- END checked messages keys Views -->
 
-The producer sends the full list again whenever it changes. A change is a view added or removed, or a source that changes its dims. A newer list replaces an unsent older one. Each view object has these keys:
+The producer sends the full list again whenever it changes. A change is a view added or removed, or a source that changes its dims. A newer list replaces an unsent older one. Each view object has the keys below.
 
-<!-- by hand: No schema declares the keys and types of a view entry. -->
+<!-- BEGIN checked wire_protocol fields views.views[] -->
 | Key | Type | Meaning |
 |---|---|---|
-| `id` | integer | Never reused within the session. A view re-created with the same name gets a new id |
-| `name` | string | 1 to 63 bytes, unique in the session |
-| `kind` | integer | The [view kind](#view-kinds) on the wire |
-| `sources` | array of objects | What the data views of the view can draw from, as [View Sources](data-view-messages.md#view-sources) describes. Empty for a series |
-| `default` | object, optional | The default data view of the view. Absent means `{}` |
-| `items` | string, optional | 3.1, series only: the [item space](linked-selection-messages.md#item-spaces) that the absolute index numbers of the series |
+| `id` | integer | The producer never reuses an unsigned view ID in the same session. If the producer creates the view again with the same name, it assigns a new ID. |
+| `name` | string | A name of 1 to 63 bytes, unique in the session. |
+| `kind` | integer | The [view kind](#view-kinds) on the wire. |
+| `sources` | array | The [source objects](data-view-messages.md#view-sources) for this view. A series has no sources. |
+| `default` | object or null, optional | The default data view. If the key is absent, the default is `{}`. |
+| `items` | string or null, optional | Since 3.1. The [item space](linked-selection-messages.md#item-spaces) that the absolute index of a series addresses. |
+| `sample_rate` | integer or null, optional | Since [3.2](wire-protocol-3-2.md#audio-views-metadata). Audio requires the sample rate in hertz. |
+| `recorded` | array or null, optional | Since [3.2](wire-protocol-3-2.md#recording-messages). A list of at most 64 resolved data views. |
+| `scene` | any, optional | Since [3.2](wire-protocol-3-2.md#scene-kind). The schema leaves the type open. A scene uses an object for the initial view. |
+<!-- END checked wire_protocol fields views.views[] -->
 
 When a view disappears from the list or its id changes, the producer ends the subscriptions that named it. A viewer subscribes again if it still wants the view.
 
