@@ -240,6 +240,8 @@ A clear removes the parts it names from its entity, or its subtree, and leaves s
 
 A scene has one class table. The table of a message replaces it whole, and an empty list empties it. A static table and a table without `static` replace each other.
 
+The point and box pieces give a class ID outside 0 to 65,535 the color `flat_point` from `tools/colors/shared_colors.json`. The color tests compare the packed RGBA value of both pieces with this entry.
+
 ## Scene State for a New Subscription
 
 When a subscription to a scene opens, the producer first sends the scene's state. Each message has `state` true. The producer sends SCENE_CLEAR with `path` `""` and `reset` true. It then sends SCENE_CLASSES if the scene has a class table. Next, the producer sends all entity transforms in SCENE_TRANSFORMS messages. It sends static entity transforms separately from the others.
@@ -755,6 +757,8 @@ PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_op
 RESOURCE examples include buffers, structures, an empty counted buffer and textures. The files `resource_texture_r8`, `resource_texture_r32` and `resource_texture_wide` cover other formats and an 8,192-texel row. The files `resource_narrow_u8` and `resource_narrow_u16` show narrow elements. The frames `resource_split_0` through `resource_split_2` carry one version. The frames `resource_split_orphan`, `resource_split_short` and `resource_split_differs` are valid alone but fail the sequence rules.
 
 Each codec decodes each frame to the values in its `.json` file and encodes it back to the same bytes. The exception is `scene_update_points_future`, which carries an unknown section. The file `v3_2/invalid/expect.json` gives the reason and close code for each malformed frame and the ERROR code for each invalid message. The file `v3_2/scene_budget.json` lists scene batches with the items that the default budget keeps. Caliper Py and Caliper C++ both send these batches in their tests.
+
+The `.json` file of a TEXT frame also lists the lines that `Text.lines` in `sdk/python/caliper/_wire_recordings.py` reads from the byte offsets. The test of Caliper JS compares its own lines with this list. The lines include an empty line, a line break and a multibyte character.
 
 This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four vertices, colored by their values through viridis on the fixed range −4 to 2.
 
