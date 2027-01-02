@@ -42,6 +42,14 @@ Local transports share physical tensor pages with zero copies ([Zero-Copy Tensor
 
 In a browser, each `<caliper-view>` element selects its renderer per view ([Renderer Selection](../web/browser-elements.md#renderer-selection)). In automatic mode, a single supported view from a URL or replay can use WebAssembly when WebGPU supplies an adapter. The element must also find the assets and mount the view. Without a WebAssembly handle, the element uses Canvas 2D for supported views and shows a notice for scenes. Both paths share selection, picking, and hover gestures in source coordinates, so `widget.selection` and `server.events()` never depend on the browser renderer.
 
+## Stop Signals on POSIX
+
+Caliper Py handles SIGTERM if the main thread opens the route and the script keeps the default SIGTERM action. It checks each catchable signal before it installs a handler and before it drains network output. It accepts `SIG_DFL`, `SIG_IGN`, `default_int_handler` and its own handler. A result of `None` from `signal.getsignal` indicates a host handler. A process with its own handler or a running event loop keeps its handlers, wakeup descriptor and loop. In that case, the write rule of the sender still applies if a viewer stops its reads.
+
+When Caliper Py handles SIGTERM, the signal ends the drain and closes the routes. The process exits with status 143, also after a second SIGTERM or during interpreter exit. The call to `caliper.close()` does not return normally. With the Python default handler, SIGINT ends the drain and raises `KeyboardInterrupt`.
+
+For the drain, Caliper Py replaces the wakeup descriptor and passes each signal byte to the previous descriptor, if present. It restores the descriptor even after an error. A signal on another thread during the exchange can send its byte to the other descriptor. Thus the host can lose a byte. Python does not report the previous `warn_on_full_buffer` value, and Caliper Py restores the descriptor with the Python default.
+
 ## Device-Side Reduction
 
 Training tensors can exceed what a viewer needs to draw. Under the default budget, a heatmap pools to at most 512 by 512 values, or 1 MiB ([Data Views](data-views.md)). The network route reduces an MPS or CUDA tensor on its device and then copies the snapshot into pinned host memory. Point labels on the same device take the same path. Casts and reductions thus use memory of the device until the copy ends.

@@ -1,20 +1,140 @@
 """Process and file services on POSIX hosts."""
 import os
+import select
+import signal
+import socket
+import threading
+from contextlib import ExitStack, contextmanager
 
 
-def update_sigterm(active, terminate) -> None:
-    import signal
-    import threading
+def _owns_signals(terminate):
+    import asyncio
 
-    # Only the main thread can install a Python signal handler. A script
-    # with its own handler (including SIG_IGN) owns the shutdown decision.
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        return False
+    # Even a handler for an unrelated signal can own the descriptor.
+    # getsignal returns None for a handler outside Python.
+    defaults = (signal.SIG_DFL, signal.SIG_IGN, signal.default_int_handler, terminate)
+    # POSIX forbids handlers for these two signals. On macOS Python
+    # reports None for both, even in a new interpreter.
+    for number in signal.valid_signals() - {signal.SIGKILL, signal.SIGSTOP}:
+        action = signal.getsignal(number)
+        if all(action is not default for default in defaults):
+            return False
+    return True
+
+
+def update_sigterm(active, terminate, *, install) -> None:
+    # Only the main thread can install a Python signal handler.
     if threading.current_thread() is threading.main_thread():
         handler = signal.getsignal(signal.SIGTERM)
         running = active()
-        if running and handler == signal.SIG_DFL:
+        if install and running and handler is signal.SIG_DFL and _owns_signals(terminate):
             signal.signal(signal.SIGTERM, terminate)
         elif not running and handler is terminate:
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+def _forward(reader, host):
+    # Python writes one byte per signal. The host descriptor is nonblocking.
+    while True:
+        try:
+            byte = reader.recv(1)
+        except BlockingIOError:
+            return
+        if host != -1:
+            try:
+                os.write(host, byte)
+            except OSError:
+                # As in Python's signal handler, a full pipe must not block exit.
+                pass
+
+
+class DrainEvent(threading.Event):
+    """Wake the main thread on a signal or on completion of the network thread."""
+
+    def __init__(self):
+        super().__init__()
+        self._lock = threading.Lock()
+        self._writer = None
+        self._signals = None
+
+    def set(self):
+        with self._lock:
+            super().set()
+            if self._writer is not None:
+                self._writer.send(b"\0")
+
+    def wait(self):
+        if self._signals is None or threading.current_thread() is not threading.main_thread():
+            return super().wait()
+        reader, host, abort, stopped = self._signals
+        done, writer = socket.socketpair()
+        with done, writer:
+            with self._lock:
+                if self.is_set():
+                    return
+                self._writer = writer
+            try:
+                while not self.is_set():
+                    ready, _, _ = select.select([reader, done], [], [])
+                    if reader in ready:
+                        _forward(reader, host)
+                        if stopped():
+                            abort()
+            finally:
+                with self._lock:
+                    self._writer = None
+
+    @contextmanager
+    def signals(self, server, terminate):
+        if (threading.current_thread() is not threading.main_thread()
+                or signal.getsignal(signal.SIGTERM) is not terminate or not _owns_signals(terminate)):
+            yield
+            return
+
+        interrupted = False
+
+        def record(signum, frame):
+            nonlocal interrupted
+            if signum == signal.SIGTERM:
+                server._term_status = 128 + signum
+            else:
+                interrupted = True
+
+        # Like Trio's WakeupSocketpair, keep a signal readable across the
+        # interval between the interpreter lock release and the system wait.
+        reader, writer = socket.socketpair()
+        with reader, writer, ExitStack() as restore:
+            reader.setblocking(False)
+            writer.setblocking(False)
+            restore.callback(signal.signal, signal.SIGTERM, terminate)
+            signal.signal(signal.SIGTERM, record)
+            if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+                restore.callback(signal.signal, signal.SIGINT, signal.default_int_handler)
+                signal.signal(signal.SIGINT, record)
+
+            # Neither stop can raise between the exchange and the store of
+            # the previous descriptor, or during restoration.
+            host = signal.set_wakeup_fd(writer.fileno())
+            try:
+                def stopped():
+                    return interrupted or server._term_status is not None
+
+                self._signals = reader, host, server._request_abort, stopped
+                if stopped():  # A signal before the exchange wrote to the host.
+                    server._request_abort()
+                yield
+            finally:
+                self._signals = None
+                signal.set_wakeup_fd(host)
+                _forward(reader, host)
+        if interrupted and server._term_status is None:
+            signal.default_int_handler(signal.SIGINT, None)
 
 
 def socket_error_text(error: OSError) -> str:

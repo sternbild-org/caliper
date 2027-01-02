@@ -1,5 +1,6 @@
 """Handle process signals and close the active run at interpreter exit."""
 
+import os
 import sys
 
 import caliper
@@ -27,7 +28,9 @@ def _update_sigterm() -> None:
         # clears the route list. A second stop must still reach it.
         return _ROUTES.current() or getattr(sys.modules.get(__package__ + "._net"), "_producer", None)
 
-    _platform.update_sigterm(active, _terminate)
+    # A worker can open the only route. Its removal on the main thread
+    # must not install a handler for the first time.
+    _platform.update_sigterm(active, _terminate, install=bool(_ROUTES.current()))
 
 
 def _close_details() -> None:
@@ -72,6 +75,13 @@ def _exit() -> None:
             break
         except KeyboardInterrupt as e:
             interrupt = e
+    # Python ignores SystemExit from atexit. If the script already unwound
+    # for SIGTERM its status is set and the remaining exit hooks can run.
+    status = getattr(server, "_term_status", None)
+    if status is not None and not getattr(server, "_interrupted", False):
+        _close_details()
+        _ROUTES.publisher().stop()
+        os._exit(status)
     if interrupt is not None:
         raise interrupt                # Python reports it and keeps the status of the script
 

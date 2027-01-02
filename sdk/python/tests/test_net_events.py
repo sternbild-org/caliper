@@ -564,3 +564,91 @@ def test_the_end_of_a_script_waits_for_events_in_progress(mode, tmp_path, stops,
     assert out.stdout == "threads left: 0\n1 of 1 events complete\n", out.stderr
     assert out.returncode == status, out.stderr
     assert ("KeyboardInterrupt" in out.stderr) == ("SIGINT" in stops), out.stderr
+
+
+# Hold the last handoff until the network thread sees an abort. Both senders
+# use this handoff before they finish a close. A normal end cannot wake the
+# main thread in place of the signal.
+DRAIN = r"""
+import contextlib, io, os, select, signal, sys, threading
+import caliper
+
+where, name, order = sys.argv[1:]
+stop = getattr(signal, name)
+with contextlib.redirect_stdout(io.StringIO()):
+    server = caliper.serve(port=0)
+assert hasattr(server, "nio") == (os.environ["CALIPER_NETIO"] == "1")
+
+release = threading.Event()
+pending = []
+
+def handoff(busy, original=server._handed_over):
+    release.wait()
+    os.write(1, b"abort\n" if server._aborting.is_set() else b"normal\n")
+    return original(busy)
+
+def abort(original=server._request_abort):
+    original()
+    release.set()
+
+def deliver():
+    if pending:
+        action, signum, frame = pending.pop()
+        if order == "second":
+            signal.raise_signal(stop)
+        action(signum, frame)
+
+def wait():
+    del server._ended.wait
+    # Model the interpreter lock release. The OS writes the real signal
+    # byte now, but Python cannot run its action until the system wait wakes.
+    action = signal.signal(stop, lambda signum, frame: pending.append((action, signum, frame)))
+    signal.raise_signal(stop)
+    signal.signal(stop, action)
+    server._ended.wait()
+    deliver()
+
+def readable(*args, original=select.select):
+    ready = original(*args)
+    if threading.current_thread() is threading.main_thread():
+        deliver()
+    return ready
+
+def lock_wait(event, *args, original=threading.Event.wait):
+    if event is server._ended:
+        # A lock cannot see the byte. Let the sender end by its own rule
+        # or let the second signal interrupt it.
+        if order == "second":
+            deliver()
+        else:
+            release.set()
+    return original(event, *args)
+
+server._handed_over, server._request_abort = handoff, abort
+server._ended.wait = wait
+select.select, threading.Event.wait = readable, lock_wait
+if where == "close":
+    try:
+        caliper.close()
+    finally:
+        if server.closed and not server._thread.is_alive() and caliper._ROUTES.server() is None:
+            os.write(1, b"closed\n")
+    os.write(1, b"returned\n")
+"""
+
+
+@pytest.mark.skipif(not posix_processes, reason="POSIX process signals")
+@pytest.mark.parametrize("where", ["close", "exit"])
+@pytest.mark.parametrize("stop", ["SIGTERM", "SIGINT"])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_signal_wakes_the_drain_before_the_sender_ends(mode, tmp_path, where, stop, order):
+    out = subprocess.run(
+        [sys.executable, "-c", DRAIN, where, stop, order], text=True, capture_output=True, check=False,
+        env=dict(os.environ, CALIPER_DATA_DIR=str(tmp_path), PYTHONPATH=str(PKG.parent)),
+    )
+    # An uncaught Ctrl-C ends a script by signal. At exit Python reports
+    # KeyboardInterrupt and keeps the script status.
+    status = 128 + signal.SIGTERM if stop == "SIGTERM" else (-signal.SIGINT if where == "close" else 0)
+    expected = "abort\nclosed\n" if where == "close" else "abort\n"
+    assert (out.returncode, out.stdout) == (status, expected), out.stderr
+    assert ("KeyboardInterrupt" in out.stderr) == (stop == "SIGINT"), out.stderr

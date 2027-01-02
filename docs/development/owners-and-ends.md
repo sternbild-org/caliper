@@ -208,7 +208,7 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 <!-- by hand: No declaration states the first step of each owner and the reaction of the process. -->
 | Process | First Step of the Owner | Reaction of the Process |
 |---|---|---|
-| Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM when the main thread opens a route and the script uses the default signal action. The interpreter runs the exit handler that closes the routes. |
+| Managed run script | The stop action at the checkpoint of the script, then SIGTERM, then SIGKILL (`src/core/runner/model_runner.cpp`) | On POSIX, Caliper Py handles SIGTERM if the main thread opens a route with the default SIGTERM action and no host handler or event loop. SIGTERM closes the routes and gives status 143. See [Signal Handlers](#signal-handlers). |
 | Managed run script at the close of the app | The same stop action as `run.stop` | The same |
 | Instrument process, page close | A half close of the frame socket (`src/runtime/instrument_process/platform/surface_mac.mm`) | The child leaves its loop and runs its cleanup. |
 | Instrument process, `app.stop_instrument` | A half close of the frame socket | The child runs its cleanup. A separate stop during cleanup kills a child that still runs. |
@@ -219,6 +219,12 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
 
 ### Signal Handlers
+
+On POSIX, Caliper Py checks the signal actions when the main thread opens a route and before it drains network output. The script must keep the default SIGTERM action. Caliper Py accepts `SIG_DFL`, `SIG_IGN`, `default_int_handler` and its own handler for the other signals. If `signal.getsignal` returns `None` for a catchable signal, the host owns that signal. A host with its own handler or a running event loop keeps its handlers, wakeup descriptor and loop. The sender then uses its usual write rule to end a blocked drain.
+
+When Caliper Py handles the signals, the main thread waits for a signal or the end of the network thread. SIGTERM ends the drain, closes the routes and gives status 143, also at interpreter exit or after a second SIGTERM. The call to `caliper.close()` does not return normally. With the Python default handler, SIGINT ends the drain and raises `KeyboardInterrupt`.
+
+During the drain, Caliper Py installs a temporary wakeup descriptor and passes each signal byte to the previous descriptor, if present. It restores the previous descriptor on success and on error. During the exchange, a signal on another thread can send its byte to the other descriptor. The host can lose that byte. Python does not report the previous value of `warn_on_full_buffer`, thus Caliper Py restores the descriptor with the Python default.
 
 `set_signal_handler` in `src/core/platform/signal_handler.h` installs each stop handler of the product: `caliper serve`, the frame loops of Caliper App and `caliper shot --api`, the headless mode of `caliper-viewer`, and `caliper-acp-harness`. New code installs a handler function through it and not with `std::signal`. The signal then has the same action as after `std::signal` on macOS and on Linux with glibc. The function returns the complete earlier action, and `restore_signal_action` puts that action back. Code that needs other flags calls `sigaction` itself, as the crash guard does (`src/core/platform/crash_guard_posix.cpp`).
 

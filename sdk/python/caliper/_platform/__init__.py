@@ -27,11 +27,30 @@ def streams():
     return registry
 
 
-def update_sigterm(active, terminate) -> None:
+def update_sigterm(active, terminate, *, install=True) -> None:
     # Only POSIX delivers SIGTERM to the script on a process stop.
     if os.name == "posix":
         from . import system_posix
-        system_posix.update_sigterm(active, terminate)
+        system_posix.update_sigterm(active, terminate, install=install)
+
+
+def drain_event():
+    import threading
+
+    if os.name == "posix" and threading.current_thread() is threading.main_thread():
+        from .system_posix import DrainEvent
+        return DrainEvent()
+    return threading.Event()
+
+
+def drain_signals(server, terminate):
+    from contextlib import nullcontext
+
+    if os.name == "posix":
+        from .system_posix import DrainEvent
+        if isinstance(server._ended, DrainEvent):
+            return server._ended.signals(server, terminate)
+    return nullcontext()
 
 
 def socket_error_text(error: OSError) -> str:
