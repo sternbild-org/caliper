@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 
 # compiler-cache includes the sccache version because the object format can change.
 PREFIX = "sccache-v0.19.0-"
-# The hosted images of Build, Sanitizers and Browser views supply these runner.os and runner.arch pairs.
+# The hosted images of Build, the sanitizer jobs and the wheel job supply these runner.os and runner.arch pairs.
 # The configuration can contain hyphens. Only the final separator precedes the full Git commit ID.
 ARCHIVE = re.compile(re.escape(PREFIX) + r"((?:macOS-ARM64|Windows-X64|Linux-ARM64)-[\w-]+)-([0-9a-fA-F]{40})",
                      re.ASCII)

@@ -522,7 +522,7 @@ Only the `replaced-compiler-archives` job in `.github/workflows/build.yml` has w
 
 `tools/ci/replaced_compiler_archives.py` groups the compiler archives of the default branch by `sccache` version, operating system, architecture and configuration. GitHub lists an archive only after the save ends. A restore by prefix selects the newest archive by creation time. Thus the script deletes only older archives by ID and keeps all archives with the newest creation time. After deletion, a rerun of an older commit restores the newest archive of its group.
 
-For a Build group, the newest archive must come from this push or a later commit on the default branch. The script compares the push commit with the branch to identify later commits. Without such a save, the group stays intact. Sanitizers and Browser views save independently. For those groups, the script uses the newest complete archive in the list.
+For a Build group, the newest archive must come from this push or a later commit on the default branch. The script compares the push commit with the branch to identify later commits. Without such a save, the group stays intact. The sanitizer jobs and the `wheel` job save independently. For those groups, the script uses the newest complete archive in the list.
 
 **Cache invalidation causes:**
 
