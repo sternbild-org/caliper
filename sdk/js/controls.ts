@@ -16,6 +16,7 @@
 import { acquire, NO_CONTROLS, NOT_CONNECTED, release } from './client/socket.js';
 import type { StreamClient, StreamListener } from './client/stream.js';
 import { RunBar, sendControl } from './controls/run.js';
+import { events, publish } from './element-events.js';
 import type { ActionInfo, ControlReplyMsg, ControlsMsg, ParamInfo, ParamValue } from './protocol/messages.js';
 import { isParamText } from './protocol/param-text.js';
 import { C, FONT_MONO, FONT_TEXT, fmt } from './views/theme.js';
@@ -233,7 +234,7 @@ export class CaliperControls extends HTMLElement {
   }
 
   private replied(r: ControlReplyMsg): void {
-    this.dispatchEvent(new CustomEvent('caliper-reply', { detail: r, bubbles: true, composed: true }));
+    publish(this, events.reply, r);
   }
 
   // --- drawing ----------------------------------------------------------------

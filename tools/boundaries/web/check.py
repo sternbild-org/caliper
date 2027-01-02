@@ -34,7 +34,7 @@ def scan(root):
         path = Path(file["filePath"]).relative_to(root.resolve())
         reported = set()
         for diagnostic in file["messages"]:
-            if diagnostic["ruleId"] not in {"import/no-restricted-paths", "caliper/entry-points"}:
+            if diagnostic["ruleId"] not in {"import/no-restricted-paths", "caliper/entry-points", "no-restricted-syntax"}:
                 raise ValueError(f"{path}: {diagnostic['message']}")
             # Both rules can flag the same import from Caliper JS into Caliper Web.
             location = diagnostic["line"], diagnostic["column"]

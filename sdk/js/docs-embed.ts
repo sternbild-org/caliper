@@ -23,6 +23,7 @@
 
 import { ReplaySource, resolvePageUrl } from './client/replay.js';
 import { PLAY_LABEL } from './views/base.js';
+import { events } from './element-events.js';
 import { CaliperView, define as defineView } from './element.js';
 import { kindName } from './protocol/messages.js';
 import { C, FONT_MONO, FONT_TEXT } from './views/theme.js';
@@ -597,7 +598,7 @@ export class CaliperReplay extends HTMLElement {
       el.setAttribute('renderer', 'wasm');
       el.setAttribute('wasm-base', wasmBase);
       el.setAttribute('no-scrubber', '');
-      el.addEventListener('caliper-wasm-ready', () => {
+      el.addEventListener(events.ready, () => {
         if (gen !== this.generation || this.mode !== 'loading') return;
         this.checkPlates(gen);
       });

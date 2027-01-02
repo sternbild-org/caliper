@@ -173,4 +173,8 @@ A view can start before its first snapshot. The plate stays empty until the sele
 
 ## Viewer Page and Widgets
 
+The file `sdk/js/elements.json` declares the event names for replies, view readiness, selection and data views. It also gives the default view height and the notebook traits. Both widgets use the panel traits. The view adds its own traits for the view name, kind, data view and selection.
+
+The notebook supplies the model in `sdk/js/widget-model.ts`. Each widget stops its observers when the notebook removes it. Only the view writes a data view or selection to the model.
+
 The Caliper JS browser page shows a `<caliper-controls>` panel above its grid when the producer announces a run state, parameter, or action. The page gives every view `link` and `details`. When the shared socket drops, the page header shows `reconnecting` beside a `Retry` button that opens a fresh connection at once. The notebook widget of `caliper.widget()` (`caliper-widget.js`) is a `<caliper-view>` with `link`, `details`, and `run-controls`. The module `caliper-controls-widget.js` is the `anywidget` module of a controls panel, with the traits `src` and `height`.

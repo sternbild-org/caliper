@@ -36,6 +36,7 @@ except ImportError as e:
 
 from ._controls_types import _DEFAULT_CONTROLS_HEIGHT
 from ._route_registry import ROUTES
+from ._server_calls import _DEFAULT_VIEW_HEIGHT
 from . import _assets
 
 KINDS = ("series", "heatmap", "image", "points", "histogram", "scene")   # scene: 3.2 draft
@@ -121,7 +122,7 @@ class CaliperWidget(anywidget.AnyWidget):
     src = traitlets.Unicode("").tag(sync=True)
     view = traitlets.Unicode("").tag(sync=True)
     kind = traitlets.Unicode(None, allow_none=True).tag(sync=True)
-    height = traitlets.Int(320).tag(sync=True)
+    height = traitlets.Int(_DEFAULT_VIEW_HEIGHT).tag(sync=True)
     data_view = traitlets.Dict().tag(sync=True)
     selection = traitlets.Dict().tag(sync=True)
 
@@ -173,7 +174,7 @@ class CaliperWidget(anywidget.AnyWidget):
         return text + ">"
 
 
-def widget(name: str, kind: str | None = None, *, height: int = 320) -> CaliperWidget:
+def widget(name: str, kind: str | None = None, *, height: int = _DEFAULT_VIEW_HEIGHT) -> CaliperWidget:
     """A widget showing view ``name`` of the running stream (see caliper.widget)."""
     if not isinstance(name, str) or not name:
         raise ValueError(f"invalid view name {name!r} (non-empty str)")
