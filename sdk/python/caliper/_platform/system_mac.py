@@ -8,6 +8,8 @@ import sys
 from .system_other import probe_device
 from .system_posix import parent_pid, private_folder
 
+# The memory key comes from machine_budget_detail in machine_budget.h.
+MAC_RAM = b"hw.memsize"
 rss_unit = 1  # Darwin reports ru_maxrss in bytes.
 
 
@@ -34,7 +36,7 @@ def ram_capacity(cgroup_max_text) -> int | None:
         sysctlbyname = _darwin_sysctlbyname()
         mem = ctypes.c_uint64(0)
         size = ctypes.c_size_t(ctypes.sizeof(mem))
-        if sysctlbyname(b"hw.memsize", ctypes.byref(mem), ctypes.byref(size), None, 0) == 0:
+        if sysctlbyname(MAC_RAM, ctypes.byref(mem), ctypes.byref(size), None, 0) == 0:
             return int(mem.value)
     except (OSError, AttributeError):
         pass

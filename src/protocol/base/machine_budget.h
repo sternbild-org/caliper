@@ -131,6 +131,18 @@ inline std::optional<uint64_t> parse_linux_memory_value(std::string_view content
 
 namespace machine_budget_detail {
 
+// The Python system probes use the same operating system inputs.
+inline constexpr char kMacRam[] = "hw.memsize";
+inline constexpr char kMembership[] = "/proc/self/cgroup";
+inline constexpr std::string_view kUnified = "0::";
+inline constexpr char kGroupRoot[] = "/sys/fs/cgroup";
+inline constexpr char kGroupLimit[] = "memory.max";
+inline constexpr char kGroupUsage[] = "memory.current";
+inline constexpr char kMemInfo[] = "/proc/meminfo";
+inline constexpr std::string_view kAvailable = "MemAvailable:";
+inline constexpr char kMemoryUnit[] = "kB";
+inline constexpr uint64_t kUnitBytes = 1024;
+
 // Extracts the cgroup v2 relative path from `/proc/self/cgroup` content
 // (the unified hierarchy entry prefixed by "0::"). Empty when absent.
 inline std::string parse_cgroup_v2_path(std::string_view proc_self_cgroup) {
@@ -140,8 +152,8 @@ inline std::string parse_cgroup_v2_path(std::string_view proc_self_cgroup) {
         if (nl == std::string_view::npos) nl = proc_self_cgroup.size();
         std::string_view line = proc_self_cgroup.substr(pos, nl - pos);
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-        if (line.size() >= 3 && line.compare(0, 3, "0::") == 0) {
-            return std::string(line.substr(3));
+        if (line.substr(0, kUnified.size()) == kUnified) {
+            return std::string(line.substr(kUnified.size()));
         }
         pos = nl + 1;
     }
@@ -159,12 +171,12 @@ inline std::string read_small_file(const std::string& path) {
 // Capacity and available space can have different limiting ancestors.
 template <class Read, class Visit>
 inline void visit_linux_cgroup_limits(const Read& read, Visit visit) {
-    std::string cur = parse_cgroup_v2_path(read("/proc/self/cgroup"));
+    std::string cur = parse_cgroup_v2_path(read(kMembership));
     if (!cur.empty() && cur.front() != '/') cur.insert(0, "/");
     while (!cur.empty() && cur.back() == '/') cur.pop_back();
     for (;;) {
-        const std::string dir = "/sys/fs/cgroup" + cur;
-        if (auto cap = parse_linux_memory_value(read(dir + "/memory.max"))) visit(dir, *cap);
+        const std::string dir = kGroupRoot + cur;
+        if (auto cap = parse_linux_memory_value(read(dir + "/" + kGroupLimit))) visit(dir, *cap);
         if (cur.empty()) break;
         cur.erase(cur.rfind('/'));
     }
@@ -183,22 +195,22 @@ inline std::optional<uint64_t> linux_ram_capacity(uint64_t host_ram, const Read&
 template <class Read>
 inline std::optional<uint64_t> linux_available_memory_bytes(const Read& read) {
     std::optional<uint64_t> available;
-    std::istringstream info(read("/proc/meminfo"));
+    std::istringstream info(read(kMemInfo));
     std::string line;
     while (std::getline(info, line)) {
-        if (line.compare(0, 13, "MemAvailable:") != 0) continue;
+        if (line.compare(0, kAvailable.size(), kAvailable) != 0) continue;
         std::istringstream fields(line);
         std::string key, value, unit, extra;
-        if (fields >> key >> value >> unit && unit == "kB" && !(fields >> extra)) {
+        if (fields >> key >> value >> unit && unit == kMemoryUnit && !(fields >> extra)) {
             const auto kib = parse_linux_memory_value(value);
-            if (kib && *kib <= std::numeric_limits<uint64_t>::max() / 1024) available = *kib * 1024;
+            if (kib && *kib <= std::numeric_limits<uint64_t>::max() / kUnitBytes) available = *kib * kUnitBytes;
         }
         break;
     }
     visit_linux_cgroup_limits(read, [&](const std::string& dir, uint64_t cap) {
         if (cap == 0) {
             available = 0;
-        } else if (auto used = parse_linux_memory_value(read(dir + "/memory.current"))) {
+        } else if (auto used = parse_linux_memory_value(read(dir + "/" + kGroupUsage))) {
             const uint64_t room = cap - std::min(cap, *used);
             if (!available || room < *available) available = room;
         }

@@ -159,6 +159,9 @@ TEST_CASE("machine_budget: Linux memory values keep zero apart from no limit") {
     CHECK(parse_linux_memory_value("8589934592\n") == 8589934592ull);
     CHECK(parse_linux_memory_value("  1073741824 \r\n") == 1073741824ull);
     CHECK(parse_linux_memory_value("0\n") == 0ull);
+    CHECK(parse_linux_memory_value("18446744073709551615") == UINT64_MAX);
+    CHECK_FALSE(parse_linux_memory_value("18446744073709551616").has_value());
+    CHECK(machine_budget_detail::parse_cgroup_v2_path("0:cpu:/wrong\n0::/job\n") == "/job");
     CHECK_FALSE(parse_linux_memory_value("").has_value());
     CHECK_FALSE(parse_linux_memory_value("-4096\n").has_value());
     CHECK_FALSE(parse_linux_memory_value("invalid\n").has_value());
