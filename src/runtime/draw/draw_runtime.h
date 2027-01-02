@@ -105,6 +105,9 @@ struct Instance {
 
     struct BufferSource { std::string program, resource; };
     std::optional<BufferSource> buffer_source(const std::string& input) const;
+
+    // A scene can decode the ID target from rows it already retains for this batch.
+    bool scene_pick = false;
 };
 
 // One version of a published resource: the bytes of a RESOURCE message, or

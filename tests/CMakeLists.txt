@@ -322,6 +322,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_imgui_table.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_area.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_sliders.cpp
+    ../src/runtime/interface_engine/tests/test_ui_slider_drag.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_field_row.cpp
     ../src/runtime/interface_engine/tests/test_ui_imgui_flow.cpp
     ../src/runtime/interface_engine/tests/test_ui_text_regions.cpp
@@ -358,7 +359,9 @@ caliper_module_tests(ui_sliced SOURCES
     ../src/runtime/interface_engine/platform/worker_web.cpp
     ../src/runtime/interface_engine/tests/test_ui_live_scan.cpp
     ../src/runtime/interface_engine/tests/test_ui_sliced.cpp
+    ../src/runtime/interface_engine/tests/test_ui_slider_drag.cpp
     LIBS caliper_ui_imgui)
+target_compile_definitions(caliper_ui_sliced_tests PRIVATE CALIPER_TEST_SLICED)
 
 # 2,000-frame soak test across all MNIST exemplar UI pieces: verifies zero refusals
 # and flat post-GC Luau VM heap after warmup.

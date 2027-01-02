@@ -392,6 +392,20 @@ public:
     // becomes live. Called once a frame.
     void tick(double seconds) override;
 
+    // A frame reads one version of all instruments. A receiver can replace any value while
+    // the frame calls a provider. The frame releases the view after resolution.
+    std::unique_ptr<StepHistory> read_view() const;
+    // The retained, stamped tensor of a catalog and its publication number. Series keep only
+    // scalar samples here and get their full array from the provider.
+    struct Root {
+        std::int64_t step;
+        TensorData value;
+        std::uint64_t revision;
+    };
+    std::optional<Root> retained_root(const std::string& catalog) const;
+    // A first stamped copy can reach the provider after a frame took its view.
+    bool arrived_after_read(const std::string& catalog) const;
+
     // Clones kept step rings, resource rings, and cursor state into an isolated
     // StepHistory (used by non-mutating offscreen gesture replay). With `instrument`,
     // the copy has that shown instrument as the one of its app window.
@@ -407,7 +421,8 @@ private:
                    bool declared_only, bool retain_view = false);
 
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    // A view keeps the owner alive until it returns its read under the history lock.
+    std::shared_ptr<Impl> impl_;
 };
 
 // The step history as one shown instrument reads it: its own sources, and the data that

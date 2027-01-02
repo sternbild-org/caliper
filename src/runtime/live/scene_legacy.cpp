@@ -99,10 +99,10 @@ bool SceneView::decode_scene_update(const wire::SceneUpdate& u, const std::vecto
             return refuse(std::to_string(dims) + "-D " + first + " where " + std::to_string(want) + "-D data is needed");
     }
 
-    Slot& slot = slots_[Key{u.path, int(prim), u.is_static}];
+    const Key key{u.path, int(prim), u.is_static};
     const bool empty = image ? lead->count() == 0 : n == 0;
     if (empty) {   // an empty batch removes the part
-        release(slot);
+        slots_.erase(key);
 #if defined(CALIPER_SCENE_PIECES)
         if (shapes_) shapes_->drop(u.path, prim, u.is_static);
 #endif
@@ -216,7 +216,7 @@ bool SceneView::decode_scene_update(const wire::SceneUpdate& u, const std::vecto
     auto failed = [&]() {
         note(where + ": " + problem);
         if (why) *why = where + ": " + problem;
-        release(slot);
+        slots_.erase(key);
         rebuild(u.path);
         return false;
     };
@@ -400,6 +400,8 @@ bool SceneView::decode_scene_update(const wire::SceneUpdate& u, const std::vecto
 
     // Every upload above is in the slot's buffers; the store takes the batch now.
     if (!tree_.set_batch(e, b, u.is_static, &problem)) return failed();
+    auto next = std::make_shared<Slot>();
+    Slot& slot = *next;
     slot.batch = b;
     slot.items = u.items ? *u.items : std::string();
     slot.ax_start = 0, slot.ax_step = 1, slot.ax_count = 0, slot.ax_size = 0;
@@ -423,7 +425,7 @@ bool SceneView::decode_scene_update(const wire::SceneUpdate& u, const std::vecto
     slot.cpu_rows = std::move(cpu_rows);   // the batch's CPU views point into these buffers
     slot.cpu_ids = std::move(cpu_ids);
     slot.cpu = std::move(cpu);
-    slot.present = true;
+    slots_[key] = std::move(next);
 #if defined(CALIPER_SCENE_PIECES)
     // The part's arrays as the piece's resources, while the message's sections live.
     if (shapes_) shapes_->take(u.path, prim, u.is_static, u, slot.batch, received);
