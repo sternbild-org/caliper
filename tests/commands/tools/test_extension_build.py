@@ -1,5 +1,6 @@
 """The wheel and standalone extension targets use the same build settings."""
 
+import re
 import tomllib
 import unittest
 from pathlib import Path
@@ -22,8 +23,5 @@ class ExtensionBuild(unittest.TestCase):
                 self.assertNotIn("NB_STATIC", text, "See cmake/CaliperNanobind.cmake")
                 self.assertNotIn("NB_SHARED", text, "See cmake/CaliperNanobind.cmake")
                 self.assertIn("${CALIPER_NANOBIND_LINKAGE}", text)
-                if "LIBRARY DESTINATION" in text:
-                    self.assertNotIn(f"LIBRARY DESTINATION {package}", text)
-                    self.assertNotIn(f'LIBRARY DESTINATION "{package}"', text)
-                    self.assertEqual(text.count("LIBRARY DESTINATION"),
-                                     text.count('LIBRARY DESTINATION "${CALIPER_PYTHON_PACKAGE}"'))
+                for folder in re.findall(r"install\(TARGETS .* DESTINATION (\S+)", text):
+                    self.assertRegex(folder, r'^"\$\{CALIPER_PYTHON_PACKAGE\}[/"]')

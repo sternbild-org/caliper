@@ -40,5 +40,5 @@ endif()
 
 # The viewer process ships inside the wheel as caliper/bin/caliper-viewer.
 if(TARGET caliper-viewer)
-    install(TARGETS caliper-viewer RUNTIME DESTINATION caliper/bin COMPONENT python)
+    install(TARGETS caliper-viewer RUNTIME DESTINATION "${CALIPER_PYTHON_PACKAGE}/bin" COMPONENT python)
 endif()
