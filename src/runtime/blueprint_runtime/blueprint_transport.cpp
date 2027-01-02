@@ -11,6 +11,7 @@
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "core/events_gen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/blueprint_runtime/control_props.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/session/event.h>
@@ -65,7 +66,7 @@ bool send(BlueprintLiveHost& host, const std::string& control, const char* name,
 
 // The transport's actions, shared by the buttons and the keys of the
 // transport `control`.
-enum class Act { back, play_hold, forward, first, live };
+using Act = stock::TransportAction;
 
 bool act(BlueprintLiveHost& host, Act a, const std::string& control) {
     // A viewer or a replay can move its local history. A published cursor changes only by command.
@@ -128,6 +129,42 @@ const blueprint::Control* transport_of(const blueprint::Blueprint& s) {
 
 }  // namespace
 
+std::optional<stock::TransportAction> stock::transport_action(const caliper_ui::UiCommandCall& call) {
+    if (call.name != "transport.act" || !call.args.is_object()) return std::nullopt;
+    const auto op = call.args.value("op", std::string());
+    if (op == "back") return TransportAction::back;
+    if (op == "play_hold") return TransportAction::play_hold;
+    if (op == "forward") return TransportAction::forward;
+    if (op == "live") return TransportAction::live;
+    return std::nullopt;
+}
+
+std::optional<double> stock::transport_speed(const caliper_ui::UiCommandCall& call) {
+    if (call.name != "transport.speed") return std::nullopt;
+    const auto it = call.args.find("speed");
+    if (it == call.args.end() || !it->is_number()) return std::nullopt;
+    const double speed = it->get<double>();
+    if (!std::isfinite(speed) || speed <= 0.0) return std::nullopt;
+    return speed;
+}
+
+nlohmann::json stock::transport_props(const blueprint::Control& control, bool show_title,
+                                       const cb::CursorState& c, bool has_history, bool has_kept, bool run_paused) {
+    nlohmann::json props = nlohmann::json::object();
+    props["id"] = control.id;
+    props["title"] = control.title.value_or(control.id);
+    props["show_title"] = show_title;
+    props["has_history_host"] = has_history;
+    props["has_kept"] = has_kept;
+    props["live"] = c.live;
+    props["playing"] = c.playing;
+    props["step"] = c.step;
+    props["latest"] = c.latest;
+    props["speed"] = std::isfinite(c.speed) ? c.speed : cb::CursorState{}.speed;
+    props["run_paused"] = run_paused;
+    return props;
+}
+
 bool draw_transport_control(const blueprint::Control& control, const ImRect& rect, const BlueprintLook& look,
                             BlueprintLiveHost& host, bool show_title) {
     if (rect.GetWidth() <= 1.0f || rect.GetHeight() <= 1.0f) return false;
@@ -149,26 +186,13 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
     const bool has_kept = host.frame ? !host.frame->kept_steps.empty() : host.history && !host.history->kept_steps().empty();
     const bool run_paused = host.run_state().state == "paused";
 
-    nlohmann::json props = nlohmann::json::object();
-    props["id"] = control.id;
-    props["title"] = control.title.value_or(control.id);
-    props["show_title"] = show_title;
-    props["has_history_host"] = has_history;
-    props["has_kept"] = has_kept;
-    props["live"] = c.live;
-    props["playing"] = c.playing;
-    props["step"] = c.step;
-    props["latest"] = c.latest;
-    props["speed"] = std::isfinite(c.speed) ? c.speed : 10.0;
-    props["run_paused"] = run_paused;
-
     caliper_ui::UiFrameInput input;
     input.panel_id = control.id;
     input.width = rect.GetWidth();
     input.height = rect.GetHeight();
     input.flush_padding = true;
     input.control_chrome = true;
-    input.props = std::move(props);
+    input.props = stock::transport_props(control, show_title, c, has_history, has_kept, run_paused);
     input.cursor.has_history = has_kept;
     input.cursor.step = c.step;
     input.cursor.first = c.first;
@@ -185,26 +209,17 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
 
     bool changed = false;
     for (const caliper_ui::UiCommandCall& cmd : out.commands) {
-        if (!cmd.args.is_object()) continue;
-        if (cmd.name == "transport.act") {
-            const std::string op = cmd.args.value("op", std::string());
-            if (op == "back") changed = act(host, Act::back, control.id) || changed;
-            else if (op == "play_hold") changed = act(host, Act::play_hold, control.id) || changed;
-            else if (op == "forward") changed = act(host, Act::forward, control.id) || changed;
-            else if (op == "live") changed = act(host, Act::live, control.id) || changed;
-        } else if (cmd.name == "transport.speed") {
-            if (cmd.args.contains("speed") && cmd.args["speed"].is_number()) {
-                const double speed = cmd.args["speed"].get<double>();
-                if (!std::isfinite(speed) || speed <= 0.0) continue;
-                if (host.frame) {
-                    send(host, control.id, "cursor.set", {{"speed", speed}});
-                    continue;
-                }
-                cb::CursorState want = host.history->cursor();
-                want.speed = speed;
-                host.history->set_cursor(want);
-                if (host.values) host.values->set_cursor(host.history->cursor());
+        if (const auto action = stock::transport_action(cmd)) {
+            changed = act(host, *action, control.id) || changed;
+        } else if (const auto speed = stock::transport_speed(cmd)) {
+            if (host.frame) {
+                send(host, control.id, "cursor.set", {{"speed", *speed}});
+                continue;
             }
+            cb::CursorState want = host.history->cursor();
+            want.speed = *speed;
+            host.history->set_cursor(want);
+            if (host.values) host.values->set_cursor(host.history->cursor());
         }
     }
     return changed;
