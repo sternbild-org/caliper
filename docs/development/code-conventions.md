@@ -181,6 +181,8 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 
 Run `python3 tools/registry/registry.py --write` to update registry outputs. Run `python3 tools/registry/registry.py --check` to check them. The generated [Registry](../reference/registry.md) index lists the registry files and their outputs.
 
+Each registry file declares its format in `schema_version`. The registry readers and the site check this integer against `SCHEMA_VERSION` in `tools/registry/registry_binding.py`.
+
 <!-- by hand: HANDLERS in tools/registry/registry.py constructs output lists with RegistryHandler calls. -->
 | Registry File | Output |
 |---|---|
