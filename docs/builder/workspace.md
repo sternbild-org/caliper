@@ -39,7 +39,7 @@ In Build mode, **Save** on an original offers **Save as Copy**. Enter an unused 
 
 Caliper App opens the last workspace again when it starts. The last workspace is the newest recent project, or the last demo when you opened the demo later. The app shows that workspace at once, on the instrument that was open. The open of a demo starts no run. A run starts when you select **Run** in the page bar of the demo. The landing screen shows when there is no last workspace. It also shows when the folder of the newest project is missing. That project is then selected in Projects, marked `NOT FOUND`, and the Event Log says that the folder is not there. A workspace that `--workspace` or `CALIPER_WORKSPACE` names, a link that `--url` attaches, and `CALIPER_AUTOLAUNCH` keep the landing screen at start. Each workspace keeps its own document and history.
 
-The tab of an instrument with recovered edits shows a dot. The workspace opens the working copy. A progress bar shows while a panel waits for data or its first frame. If a source is unavailable, its panel shows how to supply the data.
+The tab of an instrument with recovered edits shows a dot. The workspace opens the working copy. A progress bar shows while a panel waits for data or its first frame. The status can show the number of pieces left to compile or the target step. **Rendering first frame** means that the first picture is not ready. If a source is unavailable, its panel shows how to supply the data.
 
 In Build mode, use **Undo** and **Redo** to move through the recovered edits. For an instrument that was never saved, open the project on the landing screen to show it.
 

@@ -1,11 +1,21 @@
 #include "app/alive/reason_line.h"
 
+#include "core/load_stage.h"
+
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace caliper_alive {
 
 namespace {
+
+// Compact captions start with a lowercase letter, even for a full stage label.
+std::string compact_label(std::string label) {
+    if (!label.empty())
+        label.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(label.front())));
+    return label;
+}
 
 std::string_view strip_known_prefix(std::string_view key) {
     constexpr std::string_view kPrefixes[] = {"live:", "metric:", "program."};
@@ -72,10 +82,7 @@ ViewGateStatus evaluate_view_reason(const ReasonLineInput& in) {
         if (uncompiled > 0) {
             const float frac = std::clamp(
                 static_cast<float>(compiled) / static_cast<float>(in.total_pieces), 0.0f, 1.0f);
-            if (uncompiled == 1) {
-                return {true, "compiling 1 piece", frac};
-            }
-            return {true, "compiling " + std::to_string(uncompiled) + " pieces", frac};
+            return {true, caliper::compiling_pieces(uncompiled), frac};
         }
     }
 
@@ -110,7 +117,7 @@ ViewGateStatus evaluate_view_reason(const ReasonLineInput& in) {
 
     if (in.target_step.has_value() &&
         (!in.current_step.has_value() || *in.current_step < *in.target_step)) {
-        return {true, "waiting for step " + std::to_string(*in.target_step), step_progress};
+        return {true, compact_label(caliper::waiting_for_step_label(*in.target_step)), step_progress};
     }
 
     if (in.uploading_gpu) {
@@ -118,7 +125,7 @@ ViewGateStatus evaluate_view_reason(const ReasonLineInput& in) {
     }
 
     if (in.rendering_first_frame) {
-        return {true, "rendering first frame", std::nullopt};
+        return {true, compact_label(caliper::kRenderingFirstFrame), std::nullopt};
     }
 
     return {false, "", std::nullopt};

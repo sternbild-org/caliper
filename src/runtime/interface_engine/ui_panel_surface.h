@@ -45,7 +45,7 @@ inline void draw_wait_surface(ImDrawList* dl, ImVec2 rect_min, ImVec2 rect_max,
 inline void draw_scene_wait(ImDrawList* dl, ImVec2 lo, ImVec2 hi, const UiLookColors& look, bool compiling) {
     caliper_host::LoadSurface surface;
     surface.title = caliper::source_gate_title({});
-    surface.detail = compiling ? "Compiling shaders" : "Rendering first frame";
+    surface.detail = compiling ? "Compiling shaders" : caliper::kRenderingFirstFrame;
     surface.activity = true;
     draw_wait_surface(dl, lo, hi, surface, look);
 }
