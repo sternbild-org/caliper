@@ -174,7 +174,7 @@ else:
 
 if __package__:
     from . import registry_command_bindings, registry_command_docs, registry_command_keys
-    from . import registry_commands, registry_devices, registry_events
+    from . import registry_commands, registry_devices, registry_events, registry_messages
 else:
     import registry_command_bindings
     import registry_command_docs
@@ -182,6 +182,7 @@ else:
     import registry_commands
     import registry_devices
     import registry_events
+    import registry_messages
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -195,6 +196,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "offerings",
     "devices",
     "events",
+    "messages",
     "commands",
     "cli",
 )
@@ -3288,6 +3290,12 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel="src/core/events_gen.h", render=registry_events.header),
             FullTarget(rel="src/core/events_json.gen.h", render=registry_events.codec),
         ),
+    ),
+    "messages": RegistryHandler(
+        name="messages",
+        validate=registry_messages.validate,
+        attach=registry_messages.document,
+        full_targets=(FullTarget(rel=registry_messages.OUTPUT, render=registry_messages.render),),
     ),
     "commands": RegistryHandler(
         name="commands",

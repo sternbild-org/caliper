@@ -208,6 +208,7 @@ Run `python3 tools/registry/registry.py --write` to update registry outputs. Run
 | `registry/devices.toml` | `sdk/python/caliper/_load_stages.py` |
 | `registry/devices.toml` | `sdk/python/caliper/loader_host.py` |
 | `registry/devices.toml` | `sdk/cpp/include/caliper/embed.hpp` |
+| `registry/messages.toml` | `sdk/python/caliper/_wire_messages.gen.json` |
 | `registry/events.toml` | `src/core/events_gen.h` |
 | `registry/events.toml` | `src/core/events_json.gen.h` |
 | `registry/events.toml` | `docs/agents/run-control-and-events.md` |
@@ -229,6 +230,8 @@ The CTest entry `caliper_registry` also runs the registry check. The registry ge
 Other registry outputs include [Naming](../reference/naming.md), [Product Limits](../reference/limits.md), and [Refusal Codes](../reference/refusal-codes.md). The registry also generates blocks in [Compatibility and Epochs](compatibility-and-epochs.md), [Folders and Environment](../reference/folders-and-environment.md), and [Glossary](../reference/glossary.md).
 
 For devices, generated blocks retain the public values and constructors in `device_v1.h`, `caliper.hpp` and `embed.hpp`. The startup hook in `_load_stages.py` needs its own generated default because it runs before package import. The loader host in `loader_host.py` needs its own generated host name because it runs without the package.
+
+Caliper Py ships the [Caliper Net](../reference/wire-protocol.md) metadata schemas from `registry/messages.toml`. In `$defs`, each uppercase name matches a member of `MsgType`. Lowercase names identify shared definitions. Use the [wire tests](testing.md#wire-golden-frames) to compare these declarations with the encoder.
 
 Two cross-language subsystems remain manual mirrors and require synchronized edits plus parity tests whenever their contracts change:
 

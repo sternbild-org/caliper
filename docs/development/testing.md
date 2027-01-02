@@ -1344,3 +1344,5 @@ The socket tests of the WebSocket layer, the hub, and Caliper API do not run in 
 ## Wire Golden Frames
 
 The script `generate.py` in `tests/support/fixtures/wire_v3` writes the golden frames of that folder with `sdk/python/caliper/_wire.py`. The test `sdk/python/tests/test_wire.py` makes sure that the writer gives the same bytes again.
+
+The [metadata schemas](code-conventions.md#generated-files-and-manual-mirrors) describe JSON fields. The frame format specifies the binary sections. The test `sdk/python/tests/test_wire_metadata.py` compares the output of the Caliper Py encoder with the schemas in its package. It uses the golden frames and additional examples for optional fields. It checks the keys of each message and rejects undeclared keys in the output. An incoming frame from a newer peer can contain extra keys.
