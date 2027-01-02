@@ -188,12 +188,13 @@ def site_files(pattern: str) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--docs", type=Path, default=ROOT / "build/wiki-site")
+    parser.add_argument("--docs", type=Path)
     parser.add_argument("--external", action="store_true", help="also request targets outside the deployment")
     args = parser.parse_args()
-    home = yaml.load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["extra"]["homepage"]
-    errors = check_links(SITE, args.docs, home, external=args.external)
-    errors.extend(check_move_rules(args.docs))
+    config = yaml.load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    docs = args.docs or ROOT / config["site_dir"]
+    errors = check_links(SITE, docs, config["extra"]["homepage"], external=args.external)
+    errors.extend(check_move_rules(docs))
     if not site_files("*.js"):
         errors.append("No site scripts to parse")
 
