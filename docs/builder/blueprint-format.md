@@ -117,6 +117,8 @@ The `bind` string has one of these forms:
 
 Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `transport`) and lowers each one to a built-in stock UI piece (`control_slider@2`, `control_button@1`, and `control_transport@2`). [Controls](controls.md) describes each kind and lists the `ui.*` widgets in `primitive = "ui"` panels that replace the six retired kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`).
 
+The stock scripts declare the properties that each control reads. The host supplies these properties through the functions in `src/runtime/blueprint_runtime/control_props.h`. The button and transport also carry the control ID for the host. The slider uses the unit interval and a linear scale when no bounds or scale apply. Its initial display value is the lower bound when no value exists. The transport uses the title width rule of the stock slider.
+
 In the table, `…` stands for a name or an ID. Each kind also accepts the extension table `x`.
 
 <!-- BEGIN generated schemas controls -->

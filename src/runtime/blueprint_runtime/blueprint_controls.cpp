@@ -27,6 +27,7 @@
 #include "core/events_gen.h"
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/blueprint_runtime/control_props.h"
 
 #include <core/blueprint/state.h>
 #include <core/commands/registry.h>
@@ -176,7 +177,7 @@ json start_of(const BlueprintLiveHost& host, const blueprint::Control& c) {
     const blueprint::ControlOptions& o = c.options;
     if (o.value) return *o.value;
     switch (c.kind) {
-        case blueprint::ControlKind::slider: return bound_of(host, c, "min").value_or(0.0);
+        case blueprint::ControlKind::slider: return bound_of(host, c, "min").value_or(stock::SliderValues{}.min);
         case blueprint::ControlKind::button:
         case blueprint::ControlKind::transport: return nullptr;
     }
@@ -211,14 +212,15 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     const LibraryUiComponent* comp = find_library_ui_component(control_component_name(blueprint::ControlKind::slider));
     if (!comp) return false;
 
-    double lo = c.options.min.value_or(0.0);
-    double hi = c.options.max.value_or(1.0);
-    bool log = c.options.log.value_or(false);
-    double shown = 0.0;
+    stock::SliderValues values;
+    auto& [lo, hi, shown, log] = values;
     std::string why;
     const cb::RunParam* param = nullptr;
     cb::RunState st;
     if (t.kind == blueprint::ControlTarget::Kind::param) {
+        lo = c.options.min.value_or(lo);
+        hi = c.options.max.value_or(hi);
+        log = c.options.log.value_or(log);
         st = host.run_state();
         why = why_disabled(host, st);
         param = why.empty() ? find_param(st, t.name) : nullptr;
@@ -238,10 +240,11 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
             shown = now.is_number() ? now.get<double>() : lo;
         }
     } else {
-        lo = bound_of(host, c, "min").value_or(0.0);
-        hi = bound_of(host, c, "max").value_or(std::max(lo + 1.0, 1.0));
+        if (const auto min = bound_of(host, c, "min")) values = stock::SliderValues{*min};
+        log = c.options.log.value_or(log);
+        hi = bound_of(host, c, "max").value_or(hi);
         const json now = current(host, c);
-        shown = now.is_number() ? now.get<double>() : lo;
+        if (now.is_number()) shown = now.get<double>();
     }
 
     const blueprint::StateVar* state = bound_state(host, c);
@@ -251,21 +254,6 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
                                                                                     : "value";
     const std::string bind_name =
         (t.kind == blueprint::ControlTarget::Kind::param || t.kind == blueprint::ControlTarget::Kind::state) ? t.name : c.id;
-
-    auto finite_or_null = [](double v) -> json { return std::isfinite(v) ? json(v) : json(nullptr); };
-    json props = json::object();
-    props["id"] = c.id;
-    props["title"] = title;
-    props["bind_kind"] = bind_kind;
-    props["bind_name"] = bind_name;
-    props["min"] = finite_or_null(lo);
-    props["max"] = finite_or_null(hi);
-    props["value"] = finite_or_null(shown);
-    if (c.options.step && std::isfinite(*c.options.step)) props["step"] = *c.options.step;
-    props["log"] = log;
-    props["integer"] = integer;
-    props["disabled"] = !why.empty();
-    props["disabled_reason"] = why;
 
     const ImGuiID host_id = ImGui::GetID("##component_kit_host");
     caliper_ui::UiPanelHost* ui_host = acquire_component_host(host_id, *comp, "control:" + c.id);
@@ -277,7 +265,7 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     input.height = rect.GetHeight();
     input.flush_padding = true;
     input.control_chrome = true;
-    input.props = std::move(props);
+    input.props = stock::slider_props(c, title, bind_kind, bind_name, values, integer, why);
     if (std::isfinite(shown)) {
         if (t.kind == blueprint::ControlTarget::Kind::param) input.params[t.name] = shown;
         else input.states[bind_name] = shown;
@@ -365,15 +353,6 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
         why = "A button binds an action or run:pause.";
     }
 
-    json props = json::object();
-    props["id"] = c.id;
-    props["label"] = label;
-    props["bind_kind"] = bind_kind;
-    props["bind_name"] = bind_name;
-    props["script"] = st.script;
-    props["disabled"] = !why.empty();
-    props["disabled_reason"] = why;
-
     const ImGuiID host_id = ImGui::GetID("##component_kit_host");
     caliper_ui::UiPanelHost* ui_host = acquire_component_host(host_id, *comp, "control:" + c.id);
     if (!ui_host) return false;
@@ -384,7 +363,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     input.height = rect.GetHeight();
     input.flush_padding = true;
     input.control_chrome = true;
-    input.props = std::move(props);
+    input.props = stock::button_props(c, label, bind_kind, bind_name, st.script, why);
 
     const caliper_ui::UiPanelDrawOutput out = ui_host->draw(rect.Min, rect.Max, input, component_ui_look(look));
     record_component_draw_output(host_id, out);
@@ -402,6 +381,40 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
 }
 
 }  // namespace
+
+nlohmann::json stock::slider_props(const blueprint::Control& c, const std::string& title,
+                                    const std::string& bind_kind, const std::string& bind_name, SliderValues values,
+                                    bool integer, const std::string& why) {
+    auto finite_or_null = [](double v) -> json { return std::isfinite(v) ? json(v) : json(nullptr); };
+    json props = json::object();
+    props["id"] = c.id;
+    props["title"] = title;
+    props["bind_kind"] = bind_kind;
+    props["bind_name"] = bind_name;
+    props["min"] = finite_or_null(values.min);
+    props["max"] = finite_or_null(values.max);
+    props["value"] = finite_or_null(values.value);
+    if (c.options.step && std::isfinite(*c.options.step)) props["step"] = *c.options.step;
+    props["log"] = values.log;
+    props["integer"] = integer;
+    props["disabled"] = !why.empty();
+    props["disabled_reason"] = why;
+    return props;
+}
+
+nlohmann::json stock::button_props(const blueprint::Control& c, const std::string& label,
+                                    const std::string& bind_kind, const std::string& bind_name,
+                                    const std::string& script, const std::string& why) {
+    json props = json::object();
+    props["id"] = c.id;
+    props["label"] = label;
+    props["bind_kind"] = bind_kind;
+    props["bind_name"] = bind_name;
+    props["script"] = script;
+    props["disabled"] = !why.empty();
+    props["disabled_reason"] = why;
+    return props;
+}
 
 std::string blueprint_run_control_disabled_reason(const BlueprintLiveHost& host, const caliper_builder::RunState& state) {
     return why_disabled(host, state);

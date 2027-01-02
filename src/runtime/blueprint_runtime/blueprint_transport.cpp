@@ -11,6 +11,7 @@
 #include "runtime/blueprint_runtime/blueprint_transport.h"
 #include "core/events_gen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/blueprint_runtime/control_props.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/session/event.h>
@@ -128,6 +129,23 @@ const blueprint::Control* transport_of(const blueprint::Blueprint& s) {
 
 }  // namespace
 
+nlohmann::json stock::transport_props(const blueprint::Control& control, bool show_title,
+                                       const cb::CursorState& c, bool has_history, bool has_kept, bool run_paused) {
+    nlohmann::json props = nlohmann::json::object();
+    props["id"] = control.id;
+    props["title"] = control.title.value_or(control.id);
+    props["show_title"] = show_title;
+    props["has_history_host"] = has_history;
+    props["has_kept"] = has_kept;
+    props["live"] = c.live;
+    props["playing"] = c.playing;
+    props["step"] = c.step;
+    props["latest"] = c.latest;
+    props["speed"] = std::isfinite(c.speed) ? c.speed : cb::CursorState{}.speed;
+    props["run_paused"] = run_paused;
+    return props;
+}
+
 bool draw_transport_control(const blueprint::Control& control, const ImRect& rect, const BlueprintLook& look,
                             BlueprintLiveHost& host, bool show_title) {
     if (rect.GetWidth() <= 1.0f || rect.GetHeight() <= 1.0f) return false;
@@ -149,26 +167,13 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
     const bool has_kept = host.frame ? !host.frame->kept_steps.empty() : host.history && !host.history->kept_steps().empty();
     const bool run_paused = host.run_state().state == "paused";
 
-    nlohmann::json props = nlohmann::json::object();
-    props["id"] = control.id;
-    props["title"] = control.title.value_or(control.id);
-    props["show_title"] = show_title;
-    props["has_history_host"] = has_history;
-    props["has_kept"] = has_kept;
-    props["live"] = c.live;
-    props["playing"] = c.playing;
-    props["step"] = c.step;
-    props["latest"] = c.latest;
-    props["speed"] = std::isfinite(c.speed) ? c.speed : 10.0;
-    props["run_paused"] = run_paused;
-
     caliper_ui::UiFrameInput input;
     input.panel_id = control.id;
     input.width = rect.GetWidth();
     input.height = rect.GetHeight();
     input.flush_padding = true;
     input.control_chrome = true;
-    input.props = std::move(props);
+    input.props = stock::transport_props(control, show_title, c, has_history, has_kept, run_paused);
     input.cursor.has_history = has_kept;
     input.cursor.step = c.step;
     input.cursor.first = c.first;

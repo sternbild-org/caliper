@@ -3,6 +3,9 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/component_kit.h"
+#include "runtime/blueprint_runtime/control_props.h"
+#include "runtime/interface_engine/ui_vm.h"
+#include "support/interface_engine/test_backend.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 
@@ -285,6 +288,97 @@ TEST_CASE("component kit: all eleven stock control and panel components render s
         CHECK_FALSE(out.error_card);
         CHECK(out.clipped_text.empty());
         CHECK(out.overlapping_text.empty());
+    }
+}
+
+namespace {
+
+namespace stock = caliper_host::stock;
+
+struct ControlBackend : caliper_ui::test::Backend {
+    std::optional<stock::SliderValues> slider_values;
+    float title_width = 0;
+
+    std::pair<double, bool> slider_ex(std::string_view, double value, double lo, double hi,
+                                      const caliper_ui::UiSliderOptions& options) override {
+        slider_values = stock::SliderValues{lo, hi, value, options.logarithmic};
+        return {value, false};
+    }
+
+    void text_within(std::string_view label, bool, bool, float width) override {
+        if (label == "Control") title_width = width;
+    }
+};
+
+// Each pinned script can also run without the blueprint host. Observe the actual
+// reads of the script through a proxy, including optional properties when set.
+ControlBackend draw_stock(blueprint::ControlKind kind, json props, float width, bool check_keys) {
+    const auto* piece = caliper_host::find_library_ui_component(caliper_host::control_component_name(kind));
+    REQUIRE(piece);
+    std::string source = piece->ui_source;
+    if (check_keys) {
+        // The button and transport carry the host id without a script binding to it.
+        if (kind != blueprint::ControlKind::slider) CHECK(props.erase("id") == 1);
+        source = "local piece = (function()\n" + source + R"(
+            end)()
+            return { draw = function(ctx)
+                local read = {}
+                local props = setmetatable({}, { __index = function(_, key)
+                    assert(ctx.props[key] ~= nil, "missing property " .. key)
+                    read[key] = true
+                    return ctx.props[key]
+                end })
+                piece.draw({ width = ctx.width, height = ctx.height, props = props })
+                for key in pairs(ctx.props) do assert(read[key], "unused property " .. key) end
+            end }
+        )";
+    }
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(source), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.width = width;
+    input.height = 32;
+    input.props = std::move(props);
+    ControlBackend backend;
+    const auto result = vm.frame(input, backend);
+    REQUIRE_MESSAGE(result.error.ok(), result.error.message);
+    return backend;
+}
+
+}  // namespace
+
+TEST_CASE("component kit: stock scripts read the properties of each control") {
+    blueprint::Control control;
+    control.id = "gain";
+    control.title = "Control";
+    control.options.step = 0.25;
+    const auto slider = stock::slider_props(control, *control.title, "value", control.id, {}, false, "");
+    const auto button = stock::button_props(control, "Start", "action", "start", "example", "");
+    const auto transport = stock::transport_props(control, true, {}, true, true, false);
+    draw_stock(blueprint::ControlKind::slider, slider, 480, true);
+    draw_stock(blueprint::ControlKind::button, button, 480, true);
+    draw_stock(blueprint::ControlKind::transport, transport, 480, true);
+}
+
+TEST_CASE("component kit: an omitted slider property has the host default") {
+    for (const auto& props : {json::object(), json{{"min", 3}}, json{{"min", -2}}}) {
+        const auto backend = draw_stock(blueprint::ControlKind::slider, props, 480, false);
+        const auto expected = props.empty() ? stock::SliderValues{} : stock::SliderValues{props.at("min").get<double>()};
+        REQUIRE(backend.slider_values);
+        CHECK(backend.slider_values->min == expected.min);
+        CHECK(backend.slider_values->max == expected.max);
+        CHECK(backend.slider_values->value == expected.value);
+        CHECK(backend.slider_values->log == expected.log);
+    }
+}
+
+TEST_CASE("component kit: transport uses the stock slider title width in narrow and wide rows") {
+    const json props = {{"title", "Control"}};
+    for (const float width : {120.f, 480.f}) {
+        const auto slider = draw_stock(blueprint::ControlKind::slider, props, width, false);
+        const auto transport = draw_stock(blueprint::ControlKind::transport, props, width, false);
+        REQUIRE(slider.title_width > 0);
+        CHECK(transport.title_width == slider.title_width);
     }
 }
 
