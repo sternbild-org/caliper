@@ -233,15 +233,14 @@ A clear removes the parts it names from its entity, or its subtree, and leaves s
 
 ### scene_classes
 
-The point and box pieces use `flat_point` from `tools/colors/shared_colors.json` for a class ID outside the supported range.
-The color tests compare the packed RGBA value with this entry.
-
 <!-- by hand: The SceneClassesMsg interface in sdk/js/protocol/messages.ts supplies the class array. -->
 | Key | Type | Meaning |
 |---|---|---|
 | `classes` | array of objects | At most 4,096 entries in ascending `id` order without repeats: `id` 0 to 65,535, `label` of at most 63 bytes, `color` `[r, g, b, a]` |
 
 A scene has one class table. The table of a message replaces it whole, and an empty list empties it. A static table and a table without `static` replace each other.
+
+The point and box pieces give a class ID outside 0 to 65,535 the color `flat_point` from `tools/colors/shared_colors.json`. The color tests compare the packed RGBA value of both pieces with this entry.
 
 ## Scene State for a New Subscription
 
@@ -388,9 +387,6 @@ VIEWS may carry `timelines` with 2 to 8 objects `{"name", "kind", "epoch"}` in t
 A stamp has one value per timeline. SNAPSHOT and CONTROLS take the `stamp` section i64 (T,). SERIES takes `stamps` i64 (M, T) for a stamp per value or `stamp` i64 (T,) for all values. A SNAPSHOT with `static` true carries no stamp. **Stamp text**, where a stamp value travels in metadata, is decimal digits with an optional leading minus, at most 20 characters, within the signed 64-bit range, such as `"1763200000123456789"`.
 
 ### `text`
-
-The fixture descriptions include the lines that `Text.lines` in `sdk/python/caliper/_wire_recordings.py` reads from the byte offsets.
-The browser checks the same spans, which can include an empty line, a line break or a multibyte character.
 
 New lines of a text log of kind 7, appended as a series' values are. `section_count` is 3, or 4 with a stamp section.
 
@@ -761,6 +757,8 @@ PROGRAM examples include geometry, pixels, `program_set_tensor`, `program_set_op
 RESOURCE examples include buffers, structures, an empty counted buffer and textures. The files `resource_texture_r8`, `resource_texture_r32` and `resource_texture_wide` cover other formats and an 8,192-texel row. The files `resource_narrow_u8` and `resource_narrow_u16` show narrow elements. The frames `resource_split_0` through `resource_split_2` carry one version. The frames `resource_split_orphan`, `resource_split_short` and `resource_split_differs` are valid alone but fail the sequence rules.
 
 Each codec decodes each frame to the values in its `.json` file and encodes it back to the same bytes. The exception is `scene_update_points_future`, which carries an unknown section. The file `v3_2/invalid/expect.json` gives the reason and close code for each malformed frame and the ERROR code for each invalid message. The file `v3_2/scene_budget.json` lists scene batches with the items that the default budget keeps. Caliper Py and Caliper C++ both send these batches in their tests.
+
+The `.json` file of a TEXT frame also lists the lines that `Text.lines` in `sdk/python/caliper/_wire_recordings.py` reads from the byte offsets. The test of Caliper JS compares its own lines with this list. The lines include an empty line, a line break and a multibyte character.
 
 This is `v3_2/scene_update_mesh.bin`: the surface of two triangles over four vertices, colored by their values through viridis on the fixed range −4 to 2.
 
