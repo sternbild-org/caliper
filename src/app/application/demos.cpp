@@ -13,6 +13,7 @@
 #include "app/shell/stream_attach.h"
 #include "cli/cli_demo.h"
 #include "cli/cli_setup.h"
+#include "cli/usage_gen.h"
 #include "core/blueprint/blueprint.h"
 #include "core/error.h"
 #include "core/platform/subprocess.h"
@@ -385,7 +386,7 @@ void CaliperApp::request_install_feature(const std::string& feature_id) {
         landing_.log("setup", feature_id, "installing Python feature");
     } else {
         const std::string detail = agent_settings_.feature_note().empty()
-                                       ? ("Run: caliper setup " + feature_id)
+                                       ? (std::string("Run: ") + caliper_host::kSetupPrefix + feature_id)
                                        : agent_settings_.feature_note();
         landing_.log("setup", feature_id, detail);
     }

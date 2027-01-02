@@ -3,6 +3,14 @@
 
 namespace caliper_host {
 
+inline constexpr char kSetupPrefix[] = "caliper setup ";
+inline constexpr char kDemoInstallPrefix[] = "caliper demo install ";
+inline constexpr char kDemoInstallLabel[] = "Install";
+inline constexpr char kDemoUpdatePrefix[] = "caliper demo update ";
+inline constexpr char kDemoUpdateLabel[] = "Update";
+inline constexpr char kDemoRemovePrefix[] = "caliper demo remove ";
+inline constexpr char kDemoRemoveLabel[] = "Remove";
+
 inline constexpr char kUsageText[] =
     "usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]\n"
     "               [--workspace <dir>]\n"

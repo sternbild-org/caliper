@@ -1,5 +1,6 @@
 // Keep the setup command in the same order as the feature names.
 #include "app/pages/demo_feature_guidance.h"
+#include "cli/usage_gen.h"
 
 namespace caliper_host {
 
@@ -19,11 +20,11 @@ std::string demo_missing_feature_message(const std::string& title,
         const std::string& f = missing_features.front();
         if (f == "examples")
             return title + " requires PyTorch, torchvision, and Caliper Py with caliper.finish in the selected Python. "
-                   "Reinstall Caliper Py and the Examples feature with caliper setup examples.";
-        return title + " requires the " + f + " Python feature (caliper setup " + f + ")";
+                   "Reinstall Caliper Py and the Examples feature with " + kSetupPrefix + f + ".";
+        return title + " requires the " + f + " Python feature (" + kSetupPrefix + f + ")";
     }
     return title + " requires Python features: " + join_demo_fields(missing_features, ", ") +
-           " (caliper setup " + join_demo_fields(missing_features, " ") + ")";
+           " (" + kSetupPrefix + join_demo_fields(missing_features, " ") + ")";
 }
 
 }  // namespace caliper_host
